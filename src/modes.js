@@ -856,3 +856,112 @@ export class HazardMode extends Mode {
 }
 
 export const MODES = [RaceMode, CoinMode, PaintMode, HillMode, SumoMode, HazardMode];
+
+// =====================================================================
+// Online sync: the host runs the real game and sends each mode's state.
+// Clients only rebuild the visuals from it.
+// =====================================================================
+const noop = () => {};
+Object.assign(Mode.prototype, {
+  netState() { return {}; },
+  applyNet() {},
+  netItems() { return this.items ? this.items.boxes.map((b) => (b.timer > 0 ? 1 : 0)) : null; },
+  applyItems(ib) { if (ib && this.items) ib.forEach((v, i) => { if (this.items.boxes[i]) this.items.boxes[i].timer = v ? 99 : 0; }); },
+  clientUpdate(dt, t) { if (this.items) this.items.update(dt, [], t, noop); },
+});
+
+Object.assign(CoinMode.prototype, {
+  netState() { return { coins: this.coins.map((c) => [+c.x.toFixed(2), +c.y.toFixed(2), +c.z.toFixed(2), c.value]) }; },
+  applyNet(s) {
+    while (this.coins.length > s.coins.length) this.root.remove(this.coins.pop().mesh);
+    s.coins.forEach(([x, y, z, v], i) => {
+      let c = this.coins[i];
+      if (!c || c.value !== v) {
+        if (c) this.root.remove(c.mesh);
+        this.spawnCoin(x, z, v);
+        c = this.coins.pop();
+        this.coins[i] = c;
+      }
+      c.x = x; c.y = y; c.z = z;
+    });
+  },
+  clientUpdate(dt, t) {
+    this.coins.forEach((c, ci) => { c.mesh.position.set(c.x, c.y + Math.sin(t * 3 + ci) * 0.15, c.z); c.mesh.rotation.y += dt * 3; });
+    Mode.prototype.clientUpdate.call(this, dt, t);
+  },
+});
+
+Object.assign(PaintMode.prototype, {
+  netState() { let s = ''; for (let i = 0; i < this.owner.length; i++) s += String.fromCharCode(66 + this.owner[i]); return { own: s }; },
+  applyNet(s) {
+    const c = new THREE.Color();
+    let changed = false;
+    for (let i = 0; i < this.owner.length; i++) {
+      const o = s.own.charCodeAt(i) - 66;
+      if (o === this.owner[i]) continue;
+      this.owner[i] = o; changed = true;
+      const k = this.game.karts.find((kk) => kk.idx === o);
+      const gx = i % this.n, gz = Math.floor(i / this.n);
+      this.tiles.setColorAt(i, k ? c.set(k.color) : c.set((gx + gz) % 2 ? 0xfff5fb : 0xf3e8ff));
+    }
+    if (changed) this.tiles.instanceColor.needsUpdate = true;
+  },
+});
+
+Object.assign(HillMode.prototype, {
+  netState() { return { z: [+this.zone.x.toFixed(2), +this.zone.z.toFixed(2)], h: this.holder ? this.holder.idx : -1, c: this.contested ? 1 : 0, m: +this.moveTimer.toFixed(2) }; },
+  applyNet(s) {
+    this.zone = { x: s.z[0], z: s.z[1] };
+    this.holder = this.game.karts.find((k) => k.idx === s.h) || null;
+    this.contested = !!s.c; this.moveTimer = s.m;
+  },
+  clientUpdate(dt, t) {
+    this.zoneGroup.position.set(this.zone.x, 0, this.zone.z);
+    const col = this.holder ? this.holder.color : this.contested ? 0xffffff : 0xffd43b;
+    this.zoneDisc.material.color.set(col); this.zoneWall.material.color.set(col);
+    this.zoneDisc.material.opacity = this.moveTimer < 2 && Math.floor(t * 8) % 2 === 0 ? 0.1 : 0.4;
+    this.zoneWall.rotation.y += dt;
+    Mode.prototype.clientUpdate.call(this, dt, t);
+  },
+});
+
+Object.assign(SumoMode.prototype, {
+  netState() { return { r: +this.r.toFixed(2), bx: this.items.boxes.map((b) => [+b.x.toFixed(2), +b.z.toFixed(2)]) }; },
+  applyNet(s) {
+    this.r = s.r;
+    const sc = this.r / this.r0; this.platform.scale.set(sc, 1, sc);
+    s.bx.forEach(([x, z], i) => { const b = this.items.boxes[i]; b.x = x; b.z = z; b.mesh.position.x = x; b.mesh.position.z = z; });
+  },
+});
+
+Object.assign(HazardMode.prototype, {
+  netState() { return { b: this.beams.map((b) => (b ? [+b.angle.toFixed(3)] : null)), bo: this.bombs.map((b) => [+b.x.toFixed(2), +b.z.toFixed(2), +b.t.toFixed(2)]) }; },
+  applyNet(s) {
+    s.b.forEach((b, i) => {
+      if (!b) { if (this.beams.length <= i) this.beams.push(null); return; }
+      if (!this.beams[i]) this.addBeam(b[0], 1);
+      this.beams[i].angle = b[0];
+    });
+    while (this.bombs.length > s.bo.length) { const b = this.bombs.pop(); this.root.remove(b.ring); this.root.remove(b.rock); }
+    s.bo.forEach(([x, z, tt], i) => {
+      let b = this.bombs[i];
+      if (!b || b.x !== x || b.z !== z) {
+        if (b) { this.root.remove(b.ring); this.root.remove(b.rock); }
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.2, 3.2, 32), new THREE.MeshBasicMaterial({ color: 0xff2222, transparent: true, opacity: 0.5, depthWrite: false }));
+        ring.rotation.x = -Math.PI / 2; ring.position.set(x, 0.07, z); this.root.add(ring);
+        const rockM = mesh(new THREE.DodecahedronGeometry(1.4, 0), 0x495057, { outline: 1.1 });
+        rockM.position.set(x, 30, z); this.root.add(rockM);
+        b = this.bombs[i] = { x, z, t: tt, ring, rock: rockM };
+      }
+      b.t = tt;
+    });
+  },
+  clientUpdate(dt) {
+    for (const b of this.beams) if (b) b.piv.rotation.y = -b.angle;
+    for (const b of this.bombs) {
+      b.ring.scale.setScalar(1 - Math.max(0, b.t) / 1.3 * 0.7);
+      b.rock.position.y = Math.max(0, b.t) / 1.3 * 30 + 1;
+      b.rock.rotation.x += dt * 5;
+    }
+  },
+});

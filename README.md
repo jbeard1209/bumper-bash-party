@@ -34,6 +34,10 @@ Players 3 and 4 use gamepads (A = gas, B = brake, X = hop, Y = item). Gamepads 1
 
 CPU karts can fill out the field, so a 2-player match still feels like a free-for-all.
 
+## Online play
+
+Choose **🌐 Play online**. One player picks **Host** and gets a 5-letter room code and a join link. Everyone else picks **Join**, or just opens the link, from any computer or phone. The host's browser runs the game, and the other players send their controls. Connections go peer to peer over WebRTC, using the free PeerJS signalling server. Very strict networks, like some school or office Wi-Fi, can block peer-to-peer connections.
+
 ## Run it locally
 
 ES modules need a web server, so opening `index.html` straight from disk won't work. From this folder, run:
@@ -49,6 +53,6 @@ Plain JavaScript with [three.js](https://threejs.org) (vendored in `vendor/`, MI
 
 ## Roadmap
 
-- [ ] Online play across devices (host plus room code, peer to peer)
-- [ ] Touch controls for phones and tablets
+- [x] Online play across devices (host plus room code, peer to peer via PeerJS)
+- [x] Touch controls for phones and tablets
 - [ ] More rounds and arenas

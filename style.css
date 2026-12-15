@@ -118,3 +118,21 @@ kbd { background: #fff; color: #3b1c6e; border-radius: 6px; padding: 0 6px; font
   .pcard .rs { font-size: 20px; }
   #hud-center { font-size: 64px; }
 }
+
+/* ---------- Touch controls ---------- */
+#touch { position: fixed; inset: auto 0 0 0; height: 45vh; pointer-events: none; z-index: 5; }
+#t-stick {
+  position: absolute; left: 3vw; bottom: 4vh; width: 200px; height: 120px; border-radius: 60px;
+  background: rgba(255,255,255,.18); border: 3px solid rgba(255,255,255,.6); pointer-events: auto; touch-action: none;
+  display: grid; place-items: center;
+}
+#t-knob { width: 80px; height: 80px; border-radius: 50%; background: #ffe066; box-shadow: 0 4px 0 #c99700; }
+#t-btns { position: absolute; right: 3vw; bottom: 4vh; display: grid; grid-template-columns: auto auto; gap: 12px; pointer-events: auto; }
+#t-btns button { width: 84px; height: 84px; border-radius: 50%; padding: 0; font-size: 16px; margin: 0; touch-action: none; }
+#t-hop { grid-column: 2; grid-row: 1 / span 2; align-self: center; width: 104px !important; height: 104px !important; background: #63e6be; box-shadow: 0 5px 0 #099268; }
+#t-item { background: #b197fc; color: #fff; box-shadow: 0 5px 0 #6741d9; }
+#t-brake { background: #ff8787; color: #fff; box-shadow: 0 5px 0 #c92a2a; }
+#t-btns button.down { transform: translateY(3px); box-shadow: none; }
+body.touch #hud-players { bottom: auto; top: 60px; }
+body.touch .pcard { min-width: 90px; padding: 2px 8px; }
+body.touch .pcard .tags, body.touch .pcard .ms { display: none; }

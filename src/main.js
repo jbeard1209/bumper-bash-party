@@ -3,8 +3,9 @@ import * as THREE from 'three';
 import { Kart, collideKarts } from './kart.js';
 import { MODES, CoinMode, PaintMode, HillMode, SumoMode, HazardMode } from './modes.js';
 import { makeSky, Particles, ITEMS } from './world.js';
-import { readControls, endFrame, keyPressed, CONTROL_HELP } from './input.js';
+import { readControls, endFrame, keyPressed, CONTROL_HELP, setupTouch, showTouch, touch } from './input.js';
 import { initAudio, sfx, startMusic, stopMusic, toggleMute } from './audio.js';
+import { Host, Client } from './net.js';
 
 // ---------------------------------------------------------------- rendering
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false });
@@ -57,7 +58,20 @@ const game = {
   scene, karts: [], mode: null, particles: new Particles(scene), state: 'menu', round: 0,
   target: 18, botSkill: 0.7, playlist: [], lastRoundRank: new Map(),
   toast, giveItem, shockwave,
+  role: 'local', net: null, snap: null, myKart: null, clientLive: false,
 };
+const isHostOnline = () => game.role === 'host' && game.net && !game.attract;
+
+// When hosting online, sounds and effects are also sent to the other players.
+for (const name of Object.keys(sfx)) {
+  const f = sfx[name];
+  sfx[name] = (...a) => { f(...a); if (isHostOnline()) game.net.event('sfx', name); };
+}
+{
+  const emit = game.particles.emit.bind(game.particles);
+  game.particles.emitFx = emit; // local-only sparks every player draws for themselves
+  game.particles.emit = (...a) => { emit(...a); if (isHostOnline()) game.net.event('fx', ...a.map((v) => (typeof v === 'number' ? +v.toFixed(2) : v))); };
+}
 window.__game = game; // handy for debugging in the console
 
 // ---------------------------------------------------------------- helpers
@@ -68,15 +82,22 @@ function toast(msg, color = '#fff') {
   box.appendChild(d);
   while (box.children.length > 4) box.firstChild.remove();
   setTimeout(() => d.remove(), 2300);
+  if (isHostOnline()) game.net.event('toast', msg, color);
 }
 
 function center(text, pop = true) {
   const c = $('hud-center');
   c.textContent = text;
   if (pop) { c.classList.remove('pop'); void c.offsetWidth; c.classList.add('pop'); }
+  if (isHostOnline()) game.net.event('center', text, pop);
 }
 
 function humans() { return game.karts.filter((k) => !k.isBot); }
+// karts that get a camera view on this screen
+function viewKarts() {
+  if (game.role === 'client') return game.myKart ? [game.myKart] : [];
+  return game.karts.filter((k) => !k.isBot && !k.remote);
+}
 
 function matchRankFrac(k) {
   const sorted = [...game.karts].sort((a, b) => b.matchScore - a.matchScore);
@@ -205,9 +226,21 @@ function startMatch() {
   clearKarts();
   let idx = 0;
   for (let i = 0; i < settings.humans; i++) game.karts.push(new Kart(scene, idx++, settings.names[i] || `Player ${i + 1}`, false));
+  if (game.role === 'host') {
+    game.net.locked = true;
+    for (const c of game.net.players().slice(0, 8 - game.karts.length)) {
+      const k = new Kart(scene, idx++, c.name, false);
+      k.remote = true; c.kart = k;
+      game.karts.push(k);
+    }
+  }
   const shuffled = [...CPU_NAMES].sort(() => Math.random() - 0.5);
-  for (let i = 0; i < settings.cpus; i++) game.karts.push(new Kart(scene, idx++, shuffled[i], true));
+  for (let i = 0; i < settings.cpus && game.karts.length < 8; i++) game.karts.push(new Kart(scene, idx++, shuffled[i], true));
   const n = game.karts.length;
+  if (game.role === 'host') {
+    const roster = game.karts.map((k) => ({ name: k.name, isBot: k.isBot, idx: k.idx }));
+    for (const c of game.net.players()) game.net.sendTo(c, { t: 'roster', karts: roster, you: c.kart ? c.kart.idx : -1 });
+  }
   game.target = Math.round(LENGTHS[settings.length].base * (2 * n - 1) / 3);
   game.botSkill = BOT_LEVELS[settings.bots].skill;
   game.round = 0;
@@ -310,11 +343,14 @@ function showMenu() {
       <h1 class="logo">BUMPER BASH<br>PARTY</h1>
       <div class="sub">Kart chaos for 2 to 8 players. Six wild round types. The leader wears the crown... and the crown is heavy.</div>
       <button id="b-play">▶ Play</button>
+      <button id="b-online">🌐 Play online</button>
       <button class="alt" id="b-how">How to play</button>
       <div class="tip" style="margin-top:10px">Press <kbd>M</kbd> anytime to mute · <kbd>Esc</kbd> to pause</div>
     </div>`;
   $('b-play').onclick = () => { initAudio(); showSetup(); };
   $('b-how').onclick = () => { initAudio(); showHowTo(); };
+  $('b-online').onclick = () => { initAudio(); showOnline(); };
+  endOnline();
   startAttract();
 }
 
@@ -484,7 +520,7 @@ function updateHUD(dt) {
   hudTimer = 0.1;
   const m = game.mode;
   $('hud-mode').textContent = `${m.constructor.info.icon} ${m.constructor.info.name}`;
-  const tl = m.timeLeft;
+  const tl = game.role === 'client' ? (game.snap && game.snap.tl) : m.timeLeft;
   const tEl = $('hud-timer');
   if (tl === null || tl === undefined) tEl.classList.add('hidden');
   else { tEl.classList.remove('hidden'); tEl.textContent = Math.ceil(tl); tEl.classList.toggle('urgent', tl < 10); }
@@ -497,11 +533,11 @@ function updateHUD(dt) {
     if (k.drifting && k.driftLevel() > 0) tags.push(`<span class="tag boost">${k.driftLevel() === 2 ? '🔥 MAX' : '💨'} drift</span>`);
     const item = k.item ? `${ITEMS[k.item].icon}${k.itemCount > 1 ? `<small>×${k.itemCount}</small>` : ''}` : '';
     return `<div class="pcard" style="--c:${k.css}">
-      <div class="name">${k.isBot ? '🤖' : ''}${esc(k.name)}</div>
-      <div class="rs">${m.hudText(k)}</div>
+      <div class="name">${k.isBot ? '🤖' : ''}${k.remote ? '🌐' : ''}${esc(k.name)}${k === game.myKart ? ' (you)' : ''}</div>
+      <div class="rs">${game.role === 'client' ? esc(game.snap.hud[game.karts.indexOf(k)] ?? '') : m.hudText(k)}</div>
       <div class="ms">★ ${k.matchScore} / ${game.target}</div>
       <div class="tags">${tags.join('')}</div>
-      ${k.isBot ? '' : `<div class="item">${item}</div>`}
+      ${k.isBot || (game.role === 'client' && k !== game.myKart) ? '' : `<div class="item">${item}</div>`}
     </div>`;
   }).join('');
 }
@@ -538,7 +574,7 @@ function chaseCamera(cam, k, dt, aspect, snap) {
 function render(dt) {
   const W = window.innerWidth, H = window.innerHeight;
   const m = game.mode;
-  const hs = humans();
+  const hs = viewKarts();
   if (m && m.camera === 'split' && hs.length > 0 && !game.attract) {
     const n = hs.length;
     const cols = n === 1 ? 1 : 2, rows = n <= 2 ? 1 : 2;
@@ -568,6 +604,228 @@ function render(dt) {
   }
 }
 
+// ---------------------------------------------------------------- online play
+function endOnline() {
+  if (game.net) game.net.close();
+  game.net = null; game.role = 'local'; game.snap = null; game.myKart = null; game.clientLive = false;
+  for (const k of game.karts) k.remote = false;
+}
+
+function showOnline() {
+  screenEl.className = '';
+  screenEl.innerHTML = `
+    <div class="panel">
+      <h2>🌐 Play online</h2>
+      <p class="howto">One person hosts and gets a 5-letter room code. Everyone else joins with the code from their own computer or phone. CPU karts can fill the empty spots.</p>
+      <button id="b-host">Host a game</button>
+      <button id="b-join">Join a game</button>
+      <button class="alt" id="b-back">Back</button>
+      <p class="tip">Works best when everyone is on a decent connection. Some strict work or school networks block it.</p>
+    </div>`;
+  $('b-host').onclick = startHosting;
+  $('b-join').onclick = () => showJoin('');
+  $('b-back').onclick = showMenu;
+}
+
+async function startHosting() {
+  screenEl.innerHTML = '<div class="panel"><h2>Setting up your room…</h2></div>';
+  endOnline();
+  const host = new Host({ onLobby: () => { if (game.state === 'lobby') showHostLobby(); }, onLeave: (c) => {
+    if (c.kart) { c.kart.remote = false; c.kart.isBot = true; toast(`${c.name} left. A CPU takes over.`, c.kart.css); }
+  } });
+  try {
+    await host.start();
+  } catch (e) {
+    screenEl.innerHTML = `<div class="panel"><h2>Couldn't create a room</h2><p class="howto">${esc(e.message || e.type || e)}</p><button id="b-back">Back</button></div>`;
+    $('b-back').onclick = showOnline;
+    return;
+  }
+  game.net = host; game.role = 'host';
+  if (settings.humans > 2) settings.humans = 1;
+  showHostLobby();
+}
+
+function showHostLobby() {
+  game.state = 'lobby';
+  const net = game.net;
+  const opt = (key, vals, labels) => vals.map((v, i) => `<button class="${settings[key] === v ? 'sel' : 'alt'}" data-k="${key}" data-v="${v}">${labels[i]}</button>`).join('');
+  const guests = net.players();
+  const maxCpu = Math.max(0, 8 - settings.humans - guests.length);
+  if (settings.cpus > maxCpu) settings.cpus = maxCpu;
+  const link = location.href.split('#')[0] + '#join-' + net.code;
+  screenEl.className = '';
+  screenEl.innerHTML = `
+    <div class="panel">
+      <h2>Your room code</h2>
+      <div style="font-size:64px;font-weight:800;letter-spacing:8px;color:#ffe066">${net.code}</div>
+      <div class="tip">Or send this link: <span id="link" style="user-select:all">${esc(link)}</span> <button class="alt" id="b-copy" style="font-size:14px;padding:2px 10px">Copy</button></div>
+      <div class="standings" style="text-align:center">
+        <b>Players here:</b> ${settings.names.slice(0, settings.humans).map(esc).join(', ')} (this computer)
+        ${guests.length ? '<br><b>Joined online:</b> ' + guests.map((g) => `🌐 ${esc(g.name)}`).join(', ') : '<br><span class="tip">Waiting for friends to join…</span>'}
+      </div>
+      <div class="row"><span class="label">Players on this computer</span>${opt('humans', [1, 2], ['1', '2'])}</div>
+      <div class="row"><span class="label">CPU karts</span>${opt('cpus', [0, 1, 2, 3, 4, 5, 6].filter((n) => n <= maxCpu), ['0', '1', '2', '3', '4', '5', '6'])}</div>
+      <div class="row"><span class="label">CPU skill</span>${opt('bots', ['easy', 'normal', 'hard'], ['Chill', 'Normal', 'Spicy'])}</div>
+      <div class="row"><span class="label">Match length</span>${opt('length', ['quick', 'normal', 'long'], ['Quick', 'Normal', 'Marathon'])}</div>
+      <button id="b-go" ${settings.humans + settings.cpus + guests.length < 2 ? 'disabled' : ''}>Start match!</button>
+      <button class="alt" id="b-back">Close room</button>
+    </div>`;
+  screenEl.querySelectorAll('button[data-k]').forEach((b) => {
+    b.onclick = () => { const v = b.dataset.v; settings[b.dataset.k] = isNaN(+v) ? v : +v; showHostLobby(); };
+  });
+  $('b-copy').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(link).then(() => toast('Link copied!'), () => {}); };
+  $('b-go').onclick = () => { stopAttract(); startMatch(); };
+  $('b-back').onclick = showMenu;
+}
+
+function showJoin(code) {
+  screenEl.className = '';
+  screenEl.innerHTML = `
+    <div class="panel">
+      <h2>Join a game</h2>
+      <div class="row"><span class="label">Room code</span><input id="j-code" maxlength="5" value="${esc(code)}" style="font:inherit;font-size:32px;font-weight:800;letter-spacing:6px;width:200px;text-align:center;border-radius:14px;border:3px solid #ffe066;text-transform:uppercase"></div>
+      <div class="row"><span class="label">Your name</span><input id="j-name" maxlength="12" value="${esc(settings.names[0])}" style="font:inherit;font-size:20px;font-weight:700;width:200px;border-radius:12px;border:3px solid #4dabf7;padding:4px 10px"></div>
+      <div id="j-status" class="tip"></div>
+      <button id="b-joingo">Join!</button>
+      <button class="alt" id="b-back">Back</button>
+    </div>`;
+  ['j-code', 'j-name'].forEach((id) => { $(id).onkeydown = (e) => { e.stopPropagation(); if (e.key === 'Enter') $('b-joingo').click(); }; });
+  $('b-back').onclick = showMenu;
+  $('b-joingo').onclick = async () => {
+    const c = $('j-code').value.trim(), name = $('j-name').value.trim() || 'Guest';
+    if (c.length !== 5) { $('j-status').textContent = 'Room codes are 5 letters.'; return; }
+    settings.names[0] = name;
+    $('j-status').textContent = 'Connecting…';
+    endOnline();
+    const client = new Client({ onMessage: onHostMessage, onClose: () => { if (game.role === 'client') { endOnline(); showMenu(); toast('The host closed the game.', '#ff6b6b'); } } });
+    try {
+      await client.join(c, name);
+      game.net = client; game.role = 'client';
+      screenEl.innerHTML = `<div class="panel"><h2>You're in! 🎉</h2><p class="howto">Waiting for the host to start the match…</p><p class="tip">You drive with WASD or the arrow keys, Space to hop, Q to use items (or touch controls on a phone).</p><button class="alt" id="b-leave">Leave</button></div>`;
+      $('b-leave').onclick = showMenu;
+    } catch (e) {
+      client.close();
+      $('j-status').textContent = e.message;
+    }
+  };
+}
+
+// --- host side: send the world ~30 times a second
+let netT = 0, lastScreen = '', screenT = 0;
+function packKart(k) {
+  return [+k.pos.x.toFixed(2), +k.y.toFixed(2), +k.pos.z.toFixed(2), +k.heading.toFixed(3), +k.scale.toFixed(2),
+    k.drifting ? k.driftDir : 0, k.driftLevel(), k.stun > 0 ? 1 : 0, k.shield > 0 ? 1 : 0, k.ghost > 0 ? 1 : 0,
+    k.boost > 0 ? 1 : 0, k.out ? 1 : 0, k.hasCrown ? 1 : 0, k.item || 0, k.itemCount, k.matchScore, +k.speed.toFixed(1),
+    +(k.underdog || 0).toFixed(2), k.isBot ? 1 : 0];
+}
+function hostBroadcast(dt) {
+  netT -= dt; screenT -= dt;
+  if (netT > 0 || !game.net.clients.size) return;
+  netT = 1 / 30;
+  const m = game.mode;
+  if (!m) return;
+  const msg = {
+    t: 'snap', st: game.state, mode: m.constructor.info.id, round: game.round, target: game.target,
+    tl: m.timeLeft, hud: game.karts.map((k) => m.hudText(k)), k: game.karts.map(packKart),
+    m: m.netState(), ib: m.netItems(), mp: (game.matchPoint || []).map((k) => k.idx),
+    hudOn: !hudEl.classList.contains('hidden'), ev: game.net.takeEvents(),
+  };
+  const html = screenEl.innerHTML;
+  if (html !== lastScreen || screenT <= 0) { msg.scr = html; msg.scrCls = screenEl.className; lastScreen = html; screenT = 2; }
+  game.net.send(msg);
+}
+
+// --- client side: rebuild what the host sees
+function onHostMessage(d) {
+  if (!d || !d.t) return;
+  if (d.t === 'full') { toast('That game is full or already started.', '#ff6b6b'); return; }
+  if (d.t === 'roster') {
+    stopAttract();
+    clearKarts();
+    for (const r of d.karts) game.karts.push(new Kart(scene, r.idx, r.name, r.isBot));
+    game.myKart = game.karts.find((k) => k.idx === d.you) || null;
+    for (const k of game.karts) if (!k.isBot && k !== game.myKart) k.remote = true;
+    game.clientLive = true;
+    game.modeKey = null;
+    return;
+  }
+  if (d.t === 'snap' && game.clientLive) {
+    const key = d.round + ':' + d.mode;
+    if (key !== game.modeKey) {
+      game.modeKey = key;
+      const M = MODES.find((x) => x.info.id === d.mode);
+      if (game.mode) game.mode.dispose();
+      game.mode = new M(game);
+      applyTheme(M.info.theme);
+      chaseCams.length = 0;
+      startMusic(M.info.theme.music, 0.15);
+    }
+    game.snap = d;
+    game.target = d.target;
+    game.round = d.round;
+    game.state = d.st;
+    game.matchPoint = game.karts.filter((k) => d.mp.includes(k.idx));
+    game.mode.applyNet(d.m);
+    game.mode.applyItems(d.ib);
+    d.k.forEach((a, i) => { const k = game.karts[i]; if (k) k.net = a; });
+    hudEl.classList.toggle('hidden', !d.hudOn);
+    for (const e of d.ev) {
+      if (e[0] === 'sfx' && sfx[e[1]]) sfx[e[1]]();
+      else if (e[0] === 'toast') toast(e[1], e[2]);
+      else if (e[0] === 'center') center(e[1], e[2]);
+      else if (e[0] === 'fx') game.particles.emit(...e.slice(1));
+    }
+    if (d.scr !== undefined) {
+      screenEl.className = d.scrCls;
+      screenEl.innerHTML = d.scr;
+      const btns = screenEl.querySelectorAll('button');
+      if (btns.length) {
+        btns.forEach((b) => b.remove());
+        const p = screenEl.querySelector('.panel');
+        if (p) p.insertAdjacentHTML('beforeend', '<div class="tip" style="margin-top:10px">Waiting for the host… <button class="alt" id="b-leave" style="font-size:14px;padding:2px 10px">Leave</button></div>');
+        const lb = $('b-leave'); if (lb) lb.onclick = showMenu;
+      }
+    }
+  }
+}
+
+function clientTick(dt) {
+  simTime += dt;
+  const ctl = readControls(0);
+  game.net.sendControls(ctl, dt);
+  const a = 1 - Math.exp(-18 * dt);
+  for (const k of game.karts) {
+    const n = k.net;
+    if (!n) continue;
+    if (k.pos.distanceToSquared({ x: n[0], y: 0, z: n[2] }) > 400) { k.pos.set(n[0], 0, n[2]); }
+    k.pos.x += (n[0] - k.pos.x) * a; k.pos.z += (n[2] - k.pos.z) * a;
+    k.y += (n[1] - k.y) * a;
+    let dh = n[3] - k.heading;
+    while (dh > Math.PI) dh -= Math.PI * 2;
+    while (dh < -Math.PI) dh += Math.PI * 2;
+    k.heading += dh * a;
+    k.scale = n[4];
+    k.drifting = n[5] !== 0; k.driftDir = n[5]; k.driftCharge = n[6] === 2 ? 2 : n[6] === 1 ? 1 : 0;
+    k.stun = n[7] ? 1 : 0; k.shield = n[8] ? 1 : 0; k.ghost = n[9] ? 1 : 0; k.boost = n[10] ? 1 : 0;
+    k.out = !!n[11]; k.hasCrown = !!n[12]; k.crown.visible = k.hasCrown;
+    k.item = n[13] || null; k.itemCount = n[14]; k.matchScore = n[15];
+    k.vel.set(n[16], 0, 0); k.underdog = n[17];
+    if (n[18] && !k.isBot) { k.isBot = true; k.remote = false; }
+    k.grounded = k.y <= 0.01;
+    k.syncMesh(dt, simTime);
+    if (k.out) { k.group.visible = false; k.blob.visible = false; }
+    const lvl = k.driftLevel();
+    const f = k.forward;
+    if (lvl > 0 && Math.random() < 0.7) game.particles.emitFx(k.pos.x - f.x * 1.3, 0.3, k.pos.z - f.z * 1.3, lvl === 2 ? 0xff922b : 0x4dabf7, 2, 3, 2);
+    if (k.boost > 0 && Math.random() < 0.8) game.particles.emitFx(k.pos.x - f.x * 1.6, 0.6 + k.y, k.pos.z - f.z * 1.6, 0xffd43b, 2, 2, 1);
+  }
+  if (game.mode) game.mode.clientUpdate(dt, simTime);
+  game.particles.update(dt);
+  showTouch(['countdown', 'play', 'finish'].includes(game.state));
+  if (game.mode && !hudEl.classList.contains('hidden') && game.snap) updateHUD(dt);
+  if (game.mode) render(dt);
+}
+
 // ---------------------------------------------------------------- main loop
 let last = performance.now();
 let rankTimer = 0;
@@ -592,8 +850,9 @@ function simulate(dt) {
       if (k.out) continue;
       let ctl;
       if (game.state === 'finish') ctl = { throttle: 0, brake: 1, steer: 0, hop: false, hopPressed: false, itemPressed: false };
-      else ctl = k.isBot ? botControls(k, dt) : readControls(hi);
-      if (!k.isBot) hi++;
+      else if (k.isBot) ctl = botControls(k, dt);
+      else if (k.remote) ctl = game.net.controlsFor(k);
+      else ctl = readControls(hi++);
       k.update(dt, ctl, m, simTime);
       if (ctl.itemPressed && k.item && k.stun <= 0) k.useItem(game);
       if (k.y < -30 && !(m instanceof SumoMode)) m.onFall(k);
@@ -601,11 +860,11 @@ function simulate(dt) {
       const lvl = k.driftLevel();
       if (lvl > 0 && Math.random() < 0.7) {
         const f = k.forward;
-        game.particles.emit(k.pos.x - f.x * 1.3, 0.3, k.pos.z - f.z * 1.3, lvl === 2 ? 0xff922b : 0x4dabf7, 2, 3, 2);
+        game.particles.emitFx(k.pos.x - f.x * 1.3, 0.3, k.pos.z - f.z * 1.3, lvl === 2 ? 0xff922b : 0x4dabf7, 2, 3, 2);
       }
       if (k.boost > 0 && Math.random() < 0.8) {
         const f = k.forward;
-        game.particles.emit(k.pos.x - f.x * 1.6, 0.6 + k.y, k.pos.z - f.z * 1.6, 0xffd43b, 2, 2, 1);
+        game.particles.emitFx(k.pos.x - f.x * 1.6, 0.6 + k.y, k.pos.z - f.z * 1.6, 0xffd43b, 2, 2, 1);
       }
     }
     collideKarts(game.karts.filter((k) => !k.out), onBump, m.bumpMul);
@@ -628,6 +887,7 @@ function loop(now) {
 
 function tick(dt) {
   if (keyPressed('KeyM')) toast(toggleMute() ? '🔇 Muted' : '🔊 Sound on');
+  if (game.role === 'client' && game.clientLive) { clientTick(dt); endFrame(); return; }
   if (keyPressed('Escape')) {
     if (game.state === 'play' || game.state === 'countdown') showPause();
     else if (game.state === 'paused') resume();
@@ -649,12 +909,17 @@ function tick(dt) {
     if (game.finishT <= 0) { center('', false); showResults(scoreRound()); }
   }
   if (game.state !== 'paused' && game.mode) simulate(dt);
+  showTouch(['countdown', 'play', 'finish'].includes(game.state) && !game.attract);
   if (game.mode && !hudEl.classList.contains('hidden')) updateHUD(dt);
   if (game.mode) render(dt);
+  if (isHostOnline()) hostBroadcast(dt);
   endFrame();
 }
 
 game.tick = tick; // lets automated tests step the game without a real clock
 window.addEventListener('pointerdown', () => { initAudio(); window.focus(); });
-showMenu();
+setupTouch();
+if (touch.enabled) document.body.classList.add('touch');
+const joinMatch = location.hash.match(/^#join-([A-Za-z0-9]{5})$/);
+if (joinMatch) { showMenu(); showJoin(joinMatch[1].toUpperCase()); } else showMenu();
 if (!window.__manualLoop) requestAnimationFrame(loop);
