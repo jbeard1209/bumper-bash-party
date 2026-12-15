@@ -47,7 +47,9 @@ const CPU_NAMES = ['Zippy', 'Bonk', 'Pip', 'Sprocket', 'Nova', 'Gizmo', 'Taffy']
 const LENGTHS = { quick: { label: 'Quick', base: 10 }, normal: { label: 'Normal', base: 18 }, long: { label: 'Marathon', base: 30 } };
 const BOT_LEVELS = { easy: { label: 'Chill', speed: 0.86, skill: 0.45 }, normal: { label: 'Normal', speed: 0.93, skill: 0.7 }, hard: { label: 'Spicy', speed: 1.0, skill: 0.9 } };
 
-const settings = JSON.parse(localStorage.getItem('bbp-settings') || 'null') || {
+let saved = null;
+try { saved = JSON.parse(localStorage.getItem('bbp-settings') || 'null'); } catch (e) { saved = null; }
+const settings = saved || {
   humans: 2, cpus: 2, length: 'normal', bots: 'normal', names: ['Player 1', 'Player 2', 'Player 3', 'Player 4'],
 };
 
@@ -199,7 +201,7 @@ function loadMode(ModeClass) {
 }
 
 function startMatch() {
-  localStorage.setItem('bbp-settings', JSON.stringify(settings));
+  try { localStorage.setItem('bbp-settings', JSON.stringify(settings)); } catch (e) { /* storage may be unavailable */ }
   clearKarts();
   let idx = 0;
   for (let i = 0; i < settings.humans; i++) game.karts.push(new Kart(scene, idx++, settings.names[i] || `Player ${i + 1}`, false));
@@ -653,5 +655,6 @@ function tick(dt) {
 }
 
 game.tick = tick; // lets automated tests step the game without a real clock
+window.addEventListener('pointerdown', () => { initAudio(); window.focus(); });
 showMenu();
 if (!window.__manualLoop) requestAnimationFrame(loop);
