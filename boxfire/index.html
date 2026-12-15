@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <title>Boxfire</title>
+  <meta name="claude:search" content="Boxfire is a fast first-person arena shooter with a chunky, colorful block look. Players slide, bunny-hop and use launch pads while fighting smart bots or friends online in modes like free-for-all, weapon ladder, king of the hill and team battles. It is an original browser FPS in the style of quick-play .io shooters.">
+  <meta name="description" content="Boxfire: a fast, blocky first-person arena shooter in the browser. Slide, bunny-hop and launch across chunky arenas against smart bots or friends online with a room code.">
+  <meta name="theme-color" content="#14172a">
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect x=%2210%22 y=%2210%22 width=%2280%22 height=%2280%22 rx=%2218%22 fill=%22%23ffcc33%22/><rect x=%2230%22 y=%2230%22 width=%2240%22 height=%2240%22 rx=%228%22 fill=%22%2314172a%22/></svg>">
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.js" } }
+  </script>
+</head>
+<body>
+  <div id="game"></div>
+  <div id="hud" class="hidden">
+    <div id="vignette"></div>
+    <div id="hurtdir"><i></i></div>
+    <div id="crosshair"><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i><i class="d"></i></div>
+    <div id="hitmarker"><i></i><i></i><i></i><i></i></div>
+    <div id="scope" class="hidden"><div class="ring"></div><i class="h"></i><i class="v"></i></div>
+    <div id="topbar"></div>
+    <div id="badges"></div>
+    <div id="feed"></div>
+    <div id="pop"></div>
+    <div id="countdown" class="hidden"></div>
+    <div id="dmg"></div>
+    <div id="hpbox"><div class="lbl">HEALTH</div><div class="bar"><div id="hp-fill"></div></div><div id="hp-num">100</div></div>
+    <div id="ammobox"><div id="w-name"></div><div><span id="ammo-num">30</span><span id="ammo-mag">/ 30</span></div><div class="rbar"><div id="reload-bar"></div></div></div>
+    <div id="board" class="hidden"></div>
+    <div id="death" class="hidden"><div id="death-title"></div><div id="death-timer"></div><div id="death-loadout"></div></div>
+  </div>
+  <div id="toast"></div>
+  <div id="pause" class="hidden">
+    <div class="panel">
+      <h2>Paused</h2>
+      <button class="btn primary" id="pause-resume">Back in</button>
+      <button class="btn" id="pause-settings">Settings</button>
+      <button class="btn ghost" id="pause-leave">Leave match</button>
+    </div>
+  </div>
+  <div id="screen"></div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

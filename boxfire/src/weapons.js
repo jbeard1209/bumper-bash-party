@@ -1,0 +1,40 @@
+// Weapons. All are instant-hit ("hitscan"): the shot lands where you aim the moment you click.
+
+export const WEAPONS = {
+  rifle: {
+    name: 'Pulse Rifle', short: 'Rifle', desc: 'Full-auto all-rounder.',
+    auto: true, rate: 9.5, dmg: 19, head: 1.6, pellets: 1, spread: 0.008, moveSpread: 0.03,
+    mag: 30, reload: 1.5, range: 120, recoil: 0.012, speed: 1, color: '#33d1ff', falloff: [30, 70, 0.6],
+  },
+  smg: {
+    name: 'Buzz SMG', short: 'SMG', desc: 'Sprays fast, moves fastest.',
+    auto: true, rate: 15, dmg: 12, head: 1.4, pellets: 1, spread: 0.02, moveSpread: 0.03,
+    mag: 40, reload: 1.3, range: 80, recoil: 0.008, speed: 1.08, color: '#7dff6a', falloff: [18, 45, 0.55],
+  },
+  scatter: {
+    name: 'Scatter Cannon', short: 'Scatter', desc: 'Close-range pellet blast.',
+    auto: false, rate: 1.4, dmg: 12, head: 1.3, pellets: 9, spread: 0.075, moveSpread: 0.01,
+    mag: 6, reload: 1.9, range: 45, recoil: 0.05, speed: 1.02, color: '#ffb23d', falloff: [8, 22, 0.35],
+  },
+  rail: {
+    name: 'Longshot Rail', short: 'Rail', desc: 'Right-click to scope. Headshot = one hit.',
+    auto: false, rate: 0.9, dmg: 80, head: 1.5, pellets: 1, spread: 0.0, moveSpread: 0.06, hipSpread: 0.045,
+    mag: 5, reload: 1.8, range: 200, recoil: 0.06, speed: 0.95, color: '#ff4fd8', scope: true, falloff: [200, 200, 1],
+  },
+  cannon: {
+    name: 'Hand Cannon', short: 'Cannon', desc: 'Slow, heavy pistol.',
+    auto: false, rate: 3.2, dmg: 42, head: 1.7, pellets: 1, spread: 0.004, moveSpread: 0.025,
+    mag: 8, reload: 1.4, range: 100, recoil: 0.04, speed: 1.05, color: '#ffe14d', falloff: [25, 60, 0.6],
+  },
+};
+
+export const LOADOUTS = ['rifle', 'smg', 'scatter', 'rail', 'cannon'];
+// Weapon Ladder: two kills on each rung, last kill wins
+export const LADDER = ['smg', 'rifle', 'scatter', 'cannon', 'rail'];
+
+export function falloff(w, dist) {
+  const [a, b, min] = w.falloff;
+  if (dist <= a) return 1;
+  if (dist >= b) return min;
+  return 1 - (1 - min) * ((dist - a) / (b - a));
+}
