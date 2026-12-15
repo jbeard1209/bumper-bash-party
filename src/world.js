@@ -1,35 +1,20 @@
-// Shared visuals: cartoon materials, sky, scenery props, arenas, item boxes, particles.
+// Shared visuals: glossy cartoon materials, sky, scenery props and particles.
 import * as THREE from 'three';
 
-let gradientMap = null;
-function getGradient() {
-  if (!gradientMap) {
-    const data = new Uint8Array([110, 190, 255]);
-    gradientMap = new THREE.DataTexture(data, 3, 1, THREE.RedFormat);
-    gradientMap.minFilter = gradientMap.magFilter = THREE.NearestFilter;
-    gradientMap.needsUpdate = true;
-  }
-  return gradientMap;
-}
-
+// Glossy cartoon materials: smooth shading with a soft studio reflection (the scene sets an env map).
 const matCache = new Map();
 export function toon(color, opts = {}) {
   const key = color + JSON.stringify(opts);
   if (!opts.noCache && matCache.has(key)) return matCache.get(key);
   const { noCache, ...rest } = opts;
-  const m = new THREE.MeshToonMaterial({ color, gradientMap: getGradient(), ...rest });
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.42, metalness: 0.05, ...rest });
   if (!noCache) matCache.set(key, m);
   return m;
 }
+export const glossy = toon;
 
-const outlineMat = new THREE.MeshBasicMaterial({ color: 0x24123f, side: THREE.BackSide });
-export function withOutline(mesh, s = 1.07) {
-  const o = new THREE.Mesh(mesh.geometry, outlineMat);
-  o.scale.setScalar(s);
-  o.raycast = () => {};
-  mesh.add(o);
-  return mesh;
-}
+// kept for older call sites: the new look has no ink outlines
+export function withOutline(mesh) { return mesh; }
 
 export function mesh(geo, color, { cast = true, receive = false, outline = 0, opts } = {}) {
   const m = new THREE.Mesh(geo, toon(color, opts));
@@ -193,78 +178,15 @@ export function scatter(group, maker, count, rMin, rMax, { yMin = 0, yMax = 0, s
   }
 }
 
-// ---------- Arenas ----------
-export function circlePlatform(radius, { top, side = 0x845ef7, depth = 3, rimColors = [0xffffff, 0xff6b6b], wall = true, texture = null }) {
-  const g = new THREE.Group();
-  const mat = texture ? new THREE.MeshToonMaterial({ map: texture, gradientMap: getGradient() }) : toon(top);
-  const disc = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius * 0.92, depth, 64), [toon(side), mat, toon(side)]);
-  disc.position.y = -depth / 2; disc.receiveShadow = true;
-  g.add(disc);
-  const under = mesh(new THREE.ConeGeometry(radius * 0.9, radius * 0.9, 24), side, { cast: false });
-  under.rotation.x = Math.PI; under.position.y = -depth - radius * 0.45; g.add(under);
-  if (wall) {
-    const n = Math.max(24, Math.floor(radius * 2));
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2;
-      const post = mesh(new THREE.CylinderGeometry(0.45, 0.45, 1.2, 10), rimColors[i % rimColors.length], { outline: 1.1 });
-      post.position.set(Math.cos(a) * (radius + 0.3), 0.6, Math.sin(a) * (radius + 0.3));
-      g.add(post);
-    }
-    const ring = mesh(new THREE.TorusGeometry(radius + 0.3, 0.3, 8, 96), rimColors[0]);
-    ring.rotation.x = Math.PI / 2; ring.position.y = 1.1; g.add(ring);
-  } else {
-    const ring = mesh(new THREE.TorusGeometry(radius, 0.25, 8, 96), rimColors[1], { cast: false });
-    ring.rotation.x = Math.PI / 2; ring.position.y = 0.02; g.add(ring);
-  }
-  return g;
+export function mesa(color) {
+  const h = R(10, 26);
+  const m = mesh(new THREE.CylinderGeometry(R(6, 12), R(10, 16), h, 9), color);
+  m.position.y = h / 2;
+  return m;
 }
 
-// ---------- Item boxes ----------
-export const ITEMS = {
-  turbo: { icon: '🚀', name: 'Turbo' },
-  triple: { icon: '🔥', name: 'Triple Turbo' },
-  shield: { icon: '🛡️', name: 'Shield' },
-  shock: { icon: '💥', name: 'Shockwave' },
-  mega: { icon: '🦖', name: 'Mega Kart' },
-};
-
-function rainbowTex() {
-  return patternTexture((g, s) => {
-    const cols = ['#ff6b6b', '#ffd43b', '#63e6be', '#74c0fc', '#b197fc'];
-    cols.forEach((c, i) => { g.fillStyle = c; g.fillRect(0, (i * s) / cols.length, s, s / cols.length + 1); });
-    g.fillStyle = '#fff'; g.font = 'bold 170px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.lineWidth = 14; g.strokeStyle = '#3b1c6e'; g.strokeText('?', s / 2, s / 2 + 10); g.fillText('?', s / 2, s / 2 + 10);
-  });
-}
-let boxTex = null;
-
-export class ItemBoxes {
-  constructor(parent, spots) {
-    boxTex = boxTex || rainbowTex();
-    this.boxes = spots.map(([x, z]) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.6, 1.6), new THREE.MeshToonMaterial({ map: boxTex, gradientMap: getGradient(), transparent: true, opacity: 0.92 }));
-      withOutline(m, 1.08);
-      m.position.set(x, 1.4, z); m.castShadow = true;
-      parent.add(m);
-      return { mesh: m, x, z, timer: 0 };
-    });
-  }
-  update(dt, karts, t, onPickup) {
-    for (const b of this.boxes) {
-      if (b.timer > 0) { b.timer -= dt; b.mesh.visible = b.timer <= 0; continue; }
-      b.mesh.rotation.y += dt * 1.5; b.mesh.rotation.x = Math.sin(t * 2 + b.x) * 0.3;
-      b.mesh.position.y = 1.4 + Math.sin(t * 3 + b.z) * 0.25;
-      for (const k of karts) {
-        if (k.out || k.y < -1) continue;
-        const dx = k.pos.x - b.x, dz = k.pos.z - b.z;
-        if (dx * dx + dz * dz < (1.6 * k.scale) ** 2) {
-          b.timer = 4; b.mesh.visible = false;
-          onPickup(k);
-          break;
-        }
-      }
-    }
-  }
+export function patternMat(tex, opts = {}) {
+  return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6, metalness: 0, ...opts });
 }
 
 // ---------- Particles ----------
@@ -283,7 +205,7 @@ export class Particles {
       grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.5, 'rgba(255,255,255,.8)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
       g.fillStyle = grd; g.fillRect(0, 0, s, s);
     }, 64);
-    this.mat = new THREE.PointsMaterial({ size: 0.7, vertexColors: true, map: sprite, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    this.mat = new THREE.PointsMaterial({ size: 0.5, vertexColors: true, map: sprite, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
     this.points = new THREE.Points(this.geo, this.mat);
     this.points.frustumCulled = false;
     scene.add(this.points);

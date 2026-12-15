@@ -49,6 +49,7 @@ function noise(dur, vol = 0.2, delay = 0) {
 export const sfx = {
   coin: () => { tone(988, 0.08, { type: 'square', vol: 0.12 }); tone(1319, 0.18, { type: 'square', vol: 0.12, delay: 0.07 }); },
   bump: () => { tone(140, 0.15, { type: 'sawtooth', vol: 0.25, slide: -80 }); noise(0.08, 0.15); },
+  dash: () => tone(500, 0.07, { type: 'triangle', vol: 0.08, slide: -200 }),
   hop: () => tone(300, 0.1, { type: 'triangle', vol: 0.15, slide: 300 }),
   boost: () => { tone(200, 0.35, { type: 'sawtooth', vol: 0.15, slide: 700 }); },
   item: () => { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.08, { vol: 0.1, delay: i * 0.05 })); },

@@ -46,7 +46,7 @@ export class Host {
   }
   accept(conn) {
     conn.on('open', () => {
-      if (this.locked || this.clients.size >= 7) { conn.send({ t: 'full' }); setTimeout(() => conn.close(), 500); return; }
+      if (this.locked || this.clients.size >= 9) { conn.send({ t: 'full' }); setTimeout(() => conn.close(), 500); return; }
       this.clients.set(conn.peer, { conn, name: 'Guest', ctl: blankCtl(), kart: null });
       conn.send({ t: 'welcome' });
     });
@@ -57,7 +57,7 @@ export class Host {
       if (d.t === 'ctl') {
         const n = d.c;
         // keep "pressed" edges until the game reads them
-        c.ctl = { ...n, hopPressed: c.ctl.hopPressed || n.hopPressed, itemPressed: c.ctl.itemPressed || n.itemPressed };
+        c.ctl = { ...n, left: c.ctl.left || n.left, right: c.ctl.right || n.right, jump: c.ctl.jump || n.jump };
       }
     });
     conn.on('close', () => {
@@ -72,7 +72,7 @@ export class Host {
     for (const c of this.clients.values()) {
       if (c.kart === kart) {
         const out = { ...c.ctl };
-        c.ctl.hopPressed = false; c.ctl.itemPressed = false;
+        c.ctl.left = false; c.ctl.right = false; c.ctl.jump = false;
         return out;
       }
     }
@@ -112,14 +112,14 @@ export class Client {
   }
   // merge this frame's controls; send at ~30 Hz
   sendControls(c, dt) {
-    this.ctl = { ...c, hopPressed: this.ctl.hopPressed || c.hopPressed, itemPressed: this.ctl.itemPressed || c.itemPressed };
+    this.ctl = { ...c, left: this.ctl.left || c.left, right: this.ctl.right || c.right, jump: this.ctl.jump || c.jump };
     this.sendT -= dt;
     if (this.sendT > 0 || !this.conn || !this.conn.open) return;
     this.sendT = 1 / 30;
     this.conn.send({ t: 'ctl', c: this.ctl });
-    this.ctl.hopPressed = false; this.ctl.itemPressed = false;
+    this.ctl.left = false; this.ctl.right = false; this.ctl.jump = false;
   }
   close() { try { this.peer && this.peer.destroy(); } catch (e) { /* ignore */ } }
 }
 
-function blankCtl() { return { throttle: 0, brake: 0, steer: 0, hop: false, hopPressed: false, itemPressed: false }; }
+function blankCtl() { return { go: 0, back: 0, left: false, right: false, jump: false }; }

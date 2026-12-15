@@ -1,18 +1,21 @@
-// A cartoon kart with arcade physics: grip, hop, drift mini-turbos, bumps.
+// A cute glossy kart that runs in lanes: hold go/back for speed, dash between lanes, hop.
 import * as THREE from 'three';
-import { mesh, toon, withOutline } from './world.js';
+import { mesh } from './world.js';
 import { sfx } from './audio.js';
 
-export const KART_RADIUS = 1.15;
-const GRAVITY = 24;
-const BASE_MAX = 24;
-const ACCEL = 26;
-const TURN = 2.5;
+export const LANES = 5;
+export const LANE_W = 3.6;
+// lane 0 is on the left of the screen (the camera looks down +z, so screen-left is +x)
+export const laneX = (l) => ((LANES - 1) / 2 - l) * LANE_W;
 
-export const PLAYER_COLORS = [0xff4d6d, 0x4dabf7, 0xffd43b, 0x69db7c, 0xda77f2, 0xff922b, 0x3bc9db, 0xf783ac];
-export const PLAYER_CSS = ['#ff4d6d', '#4dabf7', '#ffd43b', '#69db7c', '#da77f2', '#ff922b', '#3bc9db', '#f783ac'];
+const GRAVITY = 30;
+export const BASE_MAX = 30;
+const ACCEL = 16;
+const DASH_SPEED = 24;
+const JUMP_V = 10.5;
 
-const tmp = new THREE.Vector3();
+export const PLAYER_COLORS = [0xff3d6e, 0x3d9bff, 0xffc61a, 0x3ddc84, 0xb36bff, 0xff8a1f, 0x1fd1e0, 0xff7ac3, 0xa9e34b, 0xf1f3f5];
+export const PLAYER_CSS = ['#ff3d6e', '#3d9bff', '#ffc61a', '#3ddc84', '#b36bff', '#ff8a1f', '#1fd1e0', '#ff7ac3', '#a9e34b', '#f1f3f5'];
 
 export class Kart {
   constructor(scene, idx, name, isBot = false) {
@@ -21,27 +24,20 @@ export class Kart {
     this.isBot = isBot;
     this.color = PLAYER_COLORS[idx % PLAYER_COLORS.length];
     this.css = PLAYER_CSS[idx % PLAYER_CSS.length];
-    this.pos = new THREE.Vector3();
-    this.vel = new THREE.Vector3();
-    this.heading = 0;
-    this.y = 0; this.vy = 0;
-    this.grounded = true;
     this.matchScore = 0;
+    this.handicapMul = 1;
     this.buildMesh(scene);
     this.resetState();
   }
 
   resetState() {
-    this.vel.set(0, 0, 0); this.vy = 0; this.y = 0; this.grounded = true;
-    this.drifting = false; this.driftDir = 0; this.driftCharge = 0; this.hopHeld = false;
-    this.boost = 0; this.stun = 0; this.shield = 0; this.mega = 0; this.ghost = 0;
-    this.item = null; this.itemCount = 0;
-    this.out = false; this.falling = false;
-    this.speedMul = 1; this.handicapMul = 1;
+    this.z = 0; this.x = 0; this.lane = 2; this.prevLane = 2; this.y = 0; this.vy = 0; this.speed = 0;
+    this.grounded = true;
+    this.boost = 0; this.stun = 0; this.shield = 0; this.mega = 0; this.ghost = 0; this.magnet = 0; this.comet = 0;
+    this.out = false; this.falling = false; this.finished = false;
+    this.speedMul = 1; this.coinBonus = 0;
+    this.scale = 1; this.spin = 0; this.tilt = 0;
     this.lastHitBy = null; this.lastHitTime = -99;
-    this.scale = 1;
-    this.spin = 0;
-    this.offroad = false;
     this.botMemo = {};
     this.group.visible = true;
   }
@@ -51,52 +47,69 @@ export class Kart {
     const body = new THREE.Group();
     g.add(body);
     const c = this.color;
-    const base = mesh(new THREE.BoxGeometry(1.7, 0.5, 2.5), c, { outline: 1.06 }); base.position.y = 0.55; body.add(base);
-    const nose = mesh(new THREE.BoxGeometry(1.3, 0.35, 0.8), c, { outline: 1.08 }); nose.position.set(0, 0.5, 1.45); body.add(nose);
-    const bumper = mesh(new THREE.CapsuleGeometry(0.22, 1.4, 4, 8), 0xffffff, { outline: 1.1 });
-    bumper.rotation.z = Math.PI / 2; bumper.position.set(0, 0.45, 1.9); body.add(bumper);
-    const seat = mesh(new THREE.BoxGeometry(1.0, 0.7, 0.4), 0x343a40); seat.position.set(0, 1.0, -0.65); body.add(seat);
-    const spoilerPole = mesh(new THREE.BoxGeometry(0.15, 0.6, 0.15), 0x343a40); spoilerPole.position.set(0, 1.0, -1.15); body.add(spoilerPole);
-    const spoiler = mesh(new THREE.BoxGeometry(1.8, 0.12, 0.5), c, { outline: 1.1 }); spoiler.position.set(0, 1.35, -1.2); body.add(spoiler);
-    // driver
-    const torso = mesh(new THREE.CapsuleGeometry(0.38, 0.35, 4, 8), 0xffffff, { outline: 1.08 }); torso.position.set(0, 1.25, -0.35); body.add(torso);
-    const head = mesh(new THREE.SphereGeometry(0.55, 16, 12), c, { outline: 1.06 }); head.position.set(0, 1.95, -0.3); body.add(head);
-    const visor = mesh(new THREE.SphereGeometry(0.42, 14, 10, -Math.PI / 2.6, Math.PI / 1.3, Math.PI / 3.2, Math.PI / 3), 0x1b1b2f);
-    visor.position.set(0, 1.95, -0.22); body.add(visor);
-    const shine = mesh(new THREE.SphereGeometry(0.1, 8, 6), 0xffffff, { cast: false }); shine.position.set(0.18, 2.12, 0.18); body.add(shine);
-    const wheel = new THREE.CylinderGeometry(0.42, 0.42, 0.4, 14);
+    // rounded tub body
+    const tub = mesh(new THREE.CapsuleGeometry(0.85, 1.3, 6, 16), c);
+    tub.rotation.x = Math.PI / 2; tub.scale.set(1.05, 1, 0.55); tub.position.y = 0.75; body.add(tub);
+    const nose = mesh(new THREE.SphereGeometry(0.7, 20, 14), c);
+    nose.scale.set(1.1, 0.55, 0.9); nose.position.set(0, 0.7, 1.25); body.add(nose);
+    const bumper = mesh(new THREE.CapsuleGeometry(0.22, 1.5, 4, 12), 0xf1f3f5);
+    bumper.rotation.z = Math.PI / 2; bumper.position.set(0, 0.5, 1.95); body.add(bumper);
+    const stripe = mesh(new THREE.BoxGeometry(0.35, 0.06, 2.2), 0xffffff);
+    stripe.position.set(0, 1.21, 0.2); body.add(stripe);
+    const seat = mesh(new THREE.CapsuleGeometry(0.5, 0.4, 4, 12), 0x343a40); seat.position.set(0, 1.15, -0.55); body.add(seat);
+    const wing = mesh(new THREE.BoxGeometry(2, 0.14, 0.55), c); wing.position.set(0, 1.55, -1.3); body.add(wing);
+    for (const sx of [-0.7, 0.7]) { const p = mesh(new THREE.BoxGeometry(0.12, 0.5, 0.12), 0x343a40); p.position.set(sx, 1.25, -1.25); body.add(p); }
+    const pipe = mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.5, 12), 0xadb5bd, { opts: { metalness: 0.8, roughness: 0.25 } });
+    pipe.rotation.x = Math.PI / 2; pipe.position.set(0.45, 0.6, -1.45); body.add(pipe);
+    // driver: a round little buddy with a helmet and big eyes
+    const driver = new THREE.Group(); driver.position.set(0, 1.35, -0.35); body.add(driver);
+    const torso = mesh(new THREE.SphereGeometry(0.45, 18, 14), 0xffffff); torso.scale.set(1, 1.1, 0.9); driver.add(torso);
+    const head = mesh(new THREE.SphereGeometry(0.58, 24, 18), 0xffe0bd); head.position.y = 0.8; driver.add(head);
+    const helmet = mesh(new THREE.SphereGeometry(0.64, 24, 18, 0, Math.PI * 2, 0, Math.PI * 0.55), c);
+    helmet.position.y = 0.85; helmet.rotation.x = -0.25; driver.add(helmet);
+    const visor = mesh(new THREE.TorusGeometry(0.5, 0.06, 8, 24, Math.PI), 0xffffff);
+    visor.position.set(0, 0.95, 0.28); visor.rotation.x = -0.2; driver.add(visor);
+    for (const sx of [-0.2, 0.2]) {
+      const eye = mesh(new THREE.SphereGeometry(0.15, 14, 10), 0xffffff, { cast: false }); eye.scale.set(0.8, 1.15, 0.5); eye.position.set(sx, 0.78, 0.5); driver.add(eye);
+      const pupil = mesh(new THREE.SphereGeometry(0.08, 10, 8), 0x1b1b2f, { cast: false }); pupil.position.set(sx, 0.78, 0.57); driver.add(pupil);
+      const glint = mesh(new THREE.SphereGeometry(0.03, 6, 4), 0xffffff, { cast: false }); glint.position.set(sx + 0.03, 0.83, 0.62); driver.add(glint);
+    }
+    const cheekGeo = new THREE.SphereGeometry(0.08, 8, 6);
+    for (const sx of [-0.34, 0.34]) { const ch = mesh(cheekGeo, 0xff8fa3, { cast: false }); ch.scale.z = 0.4; ch.position.set(sx, 0.62, 0.46); driver.add(ch); }
+    const armGeo = new THREE.CapsuleGeometry(0.12, 0.45, 4, 8);
+    for (const sx of [-0.4, 0.4]) { const a = mesh(armGeo, 0xffffff); a.rotation.x = -1.1; a.position.set(sx, 0.05, 0.35); driver.add(a); }
+    this.driver = driver;
+    const tire = new THREE.CylinderGeometry(0.5, 0.5, 0.5, 20);
     this.wheels = [];
-    for (const [x, z] of [[-0.95, 0.85], [0.95, 0.85], [-0.95, -0.85], [0.95, -0.85]]) {
-      const w = mesh(wheel, 0x212529, { outline: 1.08 });
-      w.rotation.z = Math.PI / 2; w.position.set(x, 0.42, z);
-      const hub = mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.42, 8), 0xdee2e6, { cast: false });
+    for (const [x, z, r] of [[-1.0, 1.0, 0.85], [1.0, 1.0, 0.85], [-1.05, -0.95, 1], [1.05, -0.95, 1]]) {
+      const w = mesh(tire, 0x22252b, { opts: { roughness: 0.8 } });
+      w.rotation.z = Math.PI / 2; w.position.set(x, 0.5 * r, z); w.scale.set(r, 1, r);
+      const hub = mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.54, 12), 0xffd43b, { cast: false, opts: { metalness: 0.6, roughness: 0.3 } });
       w.add(hub);
       body.add(w); this.wheels.push(w);
     }
-    // crown for the match leader
     const crown = new THREE.Group();
-    const band = mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.3, 10, 1, true), 0xffd43b, { opts: { side: THREE.DoubleSide, emissive: 0x664400 } });
-    crown.add(band);
+    const gold = { metalness: 0.9, roughness: 0.2 };
+    crown.add(mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.28, 16, 1, true), 0xffd43b, { opts: { ...gold, side: THREE.DoubleSide } }));
     for (let i = 0; i < 5; i++) {
-      const sp = mesh(new THREE.ConeGeometry(0.12, 0.35, 5), 0xffd43b, { opts: { emissive: 0x664400 } });
+      const sp = mesh(new THREE.ConeGeometry(0.11, 0.32, 8), 0xffd43b, { opts: gold });
       const a = (i / 5) * Math.PI * 2;
-      sp.position.set(Math.cos(a) * 0.4, 0.3, Math.sin(a) * 0.4); crown.add(sp);
+      sp.position.set(Math.cos(a) * 0.38, 0.28, Math.sin(a) * 0.38); crown.add(sp);
     }
-    crown.position.set(0, 2.65, -0.3); crown.visible = false;
-    body.add(crown);
+    crown.position.set(0, 1.55, 0); crown.visible = false;
+    driver.add(crown);
     this.crown = crown;
-    // shield bubble
-    const shield = new THREE.Mesh(new THREE.SphereGeometry(2, 20, 14), new THREE.MeshBasicMaterial({ color: 0x74c0fc, transparent: true, opacity: 0.3, depthWrite: false }));
-    shield.position.y = 1.1; shield.visible = false; g.add(shield);
+    const shield = new THREE.Mesh(new THREE.SphereGeometry(2.1, 24, 16), new THREE.MeshStandardMaterial({ color: 0x74c0fc, transparent: true, opacity: 0.3, roughness: 0.1, depthWrite: false }));
+    shield.position.y = 1.2; shield.visible = false; g.add(shield);
     this.shieldMesh = shield;
-    // floating arrow marker so each player can find themselves
-    const marker = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.8, 4), new THREE.MeshBasicMaterial({ color: c }));
-    marker.rotation.x = Math.PI; marker.position.y = 3.6;
-    withOutline(marker, 1.2);
+    const aura = new THREE.Mesh(new THREE.SphereGeometry(2.2, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffd43b, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending }));
+    aura.position.y = 1.1; aura.visible = false; g.add(aura);
+    this.aura = aura;
+    const marker = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.75, 4), new THREE.MeshBasicMaterial({ color: c }));
+    marker.rotation.x = Math.PI; marker.position.y = 4.2;
     g.add(marker);
     this.marker = marker;
-    // ground shadow blob (visible even when shadows are off or kart is in the air)
-    const blob = new THREE.Mesh(new THREE.CircleGeometry(1.3, 20), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25, depthWrite: false }));
+    const blob = new THREE.Mesh(new THREE.CircleGeometry(1.4, 24), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.22, depthWrite: false }));
     blob.rotation.x = -Math.PI / 2;
     scene.add(blob);
     this.blob = blob;
@@ -105,179 +118,123 @@ export class Kart {
     scene.add(g);
   }
 
-  place(x, z, heading) {
+  place(lane, z) {
     this.resetState();
-    this.pos.set(x, 0, z);
-    this.heading = heading;
-    this.syncMesh(0);
+    this.lane = this.prevLane = lane; this.x = laneX(lane); this.z = z;
+    this.syncMesh(0, 0);
   }
 
-  get speed() { return Math.hypot(this.vel.x, this.vel.z); }
-  get forward() { return tmp.set(Math.sin(this.heading), 0, Math.cos(this.heading)); }
+  get maxSpeed() {
+    let m = BASE_MAX * this.speedMul * this.handicapMul * (1 + this.coinBonus);
+    if (this.boost > 0) m *= 1.4;
+    if (this.comet > 0) m *= 1.75;
+    return m;
+  }
 
-  update(dt, ctl, world, t) {
-    const fwdX = Math.sin(this.heading), fwdZ = Math.cos(this.heading);
-    const rightX = -Math.cos(this.heading), rightZ = Math.sin(this.heading);
-    let vF = this.vel.x * fwdX + this.vel.z * fwdZ;
-    let vR = this.vel.x * rightX + this.vel.z * rightZ;
-
-    this.boost = Math.max(0, this.boost - dt);
-    this.shield = Math.max(0, this.shield - dt);
-    this.mega = Math.max(0, this.mega - dt);
-    this.ghost = Math.max(0, this.ghost - dt);
-    this.scale += ((this.mega > 0 ? 1.6 : 1) - this.scale) * Math.min(1, dt * 6);
-
+  update(dt, ctl, mode) {
+    for (const t of ['boost', 'shield', 'mega', 'ghost', 'magnet', 'comet']) this[t] = Math.max(0, this[t] - dt);
+    this.scale += ((this.mega > 0 ? 1.55 : 1) - this.scale) * Math.min(1, dt * 6);
     const stunned = this.stun > 0;
-    if (stunned) { this.stun -= dt; ctl = { throttle: 0, brake: 0, steer: 0, hop: false, hopPressed: false, itemPressed: false }; }
-
-    let maxS = BASE_MAX * this.speedMul * this.handicapMul;
-    if (this.mega > 0) maxS *= 1.06;
-    if (this.offroad && this.boost <= 0) maxS *= 0.5;
-    if (this.boost > 0) maxS *= 1.5;
-
-    if (this.grounded) {
-      if (this.boost > 0) vF += ACCEL * 2.2 * dt;
-      else if (ctl.throttle) vF += ACCEL * dt * (vF < 0 ? 2 : 1);
-      if (ctl.brake) vF -= (vF > 0.5 ? 40 : 16) * dt;
-      if (!ctl.throttle && !ctl.brake && this.boost <= 0) vF *= Math.exp(-1.1 * dt);
-      if (vF > maxS) vF -= (vF - maxS) * Math.min(1, 3 * dt);
-      if (vF < -9) vF = -9;
-      const grip = (this.drifting ? 2.2 : 9) * (world.grip ?? 1);
-      vR *= Math.exp(-grip * dt);
-    } else {
-      vR *= Math.exp(-1 * dt);
+    if (stunned) this.stun -= dt;
+    if (!stunned && !this.falling) {
+      if (ctl.left && this.lane > 0) { this.prevLane = this.lane; this.lane--; this.tilt = -1; sfx.dash(); }
+      if (ctl.right && this.lane < LANES - 1) { this.prevLane = this.lane; this.lane++; this.tilt = 1; sfx.dash(); }
+      if (ctl.jump && this.grounded) { this.vy = JUMP_V; this.grounded = false; sfx.hop(); }
     }
-
-    // hop / drift
-    if (ctl.hopPressed && this.grounded && !stunned) {
-      this.vy = 7.5; this.grounded = false; this.hopHeld = true; sfx.hop();
+    let target = 0;
+    if (!stunned && !this.falling) {
+      if (ctl.go) target = this.maxSpeed;
+      else if (ctl.back) target = this.speed > 1 ? 0 : -6;
+      else target = Math.max(0, this.speed * 0.6);
     }
-    if (!ctl.hop) this.hopHeld = false;
-
-    // steering
-    const steerAmt = Math.max(-1, Math.min(1, vF / 7));
-    let turn;
-    if (this.drifting) {
-      turn = this.driftDir * (0.85 + 0.55 * ctl.steer * this.driftDir) * TURN * 1.05;
-      this.driftCharge += dt * (0.8 + 0.6 * Math.max(0, ctl.steer * this.driftDir));
-      vR += -this.driftDir * 5 * dt; // slide outward a bit
-      if (!ctl.hop || vF < 7 || stunned) this.endDrift();
-    } else {
-      turn = ctl.steer * TURN * steerAmt * (this.grounded ? 1 : 0.6);
-    }
-    this.heading -= turn * dt;
-
-    // landing kicks off a drift if hop is still held while steering
+    const turbo = this.boost > 0 || this.comet > 0;
+    if (turbo && !stunned) target = this.maxSpeed;
+    const rate = target > this.speed ? ACCEL * (turbo ? 3 : 1) : (ctl.back ? 40 : stunned ? 30 : 10);
+    this.speed += Math.max(-rate * dt, Math.min(rate * dt, target - this.speed));
+    const tx = laneX(this.lane);
+    const ds = DASH_SPEED * (mode.dashMul || 1) * dt;
+    this.x += Math.max(-ds, Math.min(ds, tx - this.x));
+    this.tilt *= Math.exp(-8 * dt);
     if (!this.grounded) {
       this.vy -= GRAVITY * dt;
       this.y += this.vy * dt;
-      const ground = world.groundAt(this.pos.x, this.pos.z);
-      if (ground && this.y <= 0 && this.vy <= 0 && this.y > -1.5) {
+      if (this.y <= 0 && this.vy <= 0 && this.y > -1.2 && mode.groundAt(this.x, this.z)) {
         this.y = 0; this.vy = 0; this.grounded = true;
-        if (this.hopHeld && Math.abs(ctl.steer) > 0.3 && vF > 9 && !this.drifting) {
-          this.drifting = true; this.driftDir = Math.sign(ctl.steer); this.driftCharge = 0;
-        }
       }
-    } else if (!world.groundAt(this.pos.x, this.pos.z)) {
-      this.grounded = false; this.vy = 0; this.endDrift(true);
+    } else if (!mode.groundAt(this.x, this.z)) {
+      this.grounded = false; this.vy = 0;
     }
-
-    const nfX = Math.sin(this.heading), nfZ = Math.cos(this.heading);
-    const nrX = -Math.cos(this.heading), nrZ = Math.sin(this.heading);
-    this.vel.x = nfX * vF + nrX * vR;
-    this.vel.z = nfZ * vF + nrZ * vR;
-    this.pos.x += this.vel.x * dt;
-    this.pos.z += this.vel.z * dt;
-
-    world.applyBounds(this);
-    this.syncMesh(dt, t);
+    this.z += this.speed * dt;
   }
 
-  endDrift(silent = false) {
-    if (!this.drifting) return;
-    this.drifting = false;
-    if (!silent) {
-      if (this.driftCharge > 1.7) { this.boost = Math.max(this.boost, 1.1); sfx.boost(); this.flash = 'orange'; }
-      else if (this.driftCharge > 0.8) { this.boost = Math.max(this.boost, 0.55); sfx.boost(); this.flash = 'blue'; }
-    }
-    this.driftCharge = 0;
-  }
-
-  driftLevel() { return !this.drifting ? 0 : this.driftCharge > 1.7 ? 2 : this.driftCharge > 0.8 ? 1 : 0; }
-
-  syncMesh(dt, t = 0) {
-    this.group.position.set(this.pos.x, this.y, this.pos.z);
-    this.group.scale.setScalar(this.scale);
-    let yaw = this.heading;
-    if (this.drifting) yaw -= this.driftDir * 0.4;
-    if (this.stun > 0) this.spin += dt * 14; else this.spin *= 0.8;
-    this.group.rotation.y = yaw + this.spin;
-    const sp = this.speed;
-    for (const w of this.wheels) w.rotation.x += sp * dt * 2;
-    this.body.position.y = this.grounded ? Math.sin(t * 30) * 0.02 * Math.min(1, sp / 10) : 0;
-    this.body.rotation.z = this.drifting ? this.driftDir * 0.08 : 0;
-    this.shieldMesh.visible = this.shield > 0;
-    if (this.shield > 0) this.shieldMesh.material.opacity = 0.2 + Math.sin(t * 10) * 0.08;
-    this.group.visible = !(this.ghost > 0 && Math.floor(t * 12) % 2 === 0);
-    this.marker.position.y = 3.6 + Math.sin(t * 4 + this.idx) * 0.2;
-    this.marker.rotation.y += dt * 2;
-    this.blob.visible = this.y > -2 && !this.out;
-    this.blob.position.set(this.pos.x, 0.03, this.pos.z);
-    const bs = this.scale * Math.max(0.4, 1 - Math.max(0, this.y) * 0.15);
-    this.blob.scale.setScalar(bs);
-  }
-
-  setStun(time) {
-    if (this.shield > 0 || this.ghost > 0) return false;
-    this.stun = Math.max(this.stun, time);
-    this.endDrift(true);
+  // returns true if the hit landed
+  hit(stunTime = 1, slow = 0.25) {
+    if (this.comet > 0 || this.ghost > 0 || this.mega > 0) return false;
+    if (this.shield > 0) { this.shield = 0; this.ghost = 0.6; sfx.bump(); return false; }
+    this.stun = Math.max(this.stun, stunTime);
+    this.speed *= slow;
+    sfx.hit();
     return true;
   }
 
-  useItem(game) {
-    if (!this.item) return;
-    const it = this.item;
-    if (it === 'turbo' || it === 'triple') { this.boost = Math.max(this.boost, 1.3); sfx.boost(); }
-    if (it === 'shield') { this.shield = 5; sfx.item(); }
-    if (it === 'mega') { this.mega = 6; sfx.item(); }
-    if (it === 'shock') game.shockwave(this);
-    this.itemCount--;
-    if (this.itemCount <= 0) { this.item = null; this.itemCount = 0; }
+  syncMesh(dt, t) {
+    this.group.position.set(this.x, this.y, this.z);
+    this.group.scale.setScalar(this.scale);
+    if (this.stun > 0) this.spin += dt * 16; else this.spin = (this.spin % (Math.PI * 2)) * Math.exp(-10 * dt);
+    this.group.rotation.y = this.spin + (laneX(this.lane) - this.x) * 0.08;
+    this.body.rotation.z = this.tilt * 0.25;
+    this.body.rotation.x = this.grounded ? 0 : -this.vy * 0.02;
+    for (const w of this.wheels) w.rotation.x += this.speed * dt * 2;
+    this.body.position.y = this.grounded ? Math.abs(Math.sin(t * 22)) * 0.04 * Math.min(1, Math.abs(this.speed) / 10) : 0;
+    this.driver.rotation.z = this.tilt * 0.3;
+    this.shieldMesh.visible = this.shield > 0;
+    this.aura.visible = this.comet > 0 || this.boost > 0;
+    this.aura.material.color.set(this.comet > 0 ? 0xffd43b : 0x74c0fc);
+    this.aura.material.opacity = 0.18 + Math.sin(t * 20) * 0.08;
+    this.group.visible = !this.out && !(this.ghost > 0 && Math.floor(t * 12) % 2 === 0);
+    this.marker.position.y = 4.2 + Math.sin(t * 4 + this.idx) * 0.2;
+    this.marker.rotation.y += dt * 2;
+    this.blob.visible = !this.out && this.y > -2;
+    this.blob.position.set(this.x, 0.04, this.z);
+    this.blob.scale.setScalar(this.scale * Math.max(0.4, 1 - Math.max(0, this.y) * 0.12));
   }
 
-  dispose(scene) {
-    scene.remove(this.group);
-    scene.remove(this.blob);
-  }
+  dispose(scene) { scene.remove(this.group); scene.remove(this.blob); }
 }
 
-export function collideKarts(karts, onBump, bumpMul = 1) {
+// Bumps between karts. A kart dashing into an occupied lane is bounced back to its old lane;
+// a faster kart ramming from behind shoves the one in front.
+export function collideKarts(karts, onBump, mul = 1) {
   for (let i = 0; i < karts.length; i++) {
     const a = karts[i];
-    if (a.out || a.ghost > 0 || a.y < -1.5) continue;
+    if (a.out || a.ghost > 0 || a.falling) continue;
     for (let j = i + 1; j < karts.length; j++) {
       const b = karts[j];
-      if (b.out || b.ghost > 0 || b.y < -1.5) continue;
-      if (Math.abs(a.y - b.y) > 1.6) continue;
-      const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
-      const rr = KART_RADIUS * (a.scale + b.scale);
-      const d2 = dx * dx + dz * dz;
-      if (d2 >= rr * rr || d2 < 1e-6) continue;
-      const d = Math.sqrt(d2);
-      const nx = dx / d, nz = dz / d;
-      const ma = a.shield > 0 ? 1000 : (a.mega > 0 ? 3 : 1);
-      const mb = b.shield > 0 ? 1000 : (b.mega > 0 ? 3 : 1);
-      const overlap = rr - d;
-      const ia = mb / (ma + mb), ib = ma / (ma + mb);
-      a.pos.x -= nx * overlap * ia; a.pos.z -= nz * overlap * ia;
-      b.pos.x += nx * overlap * ib; b.pos.z += nz * overlap * ib;
-      const rel = (b.vel.x - a.vel.x) * nx + (b.vel.z - a.vel.z) * nz;
-      const closing = Math.max(0, -rel);
-      // bumper-car bounce: always at least a little kick so bumps feel punchy
-      const J = (closing * 1.6 + 7) * bumpMul / (1 / ma + 1 / mb);
-      a.vel.x -= nx * J / ma; a.vel.z -= nz * J / ma;
-      b.vel.x += nx * J / mb; b.vel.z += nz * J / mb;
-      onBump(a, b, closing);
+      if (b.out || b.ghost > 0 || b.falling) continue;
+      const rr = 1.1 * (a.scale + b.scale) / 2;
+      const dx = b.x - a.x, dz = b.z - a.z;
+      if (Math.abs(dx) > rr * 1.7 || Math.abs(dz) > rr * 2.1 || Math.abs(a.y - b.y) > 1.3) continue;
+      const heavyA = a.mega > 0 || a.comet > 0, heavyB = b.mega > 0 || b.comet > 0;
+      const aDash = Math.abs(laneX(a.lane) - a.x) > 0.3, bDash = Math.abs(laneX(b.lane) - b.x) > 0.3;
+      let bumped = false;
+      if ((aDash || bDash) && Math.abs(dz) < rr * 1.7) {
+        if (aDash && !heavyA) a.lane = a.prevLane;
+        if (bDash && !heavyB) b.lane = b.prevLane;
+        a.tilt = dx > 0 ? 1.5 : -1.5; b.tilt = -a.tilt;
+        bumped = true;
+      }
+      const [back, front] = a.z < b.z ? [a, b] : [b, a];
+      let rel = 0;
+      if (Math.abs(dx) < rr * 1.2) {
+        rel = back.speed - front.speed;
+        if (rel > 0) {
+          front.speed += rel * 0.75 * mul; back.speed -= rel * 0.7;
+          if (back.mega > 0 || back.comet > 0) front.hit(0.8, 0.6);
+        }
+        back.z = Math.min(back.z, front.z - rr * 2.1);
+        bumped = true;
+      }
+      if (bumped) onBump(back, front, Math.max(0, rel));
     }
   }
 }
