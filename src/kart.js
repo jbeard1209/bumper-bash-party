@@ -191,7 +191,7 @@ export class Kart {
   get maxSpeed() {
     let m = BASE_MAX * this.speedMul * this.handicapMul * this.carryMul;
     if (this.boost > 0) m *= 1.4;
-    if (this.dashT > 0) m *= 1.55;
+    if (this.dashT > 0) m *= this.carryMul < 1 ? 1.12 : 1.55; // the star is heavy: holders' dashes are short
     if (this.comet > 0) m *= 1.75;
     return m;
   }

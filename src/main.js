@@ -130,7 +130,7 @@ const hudEl = $('hud');
 const CPU_NAMES = ['Zippy', 'Bonk', 'Pip', 'Sprocket', 'Nova', 'Gizmo', 'Taffy', 'Mochi', 'Dash'];
 const MAX_KARTS = 10;
 const LENGTHS = { quick: { label: 'Quick', base: 10 }, normal: { label: 'Normal', base: 18 }, long: { label: 'Marathon', base: 30 } };
-const BOT_LEVELS = { easy: { speed: 0.88, skill: 0.5 }, normal: { speed: 0.94, skill: 0.72 }, hard: { speed: 1.0, skill: 0.9 } };
+const BOT_LEVELS = { easy: { speed: 0.9, skill: 0.45 }, normal: { speed: 0.97, skill: 0.8 }, hard: { speed: 1.02, skill: 0.97 } };
 const EFFECTS = {
   turbo: { icon: '🚀', name: 'Turbo!', apply: (k) => { k.boost = Math.max(k.boost, 1.6); sfx.boost(); } },
   shield: { icon: '🛡️', name: 'Shield', apply: (k) => { k.shield = 6; } },
@@ -240,6 +240,8 @@ function giveItem(k) {
   const w = Object.keys(lead).map((id) => { const v = lead[id] + (lose[id] - lead[id]) * r; total += v; return [id, v]; });
   let pick = Math.random() * total, item = 'turbo';
   for (const [id, v] of w) { pick -= v; if (pick <= 0) { item = id; break; } }
+  // the star is heavy: whoever carries it only gets defensive items
+  if (game.mode.holderStar && game.mode.holderStar(k) && !['shield', 'charge', 'magnet'].includes(item)) item = Math.random() < 0.6 ? 'shield' : 'charge';
   EFFECTS[item].apply(k);
   k.lastItem = item; k.lastItemT = 2;
   sfx.item();
@@ -417,6 +419,7 @@ function showHowTo() {
     <div class="panel" style="text-align:left">
       <h2 style="text-align:center">How to play</h2>
       <p><b>⭐ The goal:</b> grab the glowing star and keep it. You score every second you hold it, and points count double in the last 10 seconds. The star is heavy, so whoever has it is a bit slower.</p>
+      <p><b>Nobody passes the star:</b> the holder is always out in front (look for the golden line across the road), so everyone else is always the hunter.</p>
       <p><b>Stealing it:</b> ram the holder from behind, slam into them while changing lanes, or <b>Zap</b> them. If the holder crashes into a barrier, the star flies off down the road for anyone to grab.</p>
       <p><b>Controls:</b> hold <b>go</b>, tap <b>left/right</b> to change lanes, tap <b>jump</b> to hop. That's it, plus one <b>⚡ Action</b> button. On a phone: swipe to change lanes, tap to jump, and press ⚡.</p>
       <p><b>⚡ Energy:</b> the blue bar on your card fills up over time and when you grab blue sparks. Action does the smart thing: <b>Zap</b> (half a bar) if the star holder is just ahead of you, otherwise <b>Dash</b> (a third of a bar), a burst of speed that blasts you straight through barriers.</p>

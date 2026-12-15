@@ -190,7 +190,7 @@ class Mode {
     if (k.phasing) { if (!it.hits.has(k)) { it.hits.add(k); g.particles.emit(it.x, 1.2, it.z, 0x66e8ff, 10, 5); } return; }
     const wasBefore = k.prevZ + KART_FRONT * s <= it.z - o.hd + 0.6;
     const pz = front - (it.z - o.hd);
-    if (wasBefore || pz < px) {
+    if ((wasBefore || pz < px) && px > 0.9) {
       // head-on: stop at the face
       const impact = k.speed;
       k.z = it.z - o.hd - KART_FRONT * s - 0.01;
@@ -253,30 +253,43 @@ class Mode {
   laneBias() { return 0; }
   botThrottle() { return { go: 1, back: 0 }; }
   botWantsZap(k) { return true; }
+  botWantsDash() { return false; }
+  botTactics() {}
   botControls(k, dt, skill) {
     const m = k.botMemo;
     const c = { ...this.botThrottle(k), left: false, right: false, jump: false, action: false };
     m.cd = (m.cd || 0) - dt;
     m.act = (m.act || 0) - dt;
-    const look = 8 + Math.max(8, k.speed) * 0.9;
+    const look = 10 + Math.max(8, k.speed) * 1.1;
     const cost = [0, 0, 0, 0, 0].map((_, l) => Math.abs(l - k.lane) * 0.4 + this.laneBias(k, l));
     let jumpNow = false, blockAhead = false;
+    const near = [99, 99, 99, 99, 99]; // distance to the closest solid thing or hole in each lane
     m.seen = m.seen || new Map();
     for (const it of this.candidates(k.z + look / 2, look / 2 + 2)) {
       if (it.taken) continue;
       const iz = it.type === 'roller' ? this.rollerZ(it) : it.z;
       const d = iz - k.z;
       if (d < -1 || d > look) continue;
-      if (!m.seen.has(it.id)) m.seen.set(it.id, Math.random() < skill);
+      if (!m.seen.has(it.id)) m.seen.set(it.id, Math.random() < 0.7 + skill * 0.3);
       if (!m.seen.get(it.id)) continue;
       const w = this.itemCost(it, k) * (1.3 - d / look);
       cost[it.lane] += w;
+      if (['block', 'roller', 'gap', 'wall'].includes(it.type)) near[it.lane] = Math.min(near[it.lane], Math.max(0, d));
       if (it.lane === k.lane) {
-        const jd = k.speed * 0.26 + 3.4;
-        if ((it.type === 'wall' || it.type === 'oil' || it.type === 'gap') && d > 0 && d < jd) jumpNow = true;
-        if ((it.type === 'block' || it.type === 'roller') && d > 0 && d < k.speed * 0.35 + 4) blockAhead = true;
+        // take off so we're at the top of the hop when we reach it
+        const v = Math.max(8, k.speed);
+        if ((it.type === 'wall' || it.type === 'oil' || it.type === 'gap') && d > v * 0.1 + 1 && d < v * 0.36 + 2.5) jumpNow = true;
+        if ((it.type === 'block' || it.type === 'roller') && d > 0 && d < k.speed * 0.35 + 4) blockAhead = d;
       }
     }
+    // getting to a lane means sliding through the ones in between: don't swipe into a tower
+    for (let l = 0; l < LANES; l++) {
+      if (l === k.lane) continue;
+      const dir = Math.sign(l - k.lane);
+      const swing = 5 + k.speed * 0.15 / (this.dashMul || 1);
+      for (let j = k.lane + dir; j !== l + dir; j += dir) if (near[j] < swing) cost[l] += 18;
+    }
+    this.botTactics(k, c, skill, cost);
     if (m.cd <= 0) {
       let best = k.lane;
       for (let l = 0; l < LANES; l++) if (cost[l] < cost[best] - 0.5) best = l;
@@ -285,6 +298,8 @@ class Mode {
       if (c.left || c.right) m.cd = 0.45 - skill * 0.3;
     }
     if (jumpNow && k.grounded) c.jump = true;
+    // a tower dead ahead, no way around and no energy to dash: hit the brakes
+    if (blockAhead && blockAhead < k.speed * 0.22 + 3.5 && k.energy < DASH_COST && cost[k.lane] <= Math.min(...cost) + 0.5 && Math.random() < 0.3 + skill) { c.go = 0; c.back = 1; }
     // stuck against something: dash through it (or hop if out of energy)
     m.stuck = k.speed < 6 && k.stun <= 0 && !k.falling ? (m.stuck || 0) + dt : 0;
     if (m.stuck > 0.45) {
@@ -293,7 +308,8 @@ class Mode {
     } else if (m.act <= 0) {
       // a tower coming up: dash through it
       if (blockAhead && !c.left && !c.right && k.energy >= DASH_COST && Math.random() < skill) { c.action = true; m.act = 1; }
-      else if (k.energy >= ZAP_COST && this.botWantsZap(k) && this.zapTarget(k) && Math.random() < skill * 0.5) { c.action = true; m.act = 1.5; }
+      else if (k.energy >= ZAP_COST && this.botWantsZap(k) && this.zapTarget(k) && Math.random() < skill) { c.action = true; m.act = 1.2; }
+      else if (this.botWantsDash(k, skill)) { c.action = true; m.act = 1; }
       else m.act = 0.25;
     }
     if (m.seen.size > 400) m.seen.clear();
@@ -361,7 +377,10 @@ export class StarMode extends Mode {
     g.add(light);
     this.root.add(g);
     const wrap = new THREE.Group(); wrap.add(beam); this.root.add(wrap);
-    return { i, holder: null, state: 'loose', x: laneX(this.starCount > 1 ? (i ? 4 : 0) : 2), y: 1.6, z: 45 + i * 25, mesh: g, star: st, beam: wrap, fly: null };
+    // a glowing line across the road: the front of the race, nobody passes it
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(LANES * LANE_W + 1, 0.5), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.2, 0.3), transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
+    line.rotation.x = -Math.PI / 2; this.root.add(line);
+    return { i, holder: null, state: 'loose', x: laneX(this.starCount > 1 ? (i ? 4 : 0) : 2), y: 1.6, z: 45 + i * 25, mesh: g, star: st, beam: wrap, line, fly: null };
   }
   holderStar(k) { return this.stars.find((s) => s.holder === k); }
 
@@ -383,12 +402,11 @@ export class StarMode extends Mode {
     const last10 = this.timeLeft <= 10;
     if (last10 && !this.doubled) { this.doubled = true; this.game.center('DOUBLE STAR TIME!'); sfx.item(); }
     for (const k of karts) {
-      if (this.holderStar(k)) { k.carryMul = n <= 2 ? 0.88 : 0.91; continue; }
+      if (this.holderStar(k)) { k.carryMul = n <= 2 ? 0.92 : 0.94; continue; }
       // slipstream: anyone who falls far behind the star gets pulled back into the hunt
-      // and anyone who runs far ahead of it gets dragged back (the star's gravity)
       let gap = 1e9;
-      for (const s of this.stars) if (Math.abs(s.z - k.z) < Math.abs(gap)) gap = s.z - k.z;
-      k.carryMul = gap > 0 ? 1 + Math.min(0.55, Math.max(0, (gap - 20) / 70)) : 1 - Math.min(0.4, Math.max(0, (-gap - 18) / 60));
+      for (const s of this.stars) gap = Math.min(gap, Math.max(0, s.z - k.z));
+      k.carryMul = 1 + Math.min(0.55, Math.max(0, (gap - 10) / 45));
     }
     // 1v1: the chaser recharges faster so the hunt never stalls
     this.regenMul = n <= 2 ? 1.5 : 1;
@@ -408,6 +426,8 @@ export class StarMode extends Mode {
         // loose: anyone who touches it takes it
         s.y = 1.6 + Math.sin(t * 3 + s.i) * 0.25;
         s.looseT = (s.looseT || 0) + dt;
+        // a loose star runs away down the road (slower than a kart, so you can catch it)
+        s.z += Math.min(20, s.looseT * 12) * dt;
         let grabber = null, bd = 1e9;
         for (const k of karts) {
           if (k.out || k.falling || this.holderStar(k)) continue;
@@ -415,18 +435,35 @@ export class StarMode extends Mode {
           if (d < 2.6 && Math.abs(k.x - s.x) < 2.2 && k.y < 4 && d < bd) { bd = d; grabber = k; }
         }
         if (grabber) this.give(s, grabber, null);
-        else {
-          // nobody can reach it anymore (it fell behind everyone): toss it back in front of the pack
-          const alive = karts.filter((k) => !k.out);
-          if (alive.length && (alive.every((k) => k.z > s.z + 8) || (s.looseT > 5 && !alive.some((k) => k.z < s.z && k.z > s.z - 25)))) {
-            const zs = alive.map((k) => k.z).sort((a, b) => a - b);
-            this.toss(s, s.x, s.z, s.y, zs[Math.floor(zs.length / 2)] + 30);
-          }
-        }
       }
     }
+    this.holdTheLine(karts);
     this.syncStars(t, dt);
     if (Math.random() < dt * 20) for (const s of this.stars) this.game.particles.emitFx(s.x + (Math.random() - 0.5) * 1.5, s.y, s.z, 0xffd43b, 1, 1.5, 1.5);
+  }
+
+  // Nobody gets ahead of the star: the holder (or the loose star) is always the front of the pack.
+  leadLine() {
+    let lead = -1e9;
+    for (const s of this.stars) lead = Math.max(lead, s.state === 'held' ? s.holder.z - 1.6 : s.z + 0.8);
+    return lead;
+  }
+  leadSpeed() {
+    let v = 0;
+    for (const s of this.stars) v = Math.max(v, s.state === 'held' ? s.holder.speed : 20);
+    return v;
+  }
+  holdTheLine(karts) {
+    const lead = this.leadLine(), v = this.leadSpeed();
+    for (const k of karts) {
+      if (k.out || this.holderStar(k) || k.z <= lead) continue;
+      k.z = lead;
+      k.speed = Math.min(k.speed, v + 2);
+    }
+    for (const s of this.stars) {
+      s.line.position.set(0, 0.05, s.state === 'held' ? s.holder.z - 1.6 : s.z + 0.8);
+      s.line.visible = s.state !== 'fly';
+    }
   }
 
   give(s, k, from) {
@@ -451,7 +488,7 @@ export class StarMode extends Mode {
   onCrash(k) {
     const s = this.holderStar(k);
     if (!s) return;
-    this.toss(s, k.x, k.z, s.y, k.z + 16 + Math.random() * 8);
+    this.toss(s, k.x, k.z, s.y, k.z + 12 + Math.random() * 6);
     this.game.toast(`${k.name} dropped the star!`, '#ffd43b');
     sfx.bad();
   }
@@ -510,7 +547,12 @@ export class StarMode extends Mode {
     const mine = this.holderStar(k);
     if (mine) {
       let b = 0;
-      for (const o of this.game.karts) if (o !== k && !o.out && o.z < k.z && k.z - o.z < 14 && o.lane === l) b += 2.5;
+      for (const o of this.game.karts) {
+        if (o === k || o.out || o.z > k.z || k.z - o.z > 16) continue;
+        const close = k.z - o.z < 8 ? 2 : 1;
+        if (o.lane === l) b += 3 * close;
+        else if (Math.abs(o.lane - l) === 1) b += 0.8 * close;
+      }
       return b;
     }
     let tgt = null, bd = 1e9;
@@ -520,12 +562,32 @@ export class StarMode extends Mode {
     return l === tl ? -5 : Math.abs(l - tl) === 1 ? -1.5 : 0;
   }
   botWantsZap(k) { return !this.holderStar(k); }
+  holderNear(k) {
+    let best = null, bd = 1e9;
+    for (const s of this.stars) if (s.holder && s.holder !== k) { const d = Math.abs(s.holder.z - k.z); if (d < bd) { bd = d; best = s.holder; } }
+    return best;
+  }
+  botWantsDash(k, skill) {
+    if (k.energy < DASH_COST || Math.random() > skill) return false;
+    if (this.holderStar(k)) {
+      // holder: burst away when a hunter is right on my tail or lining up a Zap
+      return this.game.karts.some((o) => o !== k && !o.out && o.z < k.z && k.z - o.z < (o.energy >= ZAP_COST ? 14 : 6) && Math.abs(o.lane - k.lane) <= 1);
+    }
+    // hunter: dash-ram the holder when lined up behind them
+    const h = this.holderNear(k);
+    return !!h && h.lane === k.lane && h.immune <= 0 && h.z - k.z > 3 && h.z - k.z < 12 && k.energy < ZAP_COST;
+  }
+  botTactics(k, c, skill, cost) {
+    if (this.holderStar(k)) return;
+    const h = this.holderNear(k);
+    // side-bash: the holder is right beside me, swerve into them
+    if (h && h.immune <= 0 && Math.abs(h.lane - k.lane) === 1 && Math.abs(h.z - k.z) < 3.5 && !k.laneDashing && Math.random() < skill * 0.5) {
+      if (h.lane < k.lane) c.left = true; else c.right = true;
+      k.botMemo.cd = 0.5;
+    }
+  }
   botThrottle(k) {
     if (this.holderStar(k)) return { go: 1, back: 0 };
-    // the star is behind me: ease off and let it come to me
-    let gap = 1e9;
-    for (const s of this.stars) if (Math.abs(s.z - k.z) < Math.abs(gap)) gap = s.z - k.z;
-    if (gap < -6 && gap > -60) return { go: 0, back: gap < -20 ? 1 : 0 };
     return { go: 1, back: 0 };
   }
 
@@ -631,7 +693,7 @@ export class LavaMode extends Mode {
   constructor(game, seed) {
     super(game, seed);
     this.duration = 100;
-    this.lavaZ = -45;
+    this.lavaZ = -60;
     this.elim = new Map();
     const lava = new THREE.Group();
     const wall = new THREE.Mesh(new THREE.BoxGeometry(60, 9, 4), new THREE.MeshStandardMaterial({ color: 0xff5a00, emissive: 0xff3300, emissiveIntensity: 2, roughness: 0.4 }));
@@ -643,7 +705,7 @@ export class LavaMode extends Mode {
     const glow = new THREE.PointLight(0xff6b00, 300, 40); glow.position.set(0, 4, 4); lava.add(glow);
     this.lava = lava; this.root.add(lava);
   }
-  lavaSpeed() { return Math.min(33, 14 + this.time * 0.3); }
+  lavaSpeed() { return Math.min(37, 12 + this.time * 0.45); }
   gen(r, ci, z0) {
     const out = [];
     for (let z = z0 + 5; z < z0 + CHUNK; z += 15) {
@@ -658,6 +720,8 @@ export class LavaMode extends Mode {
   }
   modeUpdate(dt, karts, t) {
     this.lavaZ += this.lavaSpeed() * dt;
+    // the lava is never far behind the last kart, so there's always pressure
+    this.lavaZ = Math.max(this.lavaZ, this.backZ(karts) - 55);
     this.lava.position.set(0, 0, this.lavaZ);
     this.lava.children.forEach((b, i) => { if (i > 0 && b.isMesh) b.position.y = 7 + Math.sin(t * 3 + i) * 1.2; });
     for (const k of karts) {

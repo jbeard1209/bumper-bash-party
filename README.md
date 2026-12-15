@@ -12,7 +12,7 @@ There's one glowing star. **Whoever holds it scores every second**, and points c
 - **Zap** them from close range with energy.
 - If the holder **crashes** into a barrier or falls off, the star flies down the road for anyone to grab.
 
-The star is heavy, so the holder is a little slower. Anyone who falls far behind the star gets pulled back into the hunt, and anyone who runs far ahead gets slowed down. With only two players it becomes a tense 1v1 chase where the chaser recharges faster. Add CPU karts for more chaos.
+**Nobody can pass the star:** the holder, or the loose star, is always the front of the pack (the golden line across the road), so everyone else is always hunting from behind. The star is heavy, so the holder is a little slower and only gets defensive power-ups. Anyone who falls far behind the star gets pulled back into the hunt,. With only two players it becomes a tense 1v1 chase where the chaser recharges faster. Add CPU karts for more chaos.
 
 ## Controls: go, change lanes, jump, and one ⚡ Action button
 
@@ -28,6 +28,10 @@ Gamepads work too: stick to steer, RT to go, A to jump, X to use Action.
 **Energy** (the blue bar) fills up over time and when you grab blue sparks. **Action** does the smart thing: **Zap** (half a bar) if the star holder is just ahead of you, otherwise **Dash** (a third of a bar), a burst of speed that blasts you straight through barriers.
 
 **Barriers are solid.** Hop the low red-and-white walls. The tall purple towers can't be jumped, so steer around them or Dash through. Rainbow **?** boxes give a power-up right away: 🚀 Turbo, 🛡️ Shield, 🧲 Magnet, ⚡ Full charge, 🦖 Mega, ☄️ Comet.
+
+## CPU karts
+
+CPU drivers dodge barriers, time their jumps, and hunt the holder: they line up behind to ram, swerve in to side-bash, Zap from range, and Dash through towers when boxed in. A CPU holding the star weaves away from chasers and bursts away from Zap range. Pick **Chill**, **Normal** or **Spicy** in match setup.
 
 ## Rounds
 
