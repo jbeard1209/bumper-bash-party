@@ -1,31 +1,50 @@
 // Bumper Bash Party: game flow, cameras, catch-up rules, HUD, menus and online play.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { Kart, collideKarts, laneX } from './kart.js';
-import { MODES, CoinMode, LavaMode, BombMode, SlalomMode } from './modes.js';
-import { makeSky, Particles } from './world.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { Pass } from 'three/addons/postprocessing/Pass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
+import { Kart, collideKarts, laneX, DASH_COST, ZAP_COST } from './kart.js';
+import { MODES, StarMode, BombMode } from './modes.js';
+import { makeSky, makeHills, Particles } from './world.js';
+import { hasTaunt, hasPose, getPose, playTaunt, recordTaunt, recordPose, clearTaunt, clearPose, Puppet, showPodium } from './record.js';
 import { readControls, blankControls, endFrame, keyPressed, CONTROL_HELP, setupTouch, showTouch, touch } from './input.js';
 import { initAudio, sfx, startMusic, stopMusic, toggleMute } from './audio.js';
 import { Host, Client } from './net.js';
 
 // ---------------------------------------------------------------- rendering
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const isTouchDevice = matchMedia('(pointer: coarse)').matches;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouchDevice ? 1.5 : 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 0.92;
 document.getElementById('game').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-{
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.55;
+const pmrem = new THREE.PMREMGenerator(renderer);
+const studioEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environment = studioEnv;
+scene.environmentIntensity = 0.6;
+// real-world light from CC0 HDR photos (Poly Haven via pmndrs/assets), loaded on demand per theme
+const envCache = {};
+function loadEnv(name) {
+  if (!envCache[name]) {
+    envCache[name] = import(`../vendor/hdri/${name}.exr.js`)
+      .then((m) => new EXRLoader().loadAsync(m.default))
+      .then((tex) => { const env = pmrem.fromEquirectangular(tex).texture; tex.dispose(); return env; })
+      .catch((e) => { console.warn('HDRI failed', e); return studioEnv; });
+  }
+  return envCache[name];
 }
 const sky = makeSky(0x4dabf7, 0xd0ebff);
 scene.add(sky);
+const hills = makeHills();
+scene.add(hills);
 scene.fog = new THREE.Fog(0xbfe3ff, 120, 330);
 const hemi = new THREE.HemisphereLight(0xffffff, 0x8a7bb0, 1.1);
 scene.add(hemi);
@@ -40,7 +59,66 @@ scene.add(sun, sun.target);
 const mainCam = new THREE.PerspectiveCamera(60, 1, 0.5, 900);
 const chaseCams = [];
 
-function resize() { renderer.setSize(window.innerWidth, window.innerHeight); }
+// ---- post-processing: every split-screen view renders into one buffer, then glow (bloom) and tone mapping
+class ViewsPass extends Pass {
+  constructor() { super(); this.views = []; this.needsSwap = false; }
+  render(r, writeBuffer, readBuffer) {
+    r.setRenderTarget(readBuffer);
+    readBuffer.scissorTest = false;
+    readBuffer.viewport.set(0, 0, readBuffer.width, readBuffer.height);
+    r.setRenderTarget(readBuffer);
+    r.clear();
+    const fx = readBuffer.width / window.innerWidth, fy = readBuffer.height / window.innerHeight;
+    for (const v of this.views) {
+      readBuffer.viewport.set(v.x * fx, v.y * fy, v.w * fx, v.h * fy);
+      readBuffer.scissor.set(v.x * fx, v.y * fy, v.w * fx, v.h * fy);
+      readBuffer.scissorTest = true;
+      r.setRenderTarget(readBuffer);
+      v.before && v.before();
+      r.render(scene, v.cam);
+    }
+    readBuffer.scissorTest = false;
+    readBuffer.viewport.set(0, 0, readBuffer.width, readBuffer.height);
+  }
+}
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: isTouchDevice ? 2 : 4 }));
+const viewsPass = new ViewsPass();
+const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.4, 1.15);
+composer.addPass(viewsPass);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+// speed lines that streak past the camera when you go fast
+function makeSpeedLines(layer) {
+  const n = 70;
+  const pos = new Float32Array(n * 6);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  const lines = new THREE.LineSegments(geo, mat);
+  lines.frustumCulled = false;
+  lines.layers.set(layer);
+  const seed = [];
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, r = 3 + Math.random() * 7;
+    seed.push({ x: Math.cos(a) * r, y: Math.sin(a) * r * 0.7, z: -5 - Math.random() * 45, len: 2 + Math.random() * 4 });
+  }
+  lines.userData = { seed, pos };
+  return lines;
+}
+function updateSpeedLines(lines, speed, dt, intensity) {
+  const { seed, pos } = lines.userData;
+  for (let i = 0; i < seed.length; i++) {
+    const s = seed[i];
+    s.z += speed * 1.4 * dt;
+    if (s.z > -2) s.z -= 48;
+    pos.set([s.x, s.y, s.z, s.x, s.y, s.z - s.len * (0.5 + speed / 40)], i * 6);
+  }
+  lines.geometry.attributes.position.needsUpdate = true;
+  lines.material.opacity += (intensity - lines.material.opacity) * Math.min(1, dt * 6);
+}
+
+function resize() { renderer.setSize(window.innerWidth, window.innerHeight); composer.setSize(window.innerWidth, window.innerHeight); }
 window.addEventListener('resize', resize);
 resize();
 
@@ -56,21 +134,44 @@ const BOT_LEVELS = { easy: { speed: 0.88, skill: 0.5 }, normal: { speed: 0.94, s
 const EFFECTS = {
   turbo: { icon: '🚀', name: 'Turbo!', apply: (k) => { k.boost = Math.max(k.boost, 1.6); sfx.boost(); } },
   shield: { icon: '🛡️', name: 'Shield', apply: (k) => { k.shield = 6; } },
-  magnet: { icon: '🧲', name: 'Coin magnet', apply: (k) => { k.magnet = 7; } },
+  magnet: { icon: '🧲', name: 'Spark magnet', apply: (k) => { k.magnet = 7; } },
+  charge: { icon: '⚡', name: 'Full charge!', apply: (k) => { k.energy = 100; } },
   mega: { icon: '🦖', name: 'MEGA kart!', apply: (k) => { k.mega = 5; } },
   comet: { icon: '☄️', name: 'COMET!', apply: (k) => { k.comet = 2.6; sfx.boost(); } },
 };
 
 let saved = null;
 try { saved = JSON.parse(localStorage.getItem('bbp-settings') || 'null'); } catch (e) { saved = null; }
-const settings = saved || { humans: 2, cpus: 2, length: 'normal', bots: 'normal', names: ['Player 1', 'Player 2', 'Player 3', 'Player 4'] };
+const settings = saved || { humans: 2, cpus: 4, length: 'normal', bots: 'normal', names: ['Player 1', 'Player 2', 'Player 3', 'Player 4'] };
+// v2: two humans get a crowd of CPU karts by default (Star Chase is best with 4+ karts)
+if (settings.v !== 2) { settings.v = 2; if (settings.humans + settings.cpus < 6) settings.cpus = Math.max(settings.cpus, 6 - settings.humans); }
 
 const game = {
   scene, karts: [], mode: null, particles: new Particles(scene), state: 'menu', round: 0,
   target: 18, botSkill: 0.72, playlist: [], lastRoundRank: new Map(),
   role: 'local', net: null, snap: null, myKart: null, clientLive: false,
-  toast, giveItem,
+  toast, giveItem, center, holos: [],
 };
+game.onStarGrab = (k) => {
+  if (k.slot === undefined || game.attract) return;
+  playTaunt(k.slot);
+  if (hasPose(k.slot)) {
+    const p = new Puppet(getPose(k.slot), k.color, { glow: true });
+    p.group.scale.setScalar(2.2);
+    scene.add(p.group);
+    game.holos.push({ p, k, life: 2.8 });
+  }
+};
+function updateHolos(dt) {
+  for (const h of game.holos) {
+    h.life -= dt;
+    h.p.update(dt);
+    h.p.group.position.set(h.k.x + 2.6, h.k.y + 0.5, h.k.z + 1.5);
+    h.p.group.rotation.y = Math.PI;
+    if (h.life <= 0) { scene.remove(h.p.group); h.p.dispose(); }
+  }
+  game.holos = game.holos.filter((h) => h.life > 0);
+}
 window.__game = game;
 const isHostOnline = () => game.role === 'host' && game.net && !game.attract;
 game.netEvent = (...e) => { if (isHostOnline()) game.net.event(...e); };
@@ -133,13 +234,12 @@ function giveItem(k) {
   const n = game.karts.length;
   const roundFrac = n > 1 ? live.find((r) => r.k === k).place / (n - 1) : 0.5;
   const r = (matchRankFrac(k) + roundFrac) / 2; // 0 = leading, 1 = losing
-  const lead = { turbo: 4, shield: 4, magnet: 3, mega: 0.5, comet: 0 };
-  const lose = { turbo: 2, shield: 1, magnet: 1, mega: 3, comet: 3.5 };
+  const lead = { turbo: 4, shield: 4, magnet: 3, charge: 1, mega: 0.5, comet: 0 };
+  const lose = { turbo: 2, shield: 1, magnet: 1, charge: 3, mega: 3, comet: 3.5 };
   let total = 0;
   const w = Object.keys(lead).map((id) => { const v = lead[id] + (lose[id] - lead[id]) * r; total += v; return [id, v]; });
   let pick = Math.random() * total, item = 'turbo';
   for (const [id, v] of w) { pick -= v; if (pick <= 0) { item = id; break; } }
-  if (game.mode instanceof SlalomMode && item === 'magnet') item = 'turbo';
   EFFECTS[item].apply(k);
   k.lastItem = item; k.lastItemT = 2;
   sfx.item();
@@ -161,14 +261,26 @@ function onBump(back, front, rel) {
 function clearKarts() { for (const k of game.karts) k.dispose(scene); game.karts = []; }
 
 function applyTheme(theme) {
-  sky.material.uniforms.top.value.set(theme.sky[0]);
-  sky.material.uniforms.bottom.value.set(theme.sky[1]);
+  const u = sky.material.uniforms;
+  u.top.value.set(theme.sky[0]);
+  u.bottom.value.set(theme.sky[1]);
+  u.sunCol.value.set(theme.night ? 0x8070c0 : theme.sun);
+  u.stars.value = theme.night ? 1 : 0;
   scene.fog.color.set(theme.fog);
+  scene.fog.near = theme.night ? 70 : 110; scene.fog.far = theme.night ? 260 : 340;
   sun.color.set(theme.sun);
-  sun.intensity = theme.night ? 1.6 : 2.6;
-  hemi.intensity = theme.night ? 0.8 : 1.1;
-  hemi.color.set(theme.night ? 0xb0c4ff : 0xffffff);
-  scene.environmentIntensity = theme.night ? 0.35 : 0.55;
+  sun.intensity = theme.sunI ?? (theme.night ? 1.2 : 2.6);
+  hemi.intensity = theme.night ? 0.6 : 1.0;
+  hemi.color.set(theme.night ? 0xb0a4ff : 0xffffff);
+  hemi.groundColor.set(theme.night ? 0x201040 : 0x8a7bb0);
+  scene.environmentIntensity = theme.night ? 0.45 : 0.6;
+  bloom.strength = theme.bloom ?? (theme.night ? 0.7 : 0.3);
+  hills.visible = theme.hills !== undefined;
+  if (hills.visible) hills.userData.mat.color.set(theme.hills);
+  scene.environment = studioEnv;
+  const want = theme.hdri;
+  game.themeHdri = want;
+  if (want) loadEnv(want).then((env) => { if (game.themeHdri === want) scene.environment = env; });
 }
 
 function loadMode(ModeClass, seed) {
@@ -182,7 +294,7 @@ function startMatch() {
   try { localStorage.setItem('bbp-settings', JSON.stringify(settings)); } catch (e) { /* storage may be off */ }
   clearKarts();
   let idx = 0;
-  for (let i = 0; i < settings.humans; i++) game.karts.push(new Kart(scene, idx++, settings.names[i] || `Player ${i + 1}`, false));
+  for (let i = 0; i < settings.humans; i++) { const k = new Kart(scene, idx++, settings.names[i] || `Player ${i + 1}`, false); k.slot = i; game.karts.push(k); }
   if (game.role === 'host') {
     game.net.locked = true;
     for (const c of game.net.players().slice(0, MAX_KARTS - game.karts.length)) {
@@ -206,6 +318,7 @@ function startMatch() {
 function nextModeClass() {
   if (game.playlist.length === 0) {
     const all = [...MODES].sort(() => Math.random() - 0.5);
+    if (!game.lastMode) { all.splice(all.indexOf(StarMode), 1); all.unshift(StarMode); }
     if (game.lastMode && all[0] === game.lastMode) all.push(all.shift());
     game.playlist = all;
   }
@@ -271,8 +384,9 @@ function controlCards(count) {
     const c = CONTROL_HELP[i];
     const css = ['#ff3d6e', '#3d9bff', '#ffc61a', '#3ddc84'][i];
     h += `<div class="ctl" style="--c:${css}"><b>${esc(settings.names[i])}</b><br>`;
-    h += c ? `Go: ${c.go} · Brake: ${c.back}<br>Dash lanes: ${c.dash}<br>Jump: ${c.jump}` : `Gamepad ${i + 1}`;
-    h += `<br><span class="tip">Gamepad: stick to dash, RT/up to go, A to jump</span></div>`;
+    h += c ? `Go: ${c.go} · Brake: ${c.back}<br>Change lanes: ${c.dash}<br>Jump: ${c.jump}<br>⚡ Action: ${c.action}` : `Gamepad ${i + 1}`;
+    h += `<br><span class="tip">Gamepad: stick to steer, RT to go, A jump, X action</span>`;
+    h += `<div class="rec"><button class="alt small" data-taunt="${i}">🎤 ${hasTaunt(i) ? 'Re-record' : 'Record'} taunt</button><button class="alt small" data-pose="${i}">💃 ${hasPose(i) ? 'Re-record' : 'Record'} dance</button></div></div>`;
   }
   return h + '</div>';
 }
@@ -284,11 +398,11 @@ function showMenu() {
   screenEl.innerHTML = `
     <div class="panel">
       <h1 class="logo">BUMPER BASH<br>PARTY</h1>
-      <div class="sub">A lane-dashing kart party for up to 10 racers: friends, online players and CPU karts. Six wild rounds. The leader wears the crown, and the crown is heavy.</div>
+      <div class="sub">Grab the star, hold the star, don't lose the star. A kart party for up to 10 racers: friends, online players and CPU karts. Whoever holds the star scores. Everyone else is hunting them.</div>
       <button id="b-play">▶ Play</button>
       <button id="b-online">🌐 Play online</button>
       <button class="alt" id="b-how">How to play</button>
-      <div class="tip" style="margin-top:10px">Just 3 moves: go, dash left/right, jump · <kbd>M</kbd> mute · <kbd>Esc</kbd> pause</div>
+      <div class="tip" style="margin-top:10px">Go, change lanes, jump, and one ⚡ Action button · <kbd>M</kbd> mute · <kbd>Esc</kbd> pause</div>
     </div>`;
   $('b-play').onclick = () => { initAudio(); showSetup(); };
   $('b-how').onclick = () => { initAudio(); showHowTo(); };
@@ -302,11 +416,15 @@ function showHowTo() {
   screenEl.innerHTML = `
     <div class="panel" style="text-align:left">
       <h2 style="text-align:center">How to play</h2>
-      <p><b>Controls:</b> hold <b>go</b> to speed up and <b>brake</b> to slow down. Tap <b>left or right</b> to dash one lane over, and tap <b>jump</b> to hop. That's it! On a phone, swipe to dash and tap to jump.</p>
-      <p><b>The road:</b> hop over striped walls and purple slime. Crates are too tall to hop, so dash around them. Arrow pads and ramps launch you. Rainbow ? boxes give you a power-up right away: 🚀 Turbo, 🛡️ Shield, 🧲 Magnet, 🦖 Mega (smash through anything), or ☄️ Comet (an unstoppable rocket ride).</p>
-      <p><b>Bumping:</b> dash into someone and you bounce back to your lane. Ram someone from behind and you shove them forward but steal their speed.</p>
-      <p><b>Scoring:</b> each round you earn points by place. Rounds 4 to 6 are worth ×1.5 and round 7 on is worth ×2. Reach the target to get on <b style="color:#ff6b6b">MATCH POINT</b>, then you have to <i>win a round</i> to win the match.</p>
-      <p><b>Catch-up:</b> the leader's 👑 crown makes them 7% slower. Players who are behind get up to +14% speed, much better power-ups, and a +3 comeback bonus for winning a round from last place.</p>
+      <p><b>⭐ The goal:</b> grab the glowing star and keep it. You score every second you hold it, and points count double in the last 10 seconds. The star is heavy, so whoever has it is a bit slower.</p>
+      <p><b>Stealing it:</b> ram the holder from behind, slam into them while changing lanes, or <b>Zap</b> them. If the holder crashes into a barrier, the star flies off down the road for anyone to grab.</p>
+      <p><b>Controls:</b> hold <b>go</b>, tap <b>left/right</b> to change lanes, tap <b>jump</b> to hop. That's it, plus one <b>⚡ Action</b> button. On a phone: swipe to change lanes, tap to jump, and press ⚡.</p>
+      <p><b>⚡ Energy:</b> the blue bar on your card fills up over time and when you grab blue sparks. Action does the smart thing: <b>Zap</b> (half a bar) if the star holder is just ahead of you, otherwise <b>Dash</b> (a third of a bar), a burst of speed that blasts you straight through barriers.</p>
+      <p><b>The road:</b> barriers are solid! Hop the low red-and-white walls. The tall purple towers can't be jumped, so steer around them or Dash through. Arrow pads and ramps launch you. Rainbow ? boxes give a power-up right away: 🚀 Turbo, 🛡️ Shield, 🧲 Magnet, ⚡ Full charge, 🦖 Mega, ☄️ Comet.</p>
+      <p><b>Rounds:</b> Star Chase, Frosty Star (ice and snowballs), Sky Star (holes in the road), Neon Night (two stars), plus party rounds Lava Escape and Hot Potato.</p>
+      <p><b>Scoring:</b> you earn match points by place each round, and later rounds are worth more. Reach the target to get on <b style="color:#ff6b6b">MATCH POINT</b>, then win a round to win the match.</p>
+      <p><b>Catch-up:</b> the leader's 👑 crown makes them 7% slower. Players who are behind get up to +14% speed, better power-ups, and a +3 comeback bonus for winning a round from last place.</p>
+      <p><b>Record yourself:</b> in match setup, record a voice taunt and a webcam dance. Your taunt plays and a hologram of your dance pops up when you grab the star, and your dance plays on the winner's podium.</p>
       <div style="text-align:center"><button id="b-back">Back</button></div>
     </div>`;
   $('b-back').onclick = showMenu;
@@ -336,7 +454,7 @@ function showSetup() {
       <div class="row"><span class="label">Match length</span>${optButtons('length', ['quick', 'normal', 'long'], ['Quick', 'Normal', 'Marathon'])}</div>
       <div class="row">${Array.from({ length: settings.humans }, (_, i) => `<input data-name="${i}" value="${esc(settings.names[i])}" maxlength="12" class="namebox" style="border-color:${['#ff3d6e', '#3d9bff', '#ffc61a', '#3ddc84'][i]}">`).join('')}</div>
       ${controlCards(settings.humans)}
-      <div class="tip">${total < 2 ? 'Add a CPU kart or another player to start.' : 'Tip: CPU karts make 2-player matches feel like a real free-for-all.'}</div>
+      <div class="tip">${total < 2 ? 'Add a CPU kart or another player to start.' : total === 2 ? 'Just the two of you? It works as a tense 1v1 chase. Add CPU karts for more chaos.' : 'CPU karts turn every round into a real free-for-all.'}</div>
       <button id="b-go" ${total < 2 ? 'disabled' : ''}>Start match!</button>
       <button class="alt" id="b-back">Back</button>
     </div>`;
@@ -344,8 +462,50 @@ function showSetup() {
   screenEl.querySelectorAll('input[data-name]').forEach((inp) => {
     inp.oninput = () => { settings.names[+inp.dataset.name] = inp.value.trim() || `Player ${+inp.dataset.name + 1}`; };
   });
+  bindRecordButtons(showSetup);
   $('b-go').onclick = () => { stopAttract(); startMatch(); };
   $('b-back').onclick = showMenu;
+}
+
+function bindRecordButtons(back) {
+  screenEl.querySelectorAll('button[data-taunt]').forEach((b) => {
+    b.onclick = async () => {
+      const i = +b.dataset.taunt;
+      initAudio();
+      try { await recordTaunt(i, (t) => { b.textContent = t; }); b.textContent = '✓ Taunt saved'; playTaunt(i); }
+      catch (e) { b.textContent = '🎤 Mic blocked'; toast(e.message || 'Microphone not available', '#ff6b6b'); }
+    };
+  });
+  screenEl.querySelectorAll('button[data-pose]').forEach((b) => { b.onclick = () => showPoseRecorder(+b.dataset.pose, back); });
+}
+
+function showPoseRecorder(i, back) {
+  screenEl.className = '';
+  screenEl.innerHTML = `
+    <div class="panel">
+      <h2>💃 Record ${esc(settings.names[i])}'s victory dance</h2>
+      <p class="howto">Stand back so the camera sees your whole body, then dance or strike a pose for 3 seconds. Your kart driver will copy it as a hologram when you grab the star, and on the winner's podium.</p>
+      <div class="camwrap"><video id="r-video" playsinline muted></video><div id="r-pod"></div></div>
+      <div id="r-status" class="tip">Nothing leaves your computer. The camera turns off as soon as you're done.</div>
+      <button id="r-go">Start (3, 2, 1…)</button>
+      ${hasPose(i) ? '<button class="alt" id="r-clear">Delete my dance</button>' : ''}
+      <button class="alt" id="r-back">Back</button>
+    </div>`;
+  if (hasPose(i)) showPodium($('r-pod'), getPose(i), [0xff3d6e, 0x3d9bff, 0xffc61a, 0x3ddc84][i]);
+  const status = (t) => { const el = $('r-status'); if (el) el.textContent = t; };
+  $('r-go').onclick = async () => {
+    $('r-go').disabled = true;
+    try {
+      const frames = await recordPose(i, $('r-video'), status);
+      status(`Saved! ${frames.length} frames of pure moves.`);
+      showPodium($('r-pod'), frames, [0xff3d6e, 0x3d9bff, 0xffc61a, 0x3ddc84][i]);
+    } catch (e) {
+      status(`Couldn't record: ${e.message || e.name || e}. Check camera permission, or try Chrome.`);
+    }
+    const go = $('r-go'); if (go) { go.disabled = false; go.textContent = 'Record again'; }
+  };
+  if ($('r-clear')) $('r-clear').onclick = () => { clearPose(i); showPoseRecorder(i, back); };
+  $('r-back').onclick = back;
 }
 
 function standingsHTML(gains) {
@@ -401,10 +561,12 @@ function showResults(res) {
       <h2>${esc(res.rows[0].k.name)} wins the round!</h2>
       ${rowsH}
       ${missed.length ? `<div class="mpinfo">${missed.map((k) => esc(k.name)).join(' & ')} didn't close it out. The match goes on!</div>` : ''}
+      <div id="podium" class="podium"></div>
       ${standingsHTML(gains)}
       <button id="b-next">Next round (Enter)</button>
       <button class="alt" id="b-quit">Quit</button>
     </div>`;
+  celebrate(res.rows[0].k);
   $('b-next').onclick = () => { if (game.state === 'results') nextRound(); };
   $('b-quit').onclick = () => { stopMusic(); showMenu(); };
 }
@@ -418,12 +580,22 @@ function showWinner(k) {
       <div class="modeicon">🏆</div>
       <h1 class="logo" style="font-size:64px">${esc(k.name)} WINS!</h1>
       <div class="sub">after ${game.round} rounds of chaos</div>
+      <div id="podium" class="podium"></div>
       ${standingsHTML()}
       <button id="b-again">Rematch</button>
       <button class="alt" id="b-menu">Main menu</button>
     </div>`;
+  celebrate(k);
   $('b-again').onclick = () => startMatch();
   $('b-menu').onclick = () => { stopMusic(); showMenu(); };
+}
+
+// the winner's recorded dance on a golden podium, and their voice taunt
+function celebrate(k) {
+  const el = $('podium');
+  if (!el || k.slot === undefined || game.role === 'client') return;
+  if (hasPose(k.slot)) showPodium(el, getPose(k.slot), k.color);
+  playTaunt(k.slot);
 }
 
 function showPause() {
@@ -460,7 +632,15 @@ function updateHUD(dt) {
   const tEl = $('hud-timer');
   if (tl === null || tl === undefined) tEl.classList.add('hidden');
   else { tEl.classList.remove('hidden'); tEl.textContent = Math.ceil(tl); tEl.classList.toggle('urgent', tl < 10); }
-  const shown = [...game.karts.filter((k) => !k.isBot), ...game.karts.filter((k) => k.isBot)];
+  // humans get big cards at the bottom; everyone is listed on the live leaderboard
+  const humans = game.karts.filter((k) => !k.isBot);
+  const shown = humans.length ? humans : game.karts.slice(0, 1);
+  const rank = game.role === 'client' ? [...game.karts] : [...game.karts].sort((a, b) => m.standing(b) - m.standing(a));
+  $('hud-board').innerHTML = rank.map((k, i) => {
+    const txt = game.role === 'client' ? (game.snap.hud[game.karts.indexOf(k)] ?? '') : m.hudText(k);
+    const short = String(txt).split(' · ')[0];
+    return `<div class="brow${k.isBot ? '' : ' me'}" style="--c:${k.css}"><b>${i + 1}</b><span>${k.isBot ? '🤖' : ''}${esc(k.name)}${k.hasCrown ? '👑' : ''}</span><em>${esc(short)}</em></div>`;
+  }).join('');
   $('hud-players').innerHTML = shown.map((k) => {
     const tags = [];
     if (k.hasCrown) tags.push('<span class="tag crown">👑 −7% speed</span>');
@@ -468,10 +648,13 @@ function updateHUD(dt) {
     if (game.matchPoint && game.matchPoint.includes(k)) tags.push('<span class="tag mp">MATCH POINT</span>');
     const fx = [k.comet > 0 && '☄️', k.mega > 0 && '🦖', k.shield > 0 && '🛡️', k.magnet > 0 && '🧲', k.boost > 0 && '🚀'].filter(Boolean).join('');
     const txt = game.role === 'client' ? (game.snap.hud[game.karts.indexOf(k)] ?? '') : m.hudText(k);
-    return `<div class="pcard" style="--c:${k.css}">
+    const en = Math.floor(k.energy || 0);
+    const act = en >= ZAP_COST ? 'zap' : en >= DASH_COST ? 'dash' : '';
+    return `<div class="pcard ${k.isBot ? 'bot' : ''}" style="--c:${k.css}">
       <div class="name">${k.isBot ? '🤖' : ''}${k.remote ? '🌐' : ''}${esc(k.name)}${k === game.myKart ? ' (you)' : ''}</div>
       <div class="rs">${esc(txt)}</div>
       <div class="ms">★ ${k.matchScore} / ${game.target}</div>
+      <div class="energy ${act}"><i style="width:${en}%"></i><span>${act === 'zap' ? '⚡ ZAP/DASH' : act === 'dash' ? '⚡ DASH' : ''}</span></div>
       <div class="tags">${tags.join('')}</div>
       ${fx ? `<div class="item">${fx}</div>` : ''}
     </div>`;
@@ -481,12 +664,13 @@ function updateHUD(dt) {
 // ---------------------------------------------------------------- cameras
 const tmpV = new THREE.Vector3();
 function chaseCamera(cam, k, dt, aspect, snap) {
-  const back = 11 + Math.max(0, k.speed - 25) * 0.08, up = 6;
+  const back = 12.5 + Math.max(0, k.speed - 25) * 0.08, up = 6.6;
   const want = tmpV.set(k.x * 0.55, Math.max(0, k.y) * 0.5 + up, k.z - back);
   if (snap) cam.position.copy(want); else cam.position.lerp(want, 1 - Math.exp(-8 * dt));
   cam.position.z = k.z - back; // never lag behind in depth
   cam.lookAt(k.x * 0.75, 1.2 + Math.max(0, k.y) * 0.3, k.z + 14);
-  cam.fov = (aspect < 1 ? 74 : 62) + Math.min(10, Math.max(0, k.speed - 28) * 0.7);
+  const want2 = (aspect < 1 ? 74 : 62) + Math.min(12, Math.max(0, k.speed - 28) * 0.7) + (k.dashT > 0 ? 6 : 0);
+  cam.fov = snap ? want2 : cam.fov + (want2 - cam.fov) * Math.min(1, dt * 8);
   cam.aspect = aspect; cam.updateProjectionMatrix();
 }
 
@@ -498,23 +682,30 @@ function placeSun(z) {
 function render(dt) {
   const W = window.innerWidth, H = window.innerHeight;
   const views = viewKarts();
+  const list = [];
   if (views.length) {
     const n = views.length;
     const cols = n === 1 ? 1 : 2, rows = n <= 2 ? 1 : 2;
-    renderer.setScissorTest(true);
     views.forEach((k, i) => {
-      if (!chaseCams[i]) chaseCams[i] = new THREE.PerspectiveCamera(62, 1, 0.5, 900);
+      if (!chaseCams[i]) {
+        const cam = new THREE.PerspectiveCamera(62, 1, 0.5, 900);
+        cam.layers.enable(1 + i);
+        const lines = makeSpeedLines(1 + i);
+        cam.add(lines);
+        scene.add(cam);
+        cam.userData.lines = lines;
+        chaseCams[i] = cam;
+      }
+      const cam = chaseCams[i];
       const w = W / cols, h = H / rows;
       const x = (i % cols) * w, y = H - (Math.floor(i / cols) + 1) * h;
-      chaseCamera(chaseCams[i], k, dt, w / h, !chaseCams[i].userData.init);
-      chaseCams[i].userData.init = true;
-      renderer.setViewport(x, y, w, h); renderer.setScissor(x, y, w, h);
-      placeSun(k.z);
-      renderer.render(scene, chaseCams[i]);
+      chaseCamera(cam, k, dt, w / h, !cam.userData.init);
+      cam.userData.init = true;
+      const fast = Math.max(0, Math.min(1, (k.speed - 30) / 14)) + (k.dashT > 0 ? 0.6 : 0);
+      updateSpeedLines(cam.userData.lines, Math.max(0, k.speed), dt, Math.min(0.75, fast * 0.6));
+      list.push({ cam, x, y, w, h, before: () => { placeSun(k.z); sky.position.copy(cam.position); hills.position.z = k.z; } });
     });
-    renderer.setScissorTest(false);
   } else {
-    renderer.setViewport(0, 0, W, H);
     // menu: sweeping side shot of the CPU pack
     game.attractT = (game.attractT || 0) + dt;
     const lead = game.karts.reduce((a, b) => (a && a.z > b.z ? a : b), null);
@@ -523,9 +714,10 @@ function render(dt) {
     mainCam.position.set(a * 16, 7 + Math.cos(game.attractT * 0.2) * 2, z - 14);
     mainCam.lookAt(0, 1, z + 10);
     mainCam.fov = 60; mainCam.aspect = W / H; mainCam.updateProjectionMatrix();
-    placeSun(z);
-    renderer.render(scene, mainCam);
+    list.push({ cam: mainCam, x: 0, y: 0, w: W, h: H, before: () => { placeSun(z); sky.position.copy(mainCam.position); hills.position.z = z; } });
   }
+  viewsPass.views = list;
+  composer.render(dt);
 }
 
 // ---------------------------------------------------------------- online play
@@ -619,7 +811,7 @@ function showJoin(code) {
     try {
       await client.join(c, name);
       game.net = client; game.role = 'client';
-      screenEl.innerHTML = `<div class="panel"><h2>You're in! 🎉</h2><p class="howto">Waiting for the host to start the match…</p><p class="tip">Hold W or ↑ to go, A/D or ←/→ to dash, Space to jump. On a phone: swipe and tap.</p><button class="alt" id="b-leave">Leave</button></div>`;
+      screenEl.innerHTML = `<div class="panel"><h2>You're in! 🎉</h2><p class="howto">Waiting for the host to start the match…</p><p class="tip">Hold W or ↑ to go, A/D or ←/→ to change lanes, Space to jump, E or Shift for ⚡ Action. On a phone: swipe, tap, and the ⚡ button.</p><button class="alt" id="b-leave">Leave</button></div>`;
       $('b-leave').onclick = showMenu;
     } catch (e) {
       client.close();
@@ -632,7 +824,7 @@ let netT = 0, lastScreen = '', screenT = 0;
 function packKart(k) {
   return [+k.x.toFixed(2), +k.y.toFixed(2), +k.z.toFixed(2), k.lane, +k.speed.toFixed(1),
     k.stun > 0 ? 1 : 0, k.shield > 0 ? 1 : 0, k.ghost > 0 ? 1 : 0, k.boost > 0 ? 1 : 0, k.comet > 0 ? 1 : 0, k.mega > 0 ? 1 : 0,
-    k.out ? 1 : 0, k.hasCrown ? 1 : 0, k.matchScore, +(k.underdog || 0).toFixed(2), k.isBot ? 1 : 0, k.magnet > 0 ? 1 : 0, +k.tilt.toFixed(2)];
+    k.out ? 1 : 0, k.hasCrown ? 1 : 0, k.matchScore, +(k.underdog || 0).toFixed(2), k.isBot ? 1 : 0, k.magnet > 0 ? 1 : 0, +k.tilt.toFixed(2), Math.floor(k.energy), k.dashT > 0 ? 1 : 0];
 }
 function hostBroadcast(dt) {
   netT -= dt; screenT -= dt;
@@ -686,6 +878,7 @@ function onHostMessage(d) {
     else if (e[0] === 'center') center(e[1], e[2]);
     else if (e[0] === 'fx') game.particles.emit(...e.slice(1));
     else if (e[0] === 'take') m.track.takeId(e[1]);
+    else if (e[0] === 'zap') { const a = game.karts.find((k) => k.idx === e[1]), b = game.karts.find((k) => k.idx === e[2]); if (a && b) m.addBolt(a, b); }
   }
   if (d.scr !== undefined) {
     screenEl.className = d.scrCls;
@@ -713,23 +906,28 @@ function clientTick(dt) {
     k.stun = n[5]; k.shield = n[6]; k.ghost = n[7]; k.boost = n[8]; k.comet = n[9]; k.mega = n[10];
     k.out = !!n[11]; k.hasCrown = !!n[12]; k.crown.visible = k.hasCrown; k.matchScore = n[13]; k.underdog = n[14];
     if (n[15] && !k.isBot) { k.isBot = true; k.remote = false; }
-    k.magnet = n[16]; k.tilt = n[17];
+    k.magnet = n[16]; k.tilt = n[17]; k.energy = n[18]; k.dashT = n[19];
     k.grounded = k.y <= 0.01;
     k.scale += ((k.mega ? 1.55 : 1) - k.scale) * Math.min(1, dt * 6);
     k.syncMesh(dt, simTime);
-    if (k.boost > 0 && Math.random() < 0.8) game.particles.emitFx(k.x, 0.6 + k.y, k.z - 1.8, k.comet ? 0xffd43b : 0x74c0fc, 2, 2, 1);
+    trail(k);
   }
   if (game.mode) game.mode.clientUpdate(dt, simTime, game.karts);
   game.particles.update(dt);
   showTouch(['countdown', 'play', 'finish'].includes(game.state));
   if (game.mode && !hudEl.classList.contains('hidden') && game.snap) updateHUD(dt);
-  if (game.mode) render(dt);
+  if (game.mode && !window.__noRender) render(dt);
 }
 
 // ---------------------------------------------------------------- main loop
 let last = performance.now();
 let rankTimer = 0;
 let simTime = 0;
+
+function trail(k) {
+  if (k.out) return;
+  if ((k.boost > 0 || k.dashT > 0 || k.comet > 0) && Math.random() < 0.5) game.particles.emitFx(k.x + (Math.random() - 0.5), 0.7 + k.y, k.z - 2.6, k.comet ? 0xffb020 : k.dashT > 0 ? 0x66e8ff : 0x74c0fc, 2, 2, 1);
+}
 
 function simulate(dt) {
   const m = game.mode;
@@ -752,7 +950,7 @@ function simulate(dt) {
       else ctl = readControls(hi++);
       k.update(dt, ctl, m);
       k.syncMesh(dt, simTime);
-      if (k.boost > 0 && Math.random() < 0.8) game.particles.emitFx(k.x, 0.6 + k.y, k.z - 1.8, k.comet ? 0xffd43b : 0x74c0fc, 2, 2, 1);
+      trail(k);
     }
     collideKarts(game.karts, onBump);
     if (game.state !== 'finish') m.update(dt, game.karts, simTime);
@@ -763,6 +961,7 @@ function simulate(dt) {
     m.track.animate(simTime, dt);
   }
   game.particles.update(dt);
+  updateHolos(dt);
 }
 
 function loop(now) {
@@ -798,7 +997,7 @@ function tick(dt) {
   if (game.state !== 'paused' && game.mode) simulate(dt);
   showTouch(['countdown', 'play', 'finish'].includes(game.state) && !game.attract);
   if (game.mode && !hudEl.classList.contains('hidden')) updateHUD(dt);
-  if (game.mode) render(dt);
+  if (game.mode && !window.__noRender) render(dt);
   if (isHostOnline()) hostBroadcast(dt);
   endFrame();
 }

@@ -1,12 +1,14 @@
-// The six round types, all played on lane tracks. Each mode sets its own course,
-// scoring and look, and tells CPU drivers what to aim for.
+// The round types, all played on lane tracks. The main event is Star Chase: one glowing star,
+// whoever holds it scores, everyone else hunts them. Twists change the track and rules,
+// and Lava Escape and Hot Potato are party rounds in between.
 import * as THREE from 'three';
-import { LANES, LANE_W, laneX } from './kart.js';
-import { Track, hazardRow, coinLine, pickLanes, weighted, CHUNK } from './track.js';
-import { mesh, toon, tree, pine, rock, cactus, lollipop, gumdrop, snowman, volcanoRock, cloud, balloon, mesa } from './world.js';
+import { LANES, LANE_W, laneX, ZAP_COST, DASH_COST } from './kart.js';
+import { Track, hazardRow, sparkLine, pickLanes, CHUNK, OBST } from './track.js';
+import { mesh, tree, pine, rock, snowman, volcanoRock, cloud, balloon, lollipop, gumdrop, crystal, neonTower, bush } from './world.js';
 import { sfx } from './audio.js';
 
 const at = (r, a, b) => a + r() * (b - a);
+const KART_FRONT = 2.35, KART_BACK = 2.0, KART_HALF_W = 1.3;
 
 class Mode {
   constructor(game, seed) {
@@ -17,8 +19,9 @@ class Mode {
     this.time = 0;
     this.duration = 45;
     this.scores = new Map();
-    this.coins = new Map();
     this.dashMul = 1;
+    this.regenMul = 1;
+    this.bolts = [];
     this.track = new Track(this.root, { seed: this.seed, gen: (r, ci, z0) => this.gen(r, ci, z0), theme: this.constructor.info.theme, finishZ: this.finishZ ?? null });
   }
   get timeLeft() { return Math.max(0, this.duration - this.time); }
@@ -29,14 +32,15 @@ class Mode {
   isOver() { return this.time >= this.duration; }
   hudText(k) { return String(Math.floor(this.score(k))); }
   onBump() {}
-  onCoin(k, it) { const n = (this.coins.get(k) || 0) + (it.value || 1); this.coins.set(k, n); k.coinBonus = Math.min(0.1, n * 0.01); }
+  onCrash() {}
+  onSpark(k, it) { k.energy = Math.min(100, k.energy + (it.value || 12)); }
   gen(r, ci, z0) {
     const out = [];
     for (let z = z0 + 6; z < z0 + CHUNK; z += 14) {
       const row = hazardRow(r, z);
       out.push(...row);
       const free = [0, 1, 2, 3, 4].filter((l) => !row.some((h) => h.lane === l));
-      if (r() < 0.6) out.push(...coinLine(free[Math.floor(r() * free.length)], z - 5, 4));
+      if (r() < 0.6) out.push(...sparkLine(free[Math.floor(r() * free.length)], z - 5, 3));
       if (r() < 0.2) out.push({ type: 'boost', lane: free[Math.floor(r() * free.length)], z: z + 5 });
     }
     if (ci % 2 === 0) for (const l of pickLanes(r, 3)) out.push({ type: 'item', lane: l, z: z0 + 34 });
@@ -63,8 +67,57 @@ class Mode {
     this.track.animate(t, dt);
     this.animRollers(dt);
     this.modeUpdate(dt, karts, t);
+    this.updateBolts(dt);
   }
   modeUpdate() {}
+
+  // ---- the Action button: Zap someone close if you can, otherwise Dash
+  zapTarget(k) {
+    let best = null, bd = 1e9;
+    for (const o of this.game.karts) {
+      if (o === k || o.out || o.falling) continue;
+      const dz = o.z - k.z;
+      if (dz < -1 || dz > 16 || Math.abs(o.lane - k.lane) > 1) continue;
+      if (dz < bd) { bd = dz; best = o; }
+    }
+    return best;
+  }
+  action(k) {
+    const t = k.energy >= ZAP_COST ? this.zapTarget(k) : null;
+    if (t) {
+      k.energy -= ZAP_COST;
+      this.addBolt(k, t);
+      this.game.netEvent('zap', k.idx, t.idx);
+      sfx.shock();
+      this.onZap(k, t);
+    } else k.dash();
+  }
+  onZap(k, t) { if (t.hit(0.7, 0.45)) this.onCrash(t); }
+  addBolt(a, b) {
+    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 1.6, 2.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const m = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+    m.frustumCulled = false;
+    this.root.add(m);
+    this.bolts.push({ a, b, life: 0.35, mesh: m });
+  }
+  updateBolts(dt) {
+    for (const bo of this.bolts) {
+      bo.life -= dt;
+      const { a, b } = bo;
+      const p0 = new THREE.Vector3(a.x, a.y + 1.8, a.z + 1), p1 = new THREE.Vector3(b.x, b.y + 1.5, b.z);
+      const pts = [];
+      for (let i = 0; i <= 8; i++) {
+        const p = p0.clone().lerp(p1, i / 8);
+        if (i > 0 && i < 8) p.add(new THREE.Vector3((Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 0.8));
+        pts.push(p);
+      }
+      bo.mesh.geometry.dispose();
+      bo.mesh.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.12, 4, false);
+      bo.mesh.material.opacity = Math.min(1, bo.life * 5);
+      if (bo.life <= 0) { this.root.remove(bo.mesh); bo.mesh.geometry.dispose(); }
+    }
+    this.bolts = this.bolts.filter((bo) => bo.life > 0);
+  }
 
   // items near z, plus snowballs rolling toward the pack
   *candidates(z, pad) {
@@ -73,23 +126,23 @@ class Mode {
   }
   collideItems(k) {
     const g = this.game;
-    for (const it of this.candidates(k.z, 2.5)) {
+    for (const it of this.candidates(k.z, 4)) {
       if (it.taken) continue;
       const iz = it.type === 'roller' ? this.rollerZ(it) : it.z;
       const dz = k.z - iz;
       const dx = Math.abs(k.x - it.x);
       const reach = 1.5 * k.scale;
       switch (it.type) {
-        case 'coin':
-          if (Math.abs(dz) < 1.6 && (dx < reach || (k.magnet > 0 && dx < LANE_W * 1.6)) && k.y < 2.8 + (it.h || 0)) {
+        case 'spark':
+          if (Math.abs(dz) < 1.8 && (dx < reach || (k.magnet > 0 && dx < LANE_W * 1.6)) && k.y < 2.8 + (it.h || 0)) {
             this.track.take(it); g.netEvent('take', it.id);
-            this.onCoin(k, it);
-            g.particles.emit(it.x, 1.2, it.z, 0xffd43b, it.value > 1 ? 20 : 6, 4);
+            this.onSpark(k, it);
+            g.particles.emit(it.x, 1.2 + (it.h || 0), it.z, 0x66e8ff, 8, 4);
             sfx.coin();
           }
           break;
         case 'item':
-          if (Math.abs(dz) < 1.5 && dx < reach && k.y < 3) { this.track.take(it); g.netEvent('take', it.id); g.giveItem(k); }
+          if (Math.abs(dz) < 1.7 && dx < reach && k.y < 3) { this.track.take(it); g.netEvent('take', it.id); g.giveItem(k); }
           break;
         case 'boost':
           if (dz > -0.5 && dz < 5 && dx < reach && k.y < 0.4) { if (k.boost < 0.3) sfx.boost(); k.boost = Math.max(k.boost, 1.1); }
@@ -102,23 +155,60 @@ class Mode {
           break;
         case 'wall':
         case 'block':
-        case 'roller': {
-          const h = it.type === 'wall' ? 1.0 : it.type === 'roller' ? 2.2 : 2.9;
-          if (Math.abs(dz) < 1.3 * k.scale && dx < reach && k.y < h && !it.hits.has(k)) {
-            it.hits.add(k);
-            if (k.mega > 0 || k.comet > 0) { this.track.take(it); g.netEvent('take', it.id); g.particles.emit(it.x, 1, iz, 0xff922b, 22, 9, 6); sfx.shock(); break; }
-            if (k.hit(it.type === 'wall' ? 0.9 : 1.2, 0.15)) {
-              if (it.type !== 'roller') k.z = Math.min(k.z, iz - 1.4);
-              g.particles.emit(k.x, 1, k.z + 1, 0xffffff, 14, 6);
-            }
-          }
+          this.solid(k, it);
           break;
-        }
-        case 'gate':
-          if (Math.abs(dz) < 1.2 && dx < 1.5 && !it.hits.has(k)) { it.hits.add(k); this.onGate(k, it); }
+        case 'roller':
+          if (Math.abs(dz) < 1.4 * k.scale + 1 && dx < reach && k.y < 2.2 && !it.hits.has(k)) {
+            it.hits.add(k);
+            if (k.mega > 0 || k.comet > 0) { this.track.take(it); g.netEvent('take', it.id); g.particles.emit(it.x, 1, iz, 0xffffff, 22, 9, 6); sfx.shock(); break; }
+            if (k.dashT > 0) break;
+            if (k.hit(1.1, 0.15)) { g.particles.emit(k.x, 1, k.z + 1, 0xffffff, 14, 6); this.onCrash(k); }
+          }
           break;
         default: break;
       }
+    }
+  }
+
+  // walls and crate towers are solid: you stop dead against them unless you jump a low wall,
+  // Dash through, or are Mega/Comet (which smash them)
+  solid(k, it) {
+    const o = OBST[it.type];
+    if (k.y >= o.h - 0.05) return;
+    const s = k.scale;
+    const halfW = (LANE_W - 0.35) / 2 + KART_HALF_W * s - 0.2;
+    const px = halfW - Math.abs(k.x - it.x);
+    if (px <= 0) return;
+    const front = k.z + KART_FRONT * s, back = k.z - KART_BACK * s;
+    if (front <= it.z - o.hd || back >= it.z + o.hd) return;
+    const g = this.game;
+    if (k.mega > 0 || k.comet > 0) {
+      this.track.take(it); g.netEvent('take', it.id);
+      g.particles.emit(it.x, 1.2, it.z, 0xff8cf0, 26, 10, 7); sfx.shock();
+      return;
+    }
+    if (k.phasing) { if (!it.hits.has(k)) { it.hits.add(k); g.particles.emit(it.x, 1.2, it.z, 0x66e8ff, 10, 5); } return; }
+    const wasBefore = k.prevZ + KART_FRONT * s <= it.z - o.hd + 0.6;
+    const pz = front - (it.z - o.hd);
+    if (wasBefore || pz < px) {
+      // head-on: stop at the face
+      const impact = k.speed;
+      k.z = it.z - o.hd - KART_FRONT * s - 0.01;
+      k.speed = Math.min(k.speed, 0);
+      if (impact > 9) {
+        k.speed = -Math.min(8, impact * 0.25);
+        if (k.hit(it.type === 'block' ? 0.8 : 0.6, 0)) {
+          g.particles.emit(k.x, 1.2, k.z + 2, 0xffffff, 16, 7, 5);
+          this.onCrash(k);
+        }
+      }
+    } else {
+      // side swipe while changing lanes: bounce back out
+      const side = Math.sign(k.x - it.x) || 1;
+      k.x = it.x + side * (halfW + 0.01);
+      if (k.lane !== k.prevLane) { const l = k.lane; k.lane = k.prevLane; k.prevLane = l; }
+      k.tilt = side * 1.5;
+      sfx.bump();
     }
   }
   rollerZ(it) { return it.z - (it.v || 8) * this.time; }
@@ -129,6 +219,7 @@ class Mode {
   onFall(k) {
     k.falling = true;
     sfx.fall();
+    this.onCrash(k);
     setTimeout(() => {
       if (this.disposed) return;
       let z = k.z - 14;
@@ -138,12 +229,12 @@ class Mode {
         if (free !== undefined) { lane = free; break; }
         z -= 6;
       }
+      const e = k.energy;
       k.place(lane, z);
+      k.energy = e;
       k.ghost = 1.5;
     }, 900);
   }
-
-  respawnFromGameKeep() {}
 
   dispose() {
     this.disposed = true;
@@ -154,21 +245,22 @@ class Mode {
   // ---- CPU drivers
   itemCost(it, k) {
     switch (it.type) {
-      case 'wall': return 5; case 'block': return 12; case 'oil': return 3; case 'roller': return 12; case 'gap': return 14;
-      case 'coin': return -0.8 * (it.value || 1); case 'item': return -2; case 'boost': return -1.5; case 'ramp': return -0.5;
-      case 'gate': return -6;
+      case 'wall': return 6; case 'block': return 16; case 'oil': return 3; case 'roller': return 12; case 'gap': return 16;
+      case 'spark': return k.energy < 90 ? -0.9 : 0; case 'item': return -2; case 'boost': return -1.5; case 'ramp': return -0.5;
       default: return 0;
     }
   }
   laneBias() { return 0; }
   botThrottle() { return { go: 1, back: 0 }; }
+  botWantsZap(k) { return true; }
   botControls(k, dt, skill) {
     const m = k.botMemo;
-    const c = { ...this.botThrottle(k), left: false, right: false, jump: false };
+    const c = { ...this.botThrottle(k), left: false, right: false, jump: false, action: false };
     m.cd = (m.cd || 0) - dt;
-    const look = 6 + Math.max(8, k.speed) * 0.9;
+    m.act = (m.act || 0) - dt;
+    const look = 8 + Math.max(8, k.speed) * 0.9;
     const cost = [0, 0, 0, 0, 0].map((_, l) => Math.abs(l - k.lane) * 0.4 + this.laneBias(k, l));
-    let jumpNow = false;
+    let jumpNow = false, blockAhead = false;
     m.seen = m.seen || new Map();
     for (const it of this.candidates(k.z + look / 2, look / 2 + 2)) {
       if (it.taken) continue;
@@ -180,8 +272,9 @@ class Mode {
       const w = this.itemCost(it, k) * (1.3 - d / look);
       cost[it.lane] += w;
       if (it.lane === k.lane) {
-        const jd = k.speed * 0.26 + 1.2;
+        const jd = k.speed * 0.26 + 3.4;
         if ((it.type === 'wall' || it.type === 'oil' || it.type === 'gap') && d > 0 && d < jd) jumpNow = true;
+        if ((it.type === 'block' || it.type === 'roller') && d > 0 && d < k.speed * 0.35 + 4) blockAhead = true;
       }
     }
     if (m.cd <= 0) {
@@ -192,6 +285,17 @@ class Mode {
       if (c.left || c.right) m.cd = 0.45 - skill * 0.3;
     }
     if (jumpNow && k.grounded) c.jump = true;
+    // stuck against something: dash through it (or hop if out of energy)
+    m.stuck = k.speed < 6 && k.stun <= 0 && !k.falling ? (m.stuck || 0) + dt : 0;
+    if (m.stuck > 0.45) {
+      if (k.energy >= DASH_COST) c.action = true; else if (k.grounded) c.jump = true;
+      m.stuck = 0; m.act = 0.6;
+    } else if (m.act <= 0) {
+      // a tower coming up: dash through it
+      if (blockAhead && !c.left && !c.right && k.energy >= DASH_COST && Math.random() < skill) { c.action = true; m.act = 1; }
+      else if (k.energy >= ZAP_COST && this.botWantsZap(k) && this.zapTarget(k) && Math.random() < skill * 0.5) { c.action = true; m.act = 1.5; }
+      else m.act = 0.25;
+    }
     if (m.seen.size > 400) m.seen.clear();
     return c;
   }
@@ -202,120 +306,326 @@ class Mode {
     if (karts.length) this.track.ensure(this.backZ(karts) - 40, this.frontZ(karts) + 260);
     this.track.animate(t, dt);
     this.animRollers(dt);
+    this.updateBolts(dt);
   }
 }
 
 // ---------------------------------------------------------------- shared theme bits
-const meadowDecor = [() => tree(0x51cf66), () => tree(0x94d82d), () => tree(0x40c057), () => rock(0xadb5bd), () => { const b = balloon(); b.position.y = 10 + Math.random() * 8; return b; }];
+const meadowDecor = [() => tree(0x51cf66), () => tree(0x94d82d), () => tree(0x2fb344), () => bush(0x40c057), () => bush(0x69db7c), () => rock(0xadb5bd), () => { const b = balloon(); b.position.y = 10 + Math.random() * 8; return b; }];
 
 // =====================================================================
-// 1. RACE: Sunny Sprint
+// STAR CHASE: hold the star to score
 // =====================================================================
-export class RaceMode extends Mode {
+function starShape() {
+  const s = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2 + Math.PI / 2, r = i % 2 ? 0.48 : 1.15;
+    const x = Math.cos(a) * r, y = Math.sin(a) * r;
+    if (i === 0) s.moveTo(x, y); else s.lineTo(x, y);
+  }
+  s.closePath();
+  return new THREE.ExtrudeGeometry(s, { depth: 0.35, bevelEnabled: true, bevelThickness: 0.14, bevelSize: 0.12, bevelSegments: 3 }).center();
+}
+
+export class StarMode extends Mode {
   static info = {
-    id: 'race', name: 'Sunny Sprint', icon: '🏁',
-    howto: 'First to the finish line wins! Dash between lanes, hop over low walls, and hit the arrow pads. Each coin makes you a tiny bit faster.',
-    tip: 'Crates are too tall to hop. Dash around them!',
+    id: 'star', name: 'Star Chase', icon: '⭐',
+    howto: 'Grab the glowing star and hold on! You score every second you carry it. Everyone else steals it by ramming you from behind, side-bashing you, or Zapping you. Crash into a barrier and the star flies away.',
+    tip: 'The star is heavy: whoever holds it is a little slower. Points count double in the last 10 seconds!',
     theme: {
-      sky: [0x3d9bff, 0xcfeaff], fog: 0xcfeaff, sun: 0xfff4d6, music: 262,
-      road: '#5c5f7a', roadSpeck1: '#6a6d8a', roadSpeck2: '#50536c', ground: '#5fd068', groundDots: ['#4cc15a', '#7ee28a', '#ffffff', '#ffe066'],
-      curb: [0xff3d6e, 0xffffff], decor: meadowDecor, decorCount: 12,
+      sky: [0x2f8cff, 0xcfeaff], fog: 0xcfeaff, sun: 0xfff1d0, music: 262, hdri: 'park',
+      road: '#4b4f68', roadSpeck1: '#5d6280', roadSpeck2: '#3d4057', ground: '#56c85f', groundDots: ['#4cbf55', '#62d16b', '#7fdc88', '#4cbf55', '#ffffff'],
+      curb: [0xff3d6e, 0xffffff], rail: 0xf1f3f5, neon: 0xff3d6e, decor: meadowDecor, decorCount: 16, hills: 0x47b850,
     },
   };
   constructor(game, seed) {
     super(game, seed);
-    this.duration = 140;
-    this.finishOrder = [];
-    this.firstFinish = null;
+    this.duration = 60;
+    this.stars = [];
+    for (let i = 0; i < this.starCount; i++) this.stars.push(this.makeStar(i));
+    this.doubled = false;
   }
-  get finishZ() { return 900; }
+  get starCount() { return 1; }
+  makeStar(i) {
+    const g = new THREE.Group();
+    const geo = starShape();
+    const st = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: 0xffe066, emissive: 0xffb300, emissiveIntensity: 2.2, metalness: 0.6, roughness: 0.2 }));
+    st.castShadow = true;
+    g.add(st);
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(1.7, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffd43b, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending }));
+    g.add(halo);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.9, 60, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    beam.position.y = 30;
+    const light = new THREE.PointLight(0xffc94d, 40, 18, 1.6);
+    light.position.y = 0.5;
+    g.add(light);
+    this.root.add(g);
+    const wrap = new THREE.Group(); wrap.add(beam); this.root.add(wrap);
+    return { i, holder: null, state: 'loose', x: laneX(this.starCount > 1 ? (i ? 4 : 0) : 2), y: 1.6, z: 45 + i * 25, mesh: g, star: st, beam: wrap, fly: null };
+  }
+  holderStar(k) { return this.stars.find((s) => s.holder === k); }
+
   gen(r, ci, z0) {
     const out = [];
-    if (z0 > 900) return out;
-    for (let z = z0 + 6; z < z0 + CHUNK; z += 13) {
-      const row = hazardRow(r, z, { blocked: [1, 3], types: { wall: 3, block: 2, oil: 1 } });
+    for (let z = z0 + 8; z < z0 + CHUNK; z += 20) {
+      const row = hazardRow(r, z, { blocked: [1, 2], types: { wall: 3, block: 2, oil: 1 } });
       out.push(...row);
       const free = [0, 1, 2, 3, 4].filter((l) => !row.some((h) => h.lane === l));
-      if (r() < 0.65) out.push(...coinLine(free[Math.floor(r() * free.length)], z - 5.5, 3));
-      if (r() < 0.25) out.push({ type: r() < 0.5 ? 'boost' : 'ramp', lane: free[Math.floor(r() * free.length)], z: z + 5 });
+      if (r() < 0.8) out.push(...sparkLine(free[Math.floor(r() * free.length)], z - 8, 3));
+      if (r() < 0.3) out.push({ type: r() < 0.6 ? 'boost' : 'ramp', lane: free[Math.floor(r() * free.length)], z: z + 7 });
     }
     if (ci % 2 === 1) for (const l of pickLanes(r, 3)) out.push({ type: 'item', lane: l, z: z0 + 2 });
     return out;
   }
-  modeUpdate(dt, karts) {
+
+  modeUpdate(dt, karts, t) {
+    const n = karts.length;
+    const last10 = this.timeLeft <= 10;
+    if (last10 && !this.doubled) { this.doubled = true; this.game.center('DOUBLE STAR TIME!'); sfx.item(); }
     for (const k of karts) {
-      if (!k.finished && k.z >= 900) {
-        k.finished = true; this.finishOrder.push(k);
-        if (this.firstFinish === null) this.firstFinish = this.time;
-        this.game.toast(`${k.name} finished #${this.finishOrder.length}!`, k.css);
-        sfx.win();
+      if (this.holderStar(k)) { k.carryMul = n <= 2 ? 0.88 : 0.91; continue; }
+      // slipstream: anyone who falls far behind the star gets pulled back into the hunt
+      // and anyone who runs far ahead of it gets dragged back (the star's gravity)
+      let gap = 1e9;
+      for (const s of this.stars) if (Math.abs(s.z - k.z) < Math.abs(gap)) gap = s.z - k.z;
+      k.carryMul = gap > 0 ? 1 + Math.min(0.55, Math.max(0, (gap - 20) / 70)) : 1 - Math.min(0.4, Math.max(0, (-gap - 18) / 60));
+    }
+    // 1v1: the chaser recharges faster so the hunt never stalls
+    this.regenMul = n <= 2 ? 1.5 : 1;
+    for (const s of this.stars) {
+      if (s.state === 'held') {
+        const k = s.holder;
+        this.add(k, dt * (last10 ? 2 : 1));
+        s.x = k.x; s.z = k.z; s.y = k.y + 4.6 * k.scale;
+      } else if (s.state === 'fly') {
+        const f = s.fly;
+        f.t += dt;
+        const u = Math.min(1, f.t / f.dur);
+        s.x = f.x0 + (f.x1 - f.x0) * u; s.z = f.z0 + (f.z1 - f.z0) * u;
+        s.y = 1.6 + Math.sin(u * Math.PI) * 7 + (1 - u) * (f.y0 - 1.6);
+        if (u >= 1) s.state = 'loose';
+      } else {
+        // loose: anyone who touches it takes it
+        s.y = 1.6 + Math.sin(t * 3 + s.i) * 0.25;
+        s.looseT = (s.looseT || 0) + dt;
+        let grabber = null, bd = 1e9;
+        for (const k of karts) {
+          if (k.out || k.falling || this.holderStar(k)) continue;
+          const d = Math.abs(k.z - s.z);
+          if (d < 2.6 && Math.abs(k.x - s.x) < 2.2 && k.y < 4 && d < bd) { bd = d; grabber = k; }
+        }
+        if (grabber) this.give(s, grabber, null);
+        else {
+          // nobody can reach it anymore (it fell behind everyone): toss it back in front of the pack
+          const alive = karts.filter((k) => !k.out);
+          if (alive.length && (alive.every((k) => k.z > s.z + 8) || (s.looseT > 5 && !alive.some((k) => k.z < s.z && k.z > s.z - 25)))) {
+            const zs = alive.map((k) => k.z).sort((a, b) => a - b);
+            this.toss(s, s.x, s.z, s.y, zs[Math.floor(zs.length / 2)] + 30);
+          }
+        }
       }
     }
+    this.syncStars(t, dt);
+    if (Math.random() < dt * 20) for (const s of this.stars) this.game.particles.emitFx(s.x + (Math.random() - 0.5) * 1.5, s.y, s.z, 0xffd43b, 1, 1.5, 1.5);
   }
-  standing(k) { return k.finished ? 1e6 - this.finishOrder.indexOf(k) * 1000 : k.z; }
-  isOver() {
-    const g = this.game.karts;
-    if (g.every((k) => k.finished)) return true;
-    if (g.filter((k) => !k.isBot).every((k) => k.finished) && this.finishOrder.length) return true;
-    if (this.firstFinish !== null && this.time - this.firstFinish > 15) return true;
-    return this.time >= this.duration;
+
+  give(s, k, from) {
+    s.holder = k; s.state = 'held'; s.fly = null; s.looseT = 0;
+    k.immune = 1.5;
+    if (from) { from.speed *= 0.7; }
+    this.game.toast(from ? `${k.name} stole the star from ${from.name}!` : `${k.name} grabbed the star!`, k.css);
+    this.game.particles.emit(k.x, 3, k.z, 0xffd43b, 24, 7, 6);
+    sfx.item();
+    this.game.onStarGrab && this.game.onStarGrab(k);
   }
-  get timeLeft() { return this.firstFinish !== null ? Math.max(0, 15 - (this.time - this.firstFinish)) : null; }
-  hudText(k) { return k.finished ? `🏁 #${this.finishOrder.indexOf(k) + 1}` : `${Math.max(0, Math.min(99, Math.floor((k.z / 900) * 100)))}% · 🪙${this.coins.get(k) || 0}`; }
-  botThrottle(k) { return { go: k.finished ? 0 : 1, back: 0 }; }
+
+  // throw the star out ahead of where it was
+  toss(s, x, z, y, toZ) {
+    s.holder = null; s.state = 'fly'; s.looseT = 0;
+    let lane = Math.floor(Math.random() * LANES);
+    let z1 = toZ;
+    for (let i = 0; i < 12 && !this.track.groundAt(laneX(lane), z1); i++) z1 += 5;
+    s.fly = { t: 0, dur: 0.9, x0: x, z0: z, y0: y, x1: laneX(lane), z1 };
+  }
+
+  onCrash(k) {
+    const s = this.holderStar(k);
+    if (!s) return;
+    this.toss(s, k.x, k.z, s.y, k.z + 16 + Math.random() * 8);
+    this.game.toast(`${k.name} dropped the star!`, '#ffd43b');
+    sfx.bad();
+  }
+
+  onBump(back, front, rel, attacker) {
+    if (!attacker) return;
+    const victim = attacker === back ? front : back;
+    const s = this.holderStar(victim);
+    if (!s || victim.immune > 0 || this.holderStar(attacker)) return;
+    if (victim.shield > 0) { victim.shield = 0; victim.ghost = 0.5; sfx.bump(); return; }
+    this.give(s, attacker, victim);
+  }
+
+  zapTarget(k) {
+    if (this.holderStar(k)) return super.zapTarget(k);
+    let best = null;
+    for (const s of this.stars) {
+      const o = s.holder;
+      if (!o || o === k || o.immune > 0) continue;
+      const dz = o.z - k.z;
+      const range = this.game.karts.length <= 2 ? 22 : 16;
+      if (dz < -5 || dz > range || Math.abs(o.lane - k.lane) > 1) continue;
+      best = o;
+    }
+    return best;
+  }
+  onZap(k, t) {
+    const s = this.holderStar(t);
+    if (!s || this.holderStar(k)) { super.onZap(k, t); return; }
+    if (t.hit(0.6, 0.6)) this.give(s, k, t);
+  }
+
+  syncStars(t, dt) {
+    for (const s of this.stars) {
+      s.mesh.position.set(s.x, s.y, s.z);
+      s.star.rotation.y += dt * (s.state === 'held' ? 3 : 1.6);
+      s.mesh.scale.setScalar(s.state === 'held' ? 0.85 : 1.15 + Math.sin(t * 5) * 0.06);
+      s.beam.position.set(s.x, 0, s.z);
+      s.beam.visible = true;
+    }
+  }
+
+  standing(k) { return this.score(k); }
+  hudText(k) {
+    const pts = Math.floor(this.score(k));
+    if (this.holderStar(k)) return `⭐ ${pts} · HOLDING!`;
+    let near = null;
+    for (const s of this.stars) if (!near || Math.abs(s.z - k.z) < Math.abs(near.z - k.z)) near = s;
+    if (!near) return `⭐ ${pts}`;
+    const d = Math.round(near.z - k.z);
+    return `⭐ ${pts} · star ${Math.abs(d)}m ${d >= 0 ? '▲' : '▼'}`;
+  }
+
+  // CPU drivers chase the star, and the holder steers away from chasers
+  laneBias(k, l) {
+    const mine = this.holderStar(k);
+    if (mine) {
+      let b = 0;
+      for (const o of this.game.karts) if (o !== k && !o.out && o.z < k.z && k.z - o.z < 14 && o.lane === l) b += 2.5;
+      return b;
+    }
+    let tgt = null, bd = 1e9;
+    for (const s of this.stars) { const d = Math.abs(s.z - k.z); if (d < bd) { bd = d; tgt = s; } }
+    if (!tgt || tgt.z - k.z > 60 || tgt.z < k.z - 3) return 0;
+    const tl = Math.round((LANES - 1) / 2 - tgt.x / LANE_W);
+    return l === tl ? -5 : Math.abs(l - tl) === 1 ? -1.5 : 0;
+  }
+  botWantsZap(k) { return !this.holderStar(k); }
+  botThrottle(k) {
+    if (this.holderStar(k)) return { go: 1, back: 0 };
+    // the star is behind me: ease off and let it come to me
+    let gap = 1e9;
+    for (const s of this.stars) if (Math.abs(s.z - k.z) < Math.abs(gap)) gap = s.z - k.z;
+    if (gap < -6 && gap > -60) return { go: 0, back: gap < -20 ? 1 : 0 };
+    return { go: 1, back: 0 };
+  }
+
+  netState() { return { s: this.stars.map((s) => [s.holder ? s.holder.idx : -1, s.state === 'held' ? 0 : s.state === 'fly' ? 1 : 2, +s.x.toFixed(2), +s.y.toFixed(2), +s.z.toFixed(2)]) }; }
+  applyNet(d) {
+    d.s.forEach((a, i) => {
+      const s = this.stars[i];
+      if (!s) return;
+      s.holder = this.game.karts.find((k) => k.idx === a[0]) || null;
+      s.state = ['held', 'fly', 'loose'][a[1]];
+      s.tx = a[2]; s.ty = a[3]; s.tz = a[4];
+    });
+  }
+  clientUpdate(dt, t, karts) {
+    super.clientUpdate(dt, t, karts);
+    for (const s of this.stars) {
+      if (s.state === 'held' && s.holder) { s.x = s.holder.x; s.z = s.holder.z; s.y = s.holder.y + 4.6 * s.holder.scale; }
+      else if (s.tz !== undefined) { const a = 1 - Math.exp(-15 * dt); s.x += (s.tx - s.x) * a; s.y += (s.ty - s.y) * a; s.z += (s.tz - s.z) * a; }
+    }
+    this.syncStars(t, dt);
+  }
 }
 
-// =====================================================================
-// 2. COINS: Coin Canyon
-// =====================================================================
-export class CoinMode extends Mode {
+// ---- Frosty Star: icy road, dashing between lanes is slow, snowballs roll at you
+export class FrostStarMode extends StarMode {
   static info = {
-    id: 'coins', name: 'Coin Canyon', icon: '🪙',
-    howto: 'Grab the most coins in 45 seconds. Big coins are worth 5. Ram someone from behind to steal 2 of their coins!',
-    tip: 'The crown leader loses 3 coins per hit.',
+    id: 'frost', name: 'Frosty Star', icon: '❄️',
+    howto: 'Star Chase on ice! Changing lanes is slow and slidey, and giant snowballs roll straight at you. Hold the star to score.',
+    tip: 'Plan your lane changes early. Dash (Action) blasts you straight through a snowball.',
     theme: {
-      sky: [0xff8a3d, 0xffe8cc], fog: 0xffd8a8, sun: 0xffe3bf, music: 247,
-      road: '#c9773a', roadSpeck1: '#d98b4d', roadSpeck2: '#b5672d', ground: '#f4a261', groundDots: ['#e76f51', '#f8c291', '#ffd8a8'],
-      curb: [0xffffff, 0xf76707], decor: [cactus, cactus, () => rock(0xd9480f), () => mesa(0xe8590c), () => mesa(0xd9480f)], decorCount: 9,
+      sky: [0x1d3b7a, 0x9fb7ff], fog: 0x9fb2e6, sun: 0xd0ebff, music: 220, night: false, hdri: 'dawn',
+      road: '#bcd7ff', roadSpeck1: '#e7f1ff', roadSpeck2: '#9dbdf0', roadRough: 0.08, roadGloss: 1, ground: '#d6e4fa', groundDots: ['#e8f0ff', '#c3d6f5', '#b5cbef'], sunI: 1.7, bloom: 0.15,
+      curb: [0x3d9bff, 0xffffff], rail: 0xdbe9ff, neon: 0x4dabf7, decor: [() => pine(0x2b8a3e, true), () => pine(0x2f9e44, true), () => pine(0x237032, true), snowman, () => crystal(0x74c0fc)], decorCount: 16, hills: 0xf1f6ff,
+    },
+  };
+  constructor(game, seed) { super(game, seed); this.dashMul = 0.5; }
+  gen(r, ci, z0) {
+    const out = super.gen(r, ci, z0);
+    if (r() < 0.6) out.push({ type: 'roller', lane: Math.floor(r() * 5), z: z0 + 30 + 220, v: 10 });
+    return out;
+  }
+}
+
+// ---- Sky Star: a road in the sky with holes. Fall with the star and it's up for grabs.
+export class SkyStarMode extends StarMode {
+  static info = {
+    id: 'skystar', name: 'Sky Star', icon: '☁️',
+    howto: 'Star Chase on a road in the clouds, full of holes! Hop the gaps or dash around them. Fall off while holding the star and you lose it.',
+    tip: 'Going faster means longer jumps. Bump the holder toward a gap!',
+    theme: {
+      sky: [0x4dabf7, 0xfff3bf], fog: 0xe3ecff, sun: 0xffffff, music: 196, hdri: 'sunset',
+      road: '#8f7bff', roadSpeck1: '#a597ff', roadSpeck2: '#7c66f0', ground: null, groundDots: [], roadDepth: 1.2, noRails: true,
+      curb: [0xff7ac3, 0xffd43b, 0x74c0fc], neon: 0xff7ac3,
+      decor: [() => { const c = cloud(); c.position.y = -12 - Math.random() * 10; c.scale.setScalar(2.5); return c; }, () => { const b = balloon(); b.position.y = 4 + Math.random() * 10; return b; }],
+      decorCount: 9,
     },
   };
   gen(r, ci, z0) {
     const out = [];
-    for (let z = z0 + 4; z < z0 + CHUNK; z += 12) {
-      const row = r() < 0.6 ? hazardRow(r, z + 6, { blocked: [1, 2], types: { wall: 3, block: 2, oil: 1 } }) : [];
-      out.push(...row);
-      for (const l of pickLanes(r, 2)) if (!row.some((h) => h.lane === l)) out.push(...coinLine(l, z, 4, 2.6));
+    for (let z = z0 + 6; z < z0 + CHUNK; z += 13) {
+      const lanes = pickLanes(r, 2 + Math.floor(r() * 2));
+      const len = at(r, 4, 6.5);
+      for (const l of lanes) out.push({ type: 'gap', lane: l, z, len });
+      const free = [0, 1, 2, 3, 4].filter((l) => !lanes.includes(l));
+      if (r() < 0.6) out.push(...sparkLine(lanes[0], z + 0.5, 2, 2.5, { h: 1.6 }));
+      if (r() < 0.3) out.push({ type: 'boost', lane: free[Math.floor(r() * free.length)], z: z - 6 });
+      if (r() < 0.3) out.push({ type: r() < 0.5 ? 'wall' : 'block', lane: free[Math.floor(r() * free.length)], z: z + len + 3 });
     }
-    if (r() < 0.45) out.push({ type: 'coin', lane: Math.floor(r() * 5), z: z0 + 20, value: 5, h: 1.6 });
-    if (ci % 2 === 0) for (const l of pickLanes(r, 2)) out.push({ type: 'item', lane: l, z: z0 + 2 });
+    if (ci % 2 === 1) for (const l of pickLanes(r, 2)) out.push({ type: 'item', lane: l, z: z0 + 1 });
     return out;
   }
-  onCoin(k, it) { this.add(k, it.value || 1); }
-  onBump(back, front, rel) {
-    if (rel < 4) return;
-    if (front.shield > 0) return;
-    const n = Math.min(this.score(front), front.hasCrown ? 3 : 2);
-    if (n <= 0) return;
-    this.add(front, -n); this.add(back, n);
-    this.game.toast(`${back.name} stole ${n} from ${front.name}!`, back.css);
-    this.game.particles.emit(front.x, 1.5, front.z, 0xffd43b, 12, 5);
-  }
-  hudText(k) { return `🪙 ${this.score(k)}`; }
-  itemCost(it, k) { return it.type === 'coin' ? -2 * (it.value || 1) : super.itemCost(it, k); }
+}
+
+// ---- Neon Night: two stars at once on a glowing night track
+export class NeonStarMode extends StarMode {
+  static info = {
+    id: 'neon', name: 'Neon Night', icon: '🌃',
+    howto: 'Two stars at once on a glowing night track! Hold either one to score. You can only carry one at a time.',
+    tip: 'Zap reaches farther than you think. Watch for the light beams to find the stars.',
+    theme: {
+      sky: [0x0b0626, 0x3a1466], fog: 0x1a0b3a, sun: 0xb9a6ff, music: 330, night: true, hdri: 'night',
+      road: '#1d1b33', roadSpeck1: '#2b2850', roadSpeck2: '#15132a', roadRough: 0.25, roadGloss: 1, ground: '#120c2a', groundDots: ['#2a1f5a', '#ff3dd0', '#22d3ff', '#1b1240'],
+      curb: [0xff3dd0, 0x22d3ff], rail: 0x2b2850, neon: 0x22d3ff, decor: [() => neonTower(0xff3dd0), () => neonTower(0x22d3ff), () => neonTower(0xffd43b), () => crystal(0xb197fc)], decorCount: 12, hills: 0x1b1240,
+    },
+  };
+  get starCount() { return 2; }
 }
 
 // =====================================================================
-// 3. LAVA: Lava Escape
+// LAVA: Lava Escape
 // =====================================================================
 export class LavaMode extends Mode {
   static info = {
     id: 'lava', name: 'Lava Escape', icon: '🌋',
     howto: 'A wall of lava is chasing you and it keeps speeding up! Get caught and you\'re out. Last kart driving wins.',
-    tip: 'Every hit slows you down. Dodge everything!',
+    tip: 'Save energy: a Dash blasts you through barriers when you\'re boxed in. Zap the kart ahead to slow them down.',
     theme: {
-      sky: [0x5f1e1e, 0xff8787], fog: 0x7a2e2e, sun: 0xffc9a8, music: 175,
-      road: '#3b3540', roadSpeck1: '#4a434f', roadSpeck2: '#2c2730', ground: '#2b2222', groundDots: ['#ff6b00', '#ffd43b', '#e03131', '#3b2f2f'],
-      curb: [0xffa94d, 0x343a40], decor: [volcanoRock, volcanoRock, () => rock(0x3b2f2f)], decorCount: 10,
+      sky: [0x4a1010, 0xff8c5a], fog: 0x6b2418, sun: 0xffc9a8, music: 175, hdri: 'sunset',
+      road: '#2e2a33', roadSpeck1: '#3f3945', roadSpeck2: '#221f27', ground: '#231a1a', groundDots: ['#ff6b00', '#ffd43b', '#e03131', '#3b2f2f'],
+      curb: [0xffa94d, 0x343a40], rail: 0x3b3540, neon: 0xff6b00, night: true, decor: [volcanoRock, volcanoRock, () => rock(0x3b2f2f), () => crystal(0xff6b00)], decorCount: 12, hills: 0x2b1d1d,
     },
   };
   constructor(game, seed) {
@@ -324,24 +634,24 @@ export class LavaMode extends Mode {
     this.lavaZ = -45;
     this.elim = new Map();
     const lava = new THREE.Group();
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(60, 9, 4), new THREE.MeshStandardMaterial({ color: 0xff5a00, emissive: 0xff3300, emissiveIntensity: 1.2, roughness: 0.4 }));
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(60, 9, 4), new THREE.MeshStandardMaterial({ color: 0xff5a00, emissive: 0xff3300, emissiveIntensity: 2, roughness: 0.4 }));
     wall.position.y = 3; lava.add(wall);
     for (let i = 0; i < 14; i++) {
-      const b = new THREE.Mesh(new THREE.SphereGeometry(at(Math.random, 1.2, 2.6), 14, 10), new THREE.MeshStandardMaterial({ color: 0xffa94d, emissive: 0xff6b00, emissiveIntensity: 1 }));
+      const b = new THREE.Mesh(new THREE.SphereGeometry(at(Math.random, 1.2, 2.6), 14, 10), new THREE.MeshStandardMaterial({ color: 0xffa94d, emissive: 0xff6b00, emissiveIntensity: 1.8 }));
       b.position.set(-25 + i * 3.8, 7 + Math.random() * 2, 1); lava.add(b);
     }
     const glow = new THREE.PointLight(0xff6b00, 300, 40); glow.position.set(0, 4, 4); lava.add(glow);
     this.lava = lava; this.root.add(lava);
   }
-  lavaSpeed() { return Math.min(34, 17 + this.time * 0.42); }
+  lavaSpeed() { return Math.min(33, 14 + this.time * 0.3); }
   gen(r, ci, z0) {
     const out = [];
-    for (let z = z0 + 5; z < z0 + CHUNK; z += 11) {
-      const row = hazardRow(r, z, { blocked: [2, 3], types: { wall: 3, block: 3, oil: 1 } });
+    for (let z = z0 + 5; z < z0 + CHUNK; z += 15) {
+      const row = hazardRow(r, z + 3, { blocked: [1, 3], types: { wall: 3, block: 2, oil: 1 } });
       out.push(...row);
       const free = [0, 1, 2, 3, 4].filter((l) => !row.some((h) => h.lane === l));
       if (r() < 0.35) out.push({ type: 'boost', lane: free[Math.floor(r() * free.length)], z: z + 5 });
-      else if (r() < 0.5) out.push(...coinLine(free[Math.floor(r() * free.length)], z - 5, 3));
+      else if (r() < 0.6) out.push(...sparkLine(free[Math.floor(r() * free.length)], z - 5, 3));
     }
     if (ci % 3 === 0) for (const l of pickLanes(r, 2)) out.push({ type: 'item', lane: l, z: z0 + 2 });
     return out;
@@ -360,7 +670,6 @@ export class LavaMode extends Mode {
       }
     }
   }
-  onFall(k) { super.onFall(k); }
   standing(k) { return k.out ? this.elim.get(k) || 0 : 1e5 + k.z; }
   isOver() { const alive = this.game.karts.filter((k) => !k.out).length; return alive <= (this.game.karts.length > 1 ? 1 : 0) || this.time >= this.duration; }
   hudText(k) { return k.out ? '🔥 OUT' : `${Math.max(0, Math.floor(k.z - this.lavaZ))}m ahead`; }
@@ -370,111 +679,17 @@ export class LavaMode extends Mode {
 }
 
 // =====================================================================
-// 4. SLALOM: Frosty Slalom (icy: dashing is slower)
-// =====================================================================
-export class SlalomMode extends Mode {
-  static info = {
-    id: 'slalom', name: 'Frosty Slalom', icon: '❄️',
-    howto: 'Drive through the blue flag gates to score. The ice makes dashing slow, so plan ahead! Watch out for rolling snowballs.',
-    tip: 'Ramming someone shoves them past their gate.',
-    theme: {
-      sky: [0x1c2c5b, 0x7b8ff7], fog: 0x3a4a8f, sun: 0xd0ebff, music: 220, night: true,
-      road: '#cfe3ff', roadSpeck1: '#e7f1ff', roadSpeck2: '#b7d0f2', ground: '#eef5ff', groundDots: ['#ffffff', '#d0ebff', '#c5d8f5'],
-      curb: [0x3d9bff, 0xffffff], decor: [() => pine(0x2b8a3e, true), () => pine(0x2f9e44, true), snowman], decorCount: 12,
-    },
-  };
-  constructor(game, seed) {
-    super(game, seed);
-    this.duration = 50;
-    this.dashMul = 0.5;
-  }
-  gen(r, ci, z0) {
-    const out = [];
-    let last = Math.floor(r() * 5);
-    for (let z = z0 + 4; z < z0 + CHUNK; z += 13) {
-      const lane = Math.max(0, Math.min(4, last + Math.floor(r() * 5) - 2));
-      last = lane;
-      out.push({ type: 'gate', lane, z });
-      if (r() < 0.5) {
-        const others = [0, 1, 2, 3, 4].filter((l) => l !== lane);
-        out.push({ type: r() < 0.6 ? 'oil' : 'wall', lane: others[Math.floor(r() * others.length)], z: z + 6 });
-      }
-    }
-    if (r() < 0.55) out.push({ type: 'roller', lane: Math.floor(r() * 5), z: z0 + 30 + 200, v: 10 });
-    if (ci % 2 === 0) out.push({ type: 'item', lane: Math.floor(r() * 5), z: z0 + 10 });
-    return out;
-  }
-  onGate(k) { this.add(k, 1); sfx.coin(); this.game.particles.emit(k.x, 2.5, k.z, 0x74c0fc, 12, 4); }
-  hudText(k) { return `🚩 ${this.score(k)}`; }
-}
-
-// =====================================================================
-// 5. SKY: Cloud Hopper (holes in the road)
-// =====================================================================
-export class SkyMode extends Mode {
-  static info = {
-    id: 'sky', name: 'Cloud Hopper', icon: '☁️',
-    howto: 'Race across a road in the sky that has holes in it! Hop over the gaps or dash around them. Fall and you lose time.',
-    tip: 'Going faster means longer jumps.',
-    theme: {
-      sky: [0x74c0fc, 0xfff3bf], fog: 0xdbe4ff, sun: 0xffffff, music: 196,
-      road: '#8f7bff', roadSpeck1: '#9d8cff', roadSpeck2: '#7f6af0', ground: null, groundDots: [], roadDepth: 1.2,
-      curb: [0xff7ac3, 0xffd43b, 0x74c0fc],
-      decor: [() => { const c = cloud(); c.position.y = -12 - Math.random() * 10; c.scale.setScalar(2.5); return c; }, () => { const b = balloon(); b.position.y = 4 + Math.random() * 10; return b; }],
-      decorCount: 8, finishText: 'GOAL',
-    },
-  };
-  constructor(game, seed) {
-    super(game, seed);
-    this.duration = 140;
-    this.finishOrder = [];
-    this.firstFinish = null;
-  }
-  get finishZ() { return 700; }
-  gen(r, ci, z0) {
-    const out = [];
-    if (z0 > 700) return out;
-    for (let z = z0 + 6; z < z0 + CHUNK; z += 13) {
-      const lanes = pickLanes(r, 2 + Math.floor(r() * 3));
-      const len = at(r, 4, 7);
-      for (const l of lanes) out.push({ type: 'gap', lane: l, z, len });
-      const free = [0, 1, 2, 3, 4].filter((l) => !lanes.includes(l));
-      if (r() < 0.6) out.push(...coinLine(lanes[0], z + 0.5, 2, 2.5, { h: 1.6 }));
-      if (r() < 0.3) out.push({ type: 'boost', lane: free[Math.floor(r() * free.length)], z: z - 6 });
-      if (r() < 0.25) out.push({ type: 'wall', lane: free[Math.floor(r() * free.length)], z: z + len + 3 });
-    }
-    if (ci % 2 === 1) for (const l of pickLanes(r, 2)) out.push({ type: 'item', lane: l, z: z0 + 1 });
-    return out;
-  }
-  modeUpdate() {
-    for (const k of this.game.karts) {
-      if (!k.finished && k.z >= 700) {
-        k.finished = true; this.finishOrder.push(k);
-        if (this.firstFinish === null) this.firstFinish = this.time;
-        this.game.toast(`${k.name} reached the goal #${this.finishOrder.length}!`, k.css);
-        sfx.win();
-      }
-    }
-  }
-  standing(k) { return k.finished ? 1e6 - this.finishOrder.indexOf(k) * 1000 : k.z; }
-  isOver() { return RaceMode.prototype.isOver.call(this); }
-  get timeLeft() { return this.firstFinish !== null ? Math.max(0, 15 - (this.time - this.firstFinish)) : null; }
-  hudText(k) { return k.finished ? `🏁 #${this.finishOrder.indexOf(k) + 1}` : `${Math.max(0, Math.min(99, Math.floor((k.z / 700) * 100)))}%`; }
-  botThrottle(k) { return { go: k.finished ? 0 : 1, back: 0 }; }
-}
-
-// =====================================================================
-// 6. BOMB: Hot Potato
+// BOMB: Hot Potato
 // =====================================================================
 export class BombMode extends Mode {
   static info = {
     id: 'bomb', name: 'Hot Potato', icon: '💣',
-    howto: 'One kart carries a bomb. Bump into anyone to pass it on before it blows! Whoever gets blown up the fewest times wins.',
+    howto: 'One kart carries a bomb. Bump into anyone, or Zap them, to pass it on before it blows! Whoever gets blown up the fewest times wins.',
     tip: 'Carrying the bomb makes you faster. Hit the brakes to let someone run into you!',
     theme: {
-      sky: [0xf783ac, 0xfff0f6], fog: 0xffdeeb, sun: 0xffffff, music: 294,
-      road: '#b197fc', roadSpeck1: '#c0abff', roadSpeck2: '#9f85f0', ground: '#ffc9de', groundDots: ['#ffffff', '#d0bfff', '#a5d8ff', '#ffe066'],
-      curb: [0xff3d6e, 0xffffff], decor: [lollipop, lollipop, gumdrop, gumdrop, () => { const c = cloud(); c.position.y = 20; return c; }], decorCount: 12,
+      sky: [0xf06595, 0xfff0f6], fog: 0xffdeeb, sun: 0xffffff, music: 294, hdri: 'park',
+      road: '#9775fa', roadSpeck1: '#a98bff', roadSpeck2: '#845ef7', ground: '#ffc9de', groundDots: ['#ffffff', '#d0bfff', '#a5d8ff', '#ffe066'],
+      curb: [0xff3d6e, 0xffffff], rail: 0xffffff, neon: 0xff3d6e, decor: [lollipop, lollipop, gumdrop, gumdrop, () => { const c = cloud(); c.position.y = 20; return c; }], decorCount: 14, hills: 0xffb3d1,
     },
   };
   constructor(game, seed) {
@@ -483,9 +698,9 @@ export class BombMode extends Mode {
     this.holder = null; this.fuse = 0; this.wait = 2; this.passCd = 0;
     this.booms = new Map();
     const bomb = new THREE.Group();
-    bomb.add(mesh(new THREE.SphereGeometry(0.75, 20, 16), 0x212529, { opts: { roughness: 0.25, metalness: 0.3 } }));
+    bomb.add(mesh(new THREE.SphereGeometry(0.75, 24, 18), 0x212529, { opts: { roughness: 0.2, metalness: 0.4 } }));
     const fuse = mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.5, 6), 0xc9a26a); fuse.position.y = 0.85; bomb.add(fuse);
-    this.spark = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffd43b }));
+    this.spark = new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2, 0.5) }));
     this.spark.position.y = 1.15; bomb.add(this.spark);
     bomb.visible = false;
     this.bomb = bomb; this.root.add(bomb);
@@ -497,6 +712,7 @@ export class BombMode extends Mode {
       out.push(...row);
       const free = [0, 1, 2, 3, 4].filter((l) => !row.some((h) => h.lane === l));
       if (r() < 0.3) out.push({ type: 'boost', lane: free[Math.floor(r() * free.length)], z: z + 6 });
+      else if (r() < 0.6) out.push(...sparkLine(free[Math.floor(r() * free.length)], z - 5, 3));
     }
     if (ci % 2 === 0) for (const l of pickLanes(r, 2)) out.push({ type: 'item', lane: l, z: z0 + 2 });
     return out;
@@ -524,7 +740,7 @@ export class BombMode extends Mode {
         this.lastBoom = k; this.holder = null; this.wait = 2.5;
       }
     }
-    for (const k of karts) k.speedMul = k === this.holder ? 1.12 : k.speedMul;
+    for (const k of karts) k.carryMul = k === this.holder ? 1.12 : 1;
     this.syncBomb(t);
   }
   syncBomb(t) {
@@ -537,14 +753,22 @@ export class BombMode extends Mode {
       this.spark.visible = Math.floor(t * 12) % 2 === 0;
     }
   }
+  pass(to) {
+    this.holder = to; this.passCd = 1;
+    this.game.toast(`${to.name} has the bomb!`, to.css);
+    sfx.bump();
+  }
   onBump(back, front) {
     if (!this.holder || this.passCd > 0) return;
     const other = this.holder === back ? front : this.holder === front ? back : null;
-    if (!other) return;
-    this.holder = other; this.passCd = 1;
-    this.game.toast(`${other.name} has the bomb!`, other.css);
-    sfx.bump();
+    if (other) this.pass(other);
   }
+  zapTarget(k) {
+    if (k !== this.holder || this.passCd > 0) return null;
+    return this.nearest(k, 18);
+  }
+  onZap(k, t) { if (k === this.holder) this.pass(t); }
+  botWantsZap(k) { return k === this.holder; }
   standing(k) { return -(this.booms.get(k) || 0) * 1e5 + k.z * 0.01; }
   hudText(k) { return k === this.holder ? `💣 ${Math.ceil(this.fuse)}s!` : `💥 ×${this.booms.get(k) || 0}`; }
   laneBias(k, l) {
@@ -555,8 +779,8 @@ export class BombMode extends Mode {
     }
     return Math.abs(this.holder.z - k.z) < 14 && l === this.holder.lane ? 5 : 0;
   }
-  nearest(k) {
-    let best = null, bd = 1e9;
+  nearest(k, maxD = 1e9) {
+    let best = null, bd = maxD;
     for (const o of this.game.karts) if (o !== k && !o.out) { const d = Math.abs(o.z - k.z); if (d < bd) { bd = d; best = o; } }
     return best;
   }
@@ -572,4 +796,6 @@ export class BombMode extends Mode {
   clientUpdate(dt, t, karts) { super.clientUpdate(dt, t, karts); this.syncBomb(t); }
 }
 
-export const MODES = [RaceMode, CoinMode, LavaMode, SlalomMode, SkyMode, BombMode];
+export const STAR_MODES = [StarMode, FrostStarMode, SkyStarMode, NeonStarMode];
+export const PARTY_MODES = [LavaMode, BombMode];
+export const MODES = [...STAR_MODES, ...PARTY_MODES];

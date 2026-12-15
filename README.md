@@ -1,39 +1,59 @@
-# Bumper Bash Party 🏎️💥
+# Bumper Bash Party 🏎️⭐
 
-A glossy, cartoony 3D kart party game for up to **10 racers**, made of friends on one screen, friends online, and CPU karts. It plays in any modern browser, on a computer or a phone, with nothing to install.
+A glossy, cartoony 3D kart party game for up to **10 racers**: friends on one screen, friends online, and CPU karts. It plays in any modern browser, on a computer or a phone, with nothing to install.
 
 **Play it:** https://jbeard1209.github.io/bumper-bash-party/
 
-## Just three moves
+## The goal: Star Chase
 
-The game uses lane-dash controls, like an endless runner:
+There's one glowing star. **Whoever holds it scores every second**, and points count double in the last 10 seconds. Everyone else is hunting the holder:
+
+- **Ram** the holder from behind, or **slam** into them while changing lanes, to steal the star.
+- **Zap** them from close range with energy.
+- If the holder **crashes** into a barrier or falls off, the star flies down the road for anyone to grab.
+
+The star is heavy, so the holder is a little slower. Anyone who falls far behind the star gets pulled back into the hunt, and anyone who runs far ahead gets slowed down. With only two players it becomes a tense 1v1 chase where the chaser recharges faster. Add CPU karts for more chaos.
+
+## Controls: go, change lanes, jump, and one ⚡ Action button
 
 | | Player 1 | Player 2 | Phone |
 |---|---|---|---|
 | Go / brake | `W` / `S` | `↑` / `↓` | automatic, with a BRAKE button |
-| Dash a lane left / right | `A` / `D` | `←` / `→` | swipe |
-| Jump | `Space` | `/` or `Enter` | swipe up or tap |
+| Change lanes | `A` / `D` | `←` / `→` | swipe |
+| Jump | `Space` | `Enter` | swipe up or tap |
+| ⚡ Action | `E` or `Left Shift` | `Right Shift` or `/` | ⚡ button |
 
-Gamepads work too: use the stick to dash, RT or up to go, and A to jump. Power-ups fire the moment you grab a rainbow **?** box, so there's no item button.
+Gamepads work too: stick to steer, RT to go, A to jump, X to use Action.
 
-## Six rounds
+**Energy** (the blue bar) fills up over time and when you grab blue sparks. **Action** does the smart thing: **Zap** (half a bar) if the star holder is just ahead of you, otherwise **Dash** (a third of a bar), a burst of speed that blasts you straight through barriers.
 
-Each match is a run of short rounds, and every round is a different game:
+**Barriers are solid.** Hop the low red-and-white walls. The tall purple towers can't be jumped, so steer around them or Dash through. Rainbow **?** boxes give a power-up right away: 🚀 Turbo, 🛡️ Shield, 🧲 Magnet, ⚡ Full charge, 🦖 Mega, ☄️ Comet.
 
-| Round | What you do |
+## Rounds
+
+| Round | Twist |
 |---|---|
-| 🏁 **Sunny Sprint** | Race to the finish line. Hop walls, dash around crates, and hit the boost pads. Coins make you slightly faster |
-| 🪙 **Coin Canyon** | Grab the most coins. Ram someone from behind to steal theirs |
-| 🌋 **Lava Escape** | Outrun a wall of lava that keeps speeding up. The last kart driving wins |
-| ❄️ **Frosty Slalom** | Drive through flag gates on slippery ice, where dashing is slow, and watch for rolling snowballs |
-| ☁️ **Cloud Hopper** | Race across a sky road full of holes |
-| 💣 **Hot Potato** | Bump people to pass the bomb before it blows |
+| ⭐ **Star Chase** | The classic, on a sunny meadow track |
+| ❄️ **Frosty Star** | Icy road: lane changes are slow, and giant snowballs roll at you |
+| ☁️ **Sky Star** | A road in the clouds full of holes. Fall with the star and you lose it |
+| 🌃 **Neon Night** | Two stars at once on a glowing night track |
+| 🌋 **Lava Escape** | Party round: outrun a lava wall. The last kart driving wins |
+| 💣 **Hot Potato** | Party round: bump or Zap people to pass the bomb before it blows |
+
+## Record yourself
+
+In match setup, each player can record:
+
+- **🎤 A voice taunt** (2.5 seconds). It plays when you grab the star and when you win.
+- **💃 A victory dance** (3 seconds, from your webcam). A hologram of you does your dance above your kart when you grab the star, and you dance on the winner's podium.
+
+The dance uses Google's MediaPipe body tracker, loaded from a CDN the first time. Recordings stay in your own browser and are never uploaded. They play on your own screen only, not on other players' screens in online games.
 
 ## Catch-up rules (winning gets harder)
 
 - **The crown:** the match leader wears a 👑 that makes them 7% slower.
-- **Underdog boost:** players behind in the match get up to +14% speed, and anyone behind *within a round* gets a small extra boost.
-- **Smarter power-ups:** losing players get ☄️ Comet and 🦖 Mega Kart. Leaders mostly get 🚀 Turbo, 🛡️ Shield and 🧲 Magnet.
+- **Underdog boost:** players behind in the match get up to +14% speed, plus a small boost when behind in the round.
+- **Smarter power-ups:** losing players get ☄️ Comet, 🦖 Mega and ⚡ Full charge more often.
 - **Comeback bonus:** win a round from last place for +3 points.
 - **Rising stakes:** rounds 4 to 6 are worth ×1.5 points, and round 7 on is worth ×2.
 - **Match point:** reaching the target puts you on MATCH POINT. You then have to *win a round* to win the match.
@@ -50,4 +70,4 @@ python3 -m http.server 8000   # then open http://localhost:8000
 
 ## Tech
 
-Plain JavaScript with [three.js](https://threejs.org) and [PeerJS](https://peerjs.com), both vendored in `vendor/` under the MIT license. There's no build step. Tracks are generated from a seed, so every player builds the same course. All the sounds and music are synthesized in code.
+Plain JavaScript with [three.js](https://threejs.org) (bloom post-processing, HDR environment lighting, physical clearcoat materials) and [PeerJS](https://peerjs.com), both vendored in `vendor/` under the MIT license. The HDR environment maps are CC0 images from [Poly Haven](https://polyhaven.com), via [pmndrs/assets](https://github.com/pmndrs/assets). There's no build step. Tracks are generated from a seed, so every player builds the same course. All the sounds and music are synthesized in code.

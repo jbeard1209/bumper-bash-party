@@ -28,13 +28,40 @@ export function makeSky(top, bottom) {
   const geo = new THREE.SphereGeometry(400, 32, 16);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: new THREE.Color(top) }, bottom: { value: new THREE.Color(bottom) } },
+    uniforms: { top: { value: new THREE.Color(top) }, bottom: { value: new THREE.Color(bottom) }, sunDir: { value: new THREE.Vector3(0.3, 0.35, 1).normalize() }, sunCol: { value: new THREE.Color(0xfff1d0) }, stars: { value: 0 } },
     vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-    fragmentShader: 'uniform vec3 top; uniform vec3 bottom; varying vec3 vP; void main(){ float h = clamp(vP.y*1.4+0.35,0.0,1.0); gl_FragColor = vec4(mix(bottom, top, h), 1.0); }',
+    fragmentShader: `uniform vec3 top; uniform vec3 bottom; uniform vec3 sunDir; uniform vec3 sunCol; uniform float stars; varying vec3 vP;
+      float hash(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,45.164))) * 43758.5453); }
+      void main(){
+        float h = clamp(vP.y*1.3+0.3,0.0,1.0);
+        vec3 c = mix(bottom, top, pow(h, 0.8));
+        float d = max(dot(normalize(vP), sunDir), 0.0);
+        c += sunCol * (pow(d, 600.0) * 1.6 + pow(d, 16.0) * 0.18);
+        if (stars > 0.0) { vec3 q = floor(normalize(vP) * 260.0); float s = step(0.997, hash(q)); c += vec3(s) * stars * smoothstep(0.0, 0.3, vP.y); }
+        gl_FragColor = vec4(c, 1.0);
+        #include <colorspace_fragment>
+      }`,
   });
   const s = new THREE.Mesh(geo, mat);
   s.renderOrder = -1;
+  s.frustumCulled = false;
   return s;
+}
+
+// a ring of soft rolling hills far away (moves with the camera so it always frames the track)
+export function makeHills() {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: 0x47b850, roughness: 1, flatShading: false });
+  for (let i = 0; i < 26; i++) {
+    const side = i % 2 ? 1 : -1;
+    const r = 20 + Math.random() * 30;
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), mat);
+    m.scale.y = 0.35 + Math.random() * 0.5;
+    m.position.set(side * (70 + Math.random() * 90), -2, -60 + (i / 26) * 340);
+    g.add(m);
+  }
+  g.userData.mat = mat;
+  return g;
 }
 
 // ---------- Canvas textures ----------
@@ -178,6 +205,41 @@ export function scatter(group, maker, count, rMin, rMax, { yMin = 0, yMax = 0, s
   }
 }
 
+export function bush(color = 0x40c057) {
+  const g = new THREE.Group();
+  for (let i = 0; i < 4; i++) {
+    const b = mesh(new THREE.SphereGeometry(R(0.7, 1.2), 14, 10), color);
+    b.position.set(R(-1, 1), 0.5, R(-1, 1)); g.add(b);
+  }
+  return g;
+}
+export function crystal(color = 0x74c0fc) {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshPhysicalMaterial({ color, emissive: color, emissiveIntensity: 0.9, roughness: 0.05, metalness: 0.1, clearcoat: 1, flatShading: true });
+  for (let i = 0; i < 4; i++) {
+    const h = R(2, 5);
+    const c = new THREE.Mesh(new THREE.OctahedronGeometry(1, 0), mat);
+    c.scale.set(R(0.5, 0.9), h, R(0.5, 0.9));
+    c.position.set(R(-1.2, 1.2), h * 0.6, R(-1.2, 1.2));
+    c.rotation.set(R(-0.3, 0.3), R(0, 3), R(-0.3, 0.3));
+    g.add(c);
+  }
+  return g;
+}
+export function neonTower(color = 0xff3dd0) {
+  const g = new THREE.Group();
+  const h = R(8, 22);
+  const body = mesh(new THREE.BoxGeometry(R(3, 6), h, R(3, 6)), 0x1b1530, { opts: { roughness: 0.4, metalness: 0.5 } });
+  body.position.y = h / 2; g.add(body);
+  const nm = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 2.2 });
+  const w = body.geometry.parameters.width, d = body.geometry.parameters.depth;
+  for (let y = 2; y < h; y += R(2.5, 4)) {
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(w + 0.1, 0.18, d + 0.1), nm);
+    strip.position.y = y; g.add(strip);
+  }
+  return g;
+}
+
 export function mesa(color) {
   const h = R(10, 26);
   const m = mesh(new THREE.CylinderGeometry(R(6, 12), R(10, 16), h, 9), color);
@@ -191,7 +253,7 @@ export function patternMat(tex, opts = {}) {
 
 // ---------- Particles ----------
 export class Particles {
-  constructor(scene, max = 400) {
+  constructor(scene, max = 900) {
     this.max = max;
     this.geo = new THREE.BufferGeometry();
     this.pos = new Float32Array(max * 3);
@@ -205,7 +267,7 @@ export class Particles {
       grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.5, 'rgba(255,255,255,.8)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
       g.fillStyle = grd; g.fillRect(0, 0, s, s);
     }, 64);
-    this.mat = new THREE.PointsMaterial({ size: 0.5, vertexColors: true, map: sprite, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    this.mat = new THREE.PointsMaterial({ size: 0.75, vertexColors: true, map: sprite, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
     this.points = new THREE.Points(this.geo, this.mat);
     this.points.frustumCulled = false;
     scene.add(this.points);

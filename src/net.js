@@ -57,7 +57,7 @@ export class Host {
       if (d.t === 'ctl') {
         const n = d.c;
         // keep "pressed" edges until the game reads them
-        c.ctl = { ...n, left: c.ctl.left || n.left, right: c.ctl.right || n.right, jump: c.ctl.jump || n.jump };
+        c.ctl = { ...n, left: c.ctl.left || n.left, right: c.ctl.right || n.right, jump: c.ctl.jump || n.jump, action: c.ctl.action || n.action };
       }
     });
     conn.on('close', () => {
@@ -72,7 +72,7 @@ export class Host {
     for (const c of this.clients.values()) {
       if (c.kart === kart) {
         const out = { ...c.ctl };
-        c.ctl.left = false; c.ctl.right = false; c.ctl.jump = false;
+        c.ctl.left = false; c.ctl.right = false; c.ctl.jump = false; c.ctl.action = false;
         return out;
       }
     }
@@ -112,14 +112,14 @@ export class Client {
   }
   // merge this frame's controls; send at ~30 Hz
   sendControls(c, dt) {
-    this.ctl = { ...c, left: this.ctl.left || c.left, right: this.ctl.right || c.right, jump: this.ctl.jump || c.jump };
+    this.ctl = { ...c, left: this.ctl.left || c.left, right: this.ctl.right || c.right, jump: this.ctl.jump || c.jump, action: this.ctl.action || c.action };
     this.sendT -= dt;
     if (this.sendT > 0 || !this.conn || !this.conn.open) return;
     this.sendT = 1 / 30;
     this.conn.send({ t: 'ctl', c: this.ctl });
-    this.ctl.left = false; this.ctl.right = false; this.ctl.jump = false;
+    this.ctl.left = false; this.ctl.right = false; this.ctl.jump = false; this.ctl.action = false;
   }
   close() { try { this.peer && this.peer.destroy(); } catch (e) { /* ignore */ } }
 }
 
-function blankCtl() { return { go: 0, back: 0, left: false, right: false, jump: false }; }
+function blankCtl() { return { go: 0, back: 0, left: false, right: false, jump: false, action: false }; }
