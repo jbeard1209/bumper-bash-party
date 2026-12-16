@@ -1,4 +1,5 @@
 // Wobble Rush: menus, the game loop, the HUD and online glue.
+import { syncName, setSharedName } from '../../shared/profile.js';
 import { Renderer, isTouch } from './render.js';
 import { initInput, readPlayer, keyPressed, endFrame, padPressed, releasePointer, lastDevice, padCount, padIndexFor } from './input.js';
 import { comfortControls, rumble, onLeave } from '../../shared/feel.js';
@@ -22,7 +23,8 @@ const prof = [
   Object.assign({ name: 'Player 2', color: 1, hat: 2 }, store('wr_p2') || {}),
 ];
 const cfg = Object.assign({ bots: 6, skill: 'normal', show: 'party', two: false, quality: isTouch ? 'low' : 'high' }, store('wr_cfg') || {});
-const saveAll = () => { store('wr_p1', prof[0]); store('wr_p2', prof[1]); store('wr_cfg', cfg); };
+prof[0].name = syncName(prof[0].name);
+const saveAll = () => { setSharedName(prof[0].name); store('wr_p1', prof[0]); store('wr_p2', prof[1]); store('wr_cfg', cfg); };
 
 const R = new Renderer($('#game'), { quality: cfg.quality, hdriBase: window.WR_HDRI || '../vendor/hdri/' });
 initInput(R.canvas);

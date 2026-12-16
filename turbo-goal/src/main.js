@@ -11,6 +11,7 @@ import { comfortControls, rumble, HitStop, onLeave } from '../../shared/feel.js'
 import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
 import * as audio from './audio.js';
 import { makeTension } from '../../shared/tension.js';
+import { syncName, setSharedName } from '../../shared/profile.js';
 import { Host, Client } from './net.js';
 
 // ------------------------------------------------------------------ settings
@@ -23,7 +24,8 @@ const cfg = store.get('cfg', {
   mode: 'classic', arena: 'sunset', size: 2, locals: 1, together: true, skill: 'pro', minutes: 5, demos: true,
   quality: isTouch ? 'low' : 'medium', ballCam: true, name: 'Player', body0: 0, paint0: 'team', body1: 1, paint1: 'team',
 });
-const saveCfg = () => store.set('cfg', cfg);
+cfg.name = syncName(cfg.name);
+const saveCfg = () => { setSharedName(cfg.name); store.set('cfg', cfg); };
 
 const BOT_NAMES = ['Nova', 'Sprocket', 'Blitz', 'Comet', 'Rex', 'Pixel', 'Zephyr', 'Ace', 'Bolt', 'Jinx', 'Vega', 'Maverick', 'Turbo', 'Nitro', 'Echo', 'Rocco'];
 

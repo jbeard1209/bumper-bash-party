@@ -13,6 +13,7 @@ import { Host, Client } from './net.js';
 import { comfortControls, rumble, onLeave } from '../../shared/feel.js';
 import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
 import { GRAB, ITEM_MOVES } from './sim.js';
+import { syncName, setSharedName } from '../../shared/profile.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const el = (html) => { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild; };
@@ -26,6 +27,7 @@ function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.c
 // ---------------- app state ----------------
 const touchFirst = isTouchDevice() && !matchMedia('(pointer: fine)').matches;
 const settings = store.get('settings', { quality: touchFirst ? 1 : 2, sound: true, music: true, name: 'Player' });
+settings.name = syncName(settings.name);
 const R = new Renderer($('#game'));
 R.setQuality(settings.quality);
 R.teamColor = (t) => TEAM_COLORS[t % TEAM_COLORS.length];
@@ -158,7 +160,7 @@ function settingsScreen() {
     </div><div id="comfort"></div></div></div>`);
   $('#comfort').replaceWith(comfortControls());
   $('#q').value = settings.quality; $('#snd').value = settings.sound ? 1 : 0; $('#mus').value = settings.music ? 1 : 0;
-  const save = () => { settings.quality = +$('#q').value; settings.sound = $('#snd').value === '1'; settings.music = $('#mus').value === '1'; settings.name = $('#nm').value.trim().slice(0, 14) || 'Player'; store.set('settings', settings); R.setQuality(settings.quality); setMuted(!settings.sound); setMusic(settings.music); };
+  const save = () => { settings.quality = +$('#q').value; settings.sound = $('#snd').value === '1'; settings.music = $('#mus').value === '1'; settings.name = $('#nm').value.trim().slice(0, 14) || 'Player'; setSharedName(settings.name); store.set('settings', settings); R.setQuality(settings.quality); setMuted(!settings.sound); setMusic(settings.music); };
   for (const s of screenEl.querySelectorAll('select,input')) s.addEventListener('change', save);
   bindClicks({ '#back': () => { save(); titleScreen(); } });
 }

@@ -8,6 +8,7 @@ import { comfortControls, rumble, HitStop, onLeave } from '../../shared/feel.js'
 import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
 import { initAudio, sfx, startMusic, stopMusic, audioSettings, saveAudio, setMusicRate } from './audio.js';
 import { makeTension } from '../../shared/tension.js';
+import { syncName, setSharedName } from '../../shared/profile.js';
 import { Host, Client } from './net.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -31,7 +32,8 @@ const S = {
   series: new Map(), lastResult: null,
 };
 if (!MAPS[S.settings.map]) S.settings.map = mapsForMode(S.settings.mode)[0];
-const saveLocals = () => store.set('locals', S.locals);
+S.locals[0].name = syncName(S.locals[0].name);
+const saveLocals = () => { setSharedName(S.locals[0].name); store.set('locals', S.locals); };
 const saveSettings = () => store.set('settings', S.settings);
 
 let R = null, portraits = {};
