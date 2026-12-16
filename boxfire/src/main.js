@@ -12,6 +12,7 @@ import { initAudio, sfx, setVolume, getVolume } from './audio.js';
 import { Host, Client } from './net.js';
 import { comfortControls, rumble, HitStop, onLeave } from '../../shared/feel.js';
 import { startPadMenu } from '../../shared/padmenu.js';
+import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
 
 const $ = (s) => document.querySelector(s);
 const screen = $('#screen');
@@ -76,7 +77,7 @@ function beginPlay(g) {
   R.buildWorld(g.map);
   S.view = 'play'; S.paused = false; S.playStart = performance.now();
   S.killer = null; S.endInfo = null; S.xpAwarded = false;
-  S.stats = { kills: 0, heads: 0, streaks: 0, nadeKills: 0 };
+  S.stats = { kills: 0, heads: 0, streaks: 0, nadeKills: 0 }; S.recorded = false;
   const me = g.byId(S.myId);
   if (me) me.level = myLevel();
   if (me) { S.cam.yaw = me.yaw; S.cam.pitch = 0; }
@@ -1000,7 +1001,30 @@ function endHTML() {
     <div class="row2">
       ${S.role === 'guest' ? '<div class="note">Waiting for the host…</div>' : '<button class="btn primary" data-act="again">Play again</button>'}
       <button class="btn ghost" data-act="${S.role === 'solo' ? 'tomenu' : S.role === 'host' ? 'tolobby' : 'leave'}">${S.role === 'host' ? 'Change settings' : S.role === 'guest' ? 'Leave room' : 'Main menu'}</button>
-    </div></div>`;
+    </div>${g ? endAwards(g, mine) : ''}</div>`;
+}
+
+// Small "story of the match" cards plus a running personal record (Bungie-style
+// medals / Smash results: give every player something to point at, not just the winner).
+function endAwards(g, mine) {
+  const ps = g.players;
+  const col = (p) => (p.team !== undefined && TEAM_COLORS[p.team]) || '#ffd23f';
+  const list = [];
+  const top = best(ps, (p) => p.kills);
+  if (top && top.v > 0) list.push({ title: 'Most eliminations', name: top.p.name, value: `${top.v} KOs`, color: col(top.p) });
+  const kd = best(ps.filter((p) => p.kills >= 3 && p !== top?.p), (p) => p.kills / Math.max(1, p.deaths));
+  if (kd) list.push({ title: 'Sharpest', name: kd.p.name, value: `${kd.v.toFixed(1)} K/D`, color: col(kd.p) });
+  const maxD = Math.max(0, ...ps.map((p) => p.deaths));
+  const safe = best(ps.filter((p) => p.kills > 0 && p !== kd?.p), (p) => maxD + 1 - p.deaths);
+  if (safe && ps.length > 1) list.push({ title: 'Hardest to hit', name: safe.p.name, value: `${safe.p.deaths} falls`, color: col(safe.p) });
+  if (S.stats.heads > 0) list.push({ title: 'Your headshots', name: g.byId(S.myId)?.name || 'You', value: `${S.stats.heads}`, color: '#ff5fa2' });
+  let rv = '';
+  if (S.role !== 'guest') {
+    const me = g.byId(S.myId);
+    if (!S.recorded && me) { S.recorded = true; recordResult('boxfire', [{ name: me.name, won: mine }]); }
+    if (me) rv = rivalryHTML('boxfire', [me.name]);
+  }
+  return awardsHTML(list) + (rv ? `<div style="text-align:center">${rv}</div>` : '');
 }
 
 function bindScreen() {

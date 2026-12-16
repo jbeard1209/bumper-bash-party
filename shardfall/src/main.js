@@ -5,6 +5,7 @@ import { BotBrain } from './bots.js';
 import { Renderer, loadAssets, heroPortraits, isTouch } from './render.js';
 import { initInput, readScheme, endFrame, buildTouch, setTouchSuper, SCHEMES, keyPressed, padCount, padIndexFor } from './input.js';
 import { comfortControls, rumble, HitStop, onLeave } from '../../shared/feel.js';
+import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
 import { initAudio, sfx, startMusic, stopMusic, audioSettings, saveAudio } from './audio.js';
 import { Host, Client } from './net.js';
 
@@ -553,6 +554,8 @@ function onMatchOver() {
     for (const n of winners) S.series.set(n, (S.series.get(n) || 0) + 1);
     S.lastResult = { winners, losers };
   }
+  // head-to-head between the people on this device (not for online guests)
+  if (!m.guest) recordResult('shardfall', lp.map((p) => ({ name: p.name, won: p.team === w })));
   setTimeout(() => showResults(title, color), 2800);
 }
 
@@ -565,6 +568,15 @@ function showResults(title, color) {
   const mvp = rows[0];
   const isLocal = S.role !== 'guest';
   const series = [...S.series.entries()].filter(([n]) => g.players.some((p) => p.human && p.name === n));
+  const col = (p) => (g.def.teams ? TEAM_HEX[p.team] : '#ffd43b');
+  const others = rows.filter((p) => p !== mvp);
+  const dm = best(others, (p) => p.damage), hl = best(rows, (p) => p.healing), tough = others.filter((p) => p.deaths === 0 && p.damage > 0).sort((a, b) => b.damage - a.damage)[0];
+  const awards = awardsHTML([
+    dm && { title: 'Damage dealer', name: dm.p.name, value: `${Math.round(dm.v).toLocaleString()} damage`, color: col(dm.p) },
+    hl && hl.v > 500 && { title: 'Life saver', name: hl.p.name, value: `${Math.round(hl.v).toLocaleString()} healed`, color: col(hl.p) },
+    tough && { title: 'Unbreakable', name: tough.name, value: 'never went down', color: col(tough) },
+  ]);
+  const rivalry = S.role === 'guest' ? '' : rivalryHTML('shardfall', localPlayers().map((p) => p.name));
   const scr = $('#screen'); scr.className = 'show results';
   scr.innerHTML = `
     <div class="panel res">
@@ -578,6 +590,7 @@ function showResults(title, color) {
         ${isLocal ? '<button class="btn big go" id="again">Play again</button><button class="btn" id="tolobby">Change heroes / mode</button>' : '<div class="wait">Waiting for the host to start the next match…</div>'}
         <button class="btn ghost" id="tohome">Main menu</button>
       </div>
+      ${awards}${rivalry ? `<div style="text-align:center">${rivalry}</div>` : ''}
     </div>`;
   if (isLocal) {
     $('#again').onclick = () => { sfx('click'); launch(); };

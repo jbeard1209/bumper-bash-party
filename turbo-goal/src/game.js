@@ -153,8 +153,10 @@ export class Game {
       this.time -= dt;
       if (this.time <= 0) {
         this.time = 0;
+        this.lastPlay = (this.lastPlay || 0) + dt;
         const grounded = this.balls.every((b) => b.pos.y < b.r + 0.3);
-        if (grounded || this.time < -8) {
+        if (grounded || this.lastPlay > 8) {
+          this.lastPlay = 0;
           if (this.score[0] !== this.score[1]) { this.finish(); return; }
           this.overtime = true;
           this.events.push(['overtime']);

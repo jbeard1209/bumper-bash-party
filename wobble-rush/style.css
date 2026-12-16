@@ -215,3 +215,7 @@ body.ingame #touch { display: block; }
 #screen.enter > .panel { animation: wrPanelIn .45s cubic-bezier(.2, 1.35, .35, 1) both; }
 @keyframes wrPanelIn { 0% { opacity: 0; transform: translateY(28px) scale(.94) rotate(-1deg); } 100% { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { #screen.enter > .panel, .howsteps div { animation: none !important; } }
+
+/* tall panels (champion + awards) scroll instead of being cut off on short screens */
+#screen > .panel { margin: auto; }
+@media (max-height: 620px) { .crownbig { font-size: 54px; } .cname { font-size: clamp(36px, 7vw, 56px); } }
