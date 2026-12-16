@@ -673,6 +673,7 @@ function titleScreen() {
       <div class="tag">Rocket cars. Giant ball. Pure chaos.</div>
       <div class="menu">
         <button class="btn primary big" data-a="quick">⚡ Quick Play</button>
+        <button class="btn big" data-a="surprise">🎲 Surprise Me</button>
         <button class="btn big" data-a="custom">🏟️ Custom Match</button>
         <button class="btn big" data-a="online">🌐 Play Online</button>
         <div class="row">
@@ -684,12 +685,15 @@ function titleScreen() {
     </div>`, {
     quick: () => { cfg.mode = 'classic'; startLocal(); },
     custom: () => setupScreen(),
+    // Variety research (party games rotate modes/maps so sessions stay fresh): pick a new mode + arena each time.
+    surprise: () => { cfg.mode = pickNew(Object.keys(MODES), cfg.mode); cfg.arena = pickNew(Object.keys(ARENAS), cfg.arena); saveCfg(); startLocal(); },
     online: () => onlineScreen(),
     help: () => helpScreen(titleScreen),
     settings: () => settingsScreen(),
   });
 }
 
+const pickNew = (list, last) => { const c = list.filter((x) => x !== last); const l = c.length ? c : list; return l[Math.floor(Math.random() * l.length)]; };
 function opt(name, value, label, cur, extra = '') {
   return `<button class="chip ${String(cur) === String(value) ? 'on' : ''}" data-a="set" data-k="${name}" data-v="${value}" ${extra}>${label}</button>`;
 }

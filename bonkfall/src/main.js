@@ -98,13 +98,14 @@ function titleScreen() {
     <div class="tagline">Rack up damage. Launch your friends off the map.</div>
     <div class="menu">
       <button class="btn primary" id="play">Play</button>
+      <button class="btn" id="surprise">🎲 Surprise me</button>
       <button class="btn" id="online">Play online</button>
       <button class="btn" id="howto">How to play</button>
       <button class="btn" id="settings">Settings</button>
     </div>
     <div class="foot">Original game · 3D characters &amp; scenery: KayKit by Kay Lousberg (CC0)</div>
   </div>`);
-  bindClicks({ '#play': () => { net = null; charSelect(); }, '#online': onlineMenu, '#howto': howTo, '#settings': settingsScreen });
+  bindClicks({ '#play': () => { net = null; charSelect(); }, '#surprise': surpriseMatch, '#online': onlineMenu, '#howto': howTo, '#settings': settingsScreen });
   if (!game || game.kind !== 'demo') startDemo();
 }
 
@@ -258,6 +259,18 @@ function fixKeyboards() {
   const kb = slots.filter((s) => s.type === 'human' && ['solo', 'kb1', 'kb2'].includes(s.ctrl));
   if (kb.length >= 2) { kb[0].ctrl = 'kb1'; kb[1].ctrl = 'kb2'; for (const s of kb.slice(2)) s.ctrl = 'touch'; }
   else if (kb.length === 1 && kb[0].ctrl === 'kb1') kb[0].ctrl = 'solo';
+}
+
+// Variety: new mode, random stage and fresh CPU fighters, straight into a match with your current fighter.
+function surpriseMatch() {
+  net = null; initAudio(); sfx.go();
+  const modes = ['stock', 'time', 'zone'].filter((m) => m !== rules.mode);
+  rules.mode = modes[Math.floor(Math.random() * modes.length)];
+  rules.stage = 'random';
+  const keys = FIGHTERS.map((f) => f.key);
+  for (const s of slots) if (s.type === 'cpu') s.fighter = keys[Math.floor(Math.random() * keys.length)];
+  store.set('rules', rules); store.set('slots', slots);
+  startMatch();
 }
 
 function stageSelect() {
