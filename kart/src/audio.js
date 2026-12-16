@@ -1,4 +1,5 @@
-// Tiny synth for sound effects and a looping background tune. No audio files needed.
+// Sound: Kenney CC0 samples (engine, impacts, jumps) layered over a tiny synth and a looping tune.
+// If a sample can't load or decode (old Safari can't play .ogg), the synth sounds still play.
 let ctx = null;
 let master = null;
 let musicGain = null;
@@ -11,7 +12,39 @@ export function initAudio() {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination);
     musicGain = ctx.createGain(); musicGain.gain.value = 0.12; musicGain.connect(master);
+    loadSamples();
   } catch (e) { ctx = null; }
+}
+
+const SAMPLE_FILES = ['engine', 'skid', 'impact', 'coin', 'jump', 'land', 'break'];
+const buffers = {};
+function loadSamples() {
+  for (const n of SAMPLE_FILES) {
+    fetch(`assets/audio/${n}.ogg`).then((r) => r.arrayBuffer()).then((a) => new Promise((ok, no) => ctx.decodeAudioData(a, ok, no)))
+      .then((b) => { buffers[n] = b; if (n === 'engine') startEngine(); }).catch(() => {});
+  }
+}
+function play(name, vol = 0.5, rate = 1) {
+  if (!ctx || !buffers[name]) return false;
+  const s = ctx.createBufferSource(); s.buffer = buffers[name]; s.playbackRate.value = rate * (0.94 + Math.random() * 0.12);
+  const g = ctx.createGain(); g.gain.value = vol;
+  s.connect(g); g.connect(master); s.start();
+  return true;
+}
+
+// engine hum for the kart you're driving: pitch follows speed
+let engine = null;
+function startEngine() {
+  const s = ctx.createBufferSource(); s.buffer = buffers.engine; s.loop = true;
+  const g = ctx.createGain(); g.gain.value = 0;
+  s.connect(g); g.connect(master); s.start();
+  engine = { s, g };
+}
+export function setEngine(speed, on) {
+  if (!engine) return;
+  const t = ctx.currentTime;
+  engine.s.playbackRate.setTargetAtTime(0.55 + Math.max(0, speed) / 42, t, 0.08);
+  engine.g.gain.setTargetAtTime(on ? 0.05 + Math.min(1, Math.max(0, speed) / 40) * 0.07 : 0, t, 0.15);
 }
 
 export function toggleMute() {
@@ -47,15 +80,17 @@ function noise(dur, vol = 0.2, delay = 0) {
 }
 
 export const sfx = {
-  coin: () => { tone(988, 0.08, { type: 'square', vol: 0.12 }); tone(1319, 0.18, { type: 'square', vol: 0.12, delay: 0.07 }); },
-  bump: () => { tone(140, 0.15, { type: 'sawtooth', vol: 0.25, slide: -80 }); noise(0.08, 0.15); },
+  coin: () => { if (play('coin', 0.35)) return; tone(988, 0.08, { type: 'square', vol: 0.12 }); tone(1319, 0.18, { type: 'square', vol: 0.12, delay: 0.07 }); },
+  bump: () => { play('impact', 0.5); tone(140, 0.15, { type: 'sawtooth', vol: 0.25, slide: -80 }); noise(0.08, 0.15); },
   dash: () => tone(500, 0.07, { type: 'triangle', vol: 0.08, slide: -200 }),
-  hop: () => tone(300, 0.1, { type: 'triangle', vol: 0.15, slide: 300 }),
+  hop: () => { if (!play('jump', 0.4)) tone(300, 0.1, { type: 'triangle', vol: 0.15, slide: 300 }); },
+  land: () => play('land', 0.35),
+  skid: () => play('skid', 0.25),
   boost: () => { tone(200, 0.35, { type: 'sawtooth', vol: 0.15, slide: 700 }); },
   item: () => { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.08, { vol: 0.1, delay: i * 0.05 })); },
-  shock: () => { tone(80, 0.5, { type: 'sine', vol: 0.4, slide: -40 }); noise(0.35, 0.3); },
+  shock: () => { play('break', 0.45); tone(80, 0.5, { type: 'sine', vol: 0.4, slide: -40 }); noise(0.35, 0.3); },
   fall: () => tone(700, 0.7, { type: 'triangle', vol: 0.2, slide: -600 }),
-  hit: () => { noise(0.25, 0.35); tone(120, 0.3, { type: 'square', vol: 0.2, slide: -60 }); },
+  hit: () => { play('impact', 0.7, 0.8); play('break', 0.3); noise(0.25, 0.2); tone(120, 0.3, { type: 'square', vol: 0.2, slide: -60 }); },
   count: () => tone(440, 0.18, { type: 'square', vol: 0.18 }),
   go: () => tone(880, 0.4, { type: 'square', vol: 0.2 }),
   paint: () => tone(600 + Math.random() * 300, 0.04, { type: 'sine', vol: 0.03 }),

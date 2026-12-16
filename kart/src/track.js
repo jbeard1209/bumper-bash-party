@@ -39,6 +39,7 @@ function geos() {
   G.ball = shared(new THREE.SphereGeometry(1.3, 24, 16));
   G.dash = shared(new THREE.PlaneGeometry(0.18, 2.4));
   G.rail = shared(new RoundedBoxGeometry(0.7, 0.9, CHUNK, 2, 0.2));
+  G.curbStrip = shared(new THREE.PlaneGeometry(0.6, CHUNK));
   G.railGlow = shared(new THREE.BoxGeometry(0.16, 0.12, CHUNK));
   G.post = shared(new THREE.CylinderGeometry(0.12, 0.12, 0.7, 8));
   const chev = patternTexture((c, s) => {
@@ -47,16 +48,16 @@ function geos() {
     for (let i = -2; i < 6; i++) { c.beginPath(); const x = i * s / 4; c.moveTo(x, 0); c.lineTo(x + s / 8, 0); c.lineTo(x + s / 8 + s / 4, s / 2); c.lineTo(x + s / 8, s); c.lineTo(x, s); c.lineTo(x + s / 4, s / 2); c.fill(); }
   });
   chev.repeat.set(1, 1);
-  G.wallMat = new THREE.MeshPhysicalMaterial({ map: chev, roughness: 0.3, clearcoat: 0.8 });
-  G.capMat = new THREE.MeshStandardMaterial({ color: 0xffe066, emissive: 0xffc400, emissiveIntensity: 0.9 });
+  G.wallMat = new THREE.MeshStandardMaterial({ map: chev, roughness: 0.6 });
+  G.capMat = new THREE.MeshStandardMaterial({ color: 0xffd43b, roughness: 0.5, emissive: 0xffb000, emissiveIntensity: 0.25 });
   const hazard = patternTexture((c, s) => {
     c.fillStyle = '#7048e8'; c.fillRect(0, 0, s, s);
     c.fillStyle = '#845ef7'; c.fillRect(s * 0.08, s * 0.08, s * 0.84, s * 0.84);
     c.strokeStyle = '#ffd43b'; c.lineWidth = s * 0.07;
     c.beginPath(); c.moveTo(s * 0.18, s * 0.18); c.lineTo(s * 0.82, s * 0.82); c.moveTo(s * 0.82, s * 0.18); c.lineTo(s * 0.18, s * 0.82); c.stroke();
   });
-  G.blockMat = new THREE.MeshPhysicalMaterial({ map: hazard, roughness: 0.35, clearcoat: 0.7 });
-  G.bandMat = new THREE.MeshStandardMaterial({ color: 0xff8cf0, emissive: 0xff3dd0, emissiveIntensity: 1.1 });
+  G.blockMat = new THREE.MeshStandardMaterial({ map: hazard, roughness: 0.6 });
+  G.bandMat = new THREE.MeshStandardMaterial({ color: 0xffd43b, roughness: 0.5 });
   G.padMat = new THREE.MeshBasicMaterial({ map: patternTexture((c, s) => {
     const g = c.createLinearGradient(0, 0, 0, s); g.addColorStop(0, '#ffe066'); g.addColorStop(1, '#ff922b');
     c.fillStyle = g; c.fillRect(0, 0, s, s);
@@ -64,15 +65,15 @@ function geos() {
     for (let i = 0; i < 3; i++) { const y = i * s / 3 + 8; c.beginPath(); c.moveTo(s * 0.18, y + s / 4); c.lineTo(s / 2, y); c.lineTo(s * 0.82, y + s / 4); c.lineTo(s * 0.66, y + s / 4); c.lineTo(s / 2, y + s / 9); c.lineTo(s * 0.34, y + s / 4); c.fill(); }
   }), transparent: true, color: 0xffffff });
   G.padMat.color.multiplyScalar(1.6);
-  G.rampMat = new THREE.MeshPhysicalMaterial({ map: patternTexture((c, s) => { for (let i = 0; i < 6; i++) { c.fillStyle = i % 2 ? '#3d9bff' : '#ffc61a'; c.fillRect(0, (i * s) / 6, s, s / 6); } }), roughness: 0.3, clearcoat: 0.8 });
+  G.rampMat = new THREE.MeshStandardMaterial({ map: patternTexture((c, s) => { for (let i = 0; i < 6; i++) { c.fillStyle = i % 2 ? '#3d9bff' : '#ffc61a'; c.fillRect(0, (i * s) / 6, s, s / 6); } }), roughness: 0.55 });
   G.oilMat = new THREE.MeshPhysicalMaterial({ color: 0x7b2ff7, roughness: 0.02, metalness: 0.2, clearcoat: 1, transparent: true, opacity: 0.9, emissive: 0x3b0b8f, emissiveIntensity: 0.5 });
   G.sparkMat = new THREE.MeshStandardMaterial({ color: 0x9ff3ff, emissive: 0x22d3ff, emissiveIntensity: 1.8, roughness: 0.2 });
-  G.boxMat = new THREE.MeshPhysicalMaterial({ map: patternTexture((c, s) => {
+  G.boxMat = new THREE.MeshStandardMaterial({ map: patternTexture((c, s) => {
     const cols = ['#ff6b6b', '#ffd43b', '#63e6be', '#74c0fc', '#b197fc'];
     cols.forEach((col, i) => { c.fillStyle = col; c.fillRect(0, (i * s) / cols.length, s, s / cols.length + 1); });
     c.fillStyle = '#fff'; c.font = 'bold 170px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
     c.lineWidth = 12; c.strokeStyle = '#5a2ca0'; c.strokeText('?', s / 2, s / 2 + 10); c.fillText('?', s / 2, s / 2 + 10);
-  }), transparent: true, opacity: 0.92, roughness: 0.1, clearcoat: 1, emissive: 0x332244, emissiveIntensity: 0.6 });
+  }), transparent: true, opacity: 0.95, roughness: 0.35, emissive: 0x332244, emissiveIntensity: 0.3 });
   G.ballMat = new THREE.MeshStandardMaterial({ color: 0xf8f9fa, roughness: 0.75 });
   G.postMat = new THREE.MeshStandardMaterial({ color: 0x495057, roughness: 0.4, metalness: 0.6 });
   return G;
@@ -92,16 +93,20 @@ export class Track {
     const t = theme;
     this.roadMat = new THREE.MeshPhysicalMaterial({ map: patternTexture((c, s) => {
       c.fillStyle = t.road; c.fillRect(0, 0, s, s);
-      for (let i = 0; i < 900; i++) { c.fillStyle = i % 2 ? t.roadSpeck1 : t.roadSpeck2; c.globalAlpha = 0.6; c.fillRect(Math.random() * s, Math.random() * s, 2, 2); }
+      for (let i = 0; i < 900; i++) { c.fillStyle = i % 2 ? t.roadSpeck1 : t.roadSpeck2; c.globalAlpha = 0.25; c.fillRect(Math.random() * s, Math.random() * s, 2, 2); }
       c.globalAlpha = 1;
-    }, 256, 1), roughness: t.roadRough ?? 0.6, clearcoat: t.roadGloss ?? 0, clearcoatRoughness: 0.15 });
+    }, 256, 1), roughness: t.roadRough ?? 0.85, clearcoat: t.roadGloss ?? 0, clearcoatRoughness: 0.2 });
     this.roadMat.map.repeat.set(1, 6);
     this.sideMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(t.road).multiplyScalar(0.55), roughness: 0.8 });
     this.groundMat = t.ground ? patternMat(speckleTexture(t.ground, t.groundDots, 6), { roughness: 0.95 }) : null;
     this.curbMats = t.curb.map((col) => toon(col, { roughness: 0.35 }));
+    const cols = t.curb.map((c) => '#' + new THREE.Color(c).getHexString());
+    const ct = patternTexture((c, s) => { for (let i = 0; i < 4; i++) { c.fillStyle = cols[i % cols.length]; c.fillRect(0, i * s / 4, s, s / 4); } }, 64);
+    ct.repeat.set(1, CHUNK / 4);
+    this.curbStripMat = new THREE.MeshStandardMaterial({ map: ct, roughness: 0.7 });
     const neon = new THREE.Color(t.neon || 0xffffff);
-    this.railMat = new THREE.MeshPhysicalMaterial({ color: t.rail || 0xf1f3f5, roughness: 0.3, clearcoat: 0.8 });
-    this.railGlowMat = new THREE.MeshStandardMaterial({ color: neon, emissive: neon, emissiveIntensity: t.night ? 2.5 : 1.4 });
+    this.railMat = new THREE.MeshStandardMaterial({ color: t.rail || 0xf1f3f5, roughness: 0.6 });
+    this.railGlowMat = new THREE.MeshStandardMaterial({ color: neon, roughness: 0.5, emissive: neon, emissiveIntensity: t.night ? 2.5 : 0 });
     this.dashMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: t.night ? neon : 0x000000, emissiveIntensity: t.night ? 1.4 : 0, transparent: true, opacity: 0.85 });
   }
 
@@ -138,6 +143,11 @@ export class Track {
         }
       }
     }
+    // red-and-white curbs along both edges
+    for (const side of [-1, 1]) {
+      const cb = new THREE.Mesh(G.curbStrip, this.curbStripMat);
+      cb.rotation.x = -Math.PI / 2; cb.position.set(side * (ROAD_W / 2 - 0.3), 0.012, z0 + CHUNK / 2); cb.receiveShadow = true; group.add(cb);
+    }
     // guard rails with a glowing strip on both edges (skipped where the theme wants open edges)
     if (!t.noRails) for (const side of [-1, 1]) {
       const rx = side * (ROAD_W / 2 + 0.45);
@@ -163,8 +173,9 @@ export class Track {
       for (let i = 0; i < n; i++) {
         const side = r() < 0.5 ? -1 : 1;
         const p = t.decor[Math.floor(r() * t.decor.length)](r);
-        p.position.set(side * (ROAD_W / 2 + 4 + r() * r() * 50), p.position.y, z0 + r() * CHUNK);
-        p.scale.multiplyScalar(0.8 + r() * 0.7);
+        p.position.set(side * (ROAD_W / 2 + 3 + (p.userData.pad || 0) + r() * r() * 45), p.position.y, z0 + r() * CHUNK);
+        p.scale.multiplyScalar(0.85 + r() * 0.4);
+        if (p.userData.noSpin) p.rotation.y = Math.floor(r() * 4) * Math.PI / 2;
         p.rotation.y = r() * Math.PI * 2;
         group.add(p);
       }
