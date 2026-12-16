@@ -279,7 +279,7 @@ function stageSelect() {
   show(`<div class="scr dim">
     <div class="hdr"><button class="btn small ghost" id="back">◀ Fighters</button><h1>Choose a stage</h1><span class="sp"></span></div>
     <div class="stages">
-      ${STAGES.map((s) => `<div class="scard" data-k="${s.key}" style="background:${sky(s)}"><div style="position:absolute;top:10px;right:14px;font-size:44px">${icon[s.theme]}</div><h3>${esc(s.name)}</h3><p>${esc(s.blurb)}</p></div>`).join('')}
+      ${STAGES.map((s) => `<div class="scard" data-k="${s.key}" style="background:${sky(s)}"><div style="position:absolute;top:10px;right:14px;font-size:44px">${s.icon || icon[s.theme]}</div><h3>${esc(s.name)}</h3><p>${esc(s.blurb)}</p></div>`).join('')}
       <div class="scard" data-k="random" style="background:linear-gradient(135deg,#6b7cff,#ff6fb5)"><div style="position:absolute;top:10px;right:14px;font-size:44px">🎲</div><h3>Random</h3><p>Surprise me.</p></div>
     </div></div>`);
   bindClicks({ '#back': charSelect });

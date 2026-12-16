@@ -53,6 +53,9 @@ export async function buildStage(stage, scene) {
   const place = (k, name, x, y, z, s = 1, ry = 0, parent = g) => { const o = k(name); o.position.set(x, y, z); o.scale.setScalar(s); o.rotation.y = ry; parent.add(o); return o; };
   const updaters = [];
   const lights = [];
+  // alternate layouts reuse a theme's scenery; on-stage props only go where there is a platform under them
+  const onPlat = (x, y) => stage.plats.some((p) => !p.move && Math.abs(p.y - y) < 0.35 && x > p.x0 + 0.3 && x < p.x1 - 0.3);
+  const prop = (k, name, x, y, z, s = 1, ry = 0) => (!stage.alt || onPlat(x, y) ? place(k, name, x, y, z, s, ry) : null);
 
   // sky, fog, lights
   const sky = skyDome(stage.sky, stage.sun, stage.night);
@@ -159,10 +162,31 @@ export async function buildStage(stage, scene) {
       for (let x = P.x0 + 1; x <= P.x1 - 0.9; x += 2.0) place(K, 'wall_straight', x, 0, -1.75, 1.0).scale.set(1, 0.55, 1);
       place(K, 'building_tower_A_blue', P.x0 + 0.6, 0, -1.8, 1.8);
       place(K, 'building_tower_B_red', P.x1 - 0.6, 0, -1.8, 1.6);
-      place(K, 'flag_red', -4.3, 0.55, -1.6, 4); place(K, 'flag_blue', 4.3, 0.55, -1.6, 4);
-      place(K, 'barrel', -7.4, 0, 1.3, 3.5); place(K, 'crate_A_big', 7.3, 0, 1.2, 3.5); place(K, 'weaponrack', 6.3, 0, -1.2, 4);
-      place(K, 'tree_single_A', -10.5, -1.2, -3, 3.5); place(K, 'tree_single_B', 10.5, -1.4, -3, 3.8);
-      place(K, 'sack', -6.6, 0, 1.5, 3.5);
+      if (stage.alt) {
+        // second keep across the pit, plus props on both towers
+        const Q = stage.plats[1];
+        for (let x = Q.x0 + 1; x <= Q.x1 - 0.9; x += 2.0) place(K, 'wall_straight', x, 0, -1.75, 1.0).scale.set(1, 0.55, 1);
+        place(K, 'building_tower_A_blue', Q.x1 - 0.6, 0, -1.8, 1.8);
+        place(K, 'flag_red', P.x1 - 1.2, 0.55, -1.6, 4); place(K, 'flag_blue', Q.x0 + 1.2, 0.55, -1.6, 4);
+        place(K, 'barrel', -10.2, 0, 1.3, 3.5); place(K, 'crate_A_big', 10.2, 0, 1.2, 3.5); place(K, 'sack', -6.0, 0, 1.5, 3.5); place(K, 'weaponrack', 7.0, 0, -1.2, 4);
+        // drawbridge chains from each tower to the bridge
+        const chainMat = new THREE.MeshStandardMaterial({ color: '#3b3b44', metalness: 0.8, roughness: 0.4 });
+        const B = stage.plats[2], links = [];
+        for (const sx of [-1, 1]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1, 6), chainMat); g.add(c); links.push([c, sx]); }
+        updaters.push(() => {
+          const o = platObjs[2]; if (!o) return;
+          for (const [c, sx] of links) {
+            const ax = sx * (B.x1 - B.x0) / 2 + o.position.x, ay = o.position.y, tx = sx * 5.4, ty = 5.2;
+            const dx = tx - ax, dy = ty - ay, len = Math.hypot(dx, dy);
+            c.position.set((ax + tx) / 2, (ay + ty) / 2, -0.9); c.scale.y = len; c.rotation.z = Math.atan2(dx, dy) * -1;
+          }
+        });
+      } else {
+        place(K, 'flag_red', -4.3, 0.55, -1.6, 4); place(K, 'flag_blue', 4.3, 0.55, -1.6, 4);
+        place(K, 'barrel', -7.4, 0, 1.3, 3.5); place(K, 'crate_A_big', 7.3, 0, 1.2, 3.5); place(K, 'weaponrack', 6.3, 0, -1.2, 4);
+        place(K, 'sack', -6.6, 0, 1.5, 3.5);
+      }
+      place(K, 'tree_single_A', P.x0 - 1.5, -1.2, -3, 3.5); place(K, 'tree_single_B', stage.plats[stage.alt ? 1 : 0].x1 + 1.5, -1.4, -3, 3.8);
     } else {
       const P = stage.plats[0];
       place(K, 'building_windmill_yellow', -4.5, 0, -1.4, 2.6, 0.3);
@@ -185,14 +209,15 @@ export async function buildStage(stage, scene) {
   if (T === 'graves') {
     const K = kit, S = 0.72, P = stage.plats[0];
     // back row
-    place(K, 'fence', -6.5, 0, -1.7, S); place(K, 'fence_broken', -3.4, 0, -1.7, S); place(K, 'fence', 3.4, 0, -1.7, S); place(K, 'fence', 6.5, 0, -1.7, S);
-    place(K, 'fence_pillar', -8.4, 0, -1.7, S); place(K, 'fence_pillar', 8.4, 0, -1.7, S);
-    place(K, 'gravestone', -5.2, 0, -1.1, S); place(K, 'grave_A', 6.2, 0, -1.0, S); place(K, 'gravemarker_A', -7.6, 0, -0.9, S); place(K, 'gravemarker_B', 2.6, 0, -1.2, S);
-    place(K, 'grave_B', -1.6, 0, -1.2, S * 0.9);
-    const pumpkins = [place(K, 'pumpkin_orange_jackolantern', -8.6, 0, 1.2, S, 0.4), place(K, 'pumpkin_yellow_jackolantern', 8.7, 0, 1.1, S, -0.5), place(K, 'pumpkin_orange_small', -7.7, 0, 1.5, S), place(K, 'pumpkin_orange', 7.7, 0, 1.6, S)];
+    prop(K, 'fence', -6.5, 0, -1.7, S); prop(K, 'fence_broken', -3.4, 0, -1.7, S); prop(K, 'fence', 3.4, 0, -1.7, S); prop(K, 'fence', 6.5, 0, -1.7, S);
+    prop(K, 'fence_pillar', -8.4, 0, -1.7, S); prop(K, 'fence_pillar', 8.4, 0, -1.7, S);
+    prop(K, 'gravestone', -5.2, 0, -1.1, S); prop(K, 'grave_A', 6.2, 0, -1.0, S); prop(K, 'gravemarker_A', -7.6, 0, -0.9, S); prop(K, 'gravemarker_B', 2.6, 0, -1.2, S);
+    prop(K, 'grave_B', -1.6, 0, -1.2, S * 0.9);
+    const pumpkins = [prop(K, 'pumpkin_orange_jackolantern', stage.alt ? -5.4 : -8.6, 0, 1.2, S, 0.4), prop(K, 'pumpkin_yellow_jackolantern', stage.alt ? 5.4 : 8.7, 0, 1.1, S, -0.5), prop(K, 'pumpkin_orange_small', -7.7, 0, 1.5, S), prop(K, 'pumpkin_orange', 7.7, 0, 1.6, S)];
     void pumpkins;
-    place(K, 'lantern_standing', -4.6, 3.0, -0.6, S); place(K, 'lantern_standing', 4.6, 3.0, -0.6, S);
-    place(K, 'skull_candle', 1.0, 4.6, -0.8, S * 0.8); place(K, 'candle_triple', -1.2, 4.6, -0.6, S);
+    prop(K, 'lantern_standing', -4.6, 3.0, -0.6, S); prop(K, 'lantern_standing', 4.6, 3.0, -0.6, S);
+    if (stage.alt) { prop(K, 'candle_triple', -1.8, 3.6, -0.6, S); prop(K, 'skull_candle', 1.8, 3.6, -0.8, S * 0.8); }
+    prop(K, 'skull_candle', 1.0, 4.6, -0.8, S * 0.8); prop(K, 'candle_triple', -1.2, 4.6, -0.6, S);
     place(K, 'tree_dead_large_decorated', -11.5, -1.5, -3.5, 1.1); place(K, 'tree_dead_large', 12, -1.6, -4, 1.0, 2.5);
     place(K, 'crypt', 0, -4, -26, 1.8); place(K, 'arch_gate', -16, -4, -18, 1.5); place(K, 'arch_gate', 18, -4, -20, 1.4);
     for (let i = 0; i < 16; i++) place(K, i % 2 ? 'tree_pine_orange_large' : 'tree_pine_yellow_medium', -60 + i * 8 + Math.random() * 3, -6, -36 - Math.random() * 20, 1.4 + Math.random() * 0.8);
@@ -205,7 +230,7 @@ export async function buildStage(stage, scene) {
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: '#ffd9a0', transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }));
     halo.scale.set(70, 70, 1); halo.position.copy(moon.position); g.add(halo);
     // warm pumpkin lights
-    for (const [x, y, z] of [[-8.6, 0.8, 1.6], [8.7, 0.8, 1.5], [0, 5.5, 0.4]]) { const l = new THREE.PointLight('#ff8a3d', 6, 7, 2); l.position.set(x, y, z); g.add(l); lights.push(l); }
+    for (const [x, y, z] of stage.alt ? [[-5.4, 0.8, 1.6], [5.4, 0.8, 1.5], [0, 4.6, 0.4]] : [[-8.6, 0.8, 1.6], [8.7, 0.8, 1.5], [0, 5.5, 0.4]]) { const l = new THREE.PointLight('#ff8a3d', 6, 7, 2); l.position.set(x, y, z); g.add(l); lights.push(l); }
     // glowing jack-o-lantern faces: boost emissive
     g.traverse((o) => { if (o.isMesh && /pumpkin|lantern|candle/.test(o.parent?.name || o.name)) { o.material = o.material.clone(); o.material.emissive = new THREE.Color('#ff7a1a'); o.material.emissiveIntensity = 0.12; } });
     void P;
@@ -220,8 +245,8 @@ export async function buildStage(stage, scene) {
     }
     for (let i = -3; i <= 3; i++) place(K, 'pillar_decorated', i * 7.2 + 3.6, -7, -6.6, 1.8);
     place(K, 'banner_triple_red', 0, 0.5, -8.4, 1.3); place(K, 'banner_shield_red', -10.8, 0.5, -8.4, 1.3); place(K, 'banner_shield_red', 10.8, 0.5, -8.4, 1.3);
-    place(K, 'barrel_small_stack', -7.2, 0, -1.4, S); place(K, 'chest_gold', 7.2, 0, -1.2, S, -0.3); place(K, 'crates_stacked', 6.0, 0, -1.6, S * 0.7);
-    place(K, 'keg_decorated', -5.0, 0, -1.6, S * 0.7);
+    prop(K, 'barrel_small_stack', -7.2, 0, -1.4, S); prop(K, 'chest_gold', stage.alt ? 0 : 7.2, stage.alt ? 1.6 : 0, -1.2, S, -0.3); prop(K, 'crates_stacked', 6.0, 0, -1.6, S * 0.7);
+    prop(K, 'keg_decorated', -5.0, 0, -1.6, S * 0.7);
     for (const gx of stage.geysers.xs) place(K, 'floor_tile_big_grate', gx, 0.03, 0, S * 0.55);
     // torches with flicker
     for (const x of [-7.2, 7.2, -14.4, 14.4, 0]) {

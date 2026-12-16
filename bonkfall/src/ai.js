@@ -54,7 +54,8 @@ export class Bot {
     const main = this.mainBounds(m);
     // offstage = not above any solid ground (stages like Red Dust Outpost and Windmill Isles have pits
     // between their islands, so 'inside the outer edges' is not the same as 'safe')
-    const overSolid = main.solids.some((p) => f.x > p.x0 - 0.3 && f.x < p.x1 + 0.3 && f.y > p.y - 0.5);
+    const overSolid = main.solids.some((p) => f.x > p.x0 - 0.3 && f.x < p.x1 + 0.3 && f.y > p.y - 0.5)
+      || m.plats.some((p) => !p.solid && (!p.move || p.move.ax < 1) && f.x > p.x0 && f.x < p.x1 && f.y > p.y - 0.2 && f.y < p.y + 4);
     const offstage = !f.ground && !overSolid;
     if (offstage && !['attack', 'dodge'].includes(f.state)) return this.recover(m, f, o, main);
     if (f.state === 'helpless') { o.x = Math.sign((main.x0 + main.x1) / 2 - f.x); return o; }
@@ -229,7 +230,9 @@ export class Bot {
       if (d < bd) { bd = d; best = { x: ex, y: p.y, s }; }
     }
     if (!best) return o;
-    const dx = best.x - f.x, dy = best.y - f.y;
+    // below the ledge: aim a little outside the platform so we come up beside it, not into its underside
+    const tx = f.y < best.y - 0.5 ? best.x + best.s * 0.8 : best.x;
+    const dx = tx - f.x, dy = best.y - f.y;
     o.x = Math.sign(dx) || 1;
     const sp = f.def.specials;
     // mix up timing a bit at high level so it isn't easy to edge-guard
@@ -288,6 +291,21 @@ export class Bot {
     }
     if (m.hz.wind > 0) { const main = this.mainBounds(m); const edge = m.hz.windDir > 0 ? main.x1 - f.x : f.x - main.x0; if (edge < 3) return -m.hz.windDir; }
     return null;
+  }
+
+  // is there something to stand on at x, not far below y?
+  footing(m, x, y) {
+    return m.plats.some((p) => x > p.x0 + 0.1 && x < p.x1 - 0.1 && p.y <= y + 0.3 && p.y > y - 2.5);
+  }
+  // nearest platform top reachable by a running double jump in direction dir
+  landingAhead(m, f, dir) {
+    let best = null;
+    for (const p of m.plats) {
+      const near = dir > 0 ? p.x0 - f.x : f.x - p.x1;
+      if (near < 0.2 || near > 6.5 || p.y > f.y + 3.5 || p.y < f.y - 3) continue;
+      if (best === null || near < best) best = near;
+    }
+    return best;
   }
 
   goTo(m, f, o, x, y) {
@@ -416,6 +434,12 @@ export class Bot {
       // approach (but not off the edge)
       const nextX = f.x + dir * 1.2;
       if (nextX < main.x0 + 0.5 && dir < 0 || nextX > main.x1 - 0.5 && dir > 0) { if (dy > 0.5) return this.goTo(m, f, o, t.x, t.y); o.x = 0; return o; }
+      // a pit between here and the target (Drawbridge Keep, Red Dust Outpost): hop across to the next platform
+      if (f.ground && adx > 1.5 && !this.footing(m, nextX, f.y)) {
+        const land = this.landingAhead(m, f, dir);
+        if (land !== null) { o.x = dir; o.press = BTN.JUMP; o.held = BTN.JUMP; this.plan = [...Array(10).fill({ held: BTN.JUMP, x: dir }), { press: BTN.JUMP, held: BTN.JUMP, x: dir }, ...Array(10).fill({ x: dir })]; return o; }
+        o.x = 0; return o;
+      }
       if (adx > 1.0) { o.x = dir; }
       if (dy > 1.0) return this.goTo(m, f, o, t.x, t.y);
       if (dy < -1 && f.ground && !f.ground.solid) { o.y = -1; return o; }
