@@ -16,7 +16,57 @@ export function saveSettings() {
 
 let canvas = null;
 let noLock = false;
-export function locked() { return document.pointerLockElement === canvas || !!window.__bfTest || (noLock && lockWanted); }
+export function locked() { return document.pointerLockElement === canvas || !!window.__bfTest || (noLock && lockWanted) || padActive(); }
+
+// ------------------------------------------------------------------ gamepad
+// Standard mapping: left stick move, right stick look, RT fire, LT aim, A jump, B slide,
+// X reload, Y swap, RB grenade, LB dash, View/Back scores, Start pause.
+let padLast = 0;           // time the pad was last touched
+let padPrev = [];          // button states last frame
+let padT = performance.now();
+export const pad = { startPressed: false };
+export function padActive() { return performance.now() - padLast < 4000 && !!firstPad(); }
+function firstPad() {
+  const ps = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (const p of ps) if (p && p.connected) return p;
+  return null;
+}
+function radial(x, y, dz) { // scaled radial dead zone
+  const m = Math.hypot(x, y);
+  if (m < dz) return [0, 0];
+  const k = Math.min(1, (m - dz) / (1 - dz)) / m;
+  return [x * k, y * k];
+}
+function readPad(inp) {
+  const now = performance.now(), dt = Math.min(0.05, (now - padT) / 1000); padT = now;
+  pad.startPressed = false;
+  const gp = firstPad(); if (!gp) return;
+  const b = (i) => !!(gp.buttons[i] && (gp.buttons[i].pressed || gp.buttons[i].value > 0.35));
+  const edge = (i) => b(i) && !padPrev[i];
+  const [mx, my] = radial(gp.axes[0] || 0, gp.axes[1] || 0, 0.16);
+  let [lx, ly] = radial(gp.axes[2] || 0, gp.axes[3] || 0, 0.14);
+  const any = mx || my || lx || ly || gp.buttons.some((q) => q && q.pressed);
+  if (any) padLast = now;
+  if (!any && !padActive()) { padPrev = gp.buttons.map((q) => !!(q && q.pressed)); return; }
+  // look: curved response (fine aim near center, fast turns at the edge), scoped slower
+  const curve = (v) => Math.sign(v) * Math.pow(Math.abs(v), 1.8);
+  const rate = 3.4 * settings.sens;
+  inp.dYaw += -curve(lx) * rate * dt; inp.dPitch += -curve(ly) * rate * 0.75 * dt;
+  inp.fwd += -my; inp.side += mx;
+  inp.jump = inp.jump || b(0);
+  inp.crouch = inp.crouch || b(1) || b(11);
+  inp.fire = inp.fire || b(7);
+  inp.scope = inp.scope || b(6);
+  if (edge(2)) inp.reload = true;
+  if (edge(3)) inp.swap = 'toggle';
+  if (edge(5)) inp.nade = true;
+  if (edge(4) || edge(10)) inp.dash = true;
+  inp.tab = inp.tab || b(8);
+  if (edge(9)) pad.startPressed = true;
+  if (edge(7)) pressed.add('Mouse0');
+  inp.pad = true;
+  padPrev = gp.buttons.map((q) => !!(q && (q.pressed || q.value > 0.35)));
+}
 let lockWanted = false;
 document.addEventListener('pointerlockerror', () => { noLock = true; lockWanted = true; });
 export function requestLock() {
@@ -94,6 +144,8 @@ export function readInput() {
     touch.lookDX = touch.lookDY = 0; touch.reloadP = false;
     // aim assist on touch is done in main.js
   }
+  readPad(inp);
+  inp.fwd = Math.max(-1, Math.min(1, inp.fwd)); inp.side = Math.max(-1, Math.min(1, inp.side));
   mouseDX = mouseDY = 0;
   return inp;
 }

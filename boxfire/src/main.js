@@ -7,10 +7,11 @@ import { WEAPONS, LOADOUTS, LADDER, NADE, DASH } from './weapons.js';
 import { knockback } from './game.js';
 import { canSee } from './maps.js';
 import { eyeHeight, newBody } from './physics.js';
-import { initInput, readInput, endFrame, keyPressed, locked, requestLock, releaseLock, settings, saveSettings, showTouch } from './input.js';
+import { initInput, readInput, endFrame, keyPressed, locked, requestLock, releaseLock, settings, saveSettings, showTouch, pad, padActive } from './input.js';
 import { initAudio, sfx, setVolume, getVolume } from './audio.js';
 import { Host, Client } from './net.js';
 import { comfortControls, rumble, HitStop, onLeave } from '../../shared/feel.js';
+import { startPadMenu } from '../../shared/padmenu.js';
 
 const $ = (s) => document.querySelector(s);
 const screen = $('#screen');
@@ -410,6 +411,7 @@ function runGame(dt, t) {
   const g = S.game;
   const me = g.byId(S.myId);
   const inp = readInput();
+  if (pad.startPressed && S.view === 'play' && !g.over) setPaused(!S.paused); // gamepad Start
   const active = S.view === 'play' && !S.paused && (locked() || isTouch);
   const solo = S.role === 'solo';
   // give the browser a moment to grab the mouse before treating "not locked" as a pause
@@ -454,6 +456,12 @@ function runGame(dt, t) {
   updateHUD(g, me, dt, inp);
 }
 
+// controller can drive every menu, the pause screen and pop-ups
+startPadMenu({
+  active: () => !!document.querySelector('.modal') || S.view !== 'play' || S.paused,
+  root: () => document.querySelector('.modal') || (S.view === 'play' ? $('#pause') : screen),
+  back: '[data-act=back], #pause-resume',
+});
 // switching tabs or apps pauses a solo match (online matches keep running for everyone else)
 onLeave(() => { if (S.view === 'play' && S.role === 'solo' && S.game && !S.game.over) setPaused(true); });
 
@@ -472,7 +480,7 @@ function controlMe(g, me, inp, dt) {
   if (inp) {
     const zoom = scoped ? 0.35 : 1;
     C.yaw += inp.dYaw * zoom; C.pitch += inp.dPitch * zoom;
-    if (isTouch && inp.fire !== undefined) aimAssist(g, me, dt);
+    if ((isTouch || inp.pad) && inp.fire !== undefined) aimAssist(g, me, dt, inp.pad ? 0.06 : 0.09);
     C.pitch = Math.max(-1.5, Math.min(1.5, C.pitch));
     C.swayX += (-inp.dYaw * 0.4 - C.swayX) * Math.min(1, dt * 10);
     C.swayY += (inp.dPitch * 0.4 - C.swayY) * Math.min(1, dt * 10);
@@ -533,12 +541,14 @@ function controlMe(g, me, inp, dt) {
 const round2 = (v) => Math.round(v * 100) / 100;
 
 // gentle aim help on touch screens: drift the view toward an enemy near the crosshair
-function aimAssist(g, me, dt) {
+function aimAssist(g, me, dt, cone = 0.09) {
   const C = S.cam;
-  let best = null, bestA = 0.09;
+  let best = null, bestA = cone;
   const ey = me.y + eyeHeight(me.body);
   for (const o of g.players) {
     if (o === me || !o.alive || !g.enemies(me, o)) continue;
+    // never pull aim toward someone behind a wall
+    if (!canSee(g.map, { x: me.x, y: ey, z: me.z }, { x: o.x, y: o.y + 1.1, z: o.z })) continue;
     const dx = o.x - me.x, dy = o.y + 1.1 - ey, dz = o.z - me.z;
     const yaw = Math.atan2(-dx, -dz), pitch = Math.atan2(dy, Math.hypot(dx, dz));
     let dyaw = yaw - C.yaw; while (dyaw > Math.PI) dyaw -= 2 * Math.PI; while (dyaw < -Math.PI) dyaw += 2 * Math.PI;
@@ -595,6 +605,7 @@ function objectiveText(g) {
     default: return `Everyone for themselves. First to ${goal} eliminations wins. The leader wears a crown and is worth 2 points.`;
   }
 }
+const PAD_CHIPS = [['L stick', 'move'], ['R stick', 'look'], ['RT', 'shoot'], ['A', 'jump'], ['B', 'slide'], ['RB', 'grenade'], ['LB', 'dash'], ['Y', 'swap gun']];
 const CONTROL_CHIPS = isTouch
   ? [['Left thumb', 'move'], ['Drag right side', 'look'], ['FIRE', 'shoot'], ['JUMP · SLIDE', 'move fast'], ['💣', 'grenade'], ['»', 'dash']]
   : [['WASD', 'move'], ['Mouse', 'aim + shoot'], ['Space', 'jump'], ['Shift', 'crouch / slide'], ['G', 'grenade'], ['E', 'dash'], ['Q', 'swap gun'], ['Tab', 'scores']];
@@ -605,7 +616,7 @@ function updateBriefing(g, dt) {
     briefFor = g; S.hintT = 0;
     const m = MODES[g.s.mode];
     briefEl.innerHTML = `<div class="mode">${esc(m.name)}</div><div class="goal">${objectiveText(g)}</div>`;
-    hintsEl.innerHTML = CONTROL_CHIPS.map(([k, v]) => `<span><kbd>${k}</kbd>${v}</span>`).join('') + (isTouch ? '' : '<span class="dim">Esc pauses · H hides this</span>');
+    hintsEl.innerHTML = (padActive() ? PAD_CHIPS : CONTROL_CHIPS).map(([k, v]) => `<span><kbd>${k}</kbd>${v}</span>`).join('') + (isTouch ? '' : '<span class="dim">Esc pauses · H hides this</span>');
     profile.matches = (profile.matches || 0) + 1; saveProfile();
     S.showHints = profile.matches <= 4;
   }
@@ -1076,6 +1087,13 @@ function openHelp() {
       <div><kbd>G</kbd> grenade · <kbd>E</kbd> dash</div>
       <div><kbd>R</kbd> reload · <kbd>Tab</kbd> scores · <kbd>Esc</kbd> menu</div>
     </div>
+    <h3>Controller</h3>
+    <div class="keys">
+      <div><kbd>Left stick</kbd> move · <kbd>Right stick</kbd> look (light aim assist)</div>
+      <div><kbd>RT</kbd> shoot · <kbd>LT</kbd> scope · <kbd>A</kbd> jump · <kbd>B</kbd> slide</div>
+      <div><kbd>X</kbd> reload · <kbd>Y</kbd> swap · <kbd>RB</kbd> grenade · <kbd>LB</kbd> dash</div>
+      <div><kbd>View</kbd> scores · <kbd>Start</kbd> pause</div>
+    </div>
     <h3>Go fast</h3>
     <p>Slide for a burst of speed, then jump out of it. In the air, hold <kbd>A</kbd> or <kbd>D</kbd> and turn the mouse the same way to curve and gain speed. Hold jump to hop as you land. Glowing pads launch you up high.</p>
     <h3>Grenades and streaks</h3>
@@ -1113,7 +1131,7 @@ $('#pause-resume').onclick = () => { setPaused(false); requestLock(); };
 $('#pause-settings').onclick = () => openSettings();
 $('#pause-leave').onclick = () => { setPaused(false); leaveMatch(); };
 R.canvas.addEventListener('click', () => { if (S.view === 'play' && !locked()) { setPaused(false); requestLock(); } });
-document.addEventListener('pointerlockchange', () => { if (locked()) setPaused(false); });
+document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) setPaused(false); });
 
 function esc(s) { return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
