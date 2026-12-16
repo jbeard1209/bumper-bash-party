@@ -14,6 +14,8 @@ export const THEMES = {
 };
 
 const rnd = (a, b) => a + Math.random() * (b - a);
+const _wht = new THREE.Color(0xffffff);
+const _tg = new THREE.Vector3(), _dir = new THREE.Vector3(), _down = new THREE.Vector3(0, -1, 0);
 
 // ------------------------------------------------------------------ textures
 function canvasTex(w, h, draw, opts = {}) {
@@ -482,15 +484,20 @@ function buildStands(A, theme) {
   const fanGeo = new THREE.CapsuleGeometry(0.32, 0.55, 3, 8);
   fanGeo.translate(0, 0.6, 0);
   const fanMat = new THREE.MeshStandardMaterial({ roughness: 0.75 });
-  const uni = { uTime: { value: 0 }, uCheer: { value: 0 }, uCheerSide: { value: 0 } };
+  const uni = { uTime: { value: 0 }, uCheer: { value: 0 }, uCheerSide: { value: 0 }, uWave: { value: 99 } };
   fanMat.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = uni.uTime; sh.uniforms.uCheer = uni.uCheer; sh.uniforms.uCheerSide = uni.uCheerSide;
+    sh.uniforms.uTime = uni.uTime; sh.uniforms.uCheer = uni.uCheer; sh.uniforms.uCheerSide = uni.uCheerSide; sh.uniforms.uWave = uni.uWave;
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform float uCheer; uniform float uCheerSide;\nattribute float aPhase;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime; uniform float uCheer; uniform float uCheerSide; uniform float uWave;\nattribute float aPhase;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         float side = sign(instanceMatrix[3].z);
         float hype = 0.12 + uCheer * (uCheerSide == 0.0 ? 1.0 : (side == uCheerSide ? 1.4 : 0.25));
-        transformed.y += max(0.0, sin(uTime * (5.0 + aPhase * 3.0) + aPhase * 40.0)) * hype;`);
+        transformed.y += max(0.0, sin(uTime * (5.0 + aPhase * 3.0) + aPhase * 40.0)) * hype;
+        // stadium wave travelling around the bowl
+        float ang = atan(instanceMatrix[3].z, instanceMatrix[3].x);
+        float dw = mod(ang - uWave + 3.14159, 6.28318) - 3.14159;
+        transformed.y += exp(-dw * dw * 18.0) * 1.1 * step(uWave, 3.3);
+        transformed.y *= 1.0;`);
   };
   const seats = [];
   for (let i = 0; i < N; i++) {
@@ -563,8 +570,72 @@ function buildStands(A, theme) {
     group.add(frame, scr);
     screens.push({ cv, tex });
   }
+  // sweeping spotlight beams from the roof
+  const beamMat = (c) => new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color(c) }, uI: { value: 0.3 } },
+    vertexShader: 'varying float vY; varying vec3 vN; varying vec3 vV; void main(){ vY = uv.y; vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: 'uniform vec3 uColor; uniform float uI; varying float vY; varying vec3 vN; varying vec3 vV; void main(){ float rim = pow(abs(dot(vN, vV)), 1.2); float a = uI * pow(vY, 1.3) * rim; gl_FragColor = vec4(uColor * a, a); }',
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+  });
+  const beams = [];
+  const beamGeo = new THREE.ConeGeometry(5, 70, 24, 1, true);
+  beamGeo.translate(0, -35, 0);
+  for (let i = 0; i < 8; i++) {
+    const L = loop[Math.floor((i / 8) * N + N / 16) % N];
+    const pivot = new THREE.Group();
+    pivot.position.set(L.x + L.nx * roofOff, topY + 2, L.z + L.nz * roofOff);
+    const beam = new THREE.Mesh(beamGeo, beamMat(0xffffff));
+    pivot.add(beam);
+    const lampHead = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.1, 1.2, 16), lightMat);
+    pivot.add(lampHead);
+    group.add(pivot);
+    beams.push({ pivot, beam, phase: i * 1.7, base: Math.atan2(-L.z, -L.x) });
+  }
+  // team flags on poles around the rim
+  const flagGeo = new THREE.PlaneGeometry(3.2, 1.9, 16, 6);
+  flagGeo.translate(1.6, 0, 0);
+  const flagUni = { uTime: uni.uTime };
+  const flagMat = (c) => {
+    const m = new THREE.MeshStandardMaterial({ color: c, side: THREE.DoubleSide, roughness: 0.7, emissive: c, emissiveIntensity: 0.15 });
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uTime = flagUni.uTime;
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat fw = position.x / 3.2; transformed.z += sin(position.x * 2.2 - uTime * 7.0 + position.y) * 0.28 * fw; transformed.y -= fw * fw * 0.2;');
+    };
+    return m;
+  };
+  const flagM = [flagMat(TEAM_COLORS[0]), flagMat(TEAM_COLORS[1]), flagMat(new THREE.Color(0xffffff))];
+  for (let i = 0; i < N; i += 10) {
+    const L = loop[i];
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 6, 8), frameMat);
+    pole.position.set(L.x + L.nx * (roofOff + 1), topY + 3.5, L.z + L.nz * (roofOff + 1));
+    group.add(pole);
+    const flag = new THREE.Mesh(flagGeo, flagM[L.z < -10 ? 0 : L.z > 10 ? 1 : 2]);
+    flag.position.set(pole.position.x, topY + 5.6, pole.position.z);
+    flag.rotation.y = Math.atan2(L.nz, -L.nx) + 0.4;
+    group.add(flag);
+  }
+  let partyT = 0, partyTeam = -1, waveNext = 8;
   return {
     group, uni,
+    party(team) { partyT = 4; partyTeam = team; },
+    update(t, dt) {
+      partyT = Math.max(0, partyT - dt);
+      for (const b of beams) {
+        const sp = partyT > 0 ? 2.2 : 0.35;
+        // sweep a target point around the pitch and aim the beam at it
+        _tg.set(Math.sin(t * sp + b.phase) * A.hx * 0.7, 0, Math.cos(t * sp * 0.8 + b.phase * 1.3) * A.hz * 0.7);
+        _dir.copy(_tg).sub(b.pivot.position).normalize();
+        b.pivot.quaternion.setFromUnitVectors(_down, _dir);
+        const u = b.beam.material.uniforms;
+        if (partyT > 0) { u.uColor.value.copy(partyTeam >= 0 && (Math.floor(t * 6) + b.phase) % 2 > 1 ? TEAM_COLORS[partyTeam] : _wht); u.uI.value = 0.7; }
+        else { u.uColor.value.set(0xffffff); u.uI.value = theme.floor === 'neon' ? 0.5 : 0.22; }
+      }
+      lightMat.emissiveIntensity = (theme.floor === 'neon' ? 3.5 : 2.4) * (partyT > 0 ? 1 + 0.8 * Math.max(0, Math.sin(t * 18)) : 1);
+      // occasional stadium wave
+      if (t > waveNext) { uni.uWave.value = -Math.PI; waveNext = t + 35 + Math.random() * 30; }
+      if (uni.uWave.value < Math.PI + 0.2) uni.uWave.value += dt * 1.4; else uni.uWave.value = 99;
+    },
     setScore(score, time, label) {
       for (const s of screens) {
         const g = s.cv.getContext('2d');

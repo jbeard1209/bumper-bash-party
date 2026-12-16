@@ -229,6 +229,7 @@ export class View {
     this.mvp.before = (v, h) => {
       this.sparks.uni.uScale.value = h * 0.9;
       this.smoke.uni.uScale.value = h * 0.9;
+      this.confetti.uni.uScale.value = h * 0.9;
       for (const cv of this.carViews) if (cv.label) cv.label.visible = cv.car !== v.carIndex && cv.alive;
     };
 
@@ -245,6 +246,24 @@ export class View {
     this.ballShadows = [];
     this.ballTrails = [];
 
+    this.confetti = new Particles(lo ? 500 : 1500, false);
+    this.confetti.uni.uSoft.value = 0.9;
+    this.scene.add(this.confetti.points);
+    this.anims = [];
+    this.ringGeo = new THREE.RingGeometry(0.85, 1, 48);
+    this.shockGeo = new THREE.SphereGeometry(1, 32, 16);
+    this.debrisWheel = new THREE.CylinderGeometry(0.4, 0.4, 0.3, 16); this.debrisWheel.rotateZ(Math.PI / 2);
+    this.debrisPanel = new THREE.BoxGeometry(0.7, 0.08, 0.5);
+    this.debrisTire = new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.9 });
+    this.debrisDark = new THREE.MeshStandardMaterial({ color: 0x22252c, roughness: 0.6, metalness: 0.5 });
+    // tyre marks on the pitch (ring buffer of small dark quads)
+    const skidGeo = new THREE.PlaneGeometry(0.28, 0.5); skidGeo.rotateX(-Math.PI / 2);
+    this.skids = new THREE.InstancedMesh(skidGeo, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false }), lo ? 600 : 2400);
+    this.skids.frustumCulled = false;
+    const hide = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < this.skids.count; i++) this.skids.setMatrixAt(i, hide);
+    this.skidI = 0;
+    this.scene.add(this.skids);
     this.carViews = [];
     this.shake = 0;
     this.time = 0;
@@ -260,6 +279,9 @@ export class View {
   }
 
   async setArena(arena) {
+    const hide = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < this.skids.count; i++) this.skids.setMatrixAt(i, hide);
+    this.skids.instanceMatrix.needsUpdate = true;
     if (this.arenaGroup) { this.scene.remove(this.arenaGroup); disposeTree(this.arenaGroup); }
     const theme = THEMES[arena.theme] || THEMES.sunset;
     this.theme = theme;
@@ -348,10 +370,13 @@ export class View {
       if (!cv) return;
       cv.alive = c.alive;
       cv.view.group.visible = c.alive;
-      if (!c.alive) { for (const tr of cv.trails) { tr.reset(); tr.mesh.visible = false; } return; }
+      if (!c.alive) { cv.wasAlive = false; for (const tr of cv.trails) { tr.reset(); tr.mesh.visible = false; } return; }
+      if (cv.wasAlive === false) { cv.view.spawn(); this.ring(c.pos.x, 0.1, c.pos.z, TEAM_COLORS[c.team], 5, 0.6, _upV); for (let k = 0; k < 30; k++) this.sparks.emit(c.pos.x + rand(1.2), 0.3, c.pos.z + rand(1.2), 0, 4 + Math.random() * 8, 0, TEAM_COLORS[c.team], 0.4, 0.6, { drag: 2 }); }
+      cv.wasAlive = true;
       const fwd = _f.set(0, 0, 1).applyQuaternion(c.quat);
       const fwdSpeed = c.vel.dot(fwd);
-      cv.view.update(dt, { pos: c.pos, quat: c.quat, steer: c.steer, boosting: c.boosting, grounded: c.grounded, fwdSpeed }, t);
+      cv.view.update(dt, { pos: c.pos, quat: c.quat, vel: c.vel, steer: c.steer, boosting: c.boosting, grounded: c.grounded, fwdSpeed }, t);
+      this.carFx(cv, c, fwd, dt);
       cv.label.position.copy(c.pos).y += 2.2;
       // supersonic streaks from the rear corners
       const up = _u.set(0, 1, 0).applyQuaternion(c.quat);
@@ -395,77 +420,247 @@ export class View {
       this.ballTrails[i].mat.uniforms.uColor.value.copy(tc);
       const camRight = _r.set(0, 1, 0);
       this.ballTrails[i].push(b.pos, camRight, sp > 28 && !b.hidden, dt);
-      if (i === 0) this.ballUni.uSeam.value.lerp(tc, Math.min(1, dt * 6));
+      if (i === 0) {
+        this.ballUni.uSeam.value.lerp(tc, Math.min(1, dt * 6));
+        const heat = Math.max(0, Math.min(1, (sp - 25) / 30));
+        this.ballUni.uGlow.value += (1.1 + heat * 2.5 - this.ballUni.uGlow.value) * Math.min(1, dt * 5);
+        if (heat > 0.2 && !b.hidden && Math.random() < heat) this.sparks.emit(b.pos.x + rand(b.r * 0.6), b.pos.y + rand(b.r * 0.6), b.pos.z + rand(b.r * 0.6), -b.vel.x * 0.1 + rand(1), -b.vel.y * 0.1 + rand(1), -b.vel.z * 0.1 + rand(1), tc, 0.9, 0.35, { grow: -0.5, drag: 2 });
+      }
     });
     if (this.arenaView) {
       this.arenaView.pads.update(t, state.pads);
       this.arenaView.stands.uni.uTime.value = t;
+      this.arenaView.stands.update(t, dt);
       const u = this.arenaView.stands.uni.uCheer;
       u.value = Math.max(0, u.value - dt * 0.12);
     }
     this.sparks.update(dt);
     this.smoke.update(dt);
+    this.confetti.update(dt);
+    this.anims = this.anims.filter((a) => a(dt) !== false);
     this.shake = Math.max(0, this.shake - dt * 2.2);
+  }
+
+  // per-car effects: landing dust, supersonic shockwave, powerslide sparks + skid marks, wall sparks
+  carFx(cv, c, fwd, dt) {
+    const sp = c.vel.length();
+    if (c.grounded && cv.prevGrounded === false && (cv.prevVy || 0) < -6) {
+      for (let k = 0; k < 18; k++) this.smoke.emit(c.pos.x + rand(1.2), c.pos.y - 0.4, c.pos.z + rand(1.2), rand(3), 0.8 + Math.random(), rand(3), _dustC, 0.9, 0.9, { grow: 2.2, drag: 2.5, alpha: 0.4 });
+      if ((cv.prevVy || 0) < -12) this.ring(c.pos.x, c.pos.y - 0.5, c.pos.z, _white, 3.5, 0.35, _upV);
+    }
+    cv.prevGrounded = c.grounded; cv.prevVy = c.vel.y;
+    if (c.supersonic && !cv.prevSS) {
+      this.ring(c.pos.x, c.pos.y, c.pos.z, TEAM_COLORS[c.team], 4, 0.4, fwd.clone());
+    }
+    cv.prevSS = c.supersonic;
+    const right = _r2.set(-1, 0, 0).applyQuaternion(c.quat);
+    const lat = Math.abs(c.vel.dot(right));
+    const up = _u.set(0, 1, 0).applyQuaternion(c.quat);
+    // tyre marks + sparks when sliding
+    if (c.grounded && (c.slide || lat > 7) && sp > 6) {
+      for (const sx of [-0.8, 0.8]) {
+        const w = _p.copy(c.pos).addScaledVector(fwd, -0.88).addScaledVector(right, sx).addScaledVector(up, -0.55);
+        if (up.y > 0.95) this.skid(w.x, w.z, Math.atan2(c.vel.x, c.vel.z));
+        if (Math.random() < 0.35) this.sparks.emit(w.x, w.y + 0.1, w.z, -c.vel.x * 0.2 + rand(2), 1.5 + Math.random() * 2, -c.vel.z * 0.2 + rand(2), _gold, 0.18, 0.3, { grav: 10, drag: 1 });
+      }
+    }
+    // driving on walls throws sparks at high speed
+    if (c.grounded && up.y < 0.6 && sp > 22 && Math.random() < 0.4) {
+      const w = _p.copy(c.pos).addScaledVector(up, -0.5);
+      this.sparks.emit(w.x, w.y, w.z, -c.vel.x * 0.15 + rand(2), -c.vel.y * 0.15 + rand(2), -c.vel.z * 0.15 + rand(2), _white, 0.16, 0.25, { grav: 8 });
+    }
+  }
+
+  skid(x, z, yaw) {
+    const m = this.skids;
+    _m4.compose(_p2.set(x, 0.025, z), _q.setFromAxisAngle(_upV, yaw), _s.set(1, 1, 1));
+    m.setMatrixAt(this.skidI, _m4);
+    this.skidI = (this.skidI + 1) % m.count;
+    m.instanceMatrix.needsUpdate = true;
+  }
+
+  // flat expanding ring aligned with a normal
+  ring(x, y, z, col, size, dur, normal) {
+    const m = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
+    m.position.set(x, y, z);
+    m.quaternion.setFromUnitVectors(_zV, normal.clone().normalize());
+    this.scene.add(m);
+    let t = 0;
+    this.anims.push((dt) => {
+      t += dt;
+      const k = t / dur;
+      if (k >= 1) { this.scene.remove(m); m.material.dispose(); return false; }
+      m.scale.setScalar(0.3 + size * (1 - (1 - k) * (1 - k)));
+      m.material.opacity = 0.9 * (1 - k);
+      return true;
+    });
   }
 
   cheer(side, amount) {
     if (!this.arenaView) return;
+    if (amount > 1) this.arenaView.stands.party(side === 1 ? 0 : side === -1 ? 1 : -1);
     this.arenaView.stands.uni.uCheer.value = amount;
     this.arenaView.stands.uni.uCheerSide.value = side;
   }
 
   // ---------- effects
-  hitFx(x, y, z, strength, team) {
+  hitFx(x, y, z, strength, team, nx = 0, ny = 1, nz = 0) {
     const col = team === 0 ? TEAM_COLORS[0] : team === 1 ? TEAM_COLORS[1] : _white;
-    const n = Math.min(40, 6 + strength * 1.2);
+    const n = Math.min(50, 8 + strength * 1.4);
     for (let i = 0; i < n; i++) {
-      const s = 4 + strength * 0.4;
+      const s = 4 + strength * 0.45;
       this.sparks.emit(x, y, z, rand(s), rand(s) + 2, rand(s), Math.random() < 0.5 ? col : _white, 0.35, 0.35 + Math.random() * 0.3, { grav: 12, drag: 1.5 });
     }
-    if (strength > 18) this.shake = Math.max(this.shake, 0.25);
+    if (strength > 8) this.ring(x, y, z, col, 2 + strength * 0.12, 0.3, _p2.set(nx, ny, nz).lengthSq() > 0.1 ? _p2.clone() : _upV.clone());
+    if (strength > 18) { this.shake = Math.max(this.shake, 0.3); this.flash(x, y, z, col, 80 + strength * 6, 0.25); }
   }
   padFx(x, z, big) {
-    for (let i = 0; i < (big ? 40 : 10); i++) this.sparks.emit(x + rand(1), 0.6, z + rand(1), rand(3), 4 + Math.random() * 6, rand(3), _gold, big ? 0.5 : 0.35, 0.6, { grav: 6, drag: 2 });
+    for (let i = 0; i < (big ? 50 : 12); i++) this.sparks.emit(x + rand(1), 0.6, z + rand(1), rand(3), 4 + Math.random() * 7, rand(3), _gold, big ? 0.5 : 0.35, 0.6, { grav: 6, drag: 2 });
+    if (big) this.ring(x, 0.3, z, _gold, 4, 0.5, _upV);
   }
   goalFx(x, y, z, team) {
     const col = TEAM_COLORS[team];
-    for (let i = 0; i < 500; i++) {
-      const d = new THREE.Vector3(rand(1), Math.random(), rand(1)).normalize().multiplyScalar(10 + Math.random() * 30);
-      this.sparks.emit(x, y, z, d.x, d.y, d.z, Math.random() < 0.7 ? col : _white, 0.7 + Math.random() * 0.6, 0.8 + Math.random() * 1.2, { grav: 8, drag: 1.2 });
+    const A = this.arena;
+    for (let i = 0; i < 700; i++) {
+      const d = new THREE.Vector3(rand(1), Math.random(), rand(1)).normalize().multiplyScalar(10 + Math.random() * 38);
+      this.sparks.emit(x, y, z, d.x, d.y, d.z, Math.random() < 0.7 ? col : _white, 0.7 + Math.random() * 0.7, 0.8 + Math.random() * 1.4, { grav: 8, drag: 1.2 });
     }
-    for (let i = 0; i < 60; i++) this.smoke.emit(x + rand(3), y + rand(3), z + rand(3), rand(6), rand(6) + 3, rand(6), _smokeC, 3, 2.5, { grow: 2, drag: 1, alpha: 0.6 });
-    this.shock(x, y, z, col);
-    this.shake = 1;
+    for (let i = 0; i < 70; i++) this.smoke.emit(x + rand(3), y + rand(3), z + rand(3), rand(7), rand(6) + 3, rand(7), _smokeC, 3, 2.6, { grow: 2, drag: 1, alpha: 0.55 });
+    this.shock(x, y, z, col, 16);
+    this.ring(x, y, z, col, 22, 0.8, _zV.clone());
+    this.ring(x, y, z, _white, 14, 0.5, _upV.clone());
+    setTimeout(() => this.ring(x, y, z, col, 30, 1, _zV.clone()), 150);
+    this.shake = 1.1;
+    // pyro jets on the goal posts, fireworks over the stands, confetti rain
+    const gz = Math.sign(z || 1) * A.hz;
+    let t = 0;
+    this.anims.push((dt) => {
+      t += dt;
+      if (t > 2.4) return false;
+      for (const sx of [-1, 1]) for (let k = 0; k < 3; k++) {
+        this.sparks.emit(sx * (A.goalW + 0.3) + rand(0.2), A.goalH + 0.5, gz + rand(0.2), rand(1.2), 14 + Math.random() * 10, rand(1.2), Math.random() < 0.5 ? _fire : _gold, 0.9, 0.6, { grav: 4, drag: 1.5 });
+      }
+      return true;
+    });
+    for (let f = 0; f < 10; f++) setTimeout(() => this.firework(rand(A.hx + 10), 28 + Math.random() * 14, gz * (0.4 + Math.random() * 0.8), Math.random() < 0.6 ? col : _gold), 200 + f * 220);
+    for (let i = 0; i < 500; i++) {
+      this.confetti.emit(rand(A.hx), 24 + Math.random() * 6, gz * 0.5 + rand(A.hz * 0.5), rand(2), -1 - Math.random() * 2, rand(2), CONFETTI[i % CONFETTI.length], 0.35, 5 + Math.random() * 3, { drag: 0.6, grav: 0.4 });
+    }
   }
-  demoFx(x, y, z) {
-    for (let i = 0; i < 160; i++) this.sparks.emit(x, y, z, rand(14), rand(10) + 5, rand(14), Math.random() < 0.5 ? _fire : _gold, 0.8, 0.6 + Math.random() * 0.6, { grav: 10, drag: 1.5 });
-    for (let i = 0; i < 40; i++) this.smoke.emit(x + rand(1), y + rand(1), z + rand(1), rand(4), Math.random() * 5, rand(4), _darkSmoke, 2, 2, { grow: 2.5, drag: 1, alpha: 0.75 });
-    this.shock(x, y, z, _fire, 6);
-    this.shake = Math.max(this.shake, 0.5);
+  firework(x, y, z, col) {
+    // rising rocket then burst
+    let t = 0; const y0 = 10;
+    const p = new THREE.Vector3(x, y0, z);
+    this.anims.push((dt) => {
+      t += dt;
+      const k = Math.min(1, t / 0.6);
+      p.y = y0 + (y - y0) * (1 - (1 - k) * (1 - k));
+      this.sparks.emit(p.x, p.y, p.z, rand(0.5), -2, rand(0.5), _gold, 0.35, 0.4, {});
+      if (k >= 1) {
+        for (let i = 0; i < 140; i++) {
+          const d = new THREE.Vector3(rand(1), rand(1), rand(1)).normalize().multiplyScalar(9 + Math.random() * 4);
+          this.sparks.emit(p.x, p.y, p.z, d.x, d.y, d.z, Math.random() < 0.85 ? col : _white, 0.6, 1.2 + Math.random() * 0.6, { grav: 4, drag: 1.4 });
+        }
+        this.flash(p.x, p.y, p.z, col, 300, 0.4);
+        return false;
+      }
+      return true;
+    });
+  }
+  demoFx(x, y, z, team = -1, body = 0) {
+    for (let i = 0; i < 200; i++) this.sparks.emit(x, y, z, rand(16), rand(10) + 6, rand(16), Math.random() < 0.5 ? _fire : _gold, 0.8, 0.6 + Math.random() * 0.7, { grav: 10, drag: 1.5 });
+    for (let i = 0; i < 50; i++) this.smoke.emit(x + rand(1), y + rand(1), z + rand(1), rand(4), Math.random() * 5, rand(4), _darkSmoke, 2, 2.2, { grow: 2.5, drag: 1, alpha: 0.75 });
+    this.shock(x, y, z, _fire, 7);
+    this.ring(x, y, z, _fire, 9, 0.45, _upV.clone());
+    this.shake = Math.max(this.shake, 0.55);
+    // debris: wheels and body panels fly off, bounce and burn
+    const pieces = [];
+    const col = team >= 0 ? TEAM_COLORS[team] : _white;
+    for (let i = 0; i < 4; i++) pieces.push(new THREE.Mesh(this.debrisWheel, this.debrisTire));
+    const panelMat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.4, metalness: 0.3 });
+    for (let i = 0; i < 6; i++) pieces.push(new THREE.Mesh(this.debrisPanel, i % 2 ? panelMat : this.debrisDark));
+    const st = pieces.map((m) => {
+      m.position.set(x + rand(0.6), y + 0.3, z + rand(0.6));
+      m.scale.setScalar(0.6 + Math.random() * 0.6);
+      m.castShadow = true;
+      this.scene.add(m);
+      return { m, v: new THREE.Vector3(rand(10), 6 + Math.random() * 9, rand(10)), w: new THREE.Vector3(rand(12), rand(12), rand(12)) };
+    });
+    let t = 0;
+    this.anims.push((dt) => {
+      t += dt;
+      for (const d of st) {
+        d.v.y -= 16 * dt;
+        d.m.position.addScaledVector(d.v, dt);
+        if (d.m.position.y < 0.25) { d.m.position.y = 0.25; d.v.y *= -0.35; d.v.x *= 0.7; d.v.z *= 0.7; d.w.multiplyScalar(0.6); }
+        d.m.rotation.x += d.w.x * dt; d.m.rotation.y += d.w.y * dt; d.m.rotation.z += d.w.z * dt;
+        if (Math.random() < 0.25) this.smoke.emit(d.m.position.x, d.m.position.y, d.m.position.z, 0, 1, 0, _darkSmoke, 0.6, 0.8, { grow: 2, alpha: 0.5 });
+        if (t > 2.2) d.m.scale.multiplyScalar(0.9);
+      }
+      if (t > 2.8) { for (const d of st) this.scene.remove(d.m); panelMat.dispose(); return false; }
+      return true;
+    });
+  }
+  flash(x, y, z, col, power, dur) {
+    const L = new THREE.PointLight(col, power, 50, 2);
+    L.position.set(x, y, z);
+    this.scene.add(L);
+    let t = 0;
+    this.anims.push((dt) => { t += dt; const k = t / dur; if (k >= 1) { this.scene.remove(L); L.dispose(); return false; } L.intensity = power * (1 - k) * (1 - k); return true; });
   }
   shock(x, y, z, col, size = 14) {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const m = new THREE.Mesh(this.shockGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     m.position.set(x, y, z);
     this.scene.add(m);
-    const L = new THREE.PointLight(col, 600, 60, 2);
-    L.position.set(x, y + 1, z);
-    this.scene.add(L);
-    const start = this.time;
-    const tick = () => {
-      const k = (this.time - start) / 0.7;
-      if (k >= 1) { this.scene.remove(m, L); m.geometry.dispose(); m.material.dispose(); return; }
-      m.scale.setScalar(1 + k * size);
+    this.flash(x, y + 1, z, col, 700, 0.8);
+    let t = 0;
+    this.anims.push((dt) => {
+      t += dt;
+      const k = t / 0.7;
+      if (k >= 1) { this.scene.remove(m); m.material.dispose(); return false; }
+      m.scale.setScalar(1 + (1 - (1 - k) * (1 - k)) * size);
       m.material.opacity = 0.6 * (1 - k);
-      L.intensity = 600 * (1 - k) * (1 - k);
-      requestAnimationFrame(tick);
-    };
-    tick();
+      return true;
+    });
   }
+
+  showPodium(team) {
+    this.hidePodium();
+    const g = new THREE.Group();
+    const col = TEAM_COLORS[team];
+    const stone = new THREE.MeshPhysicalMaterial({ color: 0x1c2030, metalness: 0.6, roughness: 0.25, clearcoat: 1 });
+    const rim = new THREE.MeshStandardMaterial({ color: 0, emissive: col, emissiveIntensity: 2.5 });
+    const tiers = [[0, 2.4, 1.6], [-3.2, 1.6, 1.5], [3.2, 1.6, 1.5], [-6.2, 0.9, 1.4], [6.2, 0.9, 1.4]];
+    for (const [x, h, r] of tiers) {
+      const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.08, h, 40), stone);
+      c.position.set(x, h / 2, 0); c.castShadow = true; c.receiveShadow = true;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(r * 1.01, 0.05, 8, 48), rim);
+      ring.rotation.x = Math.PI / 2; ring.position.set(x, h, 0);
+      g.add(c, ring);
+    }
+    const disc = new THREE.Mesh(new THREE.RingGeometry(9, 9.4, 64), new THREE.MeshBasicMaterial({ color: col, toneMapped: false, transparent: true, opacity: 0.8 }));
+    disc.rotation.x = -Math.PI / 2; disc.position.y = 0.03;
+    g.add(disc);
+    this.scene.add(g);
+    this.podium = g;
+    let t = 0;
+    this.anims.push((dt) => {
+      if (this.podium !== g) return false;
+      t += dt;
+      if (Math.random() < 0.5) this.confetti.emit(rand(10), 16, rand(6), rand(1), -1.5, rand(1), CONFETTI[Math.floor(Math.random() * CONFETTI.length)], 0.3, 6, { drag: 0.6 });
+      if (t % 1.2 < dt) this.firework(rand(30), 22 + Math.random() * 8, rand(30), Math.random() < 0.6 ? col : _gold);
+      return true;
+    });
+    this.cheer(team === 0 ? 1 : -1, 1.5);
+  }
+  hidePodium() { if (this.podium) { this.scene.remove(this.podium); disposeTree(this.podium); this.podium = null; } }
 
   render() { this.composer.render(); }
 }
 
-const _f = new THREE.Vector3(), _u = new THREE.Vector3(), _r = new THREE.Vector3(), _p = new THREE.Vector3();
+const _f = new THREE.Vector3(), _u = new THREE.Vector3(), _r = new THREE.Vector3(), _p = new THREE.Vector3(), _r2 = new THREE.Vector3(), _p2 = new THREE.Vector3(), _s = new THREE.Vector3();
+const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _upV = new THREE.Vector3(0, 1, 0), _zV = new THREE.Vector3(0, 0, 1);
+const CONFETTI = [0xff4d6d, 0xffd43b, 0x69db7c, 0x4dabf7, 0xda77f2, 0xffffff].map((h) => new THREE.Color(h));
 const _white = new THREE.Color(0xffffff), _gold = new THREE.Color(0xffc24a), _fire = new THREE.Color(0xff6a1a);
 const _smokeC = new THREE.Color(0x8c8c96), _dustC = new THREE.Color(0xb8b0a0), _darkSmoke = new THREE.Color(0x2a2a2e);
 const rand = (s) => (Math.random() - 0.5) * 2 * s;
@@ -613,6 +808,35 @@ export class CamRig {
     this.camera.position.copy(this.pos);
     this.camera.lookAt(this.look);
     this.camera.fov = 60;
+  }
+  // match intro: sweep over the stadium and land behind your car
+  intro(dt, arena, k, car) {
+    this.camera.up.set(0, 1, 0);
+    const e = k * k * (3 - 2 * k);
+    const a = -2.2 + e * 2.6;
+    const R = arena.hz * (1.25 - e * 0.55);
+    const orbit = _t.set(Math.cos(a) * R * 0.8, arena.hy * (2.2 - e * 1.3), Math.sin(a) * R);
+    const look = _l.set(0, 2, 0);
+    if (car && k > 0.7) {
+      const j = (k - 0.7) / 0.3, jj = j * j * (3 - 2 * j);
+      const f = _p.set(0, 0, 1).applyQuaternion(car.quat).setY(0).normalize();
+      const behind = _u2.copy(car.pos).addScaledVector(f, -10.5); behind.y = car.pos.y + 4.3;
+      orbit.lerp(behind, jj);
+      look.lerp(_p.copy(car.pos).addScaledVector(f, 7).setY(car.pos.y + 1.7), jj);
+      this.dir.copy(f);
+    }
+    this.pos.copy(orbit); this.look.copy(look);
+    this.camera.position.copy(orbit);
+    this.camera.lookAt(look);
+    this.camera.fov = 60 + e * 12;
+    this.fov = this.camera.fov;
+  }
+  podium(dt, t) {
+    this.camera.up.set(0, 1, 0);
+    const a = t * 0.22;
+    this.camera.position.set(Math.sin(a) * 15, 5.5, Math.cos(a) * 15);
+    this.camera.lookAt(0, 2.6, 0);
+    this.camera.fov = 50;
   }
   overview(dt, arena, t) {
     this.camera.up.set(0, 1, 0);
