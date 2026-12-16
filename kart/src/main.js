@@ -117,6 +117,9 @@ try { saved = JSON.parse(localStorage.getItem('bbp-settings') || 'null'); } catc
 const settings = saved || { humans: 2, cpus: 4, length: 'normal', bots: 'normal', names: ['Player 1', 'Player 2', 'Player 3', 'Player 4'] };
 // v2: two humans get a crowd of CPU karts by default (Star Chase is best with 4+ karts)
 if (!settings.classes) settings.classes = ['allround', 'racer', 'bruiser', 'techie'];
+// phones: one touch screen drives one kart, so start with a single human (more players need gamepads)
+const PHONE = matchMedia('(hover: none) and (pointer: coarse)').matches;
+if (PHONE && !settings.phone1) { settings.phone1 = true; settings.humans = 1; }
 if (settings.v !== 2) { settings.v = 2; if (settings.humans + settings.cpus < 6) settings.cpus = Math.max(settings.cpus, 6 - settings.humans); }
 
 const game = {
@@ -448,6 +451,7 @@ function showSetup() {
       <div class="row"><span class="label">Match length</span>${optButtons('length', ['quick', 'normal', 'long'], ['Quick', 'Normal', 'Marathon'])}</div>
       <div class="row">${Array.from({ length: settings.humans }, (_, i) => `<input data-name="${i}" value="${esc(settings.names[i])}" maxlength="12" class="namebox" style="border-color:${['#ff3d6e', '#3d9bff', '#ffc61a', '#3ddc84'][i]}">`).join('')}</div>
       ${controlCards(settings.humans)}
+      ${PHONE && settings.humans > 1 ? '<div class="tip">On a phone the touch controls drive Player 1. Players 2 to 4 need a gamepad each.</div>' : ''}
       <div class="tip">${total < 2 ? 'Add a CPU kart or another player to start.' : total === 2 ? 'Just the two of you? It works as a tense 1v1 chase. Add CPU karts for more chaos.' : 'CPU karts turn every round into a real free-for-all.'}</div>
       <button id="b-go" ${total < 2 ? 'disabled' : ''}>Start match!</button>
       <button class="alt" id="b-back">Back</button>
