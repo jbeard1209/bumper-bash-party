@@ -1,3 +1,4 @@
 [
-  { "id": "kart", "title": "Bumper Bash Party", "emoji": "🏎️", "path": "kart/", "color": "#ff3d6e", "players": "1-10 · online", "blurb": "Kart party: grab the star and hold it while everyone hunts you. Ram, bash, Zap and Dash." }
+  { "id": "kart", "title": "Bumper Bash Party", "emoji": "🏎️", "path": "kart/", "color": "#ff3d6e", "players": "1-10 · online", "blurb": "Kart party: grab the star and hold it while everyone hunts you. Ram, bash, Zap and Dash." },
+  { "id": "boxfire", "title": "Boxfire", "emoji": "🔫", "path": "boxfire/", "color": "#ff922b", "players": "online · bots", "blurb": "Fast, blocky first-person arena shooter with bots, 4 modes and 5 arenas." }
 ]
