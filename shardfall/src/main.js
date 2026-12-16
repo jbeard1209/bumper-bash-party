@@ -111,6 +111,7 @@ function startMatch(setup, opts = {}) {
   clearMatch();
   const g = new Game(setup);
   const guest = !!opts.guest;
+  R.celebrate = null; R.focusCelebrate = false;
   for (const ps of setup.players) if (ps.guest) { const p = g.byId(ps.id); if (p) p.guestPeer = ps.guest; }
   const localIds = new Set();
   const locals = [];
@@ -137,6 +138,7 @@ function startMatch(setup, opts = {}) {
 }
 
 function clearMatch() {
+  R.celebrate = null; R.focusCelebrate = false;
   if (!match) return;
   $('#labels').innerHTML = '';
   match = null;
@@ -147,6 +149,10 @@ function clearMatch() {
 function localPlayers() { return match ? match.locals.map((l) => match.g.byId(l.id)).filter(Boolean) : []; }
 function focusPoints() {
   if (!match) return [];
+  if (R.focusCelebrate && R.celebrate) {
+    const win = match.g.players.filter((p) => p.alive && R.celebrate.has(p.team));
+    if (win.length) return win.map((p) => ({ x: p.x, y: p.y }));
+  }
   const ps = localPlayers();
   const alive = ps.filter((p) => p.alive);
   if (alive.length) return alive.map((p) => ({ x: p.x, y: p.y }));
@@ -415,6 +421,13 @@ function buildHud() {
       <div class="supbar"><i></i><span>SUPER</span></div><div class="dodgebar"><i></i><span>DODGE</span></div></div>`);
     c.dataset.id = l.id; cards.appendChild(c);
   }
+  // start-of-match briefing: the goal, your hero's moves, your controls
+  const keyChips = (help) => help.split(' · ').map((part) => { const m = part.match(/^(.+?) (move|aim|attack|super|dodge)\b(.*)$/); return m ? `<span><kbd>${esc(m[1])}</kbd>${esc(m[2] + m[3])}</span>` : `<span>${esc(part)}</span>`; }).join('');
+  const brief = $('#brief');
+  brief.innerHTML = `<div class="bmode">${MODES[g.mode].icon} ${MODES[g.mode].name}</div><div class="bgoal">${esc(MODES[g.mode].desc)}</div>
+    ${match.locals.map((l) => { const p = g.byId(l.id); const H = HEROES[p.hero]; return `<div class="bhero"><img src="${portraits[p.hero]}"><div><b>${esc(p.name)} · ${H.name}</b><div class="bmoves"><span class="tag">Attack</span>${H.attack.name} <span class="tag sup">★ Super</span>${H.super.name}: ${esc(H.super.desc)}</div><div class="bkeys">${keyChips(SCHEMES[l.scheme].help)}</div></div></div>`; }).join('')}
+    <div class="btip">Hits charge your ★ Super. Hide in bushes. Stand still out of a fight to heal.</div>`;
+  brief.classList.remove('show'); void brief.offsetWidth; brief.classList.add('show');
   $('#hud-help').textContent = isTouch ? '' : match.locals.map((l) => SCHEMES[l.scheme].help).join('   |   ') + '   ·   Esc menu';
 }
 
@@ -518,9 +531,7 @@ function onMatchOver() {
   sfx(won === false ? 'lose' : 'win');
   announce(title, g.over.reason ? `${g.def.teams && w >= 0 ? TEAM_NAMES[w] + ' team ' : ''}${g.over.reason}` : '', 2.6, color);
   // winners dance
-  setTimeout(() => {
-    for (const p of g.players) { const v = R.heroes.get(p.id); if (v && p.alive) v.model.play(p.team === w ? 'Dance' : 'Idle', 0.3); }
-  }, 600);
+  setTimeout(() => { if (match === m) { R.celebrate = new Set([w]); R.focusCelebrate = true; } }, 600);
   // series bookkeeping (host/local)
   if (!m.guest) {
     const humans = g.players.filter((p) => p.human);
@@ -562,6 +573,17 @@ function showResults(title, color) {
 }
 
 // ======================= menus =======================
+// animate a screen in only when we move to a different screen, not on every re-render
+{
+  const scr = document.getElementById('screen'); let lastKind = '', timer = 0;
+  new MutationObserver(() => {
+    const kind = scr.className.replace(/\benter\b/, '').trim();
+    if (kind === lastKind) return;
+    lastKind = kind;
+    if (!kind) return;
+    scr.classList.add('enter'); clearTimeout(timer); timer = setTimeout(() => scr.classList.remove('enter'), 900);
+  }).observe(scr, { attributes: true, attributeFilter: ['class'] });
+}
 function hideScreens() { $('#screen').className = ''; $('#screen').innerHTML = ''; $('#pause').classList.add('hidden'); }
 
 function showHome() {
@@ -712,6 +734,11 @@ function showHow() {
   const scr = $('#screen'); scr.className = 'show how';
   scr.innerHTML = `<div class="panel howp">
     <div class="ptitle">How to play</div>
+    <div class="howsteps">
+      <div><b>1 · Move and aim</b>${isTouch ? 'Left stick moves. Drag the right stick to aim and let go to shoot.' : 'WASD moves, the mouse aims, click attacks. Space dodges.'}</div>
+      <div><b>2 · Charge your ★ Super</b>Every hit fills your Super bar. When it glows, press ${isTouch ? 'the ★ button' : 'right-click or E'} for your hero's big move.</div>
+      <div><b>3 · Win the mode</b>Each mode has its own goal, shown at the top of the screen and when the match starts.</div>
+    </div>
     <div class="howgrid">
       <div><h3>Fight</h3><p>Move, aim and attack. You have <b>3 ammo bars</b> that refill on their own. Landing hits charges your <b>★ Super</b>, a much stronger move that's different for every hero.</p>
         <p><b>Dodge roll</b> gives you a quick burst with a moment where nothing can hit you. It has a short cooldown, so time it.</p>
