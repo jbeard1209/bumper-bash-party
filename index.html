@@ -2,28 +2,57 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-  <title>Bumper Bash Party</title>
-  <meta name="claude:search" content="A glossy cartoon 3D kart party game for up to 10 racers with lane-runner controls: go, change lanes, jump, and one Action button for a Dash or a Zap. The main event is Star Chase: whoever holds the glowing star scores, and everyone else rams, bashes and zaps to steal it. Rounds include sunny, icy, sky and neon-night star chases, plus escaping a lava wall and hot potato with a bomb. Players can record a voice taunt and a webcam victory dance. The leader wears a crown that slows them, and players who are behind get boosts. Play on one keyboard, gamepads, phones, or online with a room code.">
-  <link rel="stylesheet" href="style.css">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏎️</text></svg>">
-  <script type="importmap">
-    { "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bumper Bash Party: Game Hub</title>
+  <meta name="claude:search" content="A game hub of original browser party games to play with friends on one screen or online: a kart star-chase party game and more. Pick a game to play.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎮</text></svg>">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&display=swap">
+  <script>
+    // old invite links pointed at the root page: send them to the kart game
+    if (/^#join-/.test(location.hash)) location.replace('kart/' + location.hash);
   </script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; color: #fff; font-family: 'Baloo 2', system-ui, sans-serif;
+      background: radial-gradient(circle at 20% 10%, #7b2ff7 0%, transparent 45%), radial-gradient(circle at 85% 80%, #ff3d6e 0%, transparent 40%), #1a0f3a;
+    }
+    header { text-align: center; padding: 48px 16px 12px; }
+    h1 { margin: 0; font-size: clamp(42px, 8vw, 84px); line-height: 1; background: linear-gradient(180deg, #ffe066, #ff922b 60%, #f03e3e); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 5px 0 #3b1c6e); }
+    header p { opacity: .85; font-size: 18px; margin: 10px 0 0; }
+    main { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 20px; max-width: 1100px; margin: 24px auto 60px; padding: 0 20px; }
+    a.card {
+      display: block; text-decoration: none; color: #fff; border-radius: 24px; padding: 22px; position: relative; overflow: hidden;
+      background: linear-gradient(160deg, color-mix(in srgb, var(--c) 55%, #1a0f3a), #24124e); border: 3px solid rgba(255,255,255,.85);
+      box-shadow: 0 8px 0 rgba(0,0,0,.35); transition: transform .15s;
+    }
+    a.card:hover, a.card:focus-visible { transform: translateY(-4px) rotate(-.5deg); }
+    .emoji { font-size: 56px; line-height: 1; }
+    .card h2 { margin: 8px 0 2px; font-size: 28px; }
+    .card .pl { font-size: 14px; font-weight: 800; background: rgba(255,255,255,.18); display: inline-block; padding: 0 10px; border-radius: 10px; }
+    .card p { margin: 8px 0 0; opacity: .9; }
+    footer { text-align: center; opacity: .6; padding-bottom: 30px; font-size: 14px; }
+  </style>
 </head>
 <body>
-  <div id="game"></div>
-  <div id="hud" class="hidden">
-    <div id="hud-top">
-      <div id="hud-mode"></div>
-      <div id="hud-timer"></div>
-    </div>
-    <div id="hud-players"></div>
-    <div id="hud-board"></div>
-    <div id="hud-center"></div>
-    <div id="hud-toast"></div>
-  </div>
-  <div id="screen"></div>
-  <script type="module" src="src/main.js"></script>
+  <header>
+    <h1>GAME HUB</h1>
+    <p>Original party games for your browser. Play together on one screen or online.</p>
+  </header>
+  <main id="games"></main>
+  <footer>Pick a game. Everything runs in your browser, with nothing to install.</footer>
+  <script>
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const render = (games) => {
+      document.getElementById('games').innerHTML = games.map((g) => `
+        <a class="card" href="${esc(g.path)}" style="--c:${esc(g.color || '#7b2ff7')}">
+          <div class="emoji">${esc(g.emoji || '🎮')}</div>
+          <h2>${esc(g.title)}</h2>
+          ${g.players ? `<span class="pl">${esc(g.players)}</span>` : ''}
+          <p>${esc(g.blurb || '')}</p>
+        </a>`).join('');
+    };
+    fetch('games.json').then((r) => r.json()).then(render).catch(() => render([{ title: 'Bumper Bash Party', emoji: '🏎️', path: 'kart/', blurb: 'Kart party star chase.' }]));
+  </script>
 </body>
 </html>

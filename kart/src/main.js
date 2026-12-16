@@ -34,7 +34,7 @@ scene.environmentIntensity = 0.6;
 const envCache = {};
 function loadEnv(name) {
   if (!envCache[name]) {
-    envCache[name] = import(`../vendor/hdri/${name}.exr.js`)
+    envCache[name] = import(`../../vendor/hdri/${name}.exr.js`)
       .then((m) => new EXRLoader().loadAsync(m.default))
       .then((tex) => { const env = pmrem.fromEquirectangular(tex).texture; tex.dispose(); return env; })
       .catch((e) => { console.warn('HDRI failed', e); return studioEnv; });

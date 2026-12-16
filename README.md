@@ -2,7 +2,7 @@
 
 A glossy, cartoony 3D kart party game for up to **10 racers**: friends on one screen, friends online, and CPU karts. It plays in any modern browser, on a computer or a phone, with nothing to install.
 
-**Play it:** https://jbeard1209.github.io/bumper-bash-party/
+**Play it:** https://jbeard1209.github.io/bumper-bash-party/kart/ (the [game hub](https://jbeard1209.github.io/bumper-bash-party/) lists every game)
 
 ## The goal: Star Chase
 

@@ -10,7 +10,7 @@ function loadPeerJS() {
   if (peerLib) return Promise.resolve(peerLib);
   return new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = 'vendor/peerjs.min.js';
+    s.src = '../vendor/peerjs.min.js';
     s.onload = () => { peerLib = window.peerjs.Peer; resolve(peerLib); };
     s.onerror = () => reject(new Error('Could not load the networking library.'));
     document.head.appendChild(s);
