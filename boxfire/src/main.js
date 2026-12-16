@@ -10,11 +10,13 @@ import { eyeHeight, newBody } from './physics.js';
 import { initInput, readInput, endFrame, keyPressed, locked, requestLock, releaseLock, settings, saveSettings, showTouch } from './input.js';
 import { initAudio, sfx, setVolume, getVolume } from './audio.js';
 import { Host, Client } from './net.js';
+import { comfortControls, rumble, HitStop, onLeave } from '../../shared/feel.js';
 
 const $ = (s) => document.querySelector(s);
 const screen = $('#screen');
 const hud = $('#hud');
 const R = new Renderer($('#game'));
+const stop = new HitStop(0.12); // brief slow-down on your eliminations (solo only)
 initInput(R.canvas);
 
 // ------------------------------------------------------------------ state
@@ -290,9 +292,9 @@ function handleEvent(e, demo) {
       if (demo || e.vic !== S.myId) R.impact(e.x, e.y, e.z, e.head ? '#ffe14d' : '#ff8a8a');
       if (!demo && e.vic === S.myId) { /* no blood cubes in your own face */ } else R.burst(e.x, e.y, e.z, e.head ? ['#ffe14d', '#ffffff'] : ['#ff5d6c', '#ffffff'], e.head ? 7 : 4, { speed: 2.5, size: 0.07, life: 0.35 });
       if (demo) break;
-      if (e.att === S.myId) { hitMarker(e.head, false); dmgNumber(e); sfx.hit(e.head); }
+      if (e.att === S.myId) { hitMarker(e.head, false); dmgNumber(e); sfx.hit(e.head); rumble(e.head ? 0.35 : 0.2, 40); }
       if (e.vic === S.myId) {
-        S.hurt = Math.min(1, S.hurt + e.dmg / 50); sfx.hurt();
+        S.hurt = Math.min(1, S.hurt + e.dmg / 50); sfx.hurt(); rumble(Math.min(1, 0.3 + e.dmg / 60), 90);
         const a = g.byId(e.att); if (a && me) showHurtDir(a, me);
       }
       break;
@@ -308,10 +310,12 @@ function handleEvent(e, demo) {
         S.stats.kills++; if (e.head) S.stats.heads++; if (e.w === 'nade') S.stats.nadeKills++;
         hitMarker(e.head, true);
         e.bounty ? sfx.bounty() : sfx.kill();
+        rumble(e.head ? 0.7 : 0.55, 130);
+        if (S.role === 'solo') stop.trigger(e.head ? 0.09 : 0.06, 0.2); // Vlambeer-style "sleep" on the kill
         const words = e.bounty ? 'BOUNTY CLAIMED +2' : e.w === 'nade' ? 'BOOM' : e.head ? 'HEADSHOT' : 'ELIMINATED';
         centerPop(`${words}<small>${esc(v ? v.name : '')}</small>`, e.bounty ? 'gold' : '');
       }
-      if (e.vic === S.myId) { S.killer = a && a !== v ? a.name : null; sfx.death(); if (me) me.alive = false; }
+      if (e.vic === S.myId) { S.killer = a && a !== v ? a.name : null; sfx.death(); rumble(1, 280); if (me) me.alive = false; }
       break;
     }
     case 'spawn': {
@@ -350,6 +354,7 @@ function handleEvent(e, demo) {
       R.explosion(e.x, e.y, e.z);
       if (demo) break;
       sfx.boom(Math.hypot(e.x - meX, e.z - meZ));
+      { const bd = Math.hypot(e.x - meX, e.z - meZ); if (bd < 14) rumble(1 - bd / 14, 160); }
       // guests move themselves, so they apply their own blast push
       if (S.client && me && me.alive) {
         const d = Math.hypot(me.x - e.x, me.y + 0.9 - e.y, me.z - e.z);
@@ -412,8 +417,9 @@ function runGame(dt, t) {
   const frozen = solo && S.paused;
 
   if (!frozen) {
-    if (me && me.alive) controlMe(g, me, active ? inp : null, dt);
-    g.update(dt);
+    const sdt = solo ? stop.step(dt) : dt;
+    if (me && me.alive) controlMe(g, me, active ? inp : null, sdt);
+    g.update(sdt);
     // smooth other players toward their latest network position
     for (const p of g.players) {
       if (p.tx === undefined || p.id === S.myId) continue;
@@ -447,6 +453,9 @@ function runGame(dt, t) {
   R.render(view);
   updateHUD(g, me, dt, inp);
 }
+
+// switching tabs or apps pauses a solo match (online matches keep running for everyone else)
+onLeave(() => { if (S.view === 'play' && S.role === 'solo' && S.game && !S.game.over) setPaused(true); });
 
 function setPaused(v) {
   if (S.paused === v) return;
@@ -693,7 +702,9 @@ function updateHUD(g, me, dt, inp) {
   // death screen
   if (!me.alive && !g.over) {
     death.classList.remove('hidden');
-    $('#death-title').textContent = S.killer ? `Taken out by ${S.killer}` : 'You fell!';
+    // before your first spawn this is a "get ready" card, not a death
+    const first = !me.deaths && !S.killer && !me.life;
+    $('#death-title').textContent = first ? 'Get ready' : S.killer ? `Taken out by ${S.killer}` : 'You fell!';
     $('#death-timer').textContent = me.respawnT > 0 ? `Back in ${Math.max(0, me.respawnT).toFixed(1)}s` : 'Respawning…';
     renderLoadoutPicker($('#death-loadout'), g);
   } else death.classList.add('hidden');
@@ -1036,7 +1047,9 @@ function openSettings() {
     <div class="opt"><span>Graphics</span><div class="seg" id="qual">${QUALITY.map((q) => `<button class="${R.quality === q ? 'on' : ''}" data-q="${q}">${q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div></div>
     <p class="note">High adds soft ambient shadows and sharper edges. Pick Low if the game stutters.</p>
     <label class="slider">Volume <b id="vv">${Math.round(getVolume() * 100)}</b><input type="range" id="vol" min="0" max="1" step="0.05" value="${getVolume()}"></label>
+    <div id="comfort"></div>
     <button class="btn primary">Done</button></div>`;
+  d.querySelector('#comfort').replaceWith(comfortControls());
   d.querySelector('#sens').oninput = (e) => { settings.sens = +e.target.value; d.querySelector('#sv').textContent = settings.sens.toFixed(2); saveSettings(); };
   d.querySelector('#fov').oninput = (e) => { settings.fov = +e.target.value; d.querySelector('#fv').textContent = settings.fov; saveSettings(); };
   d.querySelector('#vol').oninput = (e) => { setVolume(+e.target.value); d.querySelector('#vv').textContent = Math.round(+e.target.value * 100); };

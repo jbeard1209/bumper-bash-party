@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { CELL, groundAt } from './maps.js';
 import { WEAPONS } from './weapons.js';
+import { shakeScale, flashScale } from '../../shared/feel.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -473,9 +474,10 @@ export class Renderer {
     const fov = view.fov || this.baseFov;
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     if (this.shake > 0) {
-      cam.position.x += (Math.random() - 0.5) * this.shake * 0.25;
-      cam.position.y += (Math.random() - 0.5) * this.shake * 0.25;
-      cam.rotation.z += (Math.random() - 0.5) * this.shake * 0.04;
+      const sk = this.shake * shakeScale();
+      cam.position.x += (Math.random() - 0.5) * sk * 0.25;
+      cam.position.y += (Math.random() - 0.5) * sk * 0.25;
+      cam.rotation.z += (Math.random() - 0.5) * sk * 0.04;
       this.shake = Math.max(0, this.shake - 0.05);
     }
     this.muzzleLight.intensity = Math.max(0, this.muzzleLight.intensity - 2.5);
@@ -518,7 +520,7 @@ export class Renderer {
     this.booms.push({ flash, ring, t: 0 });
     this.burst(x, y + 0.3, z, ['#ffb23d', '#ff5d3d', '#ffe14d', '#3a3a44'], 34, { speed: 7, size: 0.16, life: 0.9, up: 5 });
     this.burst(x, y + 0.3, z, ['#5a5a66', '#7a7a88'], 14, { speed: 3, size: 0.4, life: 1.4, up: 3, grav: 2 });
-    this.muzzleLight.position.set(x, y + 1, z); this.muzzleLight.color.set('#ffb060'); this.muzzleLight.intensity = 40;
+    this.muzzleLight.position.set(x, y + 1, z); this.muzzleLight.color.set('#ffb060'); this.muzzleLight.intensity = 40 * flashScale();
     const d = this.camera.position.distanceTo(new THREE.Vector3(x, y, z));
     this.shake = Math.max(this.shake, Math.max(0, 1.2 - d / 14));
   }
