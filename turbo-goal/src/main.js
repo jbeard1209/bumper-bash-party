@@ -11,6 +11,7 @@ import { comfortControls, rumble, HitStop, onLeave } from '../../shared/feel.js'
 import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
 import * as audio from './audio.js';
 import { makeTension } from '../../shared/tension.js';
+import { syncName, setSharedName } from '../../shared/profile.js';
 import { Host, Client } from './net.js';
 
 // ------------------------------------------------------------------ settings
@@ -23,7 +24,8 @@ const cfg = store.get('cfg', {
   mode: 'classic', arena: 'sunset', size: 2, locals: 1, together: true, skill: 'pro', minutes: 5, demos: true,
   quality: isTouch ? 'low' : 'medium', ballCam: true, name: 'Player', body0: 0, paint0: 'team', body1: 1, paint1: 'team',
 });
-const saveCfg = () => store.set('cfg', cfg);
+cfg.name = syncName(cfg.name);
+const saveCfg = () => { setSharedName(cfg.name); store.set('cfg', cfg); };
 
 const BOT_NAMES = ['Nova', 'Sprocket', 'Blitz', 'Comet', 'Rex', 'Pixel', 'Zephyr', 'Ace', 'Bolt', 'Jinx', 'Vega', 'Maverick', 'Turbo', 'Nitro', 'Echo', 'Rocco'];
 
@@ -671,6 +673,7 @@ function titleScreen() {
       <div class="tag">Rocket cars. Giant ball. Pure chaos.</div>
       <div class="menu">
         <button class="btn primary big" data-a="quick">⚡ Quick Play</button>
+        <button class="btn big" data-a="surprise">🎲 Surprise Me</button>
         <button class="btn big" data-a="custom">🏟️ Custom Match</button>
         <button class="btn big" data-a="online">🌐 Play Online</button>
         <div class="row">
@@ -682,12 +685,15 @@ function titleScreen() {
     </div>`, {
     quick: () => { cfg.mode = 'classic'; startLocal(); },
     custom: () => setupScreen(),
+    // Variety research (party games rotate modes/maps so sessions stay fresh): pick a new mode + arena each time.
+    surprise: () => { cfg.mode = pickNew(Object.keys(MODES), cfg.mode); cfg.arena = pickNew(Object.keys(ARENAS), cfg.arena); saveCfg(); startLocal(); },
     online: () => onlineScreen(),
     help: () => helpScreen(titleScreen),
     settings: () => settingsScreen(),
   });
 }
 
+const pickNew = (list, last) => { const c = list.filter((x) => x !== last); const l = c.length ? c : list; return l[Math.floor(Math.random() * l.length)]; };
 function opt(name, value, label, cur, extra = '') {
   return `<button class="chip ${String(cur) === String(value) ? 'on' : ''}" data-a="set" data-k="${name}" data-v="${value}" ${extra}>${label}</button>`;
 }

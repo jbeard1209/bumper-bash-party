@@ -1,5 +1,6 @@
 // Keyboard + mouse (with pointer lock) and on-screen touch controls for phones/tablets.
 import { isTouch } from './render.js';
+import { syncName, setSharedName } from '../../shared/profile.js';
 
 const down = new Set();
 const pressed = new Set();
@@ -8,9 +9,10 @@ let fireDown = false, scopeDown = false;
 export const settings = {
   sens: +(localStorage.getItem('bf_sens') || 1),
   fov: +(localStorage.getItem('bf_fov') || 85),
-  name: localStorage.getItem('bf_name') || '',
+  name: syncName(localStorage.getItem('bf_name') || ''),
 };
 export function saveSettings() {
+  setSharedName(settings.name);
   localStorage.setItem('bf_sens', settings.sens); localStorage.setItem('bf_fov', settings.fov); localStorage.setItem('bf_name', settings.name);
 }
 

@@ -924,6 +924,7 @@ function menuHTML() {
     ${profileHTML()}
     <label class="field">Your name<input id="name" maxlength="14" placeholder="Player" value="${esc(settings.name)}"></label>
     <button class="btn primary" data-act="solo">Play vs bots</button>
+    <button class="btn" data-act="surprise">🎲 Surprise me</button>
     <button class="btn" data-act="host">Host online room</button>
     <div class="join"><input id="code" maxlength="5" placeholder="ROOM CODE" autocomplete="off"><button class="btn" data-act="join">Join</button></div>
     <div class="row2"><button class="btn ghost" data-act="settings">Settings</button><button class="btn ghost" data-act="help">How to play</button></div>
@@ -1061,10 +1062,13 @@ function setLoadout(k) {
   if (S.game) { const me = S.game.byId(S.myId); if (me) me.loadout = k; }
 }
 
+const pickNew = (list, last) => { const c = list.filter((x) => x !== last); const l = c.length ? c : list; return l[Math.floor(Math.random() * l.length)]; };
 function act(a) {
   initAudio(); sfx.ui();
   if (S.view !== 'play') musicFor('menu');
   if (a === 'solo') { S.role = 'solo'; S.view = 'setup'; renderScreen(); }
+  // Variety: a random mode and map (never the same as last time), straight into a match vs bots.
+  if (a === 'surprise') { S.setup.mode = pickNew(Object.keys(MODES).filter((k) => !MODES[k].coop), S.setup.mode); S.setup.map = pickNew(MAP_LIST.map((m) => m.id), S.setup.map); saveSetup(); startSolo(); }
   if (a === 'host') hostRoom();
   if (a === 'join') { const c = ($('#code').value || '').trim(); if (c.length >= 4) joinRoom(c); else alertBox('Type the 5-letter room code first.'); }
   if (a === 'back') { if (S.host) { S.host.close(); S.host = null; } S.role = 'solo'; S.view = 'menu'; renderScreen(); }

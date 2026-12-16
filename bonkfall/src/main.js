@@ -13,6 +13,7 @@ import { Host, Client } from './net.js';
 import { comfortControls, rumble, onLeave } from '../../shared/feel.js';
 import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
 import { GRAB, ITEM_MOVES } from './sim.js';
+import { syncName, setSharedName } from '../../shared/profile.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const el = (html) => { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild; };
@@ -26,6 +27,7 @@ function toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.c
 // ---------------- app state ----------------
 const touchFirst = isTouchDevice() && !matchMedia('(pointer: fine)').matches;
 const settings = store.get('settings', { quality: touchFirst ? 1 : 2, sound: true, music: true, name: 'Player' });
+settings.name = syncName(settings.name);
 const R = new Renderer($('#game'));
 R.setQuality(settings.quality);
 R.teamColor = (t) => TEAM_COLORS[t % TEAM_COLORS.length];
@@ -96,13 +98,14 @@ function titleScreen() {
     <div class="tagline">Rack up damage. Launch your friends off the map.</div>
     <div class="menu">
       <button class="btn primary" id="play">Play</button>
+      <button class="btn" id="surprise">🎲 Surprise me</button>
       <button class="btn" id="online">Play online</button>
       <button class="btn" id="howto">How to play</button>
       <button class="btn" id="settings">Settings</button>
     </div>
     <div class="foot">Original game · 3D characters &amp; scenery: KayKit by Kay Lousberg (CC0)</div>
   </div>`);
-  bindClicks({ '#play': () => { net = null; charSelect(); }, '#online': onlineMenu, '#howto': howTo, '#settings': settingsScreen });
+  bindClicks({ '#play': () => { net = null; charSelect(); }, '#surprise': surpriseMatch, '#online': onlineMenu, '#howto': howTo, '#settings': settingsScreen });
   if (!game || game.kind !== 'demo') startDemo();
 }
 
@@ -158,7 +161,7 @@ function settingsScreen() {
     </div><div id="comfort"></div></div></div>`);
   $('#comfort').replaceWith(comfortControls());
   $('#q').value = settings.quality; $('#snd').value = settings.sound ? 1 : 0; $('#mus').value = settings.music ? 1 : 0;
-  const save = () => { settings.quality = +$('#q').value; settings.sound = $('#snd').value === '1'; settings.music = $('#mus').value === '1'; settings.name = $('#nm').value.trim().slice(0, 14) || 'Player'; store.set('settings', settings); R.setQuality(settings.quality); setMuted(!settings.sound); setMusic(settings.music); };
+  const save = () => { settings.quality = +$('#q').value; settings.sound = $('#snd').value === '1'; settings.music = $('#mus').value === '1'; settings.name = $('#nm').value.trim().slice(0, 14) || 'Player'; setSharedName(settings.name); store.set('settings', settings); R.setQuality(settings.quality); setMuted(!settings.sound); setMusic(settings.music); };
   for (const s of screenEl.querySelectorAll('select,input')) s.addEventListener('change', save);
   bindClicks({ '#back': () => { save(); titleScreen(); } });
 }
@@ -256,6 +259,18 @@ function fixKeyboards() {
   const kb = slots.filter((s) => s.type === 'human' && ['solo', 'kb1', 'kb2'].includes(s.ctrl));
   if (kb.length >= 2) { kb[0].ctrl = 'kb1'; kb[1].ctrl = 'kb2'; for (const s of kb.slice(2)) s.ctrl = 'touch'; }
   else if (kb.length === 1 && kb[0].ctrl === 'kb1') kb[0].ctrl = 'solo';
+}
+
+// Variety: new mode, random stage and fresh CPU fighters, straight into a match with your current fighter.
+function surpriseMatch() {
+  net = null; initAudio(); sfx.go();
+  const modes = ['stock', 'time', 'zone'].filter((m) => m !== rules.mode);
+  rules.mode = modes[Math.floor(Math.random() * modes.length)];
+  rules.stage = 'random';
+  const keys = FIGHTERS.map((f) => f.key);
+  for (const s of slots) if (s.type === 'cpu') s.fighter = keys[Math.floor(Math.random() * keys.length)];
+  store.set('rules', rules); store.set('slots', slots);
+  startMatch();
 }
 
 function stageSelect() {

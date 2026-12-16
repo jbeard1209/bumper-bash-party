@@ -8,6 +8,7 @@ import { comfortControls, rumble, HitStop, onLeave } from '../../shared/feel.js'
 import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
 import { initAudio, sfx, startMusic, stopMusic, audioSettings, saveAudio, setMusicRate } from './audio.js';
 import { makeTension } from '../../shared/tension.js';
+import { syncName, setSharedName } from '../../shared/profile.js';
 import { Host, Client } from './net.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -31,7 +32,8 @@ const S = {
   series: new Map(), lastResult: null,
 };
 if (!MAPS[S.settings.map]) S.settings.map = mapsForMode(S.settings.mode)[0];
-const saveLocals = () => store.set('locals', S.locals);
+S.locals[0].name = syncName(S.locals[0].name);
+const saveLocals = () => { setSharedName(S.locals[0].name); store.set('locals', S.locals); };
 const saveSettings = () => store.set('settings', S.settings);
 
 let R = null, portraits = {};
@@ -623,6 +625,7 @@ function showHome() {
     <div class="logo"><div class="crystal"></div><h1>SHARDFALL</h1><div class="tag">Robot arena brawler · 1 to 10 players</div></div>
     <div class="homebtns">
       <button class="btn big go" id="h-play">▶ Play</button>
+      <button class="btn big" id="h-surprise">🎲 Surprise me</button>
       <button class="btn big" id="h-host">🌐 Host online</button>
       <button class="btn big" id="h-join">🔗 Join with code</button>
       <div class="row">
@@ -633,6 +636,16 @@ function showHome() {
     </div>
     <a class="hub" href="../">← All games</a>`;
   $('#h-play').onclick = () => { sfx('click'); leaveOnline(); S.role = 'local'; showLobby(); };
+  $('#h-surprise').onclick = () => {
+    // Variety: a new mode + map each time (never the same as last), straight into a match.
+    sfx('click'); leaveOnline(); S.role = 'local';
+    const st = S.settings, pick = (l, last) => { const c = l.filter((x) => x !== last); const k = c.length ? c : l; return k[Math.floor(Math.random() * k.length)]; };
+    st.mode = pick(MODE_IDS, st.mode); st.map = pick(mapsForMode(st.mode), st.map);
+    if (S.locals.length + st.bots < 2) st.bots = 3;
+    saveSettings();
+    toast(`${MODES[st.mode].icon} ${MODES[st.mode].name} on ${MAPS[st.map].name}`);
+    launch();
+  };
   $('#h-host').onclick = () => { sfx('click'); hostOnline(); };
   $('#h-join').onclick = () => { sfx('click'); showJoin(); };
   $('#h-heroes').onclick = () => { sfx('click'); showHeroes(); };
