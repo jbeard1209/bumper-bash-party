@@ -1,5 +1,6 @@
 // Shared visuals: glossy cartoon materials, sky, scenery props and particles.
 import * as THREE from 'three';
+import { model } from './assets.js';
 
 // Glossy cartoon materials: smooth shading with a soft studio reflection (the scene sets an env map).
 const matCache = new Map();
@@ -7,7 +8,7 @@ export function toon(color, opts = {}) {
   const key = color + JSON.stringify(opts);
   if (!opts.noCache && matCache.has(key)) return matCache.get(key);
   const { noCache, ...rest } = opts;
-  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.42, metalness: 0.05, ...rest });
+  const m = new THREE.MeshStandardMaterial({ color, roughness: 0.72, metalness: 0, ...rest });
   if (!noCache) matCache.set(key, m);
   return m;
 }
@@ -36,7 +37,7 @@ export function makeSky(top, bottom) {
         float h = clamp(vP.y*1.3+0.3,0.0,1.0);
         vec3 c = mix(bottom, top, pow(h, 0.8));
         float d = max(dot(normalize(vP), sunDir), 0.0);
-        c += sunCol * (pow(d, 600.0) * 1.6 + pow(d, 16.0) * 0.18);
+        c += sunCol * (pow(d, 900.0) * 0.85 + pow(d, 24.0) * 0.1);
         if (stars > 0.0) { vec3 q = floor(normalize(vP) * 260.0); float s = step(0.997, hash(q)); c += vec3(s) * stars * smoothstep(0.0, 0.3, vP.y); }
         gl_FragColor = vec4(c, 1.0);
         #include <colorspace_fragment>
@@ -108,6 +109,14 @@ export function speckleTexture(base, dots, repeat = 8) {
 }
 
 // ---------- Props ----------
+// a Kenney model (CC0) scaled up for scenery
+export function kenney(name, scale = 1, { pad = 0, y = 0, noSpin = false } = {}) {
+  const g = new THREE.Group();
+  const m = model(name); m.scale.setScalar(scale); m.position.y = y; g.add(m);
+  g.userData.pad = pad; g.userData.noSpin = noSpin;
+  return g;
+}
+
 const R = (a, b) => a + Math.random() * (b - a);
 
 export function tree(color = 0x51cf66) {

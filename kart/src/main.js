@@ -6,12 +6,13 @@ import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
-import { Kart, collideKarts, laneX, DASH_COST, ZAP_COST } from './kart.js';
+import { Kart, collideKarts, laneX, DASH_COST, ZAP_COST, CLASSES, CLASS_IDS } from './kart.js';
+import { loadModels } from './assets.js';
 import { MODES, StarMode, BombMode } from './modes.js';
 import { makeSky, makeHills, Particles } from './world.js';
 import { hasTaunt, hasPose, getPose, playTaunt, recordTaunt, recordPose, clearTaunt, clearPose, Puppet, showPodium } from './record.js';
 import { readControls, blankControls, endFrame, keyPressed, CONTROL_HELP, setupTouch, showTouch, touch } from './input.js';
-import { initAudio, sfx, startMusic, stopMusic, toggleMute } from './audio.js';
+import { initAudio, sfx, startMusic, stopMusic, toggleMute, setEngine } from './audio.js';
 import { Host, Client } from './net.js';
 
 // ---------------------------------------------------------------- rendering
@@ -88,35 +89,6 @@ composer.addPass(viewsPass);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
-// speed lines that streak past the camera when you go fast
-function makeSpeedLines(layer) {
-  const n = 70;
-  const pos = new Float32Array(n * 6);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const mat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
-  const lines = new THREE.LineSegments(geo, mat);
-  lines.frustumCulled = false;
-  lines.layers.set(layer);
-  const seed = [];
-  for (let i = 0; i < n; i++) {
-    const a = Math.random() * Math.PI * 2, r = 3 + Math.random() * 7;
-    seed.push({ x: Math.cos(a) * r, y: Math.sin(a) * r * 0.7, z: -5 - Math.random() * 45, len: 2 + Math.random() * 4 });
-  }
-  lines.userData = { seed, pos };
-  return lines;
-}
-function updateSpeedLines(lines, speed, dt, intensity) {
-  const { seed, pos } = lines.userData;
-  for (let i = 0; i < seed.length; i++) {
-    const s = seed[i];
-    s.z += speed * 1.4 * dt;
-    if (s.z > -2) s.z -= 48;
-    pos.set([s.x, s.y, s.z, s.x, s.y, s.z - s.len * (0.5 + speed / 40)], i * 6);
-  }
-  lines.geometry.attributes.position.needsUpdate = true;
-  lines.material.opacity += (intensity - lines.material.opacity) * Math.min(1, dt * 6);
-}
 
 function resize() { renderer.setSize(window.innerWidth, window.innerHeight); composer.setSize(window.innerWidth, window.innerHeight); }
 window.addEventListener('resize', resize);
@@ -144,6 +116,7 @@ let saved = null;
 try { saved = JSON.parse(localStorage.getItem('bbp-settings') || 'null'); } catch (e) { saved = null; }
 const settings = saved || { humans: 2, cpus: 4, length: 'normal', bots: 'normal', names: ['Player 1', 'Player 2', 'Player 3', 'Player 4'] };
 // v2: two humans get a crowd of CPU karts by default (Star Chase is best with 4+ karts)
+if (!settings.classes) settings.classes = ['allround', 'racer', 'bruiser', 'techie'];
 if (settings.v !== 2) { settings.v = 2; if (settings.humans + settings.cpus < 6) settings.cpus = Math.max(settings.cpus, 6 - settings.humans); }
 
 const game = {
@@ -296,19 +269,19 @@ function startMatch() {
   try { localStorage.setItem('bbp-settings', JSON.stringify(settings)); } catch (e) { /* storage may be off */ }
   clearKarts();
   let idx = 0;
-  for (let i = 0; i < settings.humans; i++) { const k = new Kart(scene, idx++, settings.names[i] || `Player ${i + 1}`, false); k.slot = i; game.karts.push(k); }
+  for (let i = 0; i < settings.humans; i++) { const k = new Kart(scene, idx++, settings.names[i] || `Player ${i + 1}`, false, settings.classes[i]); k.slot = i; game.karts.push(k); }
   if (game.role === 'host') {
     game.net.locked = true;
     for (const c of game.net.players().slice(0, MAX_KARTS - game.karts.length)) {
-      const k = new Kart(scene, idx++, c.name, false);
+      const k = new Kart(scene, idx++, c.name, false, c.cls);
       k.remote = true; c.kart = k; game.karts.push(k);
     }
   }
   const names = [...CPU_NAMES].sort(() => Math.random() - 0.5);
-  for (let i = 0; i < settings.cpus && game.karts.length < MAX_KARTS; i++) game.karts.push(new Kart(scene, idx++, names[i], true));
+  for (let i = 0; i < settings.cpus && game.karts.length < MAX_KARTS; i++) game.karts.push(new Kart(scene, idx++, names[i], true, CLASS_IDS[Math.floor(Math.random() * CLASS_IDS.length)]));
   const n = game.karts.length;
   if (game.role === 'host') {
-    const roster = game.karts.map((k) => ({ name: k.name, isBot: k.isBot, idx: k.idx }));
+    const roster = game.karts.map((k) => ({ name: k.name, isBot: k.isBot, idx: k.idx, cls: k.cls }));
     for (const c of game.net.players()) game.net.sendTo(c, { t: 'roster', karts: roster, you: c.kart ? c.kart.idx : -1 });
   }
   game.target = Math.round(LENGTHS[settings.length].base * (2 * n - 1) / 3);
@@ -319,7 +292,7 @@ function startMatch() {
 
 function nextModeClass() {
   if (game.playlist.length === 0) {
-    const all = [...MODES].sort(() => Math.random() - 0.5);
+    const all = MODES.filter((M) => !M.info.minKarts || game.karts.length >= M.info.minKarts).sort(() => Math.random() - 0.5);
     if (!game.lastMode) { all.splice(all.indexOf(StarMode), 1); all.unshift(StarMode); }
     if (game.lastMode && all[0] === game.lastMode) all.push(all.shift());
     game.playlist = all;
@@ -388,6 +361,8 @@ function controlCards(count) {
     h += `<div class="ctl" style="--c:${css}"><b>${esc(settings.names[i])}</b><br>`;
     h += c ? `Go: ${c.go} · Brake: ${c.back}<br>Change lanes: ${c.dash}<br>Jump: ${c.jump}<br>⚡ Action: ${c.action}` : `Gamepad ${i + 1}`;
     h += `<br><span class="tip">Gamepad: stick to steer, RT to go, A jump, X action</span>`;
+    const cl = settings.classes[i] || 'allround';
+    h += `<div class="classpick">${CLASS_IDS.map((id) => `<button class="${id === cl ? 'sel' : 'alt'} small" data-cls="${i}:${id}" title="${CLASSES[id].desc}">${CLASSES[id].icon} ${CLASSES[id].name}</button>`).join('')}</div><div class="tip">${CLASSES[cl].desc}</div>`;
     h += `<div class="rec"><button class="alt small" data-taunt="${i}">🎤 ${hasTaunt(i) ? 'Re-record' : 'Record'} taunt</button><button class="alt small" data-pose="${i}">💃 ${hasPose(i) ? 'Re-record' : 'Record'} dance</button></div></div>`;
   }
   return h + '</div>';
@@ -424,7 +399,9 @@ function showHowTo() {
       <p><b>Controls:</b> hold <b>go</b>, tap <b>left/right</b> to change lanes, tap <b>jump</b> to hop. That's it, plus one <b>⚡ Action</b> button. On a phone: swipe to change lanes, tap to jump, and press ⚡.</p>
       <p><b>⚡ Energy:</b> the blue bar on your card fills up over time and when you grab blue sparks. Action does the smart thing: <b>Zap</b> (half a bar) if the star holder is just ahead of you, otherwise <b>Dash</b> (a third of a bar), a burst of speed that blasts you straight through barriers.</p>
       <p><b>The road:</b> barriers are solid! Hop the low red-and-white walls. The tall purple towers can't be jumped, so steer around them or Dash through. Arrow pads and ramps launch you. Rainbow ? boxes give a power-up right away: 🚀 Turbo, 🛡️ Shield, 🧲 Magnet, ⚡ Full charge, 🦖 Mega, ☄️ Comet.</p>
-      <p><b>Rounds:</b> Star Chase, Frosty Star (ice and snowballs), Sky Star (holes in the road), Neon Night (two stars), plus party rounds Lava Escape and Hot Potato.</p>
+      <p><b>🤸 Air tricks:</b> press jump again while you're in the air to do a flip. Land it for a speed boost and energy. Land mid-flip and you wipe out! Close calls fill energy too: hop a wall, or skim right past one at speed.</p>
+      <p><b>🚙 Pick a ride:</b> All-rounder, 🏍️ Racer (fastest, but light), 🛻 Bruiser (heavy, wins every bump), 🔋 Techie (faster energy, longer Zaps), 🦘 Hopper (big jumps, bigger trick boosts).</p>
+      <p><b>Rounds:</b> Star Chase, Frosty Star (ice and snowballs), Sky Star (holes in the road), Neon Night (two stars), 👑 Star Royale (lowest score is knocked out every few seconds), plus party rounds Lava Escape and Hot Potato.</p>
       <p><b>Scoring:</b> you earn match points by place each round, and later rounds are worth more. Reach the target to get on <b style="color:#ff6b6b">MATCH POINT</b>, then win a round to win the match.</p>
       <p><b>Catch-up:</b> the leader's 👑 crown makes them 7% slower. Players who are behind get up to +14% speed, better power-ups, and a +3 comeback bonus for winning a round from last place.</p>
       <p><b>Record yourself:</b> in match setup, record a voice taunt and a webcam dance. Your taunt plays and a hologram of your dance pops up when you grab the star, and your dance plays on the winner's podium.</p>
@@ -466,6 +443,7 @@ function showSetup() {
     inp.oninput = () => { settings.names[+inp.dataset.name] = inp.value.trim() || `Player ${+inp.dataset.name + 1}`; };
   });
   bindRecordButtons(showSetup);
+  screenEl.querySelectorAll('button[data-cls]').forEach((b) => { b.onclick = () => { const [i, id] = b.dataset.cls.split(':'); settings.classes[+i] = id; showSetup(); }; });
   $('b-go').onclick = () => { stopAttract(); startMatch(); };
   $('b-back').onclick = showMenu;
 }
@@ -613,7 +591,7 @@ function resume() { screenEl.innerHTML = ''; game.state = game.pausedFrom; }
 // ---------------------------------------------------------------- attract mode (menu background)
 function startAttract() {
   clearKarts();
-  for (let i = 0; i < 5; i++) game.karts.push(new Kart(scene, i, CPU_NAMES[i], true));
+  for (let i = 0; i < 5; i++) game.karts.push(new Kart(scene, i, CPU_NAMES[i], true, CLASS_IDS[i % CLASS_IDS.length]));
   game.botSkill = 0.8;
   const pool = MODES.filter((m) => m !== BombMode);
   loadMode(pool[Math.floor(Math.random() * pool.length)]);
@@ -637,13 +615,15 @@ function updateHUD(dt) {
   else { tEl.classList.remove('hidden'); tEl.textContent = Math.ceil(tl); tEl.classList.toggle('urgent', tl < 10); }
   // humans get big cards at the bottom; everyone is listed on the live leaderboard
   const humans = game.karts.filter((k) => !k.isBot);
-  const shown = humans.length ? humans : game.karts.slice(0, 1);
+  const vk = viewKarts();
+  const shown = vk.length ? vk : humans.length ? humans.slice(0, 1) : game.karts.slice(0, 1);
   const rank = game.role === 'client' ? [...game.karts] : [...game.karts].sort((a, b) => m.standing(b) - m.standing(a));
   $('hud-board').innerHTML = rank.map((k, i) => {
     const txt = game.role === 'client' ? (game.snap.hud[game.karts.indexOf(k)] ?? '') : m.hudText(k);
     const short = String(txt).split(' · ')[0];
     return `<div class="brow${k.isBot ? '' : ' me'}" style="--c:${k.css}"><b>${i + 1}</b><span>${k.isBot ? '🤖' : ''}${esc(k.name)}${k.hasCrown ? '👑' : ''}</span><em>${esc(short)}</em></div>`;
   }).join('');
+  $('hud-players').className = 'v' + shown.length;
   $('hud-players').innerHTML = shown.map((k) => {
     const tags = [];
     if (k.hasCrown) tags.push('<span class="tag crown">👑 −7% speed</span>');
@@ -667,11 +647,11 @@ function updateHUD(dt) {
 // ---------------------------------------------------------------- cameras
 const tmpV = new THREE.Vector3();
 function chaseCamera(cam, k, dt, aspect, snap) {
-  const back = 12.5 + Math.max(0, k.speed - 25) * 0.08, up = 6.6;
+  const back = 10.5 + Math.max(0, k.speed - 25) * 0.07, up = 5.4;
   const want = tmpV.set(k.x * 0.55, Math.max(0, k.y) * 0.5 + up, k.z - back);
   if (snap) cam.position.copy(want); else cam.position.lerp(want, 1 - Math.exp(-8 * dt));
   cam.position.z = k.z - back; // never lag behind in depth
-  cam.lookAt(k.x * 0.75, 1.2 + Math.max(0, k.y) * 0.3, k.z + 14);
+  cam.lookAt(k.x * 0.75, 1.6 + Math.max(0, k.y) * 0.3, k.z + 12);
   const want2 = (aspect < 1 ? 74 : 62) + Math.min(12, Math.max(0, k.speed - 28) * 0.7) + (k.dashT > 0 ? 6 : 0);
   cam.fov = snap ? want2 : cam.fov + (want2 - cam.fov) * Math.min(1, dt * 8);
   cam.aspect = aspect; cam.updateProjectionMatrix();
@@ -682,7 +662,49 @@ function placeSun(z) {
   sun.target.position.set(0, 0, z + 20);
 }
 
+// floating 3D callouts above a kart ("TRICK!", "CLOSE CALL"), drawn on a small canvas sprite
+const pops = [];
+const popTexCache = new Map();
+function popTexture(text, css) {
+  const key = text + css;
+  if (popTexCache.has(key)) return popTexCache.get(key);
+  const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+  const x = c.getContext('2d');
+  x.font = '800 64px "Baloo 2", system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.lineJoin = 'round'; x.lineWidth = 14; x.strokeStyle = '#1e103c'; x.strokeText(text, 256, 66);
+  x.fillStyle = css; x.fillText(text, 256, 66);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  popTexCache.set(key, tex);
+  return tex;
+}
+game.popText = (k, text) => {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: popTexture(text, k.css), transparent: true, depthTest: false, fog: false }));
+  sp.scale.set(6, 1.5, 1); sp.renderOrder = 10;
+  sp.position.set(k.x, 4.5, k.z);
+  scene.add(sp);
+  pops.push({ sp, k, t: 0 });
+};
+function updatePops(dt) {
+  for (const p of pops) {
+    p.t += dt;
+    p.sp.position.set(p.k.x, 4.2 + Math.max(0, p.k.y) + p.t * 2.2, p.k.z + 1);
+    p.sp.material.opacity = Math.min(1, (1.1 - p.t) * 3);
+    if (p.t > 1.1) { scene.remove(p.sp); p.sp.material.dispose(); }
+  }
+  for (let i = pops.length - 1; i >= 0; i--) if (pops[i].t > 1.1) pops.splice(i, 1);
+}
+
+// hide karts that sit between a chase camera and its own kart, so they never block your view
+function clearView(cam, me) {
+  for (const o of game.karts) {
+    const block = me && o !== me && o.z < me.z - 1.2 && o.z > cam.position.z - 3 && Math.abs(o.x - cam.position.x) < 3.2;
+    o.group.visible = o._vis && !block;
+  }
+}
+
 function render(dt) {
+  updatePops(dt);
+  for (const k of game.karts) k._vis = k.group.visible;
   const W = window.innerWidth, H = window.innerHeight;
   const views = viewKarts();
   const list = [];
@@ -693,10 +715,7 @@ function render(dt) {
       if (!chaseCams[i]) {
         const cam = new THREE.PerspectiveCamera(62, 1, 0.5, 900);
         cam.layers.enable(1 + i);
-        const lines = makeSpeedLines(1 + i);
-        cam.add(lines);
         scene.add(cam);
-        cam.userData.lines = lines;
         chaseCams[i] = cam;
       }
       const cam = chaseCams[i];
@@ -704,9 +723,7 @@ function render(dt) {
       const x = (i % cols) * w, y = H - (Math.floor(i / cols) + 1) * h;
       chaseCamera(cam, k, dt, w / h, !cam.userData.init);
       cam.userData.init = true;
-      const fast = Math.max(0, Math.min(1, (k.speed - 30) / 14)) + (k.dashT > 0 ? 0.6 : 0);
-      updateSpeedLines(cam.userData.lines, Math.max(0, k.speed), dt, Math.min(0.75, fast * 0.6));
-      list.push({ cam, x, y, w, h, before: () => { placeSun(k.z); sky.position.copy(cam.position); hills.position.z = k.z; } });
+      list.push({ cam, x, y, w, h, before: () => { clearView(cam, k); placeSun(k.z); sky.position.copy(cam.position); hills.position.z = k.z; } });
     });
   } else {
     // menu: sweeping side shot of the CPU pack
@@ -717,7 +734,7 @@ function render(dt) {
     mainCam.position.set(a * 16, 7 + Math.cos(game.attractT * 0.2) * 2, z - 14);
     mainCam.lookAt(0, 1, z + 10);
     mainCam.fov = 60; mainCam.aspect = W / H; mainCam.updateProjectionMatrix();
-    list.push({ cam: mainCam, x: 0, y: 0, w: W, h: H, before: () => { placeSun(z); sky.position.copy(mainCam.position); hills.position.z = z; } });
+    list.push({ cam: mainCam, x: 0, y: 0, w: W, h: H, before: () => { clearView(mainCam, null); placeSun(z); sky.position.copy(mainCam.position); hills.position.z = z; } });
   }
   viewsPass.views = list;
   composer.render(dt);
@@ -812,7 +829,7 @@ function showJoin(code) {
     endOnline();
     const client = new Client({ onMessage: onHostMessage, onClose: () => { if (game.role === 'client') { showMenu(); toast('The host closed the game.', '#ff6b6b'); } } });
     try {
-      await client.join(c, name);
+      await client.join(c, name, settings.classes[0]);
       game.net = client; game.role = 'client';
       screenEl.innerHTML = `<div class="panel"><h2>You're in! 🎉</h2><p class="howto">Waiting for the host to start the match…</p><p class="tip">Hold W or ↑ to go, A/D or ←/→ to change lanes, Space to jump, E or Shift for ⚡ Action. On a phone: swipe, tap, and the ⚡ button.</p><button class="alt" id="b-leave">Leave</button></div>`;
       $('b-leave').onclick = showMenu;
@@ -827,7 +844,7 @@ let netT = 0, lastScreen = '', screenT = 0;
 function packKart(k) {
   return [+k.x.toFixed(2), +k.y.toFixed(2), +k.z.toFixed(2), k.lane, +k.speed.toFixed(1),
     k.stun > 0 ? 1 : 0, k.shield > 0 ? 1 : 0, k.ghost > 0 ? 1 : 0, k.boost > 0 ? 1 : 0, k.comet > 0 ? 1 : 0, k.mega > 0 ? 1 : 0,
-    k.out ? 1 : 0, k.hasCrown ? 1 : 0, k.matchScore, +(k.underdog || 0).toFixed(2), k.isBot ? 1 : 0, k.magnet > 0 ? 1 : 0, +k.tilt.toFixed(2), Math.floor(k.energy), k.dashT > 0 ? 1 : 0];
+    k.out ? 1 : 0, k.hasCrown ? 1 : 0, k.matchScore, +(k.underdog || 0).toFixed(2), k.isBot ? 1 : 0, k.magnet > 0 ? 1 : 0, +k.tilt.toFixed(2), Math.floor(k.energy), k.dashT > 0 ? 1 : 0, +Math.max(0, k.trick).toFixed(2)];
 }
 function hostBroadcast(dt) {
   netT -= dt; screenT -= dt;
@@ -853,7 +870,7 @@ function onHostMessage(d) {
   if (d.t === 'full') { toast('That game is full or already started.', '#ff6b6b'); return; }
   if (d.t === 'roster') {
     stopAttract(); clearKarts();
-    for (const r of d.karts) game.karts.push(new Kart(scene, r.idx, r.name, r.isBot));
+    for (const r of d.karts) game.karts.push(new Kart(scene, r.idx, r.name, r.isBot, r.cls));
     game.myKart = game.karts.find((k) => k.idx === d.you) || null;
     for (const k of game.karts) if (!k.isBot && k !== game.myKart) k.remote = true;
     game.clientLive = true; game.modeKey = null;
@@ -909,7 +926,7 @@ function clientTick(dt) {
     k.stun = n[5]; k.shield = n[6]; k.ghost = n[7]; k.boost = n[8]; k.comet = n[9]; k.mega = n[10];
     k.out = !!n[11]; k.hasCrown = !!n[12]; k.crown.visible = k.hasCrown; k.matchScore = n[13]; k.underdog = n[14];
     if (n[15] && !k.isBot) { k.isBot = true; k.remote = false; }
-    k.magnet = n[16]; k.tilt = n[17]; k.energy = n[18]; k.dashT = n[19];
+    k.magnet = n[16]; k.tilt = n[17]; k.energy = n[18]; k.dashT = n[19]; k.trick = n[20] || 0;
     k.grounded = k.y <= 0.01;
     k.scale += ((k.mega ? 1.55 : 1) - k.scale) * Math.min(1, dt * 6);
     k.syncMesh(dt, simTime);
@@ -976,6 +993,8 @@ function loop(now) {
 
 function tick(dt) {
   if (keyPressed('KeyM')) toast(toggleMute() ? '🔇 Muted' : '🔊 Sound on');
+  const ek = game.mode ? viewKarts()[0] : null;
+  setEngine(ek ? ek.speed : 0, !!ek && ['play', 'countdown', 'finish'].includes(game.state));
   if (game.role === 'client' && game.clientLive) { clientTick(dt); endFrame(); return; }
   if (keyPressed('Escape')) {
     if (game.state === 'play' || game.state === 'countdown') showPause();
@@ -1010,6 +1029,10 @@ window.addEventListener('pointerdown', () => { initAudio(); window.focus(); });
 setupTouch();
 if (touch.enabled) document.body.classList.add('touch');
 const joinMatch = location.hash.match(/^#join-([A-Za-z0-9]{5})$/);
-showMenu();
-if (joinMatch) showJoin(joinMatch[1].toUpperCase());
+screenEl.innerHTML = '<div class="panel"><h1 class="logo">BUMPER BASH<br>PARTY</h1><div class="sub" id="load-txt">Warming up the engines…</div></div>';
+loadModels((f) => { const el = $('load-txt'); if (el) el.textContent = `Warming up the engines… ${Math.round(f * 100)}%`; }).then(() => {
+  showMenu();
+  if (joinMatch) showJoin(joinMatch[1].toUpperCase());
+  game.loaded = true;
+});
 if (!window.__manualLoop) requestAnimationFrame(loop);
