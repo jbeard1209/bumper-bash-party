@@ -10,6 +10,7 @@ import { Controller, endInputFrame, padsConnected, setupTouch, isTouchDevice, KE
 import { initAudio, sfx, startMusic, stopMusic, setMuted, isMuted, setMusic } from './audio.js';
 import { Host, Client } from './net.js';
 import { comfortControls, rumble, onLeave } from '../../shared/feel.js';
+import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
 import { GRAB, ITEM_MOVES } from './sim.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -379,6 +380,7 @@ async function startDemo() {
 }
 
 async function startMatch() {
+  resultsScreen.done = false;
   const stageKey = rules.stage === 'random' || !STAGE_BY_KEY[rules.stage] ? STAGES[Math.floor(Math.random() * STAGES.length)].key : rules.stage;
   const players = buildPlayers();
   const cfg = { stage: stageKey, mode: rules.mode, stocks: rules.stocks, time: rules.mode === 'time' ? rules.time * 60 : 0, zoneTarget: rules.zoneTarget, items: rules.items, comeback: rules.comeback, teams: rules.teams, players, seed: Math.floor(Math.random() * 1e9) };
@@ -612,6 +614,7 @@ function updateHUD(view) {
 }
 
 // ---------------- results ----------------
+function isGuestView() { return !!(game && game.kind === 'guest'); }
 function resultsScreen(view) {
   const F = view.fighters;
   const cfg = view.cfg;
@@ -623,11 +626,23 @@ function resultsScreen(view) {
   const winText = cfg.teams && W ? ['RED', 'BLUE', 'GREEN', 'YELLOW'][W.team % 4] + ' TEAM WINS!' : W ? `${(W.tag && !String(W.tag).startsWith('CPU') ? W.tag + ' · ' : '')}${W.def.name} WINS!` : 'GAME!';
   const isGuest = game.kind === 'guest', isHost = game.kind === 'host';
   hudEl.classList.add('hidden');
+  // awards that praise more than the winner, and the record between people on this device
+  const nm = (f) => (f.tag && !String(f.tag).startsWith('CPU') ? f.tag : f.name);
+  const ak = best(F, (f) => f.kos), ad = best(F, (f) => f.dealt), alive = F.filter((f) => (f.falls ?? 0) === 0 && (f.dealt || 0) > 0);
+  const awards = awardsHTML([
+    ak && { title: 'Most KOs', name: nm(ak.p), value: `${ak.v} KO${ak.v > 1 ? 's' : ''}`, color: ak.p.color },
+    ad && { title: 'Heaviest hitter', name: nm(ad.p), value: `${Math.round(ad.v)}% dealt`, color: ad.p.color },
+    alive.length && alive.length < F.length && { title: 'Untouchable', name: nm(alive[0]), value: 'never fell', color: alive[0].color },
+  ]);
+  const locals = isGuestView() ? [] : F.filter((f) => !f.cpu && !f.remoteId);
+  if (!resultsScreen.done) { resultsScreen.done = true; recordResult('bonkfall', locals.map((f) => ({ name: nm(f), won: !!W && (cfg.teams ? f.team === W.team : f === W) }))); }
+  const rivalry = rivalryHTML('bonkfall', locals.map(nm));
   show(`<div class="scr results">
     <div class="winner" style="--pc:${W ? (cfg.teams ? TEAM_COLORS[W.team % 4] : W.color) : '#fff'}">${esc(winText)}</div>
     <table class="rtable"><tr><th>Player</th><th>KOs</th><th>Falls</th><th>Damage dealt</th>${cfg.mode === 'zone' ? '<th>Zone pts</th>' : cfg.mode === 'time' ? '<th>Score</th>' : '<th>Stocks left</th>'}</tr>
     ${order.map((f, i) => `<tr style="--pc:${f.color}"><td>${i + 1}. ${esc(f.name)} <span style="color:var(--dim)">(${esc(f.def.name)})</span></td><td>${f.kos ?? 0}</td><td>${f.falls ?? 0}</td><td>${Math.round(f.dealt || 0)}%</td><td>${cfg.mode === 'zone' ? Math.floor(f.zonePts) : cfg.mode === 'time' ? f.score : Math.max(0, f.stocks)}</td></tr>`).join('')}
     </table>
+    ${awards}${rivalry ? `<div style="text-align:center">${rivalry}</div>` : ''}
     <div class="row">${isGuest ? '<div class="hint">Waiting for the host…</div><button class="btn ghost" id="leave">Leave room</button>' : `<button class="btn primary" id="again">Rematch</button><button class="btn" id="css">Change fighters</button><button class="btn" id="stage">Change stage</button><button class="btn ghost" id="menu">${isHost ? 'Close room' : 'Main menu'}</button>`}</div>
   </div>`);
   bindClicks({
