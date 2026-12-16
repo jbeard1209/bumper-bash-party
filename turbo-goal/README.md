@@ -1,0 +1,36 @@
+# Turbo Goal
+
+An original rocket-car soccer game that runs in the browser. Boost, jump, flip and fly to smash a giant ball into the other team's goal.
+
+**Play:** https://jbeard1209.github.io/bumper-bash-party/turbo-goal/
+
+- 1v1 up to 5v5. Empty spots are filled with bots (Rookie, Pro, All-Star) that read the ball, take turns attacking and defending, jump, flip and fly.
+- 2 players on one screen (split screen), or online with a 5-letter room code on any device.
+- Modes: Classic, Seeker Ball, Moon Ball, Twin Balls, Mayhem (a new twist after every goal).
+- Arenas: Sunset Coliseum, Neon Nightbowl, Frostbite Rink (slippery), Greenfield Park (small), Titan Dome (big).
+- Drive up the curved walls, powerslide, demolish opponents at top speed, watch goal replays.
+- Catch-up: the team that is behind gets extra kickoff boost, boost that refills and harder hits.
+
+## Controls
+
+| | Player 1 | Player 2 | Controller |
+|---|---|---|---|
+| Drive / tilt | W A S D | Arrow keys | RT / LT, left stick |
+| Jump (twice = flip) | Space or right mouse | . | A |
+| Boost | Shift or left mouse | / or Right Shift | B |
+| Powerslide / air roll | Ctrl or C | , | X |
+| Roll | Q / E | K / L | LB / RB |
+| Ball cam | F | M | Y |
+
+Phones and tablets get an on-screen stick and buttons. Esc pauses, N mutes.
+
+## Code
+
+Plain JavaScript modules, no build step. Uses the shared three.js and PeerJS in `../vendor/`.
+
+- `src/arena.js` arena shape as a distance field (lets cars drive on the curved walls)
+- `src/physics.js` car and ball physics; `src/game.js` match rules, modes, catch-up, stats
+- `src/bots.js` computer players; `src/render.js`, `src/arenaview.js`, `src/cars.js` graphics
+- `src/main.js` menus, HUD, split screen, replays, online; `src/net.js` PeerJS rooms
+
+The physics and bots import only three.js maths, so matches can be simulated in Node for balance testing.
