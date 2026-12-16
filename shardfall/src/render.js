@@ -197,7 +197,7 @@ export class HeroModel {
     this.mixer = new THREE.AnimationMixer(model);
     this.actions = {};
     for (const clip of assets.robot.animations) this.actions[clip.name] = this.mixer.clipAction(clip);
-    for (const n of ['Punch', 'Jump', 'Death', 'Wave', 'ThumbsUp', 'Yes']) { const a = this.actions[n]; if (a) { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; } }
+    for (const n of ['Punch', 'Jump', 'Death', 'Wave', 'ThumbsUp', 'Yes', 'No', 'Sitting']) { const a = this.actions[n]; if (a) { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; } }
     this.base = null; this.play('Idle');
     // accessories on bones
     const acc = buildAccessory(heroId); this.acc = acc;
@@ -213,6 +213,24 @@ export class HeroModel {
     attach('Palm2R', acc.userData.hand);
     attach('Palm2L', acc.userData.handL);
     this.hitFlash = 0;
+    this.baseScale = s;
+    this.pop = 0; this.hit = 0; this.hitDir = 0; this.lean = 0; this.tilt = 0; this.squash = 0;
+  }
+  // procedural layer on top of the clips: spawn pop, hit recoil, run lean, squash
+  pose(dt, leanTarget, tiltTarget) {
+    this.pop = Math.max(0, this.pop - dt * 2.4);
+    this.hit = Math.max(0, this.hit - dt * 5);
+    this.squash = Math.max(0, this.squash - dt * 4);
+    this.lean += (leanTarget - this.lean) * Math.min(1, dt * 8);
+    this.tilt += (tiltTarget - this.tilt) * Math.min(1, dt * 8);
+    const f = 1 - this.pop;
+    const pop = this.pop > 0 ? 1 - Math.pow(2, -8 * f) * Math.cos(f * 10) : 1;
+    const sq = Math.sin(this.squash * Math.PI) * 0.18;
+    this.model.scale.set(this.baseScale * pop * (1 + sq * 0.5), this.baseScale * pop * (1 - sq), this.baseScale * pop * (1 + sq * 0.5));
+    // hit recoil leans away from the hit, lean forward while running, bank into turns
+    this.model.rotation.x = this.lean - this.hit * 0.35;
+    this.model.rotation.z = this.tilt;
+    this.model.position.z = -this.hit * 0.12;
   }
   play(name, fade = 0.15) {
     if (this.base === name) return;
@@ -573,15 +591,34 @@ export class Renderer {
       const target = -p.face + Math.PI / 2;
       let d = target - v.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); v.yaw += d * Math.min(1, dt * 16);
       v.model.root.rotation.y = v.yaw;
+      v.turn = d;
       // animation
       if (!p.alive) {
         if (!v.dead) { v.dead = true; v.deathT = 0; v.model.play('Death', 0.08); }
         v.deathT += dt; v.g.position.y = -Math.max(0, v.deathT - 0.9) * 0.8;
+        // a little spirit spark floats up while they go down
+        if (v.deathT < 1.2 && Math.random() < dt * 14) this.particles.emit(v.g.position.x + (Math.random() - 0.5) * 0.4, 0.6 + v.deathT, v.g.position.z + (Math.random() - 0.5) * 0.4, 0, 1.6, 0, new THREE.Color(HEROES[p.hero].glow), 0.18, 0.6);
+      } else if (this.celebrate) {
+        v.model.play(this.celebrate.has(p.team) ? 'Dance' : 'No', 0.3);
       } else {
-        if (v.dead) { v.dead = false; v.model.play('Idle', 0); }
-        v.model.play(p.dodgeT > 0 || p.leapZ ? 'Jump' : p.moving ? 'Running' : 'Idle');
+        if (v.dead) { v.dead = false; v.model.play('Idle', 0); v.model.pop = 1; v.model.oneShot('Wave', 1.4); }
+        const moving = p.moving && !(p.dodgeT > 0 || p.leapZ);
+        const base = p.dodgeT > 0 || p.leapZ ? 'Jump' : p.moving ? (p.slowT > 0 ? 'Walking' : 'Running') : 'Idle';
+        if (base === 'Jump' && v.model.base !== 'Jump') v.model.squash = 0.6;
+        if (base !== 'Jump' && v.model.base === 'Jump') { v.model.squash = 1; this.particles.burst(v.g.position.x, 0.1, v.g.position.z, new THREE.Color('#e9e3d2'), 8, 1.6, 0.25, 0.4, 0, 0.3); }
+        v.model.play(base);
         if (v.model.base === 'Running') v.model.actions.Running.setEffectiveTimeScale(HEROES[p.hero].speed / 3.2 * 1.25);
+        // run dust
+        if (moving && Math.random() < dt * 7) this.particles.emit(v.g.position.x + (Math.random() - 0.5) * 0.3, 0.08, v.g.position.z + (Math.random() - 0.5) * 0.3, (Math.random() - 0.5) * 0.4, 0.5, (Math.random() - 0.5) * 0.4, new THREE.Color('#ddd6c4'), 0.22, 0.4, 0, 2);
+        // bored? do a little emote now and then
+        v.idleT = base === 'Idle' ? (v.idleT || 0) + dt : 0;
+        if (v.idleT > 4.5 + (p.id % 4)) { v.idleT = -3; v.model.oneShot(['Yes', 'Wave', 'ThumbsUp'][(Math.random() * 3) | 0], 1.2); }
+        // super just became ready: thumbs up
+        const ready = p.superCharge >= 1;
+        if (ready && !v.superReady && !moving) v.model.oneShot('ThumbsUp', 1.6);
+        v.superReady = ready;
       }
+      v.model.pose(dt, p.alive && p.moving && !this.celebrate ? 0.14 : 0, p.alive && p.moving ? Math.max(-0.25, Math.min(0.25, -(v.turn || 0) * 0.6)) : 0);
       v.model.update(dt);
       // ring color + invuln shimmer
       v.ring.material.opacity = p.alive ? 0.85 : 0;
@@ -611,6 +648,11 @@ export class Renderer {
       const r = this.rings[i]; r.t += dt; const f = r.t / r.T;
       if (f >= 1) { this.arena.remove(r.m); r.m.geometry.dispose(); this.rings.splice(i, 1); continue; }
       const s = r.r0 + (r.r1 - r.r0) * (1 - Math.pow(1 - f, 3)); r.m.scale.set(s, s, s); r.m.material.opacity = (1 - f) * r.a;
+    }
+    if (this.beams) for (let i = this.beams.length - 1; i >= 0; i--) {
+      const b = this.beams[i]; b.t += dt; const f = b.t / 0.6;
+      if (f >= 1) { this.arena.remove(b.m); b.m.geometry.dispose(); b.m.material.dispose(); this.beams.splice(i, 1); continue; }
+      b.m.scale.set(1 - f * 0.85, 1 + f * 0.4, 1 - f * 0.85); b.m.material.opacity = 0.55 * (1 - f);
     }
     this.particles.update(dt);
   }
@@ -840,7 +882,7 @@ export class Renderer {
       case 'shot': {
         const v = this.heroes.get(e.id);
         if (v && !e.turret) v.model.oneShot('Punch', 2.6);
-        if (H) P.burst(x + Math.cos(e.a) * 0.5, 0.6, z + Math.sin(e.a) * 0.5, new THREE.Color(H.glow), 5, 2, 0.2, 0.2);
+        if (H) { P.burst(x + Math.cos(e.a) * 0.5, 0.6, z + Math.sin(e.a) * 0.5, new THREE.Color(H.glow), 5, 2, 0.2, 0.2); P.emit(x + Math.cos(e.a) * 0.55, 0.6, z + Math.sin(e.a) * 0.55, 0, 0, 0, new THREE.Color(H.glow).multiplyScalar(1.6), 0.7, 0.07); }
         break;
       }
       case 'slash': {
@@ -868,12 +910,14 @@ export class Renderer {
       }
       case 'dmg': {
         const v = e.id != null ? this.heroes.get(e.id) : null;
-        if (v && e.n > 0) v.model.flash(e.storm ? '#a040ff' : '#ff3030');
+        if (v && e.n > 0) { v.model.flash(e.storm ? '#a040ff' : '#ff3030'); v.model.hit = Math.min(1, 0.5 + e.n / 1500); }
         break;
       }
       case 'heal': { for (let k = 0; k < 8; k++) P.emit(x + (Math.random() - 0.5) * 0.6, 0.3, z + (Math.random() - 0.5) * 0.6, 0, 1.5 + Math.random(), 0, new THREE.Color('#7dff9a'), 0.22, 0.7); break; }
       case 'ko': {
         const v = this.heroes.get(e.id);
+        const killer = e.by != null ? this.heroes.get(e.by) : null;
+        if (killer) setTimeout(() => killer.model.oneShot('Yes', 1.5), 350);
         const c = v ? new THREE.Color(HEROES[view.players.find((p) => p.id === e.id)?.hero || 'nova'].color) : new THREE.Color('#fff');
         P.burst(x, 0.6, z, c, 40, 5, 0.3, 0.8, 6, 1.5);
         P.burst(x, 0.6, z, new THREE.Color('#ffffff'), 16, 3, 0.4, 0.4, 0, 1);
@@ -890,7 +934,14 @@ export class Renderer {
       }
       case 'crateHit': { const wx = this.wx(e.i + 0.5), wz = this.wz(e.j + 0.5); P.burst(wx, 0.6, wz, new THREE.Color('#b38cff'), 4, 2, 0.2, 0.3, 4); break; }
       case 'pick': P.burst(x, 0.5, z, new THREE.Color(e.kind === 'shard' ? '#d9a6ff' : '#7dff9a'), 14, 2.5, 0.2, 0.5, 0, 1.5); break;
-      case 'spawn': P.burst(x, 0.3, z, new THREE.Color('#ffffff'), 24, 2, 0.25, 0.6, -2, 0.3); this.ring(x, z, new THREE.Color('#fff'), 1.2, 0.4); break;
+      case 'spawn': {
+        P.burst(x, 0.3, z, new THREE.Color('#ffffff'), 24, 2, 0.25, 0.6, -2, 0.3); this.ring(x, z, new THREE.Color('#fff'), 1.2, 0.4);
+        // light pillar
+        const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 4, 18, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color('#bfe6ff').multiplyScalar(1.6), transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false }));
+        beam.position.set(x, 2, z); this.arena.add(beam);
+        this.beams = this.beams || []; this.beams.push({ m: beam, t: 0 });
+        break;
+      }
       case 'dodge': for (let k = 0; k < 10; k++) P.emit(x, 0.15, z, (Math.random() - 0.5) * 2, 0.4, (Math.random() - 0.5) * 2, new THREE.Color('#eee'), 0.3, 0.45, 0, 3); break;
       case 'mine': P.burst(x, 0.4, z, new THREE.Color('#d9a6ff'), 18, 2.5, 0.22, 0.6, 2, 2); break;
       case 'tdie': P.burst(x, 0.5, z, new THREE.Color('#ff8ac7'), 30, 4, 0.3, 0.6, 5, 1.2); break;
