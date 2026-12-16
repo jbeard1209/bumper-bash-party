@@ -6,7 +6,7 @@ import { Renderer, loadAssets, heroPortraits, isTouch } from './render.js';
 import { initInput, readScheme, endFrame, buildTouch, setTouchSuper, SCHEMES, keyPressed, padCount, padIndexFor } from './input.js';
 import { comfortControls, rumble, HitStop, onLeave, applyHudScale } from '../../shared/feel.js';
 import { makeResGovernor } from '../../shared/perf.js';
-import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
+import { awardsHTML, best, recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
 import { initAudio, sfx, startMusic, stopMusic, audioSettings, saveAudio, setMusicRate } from './audio.js';
 import { makeTension } from '../../shared/tension.js';
 import { syncName, setSharedName } from '../../shared/profile.js';
@@ -643,6 +643,7 @@ function showHome() {
       <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>WASD</kbd> move <kbd>Mouse</kbd> aim <kbd>Click</kbd> attack <kbd>Space</kbd> dodge</span></div>
     </div>` : `
     <div class="logo"><div class="crystal"></div><h1>SHARDFALL</h1><div class="tag">Robot arena brawler · 1 to 10 players</div></div>
+    ${welcomeHTML()}
     <div class="homebtns">
       <button class="btn big go" id="h-play">▶ Play</button>
       <button class="btn big" id="h-surprise">🎲 Surprise me</button>
