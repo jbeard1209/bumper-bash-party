@@ -10,6 +10,7 @@ import { readInput, endFrame, setupTouch, showTouch, HELP, PAD_HELP, bindMouse, 
 import { comfortControls, rumble, HitStop, onLeave } from '../../shared/feel.js';
 import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
 import * as audio from './audio.js';
+import { makeTension } from '../../shared/tension.js';
 import { Host, Client } from './net.js';
 
 // ------------------------------------------------------------------ settings
@@ -476,6 +477,7 @@ function toast(text, i = 0) {
 }
 const fmtTime = (t, ot) => { const s = Math.max(0, Math.ceil(t)); return (ot ? '+' : '') + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 let lastScreenKey = '';
+const tension = makeTension({ el: () => $('#clock'), tick: (n) => audio.sfx('count', n <= 3 ? 0.8 : 0.45), announce: (t) => document.querySelectorAll('.pview .ptoast').forEach((_, i) => toast(t, i)) });
 function updateHud(src, f, sess) {
   const score = src.score, time = src.overtime ? src.otTime : src.time;
   const s0 = $('#s0'), s1 = $('#s1');
@@ -484,6 +486,7 @@ function updateHud(src, f, sess) {
   if (s1.textContent !== String(score[1])) { s1.textContent = score[1]; bump(s1); }
   $('#clock').textContent = fmtTime(time, src.overtime);
   $('#clock').classList.toggle('ot', !!src.overtime);
+  tension.update(src.time, !src.overtime && sess && sess.kind !== 'attract');
   const mut = src.mutator ? (typeof src.mutator === 'string' ? src.mutator : src.mutator.name) : '';
   const modeName = MODES[src.mode] ? MODES[src.mode].name : '';
   $('#sbsub').textContent = [modeName !== 'Classic' ? modeName : '', mut].filter(Boolean).join(' · ');

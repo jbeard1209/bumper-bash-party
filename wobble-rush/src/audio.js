@@ -73,15 +73,17 @@ const SONGS = [
 ];
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 const triad = (r) => [r, r + 4, r + 7];
+let rate = 1;
+export function setMusicRate(r) { rate = r; }
 export function playMusic(i = 0) {
   if (!ctx) return; song = i % SONGS.length; step = 0;
   if (musicOn) return; musicOn = true; nextT = ctx.currentTime + 0.1;
   timer = setInterval(schedule, 40);
 }
-export function stopMusic() { musicOn = false; clearInterval(timer); }
+export function stopMusic() { musicOn = false; clearInterval(timer); rate = 1; }
 function schedule() {
   if (!musicOn || !ctx) return;
-  const S = SONGS[song], spb = 60 / S.bpm / 2; // eighth notes
+  const S = SONGS[song], spb = 60 / (S.bpm * rate) / 2; // eighth notes
   while (nextT < ctx.currentTime + 0.15) {
     const bar = Math.floor(step / 8) % 4, beat = step % 8, w = nextT - ctx.currentTime;
     const deg = [0, 5, 7, 9, 2, 4, 5, 7][S.prog[bar] % 8];
