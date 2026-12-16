@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#1b1440">
+  <title>Shardfall</title>
+  <meta name="description" content="Shardfall: a colorful top-down robot arena brawler for 1 to 10 players. Eight heroes with unique supers, five modes (Shard Rush, Bounty, Hot Zone, Knockout, Showdown), smart bots, couch co-op and online rooms.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>💎</text></svg>">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    { "imports": { "three": "../vendor/three.module.js", "three/addons/": "../vendor/addons/" } }
+  </script>
+</head>
+<body>
+  <div id="game"></div>
+  <div id="vignette"></div>
+  <div id="labels"></div>
+  <div id="fx"></div>
+  <div id="hud" class="hidden">
+    <div id="hud-top"></div>
+    <div id="feed"></div>
+    <div id="hud-me"></div>
+    <div id="hud-dead" class="hidden"></div>
+    <div id="hud-help"></div>
+  </div>
+  <div id="toasts"></div>
+  <div id="announce"></div>
+  <div id="touch"></div>
+  <div id="screen"></div>
+  <div id="pause" class="hidden overlay">
+    <div class="panel pausep">
+      <div class="ptitle">Paused</div>
+      <div class="row"><button class="btn go big" id="p-resume">Resume</button><button class="btn ghost" id="p-quit">Quit match</button></div>
+    </div>
+  </div>
+  <div id="loading">
+    <div class="logo"><div class="crystal"></div><h1>SHARDFALL</h1></div>
+    <div class="load-track"><div id="load-bar"></div></div>
+    <div class="load-msg">Loading the arena…</div>
+  </div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
