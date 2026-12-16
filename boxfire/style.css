@@ -204,3 +204,39 @@ tr.th td { font-weight: 900; text-transform: uppercase; letter-spacing: 0.08em; 
   #ammobox { top: 60px; bottom: auto; right: 10px; transform: scale(0.75); transform-origin: right top; }
   #feed { top: 150px; }
 }
+#t-swap { right: 220px; bottom: 110px; }
+#t-nade { right: 40px; bottom: 215px; }
+#t-dash { right: 150px; bottom: 215px; }
+
+/* ---------------------------------------------------------------- v2 HUD bits */
+#loading { position: fixed; inset: 0; background: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; z-index: 100; transition: opacity .5s; }
+#loading .bar { width: min(320px, 70vw); height: 8px; border-radius: 4px; background: rgba(255,255,255,0.1); overflow: hidden; }
+#loading .bar i { display: block; height: 100%; width: 0; background: var(--yellow); transition: width .2s; }
+#loading.done { opacity: 0; pointer-events: none; }
+#minimap { position: absolute; left: 14px; top: 14px; width: 170px; height: 170px; border-radius: 16px; border: 2px solid rgba(255,255,255,0.18); background: rgba(14,16,30,0.6); box-shadow: 0 6px 20px rgba(0,0,0,0.3); }
+#kit { position: absolute; right: 18px; bottom: 112px; display: flex; gap: 6px; }
+#kit .k { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 6px 10px; font-weight: 800; font-size: 13px; display: flex; align-items: center; gap: 6px; position: relative; overflow: hidden; min-width: 54px; justify-content: center; }
+#kit .k kbd { font-size: 10px; min-width: 0; padding: 1px 5px; }
+#kit .k.cool { color: rgba(255,255,255,0.4); }
+#kit .k .cd { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--teal); }
+#slots { position: absolute; right: 18px; bottom: 150px; display: flex; flex-direction: column; gap: 4px; align-items: flex-end; }
+#slots .s { font-size: 12px; font-weight: 800; padding: 3px 10px; border-radius: 8px; background: rgba(18,21,38,0.6); color: rgba(255,255,255,0.5); letter-spacing: 0.04em; }
+#slots .s.on { background: var(--panel); color: #fff; border-left: 3px solid var(--yellow); }
+#shield { grid-column: 1; height: 6px; background: rgba(51,209,255,0.15); border-radius: 3px; overflow: hidden; width: 150px; grid-row: 3; }
+#shield i { display: block; height: 100%; background: var(--teal); }
+#streakbar { position: absolute; left: 18px; bottom: 100px; display: flex; gap: 4px; align-items: center; font-size: 11px; font-weight: 800; color: rgba(255,255,255,0.6); }
+#streakbar i { width: 18px; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.15); }
+#streakbar i.on { background: var(--yellow); }
+#speedlines { position: absolute; inset: 0; opacity: 0; background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,255,255,0.0) 0deg, rgba(255,255,255,0.0) 7deg, rgba(255,255,255,0.22) 7.4deg, rgba(255,255,255,0.0) 8deg); -webkit-mask: radial-gradient(circle at 50% 50%, transparent 38%, #000 75%); mask: radial-gradient(circle at 50% 50%, transparent 38%, #000 75%); transition: opacity .15s; }
+.lvl { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; padding: 1px 6px; border-radius: 6px; background: rgba(255,204,51,0.2); color: var(--yellow); font-size: 11px; font-weight: 900; margin-right: 6px; }
+.profile { display: flex; align-items: center; gap: 10px; background: rgba(255,255,255,0.05); border-radius: 14px; padding: 10px 12px; }
+.profile .lvbig { font-size: 22px; font-weight: 900; color: var(--ink); background: var(--yellow); border-radius: 10px; padding: 4px 10px; }
+.profile .xp { flex: 1; }
+.profile .xp small { display: block; font-size: 11px; color: rgba(255,255,255,0.55); font-weight: 700; margin-bottom: 4px; }
+.profile .xp .bar { height: 7px; border-radius: 4px; background: rgba(255,255,255,0.1); overflow: hidden; }
+.profile .xp .bar i { display: block; height: 100%; background: var(--yellow); }
+.xpgain { text-align: center; display: flex; flex-direction: column; gap: 6px; }
+.xpgain .rows { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.xpgain .rows span { background: rgba(255,255,255,0.07); border-radius: 8px; padding: 4px 10px; font-size: 13px; font-weight: 700; }
+.xpgain b.total { font-size: 22px; color: var(--yellow); }
+@media (pointer: coarse) { #minimap { width: 120px; height: 120px; left: 8px; top: 8px; } #kit, #slots { display: none; } #streakbar { display: none; } }

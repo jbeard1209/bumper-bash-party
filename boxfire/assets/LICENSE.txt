@@ -1,0 +1,2 @@
+Models, sprites and sounds in this folder are by Kenney (www.kenney.nl), released under CC0 1.0.
+HDR files are from Poly Haven (polyhaven.com), released under CC0 1.0.
