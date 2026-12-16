@@ -62,7 +62,13 @@ function tickLobby(dt) {
 }
 
 // ---------------- screens ----------------
-function show(html) { screen.innerHTML = html; screen.classList.remove('hidden', 'overlay'); bindButtons(); }
+let shownKey = '';
+function show(html) {
+  // animate the panel in only when we move to a different screen, not on every re-render
+  const key = (html.match(/<h2>(.*?)<\/h2>/) || [, html.slice(0, 40)])[1];
+  const enter = key !== shownKey || screen.classList.contains('hidden'); shownKey = key;
+  screen.innerHTML = html; screen.classList.remove('hidden', 'overlay'); screen.classList.toggle('enter', enter); bindButtons();
+}
 function hideScreen() { screen.innerHTML = ''; screen.classList.add('hidden'); screen.classList.remove('overlay'); }
 function bindButtons() {
   screen.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { initAudio(); sfx('click'); GO[b.dataset.go](b); }));
@@ -121,6 +127,11 @@ const GO = {
   start() { saveAll(); startShow(); },
   howto() {
     show(`<div class="panel">${logo}<h2>How to play</h2>
+      <div class="howsteps">
+        <div><b>1 · Get through</b>Every round is a short obstacle game: a race, a survival floor, tail tag or the final tower.</div>
+        <div><b>2 · Jump and dive</b>Jump over gaps and low bars. Dive to go faster, slide under high bars and knock people over.</div>
+        <div><b>3 · Win the show</b>Place well to score points. The final tower decides the champion and is worth double.</div>
+      </div>
       <div class="cols"><div>
         <h3>Controls</h3>
         <table class="keys">
@@ -508,12 +519,27 @@ function feed(t) {
 }
 function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.to); toast.to = setTimeout(() => el.classList.remove('on'), 2600); }
 
+// plain-language "what do I do" line per round type, plus the keys that matter
+const ROUND_TIPS = {
+  race: '🏁 Run to the finish line. Dive for a burst of speed and to slide under bars.',
+  survival: '🛟 Stay on the course. Fall into the goo and you are out of this round.',
+  tag: '🦊 Have a tail when time runs out. Dive into someone with a tail to steal it.',
+  final: '👑 Climb the tower and touch the crown at the top first.',
+};
+function controlChips() {
+  const k = (keys, what) => `<span><kbd>${keys}</kbd>${what}</span>`;
+  if (isTouch) return k('Left thumb', 'move') + k('JUMP', 'jump') + k('DIVE', 'dive') + k('Drag', 'camera');
+  if (cfg.two) return `<b>P1</b>${k('WASD', 'move')}${k('Space', 'jump')}${k('Shift', 'dive')} <b>P2</b>${k('Arrows', 'move')}${k('Enter', 'jump')}${k('.', 'dive')}`;
+  return k('WASD', 'move') + k('Space', 'jump') + k('Shift', 'dive') + k('Mouse', 'camera') + (padCount() ? k('Gamepad', 'A jump · X dive') : '');
+}
 function showIntro() {
   const S = app.show, Rd = S.R;
   const type = { race: 'RACE', survival: 'SURVIVAL', tag: 'HUNT', final: 'THE FINAL' }[Rd.type];
   const goal = Rd.type === 'final' ? 'First to the crown wins the show' : S.mode === 'knockout' ? `Top ${S.Q} of ${S.world.players.length} go through` : 'Everyone scores points by placing';
   const el = $('#intro');
   el.innerHTML = `<div class="card t-${Rd.type}"><div class="ricon">${Rd.icon}</div><div class="rtype">${type}</div><div class="rname">${esc(Rd.name)}</div><div class="rdesc">${esc(Rd.desc)}</div><div class="rgoal">${goal}</div>
+    <div class="rtip">${ROUND_TIPS[Rd.type] || ''}</div>
+    <div class="rkeys">${controlChips()}</div>
     <div class="rno">${S.totalRounds ? `Round ${S.roundNo + 1} of ${S.totalRounds}` : `Round ${S.roundNo + 1}`}</div></div>`;
   el.classList.remove('hidden'); el.classList.remove('out'); void el.offsetWidth; el.classList.add('in');
   sfx('whoosh');

@@ -278,7 +278,7 @@ export class Renderer {
       }
       for (const p of W.players) {
         const w = this.chars.get(p.id); if (!w) continue;
-        animateWobbler(w, p, dt, t, { celebrate: p.done || (show.phase === 'over' && p.qualified), showTag: opts.tags !== false });
+        animateWobbler(w, p, dt, t, { celebrate: p.done || (show.phase === 'over' && p.qualified), sad: show.phase === 'over' && !p.qualified && !p.done, showTag: opts.tags !== false, fx: this.fx });
         // blob shadow on whatever is below
         const g = W.groundBelow(p.x, p.y + 0.3, p.z);
         const vis = w.root.visible && g.y > -1e8 && p.y - g.y < 12;

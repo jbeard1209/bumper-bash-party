@@ -201,3 +201,17 @@ body.ingame #touch { display: block; }
   .vmsg { margin-top: 18vh; }
   #t-stick { left: 24px; bottom: 24px; } #t-jump { right: 20px; bottom: 24px; width: 84px; height: 84px; } #t-dive { right: 118px; bottom: 14px; width: 64px; height: 64px; }
 }
+
+/* round intro: tip + keys; quick-start steps; screen transitions */
+.rtip { margin-top: 8px; font-size: 15px; font-weight: 800; color: var(--ink); background: #fff4fa; border-radius: 14px; padding: 6px 12px; }
+.rkeys { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 10px; margin-top: 8px; font-size: 13px; font-weight: 800; color: var(--ink2); align-items: center; }
+.rkeys kbd { display: inline-block; background: var(--ink); color: #fff; border-radius: 7px; padding: 1px 7px; margin-right: 4px; font: 800 12px inherit; font-family: inherit; box-shadow: 0 2px 0 rgba(0,0,0,0.25); }
+.rkeys b { color: var(--pink2); margin-left: 6px; }
+.howsteps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 8px 0 6px; }
+.howsteps div { background: #f8f3fd; border-radius: 18px; padding: 10px 12px; font-weight: 700; font-size: 14px; line-height: 1.35; animation: slidein .35s backwards; }
+.howsteps div:nth-child(2) { animation-delay: .07s; } .howsteps div:nth-child(3) { animation-delay: .14s; }
+.howsteps b { display: block; font-size: 17px; font-weight: 900; color: var(--pink2); margin-bottom: 2px; }
+@media (max-width: 700px) { .howsteps { grid-template-columns: 1fr; } }
+#screen.enter > .panel { animation: wrPanelIn .45s cubic-bezier(.2, 1.35, .35, 1) both; }
+@keyframes wrPanelIn { 0% { opacity: 0; transform: translateY(28px) scale(.94) rotate(-1deg); } 100% { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { #screen.enter > .panel, .howsteps div { animation: none !important; } }

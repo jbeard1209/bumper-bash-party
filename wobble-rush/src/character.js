@@ -81,6 +81,8 @@ export function makeWobbler(colorIdx = 0, hatIdx = 0, name = '') {
     face.add(e); eyes.push(e);
   }
   const smile = new THREE.Mesh(g.smile, black()); smile.position.set(0, -0.16, 0.468); smile.rotation.set(-0.25, 0, Math.PI); face.add(smile);
+  // "O" mouth for jumps, falls and getting bonked; swapped in by animateWobbler
+  const ooh = new THREE.Mesh(g.eye, black()); ooh.scale.set(0.06, 0.075, 0.03); ooh.position.set(0, -0.15, 0.462); ooh.visible = false; face.add(ooh);
   for (const s of [-1, 1]) { const b = new THREE.Mesh(g.eye, blush()); b.scale.set(0.075, 0.045, 0.02); b.position.set(s * 0.27, -0.12, 0.42); b.rotation.y = s * 0.55; face.add(b); }
 
   // feet + hands
@@ -110,7 +112,8 @@ export function makeWobbler(colorIdx = 0, hatIdx = 0, name = '') {
   }
 
   const W = {
-    root, tilt, squash, eyes, feet, hands, hat, tail, crown, tag, face,
+    root, tilt, squash, eyes, feet, hands, hat, tail, crown, tag, face, smile, ooh,
+    hop: 0, look: 0, lookT: 1 + Math.random() * 3, lookTo: 0, dust: 0, wasDone: false,
     phase: Math.random() * 6, blink: 2 + Math.random() * 3, sq: 0, sqv: 0, lean: 0, side: 0, leanV: 0, sideV: 0,
     lvx: 0, lvz: 0, wasGround: true, spin: 0, dive: 0, celebrate: 0,
     dispose() { body.dispose(); bodyMat.dispose(); limbMat.dispose(); handMat.dispose(); if (tag) { tag.material.map.dispose(); tag.material.dispose(); } },
@@ -195,8 +198,32 @@ export function animateWobbler(W, p, dt, t, extra = {}) {
   W.dive += ((diving ? 1 : 0) - W.dive) * Math.min(1, dt * 14);
   if (p.state === 'stumble') W.spin += dt * 9; else W.spin *= Math.max(0, 1 - dt * 8);
   const st = p.state === 'stumble';
-  W.tilt.rotation.set(W.lean + W.dive * 1.35 + (st ? Math.sin(W.spin) * 0.35 : 0), 0, W.side + (st ? Math.cos(W.spin * 1.3) * 0.45 : 0));
-  W.tilt.position.y = 0.55 - W.dive * 0.18;
+  const celebrating = !!extra.celebrate, sad = !!extra.sad;
+  // victory dance: hop, wiggle and twirl; sad ones droop
+  let danceYaw = 0, danceZ = 0, hopY = 0;
+  if (celebrating && grounded) {
+    const b = t * 8 + W.phase * 0.2;
+    hopY = Math.abs(Math.sin(b)) * 0.35;
+    danceZ = Math.sin(b) * 0.22;
+    danceYaw = Math.sin(t * 2.2 + W.phase) * 0.9;
+  }
+  const droop = sad ? 0.35 : 0;
+  W.tilt.rotation.set(W.lean + W.dive * 1.35 + droop + (st ? Math.sin(W.spin) * 0.35 : 0), danceYaw, W.side + danceZ + (st ? Math.cos(W.spin * 1.3) * 0.45 : 0));
+  W.tilt.position.y = 0.55 - W.dive * 0.18 + hopY;
+  // idle: glance around now and then
+  const idle = grounded && !run && !celebrating && p.state === 'run';
+  W.lookT -= dt;
+  if (W.lookT < 0) { W.lookT = 1.5 + Math.random() * 3; W.lookTo = idle ? (Math.random() - 0.5) * 1.1 : 0; }
+  W.look += ((idle ? W.lookTo : 0) - W.look) * Math.min(1, dt * 6);
+  W.face.rotation.y = W.look * 0.35;
+  // hat wobbles behind the body (secondary motion)
+  if (W.hat) { W.hat.rotation.x = -W.leanV * 0.06 - (!grounded ? (p.vy || 0) * 0.012 : 0); W.hat.rotation.z = -W.sideV * 0.06; }
+  // dust from running feet
+  W.dust = run && hs > 3 ? W.dust + dt * hs * 0.6 : 0;
+  if (W.dust > 1 && extra.fx) { W.dust = 0; extra.fx.puff(p.x - Math.sin(p.yaw) * 0.3, p.y + 0.05, p.z - Math.cos(p.yaw) * 0.3, 2, 0xffffff, 0.8, 0.28, 0.25); }
+  // first frame of finishing: a big happy jump
+  if (p.done && !W.wasDone) W.sqv += 5;
+  W.wasDone = !!p.done;
 
   // feet & hands
   const sw = run ? Math.sin(ph) : 0;
@@ -207,13 +234,24 @@ export function animateWobbler(W, p, dt, t, extra = {}) {
   for (let i = 0; i < 2; i++) {
     const s = i ? 1 : -1, h = W.hands[i];
     const arm = W.dive > 0.5 ? 1 : Math.max(up, cel);
-    h.position.set(s * (0.6 - arm * 0.12), 0.6 + arm * 0.62 + (run ? -sw * s * 0.05 : 0), 0.05 + (run ? -sw * s * 0.18 : 0) + W.dive * 0.25);
+    // falling fast: windmill the arms
+    const flail = !grounded && (p.vy || 0) < -7 && W.dive < 0.5 ? 1 : 0;
+    const fa = t * 18 + i * Math.PI;
+    if (flail) h.position.set(s * (0.62 + Math.cos(fa) * 0.12), 0.95 + Math.sin(fa) * 0.32, 0.05 + Math.cos(fa) * 0.18);
+    else if (sad) h.position.set(s * 0.5, 0.42, 0.12);
+    else h.position.set(s * (0.6 - arm * 0.12), 0.6 + arm * 0.62 + (run ? -sw * s * 0.05 : 0) + (cel ? Math.sin(t * 10 + i * 3) * 0.1 : 0), 0.05 + (run ? -sw * s * 0.18 : 0) + W.dive * 0.25);
   }
+  // mouth: "O" when airborne fast, stumbling or diving; happy grin otherwise
+  const oh = st || W.dive > 0.5 || (!grounded && Math.abs(p.vy || 0) > 6);
+  W.ooh.visible = oh && !celebrating; W.smile.visible = !W.ooh.visible;
+  W.smile.rotation.z = sad ? 0 : Math.PI; W.smile.position.y = sad ? -0.2 : -0.16;
+  W.smile.scale.setScalar(celebrating ? 1.35 : 1);
   // eyes blink & look
   W.blink -= dt;
   const bl = W.blink < 0.12 ? 0.15 : 1; if (W.blink < 0) W.blink = 2 + Math.random() * 3.5;
   const dizzy = st ? Math.sin(t * 20) * 0.03 : 0;
-  for (const e of W.eyes) { e.scale.y = bl; e.children[1].position.x = dizzy; }
+  const squint = celebrating ? 0.45 : 1;
+  for (const e of W.eyes) { e.scale.y = bl * squint; e.children[1].position.x = dizzy + W.look * 0.02; e.scale.x = oh ? 1.15 : 1; }
   if (W.hat && W.hat.userData.prop) W.hat.userData.prop.rotation.y += dt * (6 + hs * 3);
   W.tail.visible = !!p.tail;
   if (p.tail) W.tail.rotation.y = Math.sin(t * 9) * 0.35;
