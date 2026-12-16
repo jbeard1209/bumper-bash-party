@@ -1,0 +1,108 @@
+// Front-end branding shared by the hub and every game's boot screen.
+// Classic script (not a module) so it can run before anything else on the page:
+//   <script src="../shared/brand.js"></script>  ->  window.BRAND
+// Every logo, colour and tip here is original to this project.
+(function () {
+  const G = {
+    kart: {
+      title: 'Bumper Bash Party', lines: ['BUMPER BASH', 'PARTY'], kicker: 'Kart party',
+      tagline: 'Grab the star. Hold the star. Don’t lose the star.',
+      accent: '#ff3d6e', a: ['#fff3a8', '#ffb627'], b: ['#ff7aa2', '#ff3d6e'], ink: '#3a0d2e',
+      tips: [
+        'Whoever holds the star scores. Everyone else is hunting them.',
+        'Ram the star holder from behind to knock the star loose.',
+        'Behind on points? You get boosts. The leader’s crown slows them down.',
+        'Action Zaps the star holder when they’re just ahead, otherwise it Dashes.',
+        'Hop the low red-and-white walls. Dash straight through the tall towers.',
+        'Press jump again in mid-air to flip. Land it for a speed boost.',
+      ],
+    },
+    boxfire: {
+      title: 'Boxfire', lines: ['BOX', 'FIRE'], kicker: 'Arena shooter',
+      tagline: 'Slide. Rocket-jump. Out-aim everyone.',
+      accent: '#ff922b', a: ['#ffe066', '#ffb703'], b: ['#ff922b', '#ff3d00'], ink: '#1b1030',
+      tips: [
+        'Crouch while running to slide. Jump out of a slide to keep the speed.',
+        'Launch pads throw you across the map. Aim while you fly.',
+        'Press E to dash out of trouble, then turn and fight.',
+        'Reload behind cover, not in the open.',
+        'Bot Siege: team up and survive 10 waves together.',
+        'Right-click to scope with the long guns. Headshots hit harder.',
+      ],
+    },
+    'turbo-goal': {
+      title: 'Turbo Goal', lines: ['TURBO', 'GOAL'], kicker: 'Rocket-car soccer',
+      tagline: 'Rocket cars. Giant ball. Pure chaos.',
+      accent: '#2f8cff', a: ['#bfe3ff', '#2f8cff'], b: ['#ffd166', '#ff7a1a'], ink: '#071433',
+      tips: [
+        'Jump twice to flip into the ball for a power shot.',
+        'Drive over the glowing pads on the floor to refill boost.',
+        'Hit a rival at full speed to demolish them.',
+        'You can drive up the curved walls. Use them to line up shots.',
+        'Ball cam (F) keeps the ball in view. Turn it off to aim your car.',
+        'The team that’s behind gets extra boost and hits harder.',
+      ],
+    },
+    shardfall: {
+      title: 'Shardfall', lines: ['SHARD', 'FALL'], kicker: 'Robot arena brawler',
+      tagline: 'Pick a hero. Grab the shards. Hold the line.',
+      accent: '#a45cff', a: ['#ffe9a8', '#ffb627'], b: ['#d7b8ff', '#a45cff'], ink: '#1b1440',
+      tips: [
+        'Space dodges through attacks. Use it, then punish.',
+        'Your super charges as you land hits. Right-click or E to fire it.',
+        'Shard Rush: your team wins by holding 10 shards for 15 seconds.',
+        'Bushes hide you from enemies who aren’t close.',
+        'Out of combat for a moment? You heal. Back off, then come back in.',
+      ],
+    },
+    bonkfall: {
+      title: 'Bonkfall', lines: ['BONK', 'FALL'], kicker: 'Platform fighter',
+      tagline: 'Rack up damage. Launch your friends off the map.',
+      accent: '#ffd23f', a: ['#ffffff', '#ffe7a3'], b: ['#ffe066', '#ff9f1c'], ink: '#0d1330',
+      tips: [
+        'The higher someone’s damage %, the farther they fly.',
+        'Tap guard right before a hit lands to parry it.',
+        'Knocked off? Jump, then special + up to recover.',
+        'Hold heavy to charge a smash. Release it as they land.',
+        'You grab ledges automatically. Climb up when the coast is clear.',
+        'Whoever is behind hits harder and gets a Surge on respawn.',
+      ],
+    },
+    'wobble-rush': {
+      title: 'Wobble Rush', lines: ['WOBBLE', 'RUSH'], kicker: 'Obstacle-course party',
+      tagline: 'Run, dive and wobble your way to the crown.',
+      accent: '#ff5fa2', a: ['#ffffff', '#ffd6ea'], b: ['#ffe066', '#ffb627'], ink: '#4a0d33',
+      tips: [
+        'Dive (Shift or F) for a burst of speed. It gets you under the high bar too.',
+        'Some doors are fake. Watch which ones the others get through.',
+        'On vanishing tiles, keep moving. Tiles fall a moment after you step on them.',
+        'Tail Tag: hold a tail when time runs out to stay in.',
+        'Behind on points? You get a speed boost and start at the front.',
+      ],
+    },
+  };
+  const ids = Object.keys(G);
+  // Which game is this page? The first folder in the path after the site root.
+  function current() {
+    const parts = location.pathname.split('/').filter(Boolean);
+    for (let i = parts.length - 1; i >= 0; i--) if (G[parts[i]]) return parts[i];
+    return null;
+  }
+  // Logo HTML: two stacked words, each with its own gradient. Styled by shared/frontend.css (.fe-logo).
+  function logo(id, cls) {
+    const g = G[id]; if (!g) return '';
+    const v = `--a1:${g.a[0]};--a2:${g.a[1]};--b1:${g.b[0]};--b2:${g.b[1]};--ink:${g.ink}`;
+    return `<div class="fe-logo ${cls || ''}" style="${v}" aria-label="${g.title}">` +
+      `<span class="l1" data-t="${g.lines[0]}">${g.lines[0]}</span>` +
+      `<span class="l2" data-t="${g.lines[1]}">${g.lines[1]}</span></div>`;
+  }
+  // Shrink a logo so it never runs off the right edge (long names on phones).
+  // Uses the untransformed width plus a little for the slant.
+  function fit(el, margin) {
+    if (!el) return;
+    el.style.fontSize = '';
+    const left = el.parentElement.getBoundingClientRect().left, w = el.offsetWidth * 1.16, room = innerWidth - left - (margin || 18);
+    if (w > room) el.style.fontSize = (parseFloat(getComputedStyle(el).fontSize) * room / w).toFixed(1) + 'px';
+  }
+  window.BRAND = { games: G, ids, current, logo, fit };
+})();
