@@ -252,6 +252,37 @@ export class CarView {
       tl.position.set(sx * 0.52, def.body[6][1] - RIDE - 0.1, def.body[7][0] - 0.12);
       this.chassis.add(tl);
     }
+    // detail: mirrors, hood vents, front splitter, rear diffuser fins, side intakes
+    const top = (z) => prof(def.sc.top, z / (def.sc.len / 2)) - RIDE;
+    for (const sx of [-1, 1]) {
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 0.05), M.carbon);
+      arm.position.set(sx * (def.cabinW / 2 + 0.02), def.sc.cab[3] - RIDE + 0.08, def.sc.cab[0] * def.sc.len / 2 - 0.12);
+      const mir = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.1, 0.16), this.bodyMat2 || (this.bodyMat2 = this.paint));
+      mir.position.set(sx * 0.1, 0.03, -0.02);
+      arm.add(mir);
+      this.chassis.add(arm);
+      const intake = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.12, 0.42), M.carbon);
+      intake.position.set(sx * (def.width / 2 + 0.03), 0.4 - RIDE, -0.42);
+      this.chassis.add(intake);
+      for (let k = 0; k < 3; k++) {
+        const vent = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.018, 0.045), M.carbon);
+        const z = def.sc.len / 2 * 0.62 - k * 0.1;
+        vent.position.set(sx * 0.34, top(z) + 0.012, z);
+        vent.rotation.x = -0.18;
+        this.chassis.add(vent);
+      }
+    }
+    const splitter = new THREE.Mesh(new THREE.BoxGeometry(def.width * 0.92, 0.035, 0.22), M.carbon);
+    splitter.position.set(0, 0.2 - RIDE, def.sc.len / 2 - 0.08);
+    this.chassis.add(splitter);
+    for (let k = -2; k <= 2; k++) {
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.13, 0.26), M.carbon);
+      fin.position.set(k * 0.22, 0.25 - RIDE, -def.sc.len / 2 + 0.05);
+      this.chassis.add(fin);
+    }
+    // brake lights brighten when braking
+    this.tailMat = M.tail.clone();
+    this.chassis.traverse((o) => { if (o.material === M.tail) o.material = this.tailMat; });
     // spoiler
     if (def.wing) {
       const wing = new THREE.Mesh(new THREE.BoxGeometry(def.width * 0.95, 0.05, 0.38), this.paint);
@@ -287,6 +318,16 @@ export class CarView {
       fl.position.set(sx, 0.36 - RIDE, rearX - 0.15);
       this.chassis.add(fl);
       this.flames.push(fl);
+      const core = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.7, 12, 1, true), flameMat(0xffffff));
+      core.geometry.translate(0, -0.35, 0);
+      core.rotation.x = -Math.PI / 2;
+      core.position.copy(fl.position);
+      this.chassis.add(core);
+      this.flames.push(core);
+      const ng = new THREE.Mesh(new THREE.CircleGeometry(0.12, 16), this.nozzleGlow || (this.nozzleGlow = new THREE.MeshBasicMaterial({ color: teamColor.clone().multiplyScalar(0.3), toneMapped: false })));
+      ng.rotation.y = Math.PI;
+      ng.position.set(sx, 0.36 - RIDE, rearX - 0.12);
+      this.chassis.add(ng);
     }
     // wheels
     this.wheels = [];
@@ -311,31 +352,74 @@ export class CarView {
     this.glow = glow;
     this.group.add(glow);
     this.spinAngle = 0;
-    this.bob = 0;
+    this.teamColor = teamColor.clone();
+    // suspension springs: chassis offset (y), pitch, roll
+    this.sus = { y: 0, vy: 0, p: 0, vp: 0, r: 0, vr: 0 };
+    this.prevVel = null;
+    this.wasGrounded = true;
+    this.spawnT = 0;
   }
+  spawn() { this.spawnT = 0.6; }
   update(dt, s, t) {
-    // s: { quat, pos, speed, steer, boosting, grounded, fwdSpeed }
+    // s: { quat, pos, vel, steer, boosting, grounded, fwdSpeed }
     this.group.position.copy(s.pos);
     this.group.quaternion.copy(s.quat);
     this.spinAngle += (s.fwdSpeed || 0) * dt / this.def.wheelR;
+    // local acceleration drives the springs (body leans back when accelerating, dives when braking,
+    // rolls out in turns and squashes on landing)
+    const S = this.sus;
+    let ax = 0, ay = 0, az = 0;
+    if (this.prevVel && dt > 0) {
+      _a.copy(s.vel).sub(this.prevVel).multiplyScalar(1 / dt);
+      _qi.copy(s.quat).invert();
+      _a.applyQuaternion(_qi);
+      ax = clampN(_a.x, -60, 60); ay = clampN(_a.y, -200, 200); az = clampN(_a.z, -60, 60);
+    }
+    this.prevVel = (this.prevVel || new THREE.Vector3()).copy(s.vel);
+    const landed = s.grounded && !this.wasGrounded;
+    this.wasGrounded = s.grounded;
+    if (landed) S.vy -= 2.2;
+    const k = 180, c = 14;
+    const ty = s.grounded ? -clampN(ay, -40, 40) * 0.0008 : 0.04;
+    S.vy += ((ty - S.y) * k - S.vy * c) * dt; S.y += S.vy * dt;
+    const tp = s.grounded ? clampN(az * 0.0045, -0.09, 0.09) : 0;
+    S.vp += ((tp - S.p) * k - S.vp * c) * dt; S.p += S.vp * dt;
+    const tr = s.grounded ? clampN(-ax * 0.004, -0.1, 0.1) : 0;
+    S.vr += ((tr - S.r) * k - S.vr * c) * dt; S.r += S.vr * dt;
+    S.y = clampN(S.y, -0.16, 0.1);
+    this.chassis.position.y = S.y;
+    this.chassis.rotation.x = -S.p;
+    this.chassis.rotation.z = S.r;
     for (const w of this.wheels) {
       w.spin.rotation.x = this.spinAngle;
       w.pivot.rotation.y = w.front ? -(s.steer || 0) * 0.45 : 0;
-      w.pivot.position.y = this.def.wheelR - RIDE - (s.grounded ? 0 : 0.08);
+      // wheels droop in the air, tuck in on landing
+      const drop = s.grounded ? Math.min(0, S.y) * 0.4 : -0.1;
+      w.pivot.position.y += (this.def.wheelR - RIDE + drop - w.pivot.position.y) * Math.min(1, dt * 20);
     }
-    // body roll/pitch hint
-    this.chassis.rotation.z += ((s.steer || 0) * 0.04 * Math.min(1, Math.abs(s.fwdSpeed || 0) / 20) - this.chassis.rotation.z) * Math.min(1, dt * 8);
+    this.tailMat.emissiveIntensity = az < -8 && Math.abs(s.fwdSpeed) > 2 ? 4 : 1.5;
     const pw = s.boosting ? 1 : 0;
     for (const f of this.flames) {
-      f.material.uniforms.uTime.value = t;
-      f.material.uniforms.uPower.value += (pw - f.material.uniforms.uPower.value) * Math.min(1, dt * 18);
-      const k = 0.6 + f.material.uniforms.uPower.value * (0.8 + Math.random() * 0.25);
-      f.scale.set(1, k, 1);
-      f.visible = f.material.uniforms.uPower.value > 0.02;
+      const u = f.material.uniforms;
+      u.uTime.value = t;
+      u.uPower.value += (pw - u.uPower.value) * Math.min(1, dt * 18);
+      const kk = 0.6 + u.uPower.value * (0.85 + Math.random() * 0.3);
+      f.scale.set(1 + Math.random() * 0.1 * u.uPower.value, kk, 1);
+      f.visible = u.uPower.value > 0.02;
     }
+    if (this.nozzleGlow) this.nozzleGlow.color.copy(this.teamColor).multiplyScalar(0.3 + this.flames[0].material.uniforms.uPower.value * 3);
     this.glow.visible = !!s.grounded;
+    // respawn: pop in with a little overshoot
+    if (this.spawnT > 0) {
+      this.spawnT = Math.max(0, this.spawnT - dt);
+      const x = 1 - this.spawnT / 0.6;
+      const sc = x < 0.7 ? x / 0.7 * 1.15 : 1.15 - (x - 0.7) / 0.3 * 0.15;
+      this.group.scale.setScalar(Math.max(0.01, sc));
+    } else this.group.scale.setScalar(1);
   }
 }
+const _a = new THREE.Vector3(), _qi = new THREE.Quaternion();
+const clampN = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 let _glow;
 function glowTex() {

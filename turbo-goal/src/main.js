@@ -93,6 +93,8 @@ async function startLocal() {
 }
 
 async function prepMatch(game, players) {
+  view.hidePodium();
+  hud.classList.remove('ended');
   S.players = players;
   game.cars.forEach((c, i) => { c.paint = players[i].paint; });
   S.brains = game.cars.map((c) => (c.bot ? new BotBrain(c, game) : null));
@@ -108,6 +110,8 @@ async function prepMatch(game, players) {
   audio.initAudio();
   audio.setCrowd(0.6);
   buildScoreboard();
+  startIntro(game.arena, game.mode);
+  S.tips = makeTips();
   if (S.host) S.host.send({ t: 'start', roster: rosterOf(game), arena: game.arena.id, mode: game.mode, balls: game.balls.length });
 }
 
@@ -116,6 +120,7 @@ function rosterOf(game) { return game.cars.map((c) => ({ name: c.name, team: c.t
 // ------------------------------------------------------------------ attract mode (bots playing behind the menu)
 async function startAttract() {
   if (attract) return;
+  view.hidePodium();
   const arenas = ['sunset', 'neon', 'park', 'frost'];
   const arena = arenas[Math.floor(Math.random() * arenas.length)];
   const players = [];
@@ -227,6 +232,15 @@ function step(dt) {
       ins[c.id] = inp;
     });
     if ((game.phase === 'replay') && sess.localCars.some((c) => ins[c.id] && ins[c.id].jumpPressed)) game.skipReplay();
+    if (sess.introT > 0) {
+      if (sess.localCars.some((c) => ins[c.id] && ins[c.id].jumpPressed)) sess.introT = Math.min(sess.introT, 0.3);
+      sess.introT -= dt;
+      if (sess.introT <= 0) endIntro();
+      const f0 = liveFrame(game);
+      render(dt, f0, game, sess);
+      if (sess.host) { hostSendT -= dt; if (hostSendT <= 0) { hostSendT = 1 / 30; sess.host.send({ t: 'f', f: pack(f0) }); } }
+      return;
+    }
   }
   game.balls.forEach((b, i) => predictBall(game, b, sess.preds[i]));
   sess.roles = assignRoles(game);
@@ -278,11 +292,12 @@ function render(dt, f, game, sess) {
       if (!v.active) return;
       if (replaying) { v.rig.cinematic(dt, ball, view.time + i * 3, view.arena); return; }
       const car = f.cars[v.carIndex];
-      if (game && game.phase === 'ended') { v.rig.overview(dt, game.arena, view.time); return; }
+      if (sess.introT > 0) { v.rig.intro(dt, view.arena, 1 - sess.introT / INTRO_T, car); return; }
+      if ((game && game.phase === 'ended') || sess.phase === 'ended') { if (view.podium) v.rig.podium(dt, view.time); else v.rig.overview(dt, view.arena, view.time); return; }
       // ball cam targets the nearest ball
       let b = ball;
       if (f.balls.length > 1 && car) { b = f.balls.reduce((a, x) => (x.pos.distanceTo(car.pos) < a.pos.distanceTo(car.pos) ? x : a)); }
-      if (car && !car.alive) { v.rig.cinematic(dt, b, view.time, view.arena); return; }
+      if (car && !car.alive) { v.rig.camera.lookAt(v.rig.look); return; } // hold the camera on the wreck until respawn
       v.rig.follow(dt, car, b, game ? game.arena : view.arena, view.shake);
       audio.engine(i, car ? car.vel.length() : 0, car && car.boosting, true);
     });
@@ -331,7 +346,9 @@ function handleEvents(events, game, sess) {
   for (const e of events) {
     switch (e[0]) {
       case 'hit':
-        view.hitFx(e[3], e[4], e[5], e[6], teamOf(e[1]));
+        { const cp = view.carViews[e[1]] ? view.carViews[e[1]].view.group.position : null;
+          const n = cp ? new THREE.Vector3(e[3] - cp.x, e[4] - cp.y, e[5] - cp.z).normalize() : new THREE.Vector3(0, 1, 0);
+          view.hitFx(e[3], e[4], e[5], e[6], teamOf(e[1]), n.x, n.y, n.z); }
         if (!quiet) audio.sfx('hit', e[6]);
         break;
       case 'bounce': if (!quiet) audio.sfx('bounce', e[4]); break;
@@ -345,7 +362,7 @@ function handleEvents(events, game, sess) {
       }
       case 'bump': if (!quiet) audio.sfx('bump'); view.hitFx(e[3], e[4], e[5], e[6] * 0.5, -1); break;
       case 'demo':
-        view.demoFx(e[3], e[4], e[5]);
+        view.demoFx(e[3], e[4], e[5], teamOf(e[2]));
         if (!quiet) { audio.sfx('demo'); feed(`💥 <b class="t${teamOf(e[1])}">${esc(names[e[1]])}</b> demolished <b class="t${teamOf(e[2])}">${esc(names[e[2]])}</b>`); }
         break;
       case 'goal': {
@@ -370,7 +387,7 @@ function handleEvents(events, game, sess) {
       case 'kickoff': view.cheer(0, 0.3); if (!quiet) showCatchup(game || sess); break;
       case 'overtime': if (!quiet) { audio.sfx('whistle'); big('<div class="goaltxt">OVERTIME</div><div class="goalsub">Next goal wins!</div>', 2.4); } break;
       case 'mutator': if (!quiet) big(`<div class="goaltxt mut">🎲 ${esc(e[1])}</div>`, 2.2); break;
-      case 'end': if (!quiet) { audio.sfx('whistle'); endMatch(game || sess); } break;
+      case 'end': if (!quiet) { audio.sfx('whistle'); podium(game, sess); endMatch(game || sess); } break;
       default: break;
     }
   }
@@ -487,6 +504,7 @@ function updateHud(src, f, sess) {
     }
   });
   if (bigT > 0) { bigT -= 1 / 60; if (bigT <= 0) $('#big').classList.remove('show'); }
+  if (sess && sess.tips && views[0] && f.cars[views[0].carIndex]) runTips(sess, src, f.cars[views[0].carIndex], f);
 }
 const _proj = new THREE.Vector3();
 function bump(e) { e.classList.remove('bump'); void e.offsetWidth; e.classList.add('bump'); }
@@ -572,7 +590,7 @@ function endMatch(src) {
       again: () => { if (S.kind === 'host') hostRematch(); else startLocal(); },
       menu: () => quitToMenu(),
     });
-  }, 1800);
+  }, 4800);
 }
 
 // ------------------------------------------------------------------ screens
@@ -673,28 +691,50 @@ function setupScreen(forHost = false) {
   });
 }
 
-function helpScreen(back) {
-  const rows = (list) => list.map(([a, k]) => `<tr><td>${a}</td><td><kbd>${k}</kbd></td></tr>`).join('');
+function helpScreen(back, tab = 'kb') {
+  const rows = (list) => list.map(([a, k]) => `<tr><td>${a}</td><td>${k.split(' or ').map((x) => `<kbd>${x}</kbd>`).join(' or ')}</td></tr>`).join('');
+  const TOUCH = [['Drive and steer', 'Left stick'], ['Jump (tap twice to flip)', 'JUMP'], ['Boost (also drives forward)', 'BOOST'], ['Powerslide / air roll', 'SLIDE'], ['Ball cam on/off', 'CAM']];
+  const tabs = { kb: ['Keyboard', HELP[0]], kb2: ['Player 2 keyboard', HELP[1]], pad: ['Controller', PAD_HELP], touch: ['Phone / tablet', TOUCH] };
+  const step = (n, title, keys, text) => `<div class="hstep"><div class="hn">${n}</div><div><div class="ht">${title} <span class="hk">${keys}</span></div><div class="hd">${text}</div></div></div>`;
   openScreen(`
     <div class="panel wide help">
       <h2>How to play</h2>
-      <p class="lead">Drive into the giant ball to knock it into the other team's goal. Blue defends the near goal at kickoff, Orange the far one.</p>
-      <div class="grid3">
-        <div><h3>Keyboard (player 1)</h3><table>${rows(HELP[0])}</table></div>
-        <div><h3>Keyboard (player 2)</h3><table>${rows(HELP[1])}</table></div>
-        <div><h3>Controller</h3><table>${rows(PAD_HELP)}</table></div>
+      <div class="hgoal">
+        <svg viewBox="0 0 320 120" class="pitch">
+          <rect x="20" y="10" width="280" height="100" rx="22" fill="#2f7d3a" stroke="#fff" stroke-width="2"/>
+          <line x1="160" y1="10" x2="160" y2="110" stroke="#fff" stroke-width="2" opacity=".7"/>
+          <circle cx="160" cy="60" r="18" fill="none" stroke="#fff" stroke-width="2" opacity=".7"/>
+          <rect x="6" y="40" width="14" height="40" fill="#2f8cff"/><rect x="300" y="40" width="14" height="40" fill="#ff8a1f"/>
+          <rect x="88" y="52" width="26" height="16" rx="5" fill="#2f8cff" stroke="#fff"/>
+          <circle cx="180" cy="60" r="10" fill="#eee" stroke="#222"/>
+          <path d="M196 60 L288 60" stroke="#ffd43b" stroke-width="4" stroke-dasharray="8 6" marker-end="url(#ah)"/>
+          <defs><marker id="ah" markerWidth="8" markerHeight="8" refX="4" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8z" fill="#ffd43b"/></marker></defs>
+        </svg>
+        <div>
+          <div class="hgt">The goal</div>
+          <p>Drive your car into the giant ball and knock it into the <b>other team's goal</b>. You're <b class="t0">Blue</b> unless you picked otherwise, so you shoot at the <b class="t1">orange</b> goal. The team with more goals when the clock hits 0:00 wins. Tied? <b>Overtime</b>: next goal wins.</p>
+        </div>
       </div>
+      <div class="hsteps">
+        ${step(1, 'Drive', '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>', 'W is gas, S is brake and reverse, A and D steer.')}
+        ${step(2, 'Boost', '<kbd>Shift</kbd>', 'Rocket speed. Uses the boost meter (bottom right). Refill it on glowing pads.')}
+        ${step(3, 'Jump', '<kbd>Space</kbd>', 'Tap to hop, hold for higher. Tap again in the air for a double jump.')}
+        ${step(4, 'Flip', '<kbd>Space</kbd> + <kbd>W</kbd>', 'Jump, then hold a direction and tap Space again. The flip hits the ball really hard.')}
+        ${step(5, 'Fly', '<kbd>Space</kbd> <kbd>S</kbd> <kbd>Shift</kbd>', 'Jump, tilt your nose up with S, hold boost. Steer in the air with W A S D, roll with Q and E.')}
+        ${step(6, 'Powerslide', '<kbd>Ctrl</kbd>', 'Hold it to drift around tight turns.')}
+      </div>
+      <div class="htabs">${Object.entries(tabs).map(([k, [n]]) => `<button class="chip ${tab === k ? 'on' : ''}" data-a="tab" data-t="${k}">${n}</button>`).join('')}</div>
+      <table class="hkeys">${rows(tabs[tab][1])}</table>
       <div class="tips">
-        <div>🚀 <b>Boost</b> makes you fast and lets you fly. Grab the glowing pads to refill (big orange orbs give 100).</div>
-        <div>🦘 <b>Jump twice</b>: tap jump again in the air. With a direction held you <b>flip</b> and smash the ball much harder.</div>
-        <div>✈️ <b>Aerial</b>: jump, tilt your nose up (S / pull back), and hold boost to fly to the ball.</div>
-        <div>🧱 <b>Drive up the curved walls.</b> You can even ride the walls to reach high balls.</div>
-        <div>💥 Hit an opponent at full speed (trails behind you) to <b>demolish</b> them for 3 seconds.</div>
-        <div>📷 <b>Ball cam</b> keeps the ball on screen. Turn it off to look where you drive.</div>
-        <div>📱 On phones: left thumb steers, buttons on the right jump, boost and slide.</div>
+        <div>📷 <b>Ball cam</b> (F) keeps the ball on screen. The arrow at the edge points to the ball when you can't see it.</div>
+        <div>🧱 <b>Walls</b>: the curved edges let you drive right up the walls to reach high balls.</div>
+        <div>💥 <b>Demolish</b>: hit an opponent at full speed (when your car trails light) to knock them out for 3 seconds.</div>
+        <div>🔥 <b>Behind?</b> Your team gets extra boost and harder hits until you catch up.</div>
+        <div>🧤 <b>Defend</b>: if you're the last one back, stay between the ball and your goal.</div>
+        <div>⏸️ <b>Esc</b> pauses, <b>N</b> mutes. During a replay, press jump to skip it.</div>
       </div>
-      <div class="row center"><button class="btn primary" data-a="back">Got it</button></div>
-    </div>`, { back });
+      <div class="row center"><button class="btn primary big" data-a="back">Got it, let's play</button></div>
+    </div>`, { back, tab: (b) => helpScreen(back, b.dataset.t) });
 }
 
 function settingsScreen() {
@@ -837,6 +877,9 @@ async function clientMsg(d) {
     setupViews(1);
     await view.setArena(S.arena);
     showHud(true); showTouch(true); closeScreen(); buildScoreboard();
+    view.hidePodium(); hud.classList.remove('ended');
+    startIntro(S.arena, d.mode);
+    S.tips = makeTips();
     audio.initAudio(); audio.setCrowd(0.6);
     S.replay = { frames: [], playing: false };
   }
@@ -870,6 +913,7 @@ function clientStep(dt) {
   const ev = s.pendingEvents || [];
   s.pendingEvents = [];
   handleEvents(ev, null, s);
+  if (s.introT > 0) { if (inp.jumpPressed) s.introT = Math.min(s.introT, 0.3); s.introT -= dt; if (s.introT <= 0) endIntro(); }
   const rp = s.replay;
   if (s.phase === 'replay') {
     if (!rp.playing) startReplay(rp, rp.frames.length ? rp.frames[rp.frames.length - 1].t : 0);
@@ -890,6 +934,95 @@ function clientMenu() {
     resume: () => closeScreen(), mute: () => { audio.toggleMute(); clientMenu(); }, quit: () => quitToMenu(),
   });
 }
+
+
+// ------------------------------------------------------------------ intro flyover
+const INTRO_T = 5;
+function startIntro(arena, mode) {
+  if (!S) return;
+  S.introT = INTRO_T;
+  const pv = $('#hud');
+  const d = el('div', 'intro', `
+    <div class="ib"><span class="t0">BLUE</span><i>VS</i><span class="t1">ORANGE</span></div>
+    <div class="ia">${esc(arena.name)}</div>
+    <div class="im">${esc((MODES[mode] || MODES.classic).name)} · ${esc((MODES[mode] || MODES.classic).blurb)}</div>
+    <div class="is">Press jump to skip</div>`);
+  pv.appendChild(d);
+  hud.classList.add('introing');
+}
+function endIntro() {
+  if (!S) return;
+  S.introT = 0;
+  const d = document.querySelector('.intro');
+  if (d) { d.classList.add('out'); setTimeout(() => d.remove(), 500); }
+  hud.classList.remove('introing');
+  if (S.tips) S.tips.start = performance.now();
+}
+
+// ------------------------------------------------------------------ podium after the final whistle
+function podium(game, sess) {
+  hud.classList.add('ended');
+  const score = (game || sess).score;
+  if (!score || score[0] === score[1]) return;
+  const win = score[0] > score[1] ? 0 : 1;
+  view.showPodium(win);
+  if (!game) return; // clients see the host's positions
+  const winners = game.cars.filter((c) => c.team === win).sort((a, b) => b.stats.score - a.stats.score);
+  const spots = [[0, 2.4], [-3.2, 1.6], [3.2, 1.6], [-6.2, 0.9], [6.2, 0.9]];
+  game.cars.forEach((c) => {
+    if (c.team !== win) { c.demoT = 9999; return; }
+    const i = winners.indexOf(c);
+    const sp = spots[i] || [rnd(-8, 8), 0.5];
+    c.place(sp[0], 0, 0);
+    c.pos.y = sp[1] + 0.58;
+    c.vel.set(0, 0, 0);
+    c.boosting = false;
+  });
+  for (const b of game.balls) { b.pos.set(0, -50, 0); b.vel.set(0, 0, 0); }
+}
+const rnd = (a, b) => a + Math.random() * (b - a);
+
+// ------------------------------------------------------------------ first-match tips
+function keyName(what) {
+  const pad = navigator.getGamepads && [...navigator.getGamepads()].some((p) => p && p.connected);
+  if (hasTouch) return { jump: 'JUMP', boost: 'BOOST', fwd: 'stick up', back: 'stick down', slide: 'SLIDE' }[what];
+  if (pad) return { jump: 'A', boost: 'B', fwd: 'RT', back: 'stick back', slide: 'X' }[what];
+  return { jump: 'Space', boost: 'Shift', fwd: 'W', back: 'S', slide: 'Ctrl' }[what];
+}
+const K = (w) => `<kbd>${keyName(w)}</kbd>`;
+function makeTips() {
+  let played = 0;
+  try { played = +(localStorage.getItem('tg-played') || 0); localStorage.setItem('tg-played', String(played + 1)); } catch (e) { /* ignore */ }
+  return { on: played < 3, shown: new Set(), start: performance.now(), boosted: false, jumped: false, t: 0 };
+}
+function showTip(html) {
+  let tip = $('#tip');
+  if (!tip) { tip = el('div', ''); tip.id = 'tip'; hud.appendChild(tip); }
+  tip.innerHTML = html;
+  tip.classList.remove('show'); void tip.offsetWidth; tip.classList.add('show');
+  clearTimeout(showTip.to);
+  showTip.to = setTimeout(() => tip.classList.remove('show'), 6500);
+}
+function runTips(sess, src, car, f) {
+  const T = sess.tips;
+  if (!T.on || src.phase !== 'play') return;
+  const el2 = (performance.now() - T.start) / 1000;
+  if (car.boosting) T.boosted = true;
+  if (!car.grounded) T.jumped = true;
+  const myTeam = sess.localCars ? sess.localCars[0].team : sess.myTeam;
+  const tip = (id, cond, html) => { if (!T.shown.has(id) && cond && performance.now() - (T.last || 0) > 7000) { T.shown.add(id); T.last = performance.now(); showTip(html); } };
+  const ball = f.balls[0];
+  const goalName = myTeam === 0 ? '<b class="t1">ORANGE</b>' : '<b class="t0">BLUE</b>';
+  tip('goal', el2 > 0.5, `🎯 Hit the ball into the ${goalName} goal. Hold ${K('fwd')} to drive, steer with ${hasTouch ? 'the stick' : '<kbd>A</kbd> <kbd>D</kbd>'}.`);
+  tip('boost', el2 > 8 && !T.boosted, `🚀 Hold ${K('boost')} to boost. You go way faster, and you can fly with it.`);
+  tip('pads', car.boost < 15 && el2 > 12, `⚡ Out of boost? Drive over the glowing pads. Big orange orbs refill it all the way.`);
+  tip('jump', ball.pos.y > 4 && car.pos.distanceTo(ball.pos) < 18 && !T.jumped, `🦘 Ball in the air? Tap ${K('jump')} to jump. Tap it again in the air to jump higher.`);
+  tip('flip', el2 > 35, `💥 Power shot: jump, then hold ${K('fwd')} and tap ${K('jump')} again to flip into the ball.`);
+  tip('wall', el2 > 60, `🧱 You can drive up the curved walls. Great for reaching high balls.`);
+  tip('aerial', el2 > 85, `✈️ Flying: jump, hold ${K('back')} to tilt your nose up, then hold ${K('boost')}.`);
+  tip('cam', el2 > 110, `📷 Lost the ball? Ball cam keeps it on screen. Toggle it with ${hasTouch ? 'CAM' : pad() ? '<kbd>Y</kbd>' : '<kbd>F</kbd>'}.`);
+}
+const pad = () => navigator.getGamepads && [...navigator.getGamepads()].some((p) => p && p.connected);
 
 // ------------------------------------------------------------------ boot
 window.addEventListener('keydown', (e) => {
