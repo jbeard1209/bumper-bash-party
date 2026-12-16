@@ -1,5 +1,6 @@
 // Wobble Rush: menus, the game loop, the HUD and online glue.
 import { syncName, setSharedName } from '../../shared/profile.js';
+import { makeEdgeMarkers } from '../../shared/markers.js';
 import { Renderer, isTouch } from './render.js';
 import { initInput, readPlayer, keyPressed, endFrame, padPressed, releasePointer, lastDevice, padCount, padIndexFor } from './input.js';
 import { comfortControls, rumble, onLeave } from '../../shared/feel.js';
@@ -81,7 +82,7 @@ function bindButtons() {
 const logo = `<div class="logo"><span class="w1">WOBBLE</span><span class="w2">RUSH</span></div>`;
 
 const GO = {
-  title() { app.mode = 'menu'; leaveNet(); document.body.classList.remove('ingame'); hud.classList.add('hidden'); if (!app.lobby) refreshLobby();
+  title() { app.mode = 'menu'; marks.update([]); leaveNet(); document.body.classList.remove('ingame'); hud.classList.add('hidden'); if (!app.lobby) refreshLobby();
     show(`<div class="title">${logo}
       <div class="tag">A wobbly obstacle-course party for 1 to 10 players</div>
       <div class="menu">
@@ -175,7 +176,7 @@ const GO = {
 };
 
 function renderSetup() {
-  app.mode = 'menu';
+  app.mode = 'menu'; marks.update([]);
   const host = app.net && app.net.kind === 'host';
   const humans = 1 + (cfg.two ? 1 : 0) + (host ? [...app.net.host.clients.values()].filter((c) => c.id !== null).length : 0);
   const maxBots = Math.max(0, 10 - humans);
@@ -469,9 +470,31 @@ function updateCameras(dt) {
   });
 }
 
+// ---------------- edge markers ----------------
+// Tail Tag: if you have no tail, off-screen tail holders get an arrow badge on your half of the screen.
+const marks = makeEdgeMarkers();
+function edgeMarks(S) {
+  const items = [];
+  if (S && S.R && S.R.type === 'tag' && S.phase === 'play' && R.cam) {
+    const n = app.views.length, vw = innerWidth / n;
+    app.views.forEach((v, i) => {
+      const me = v.target, cam = R.cam[i];
+      if (!me || me.tail || me.out || !cam) return;
+      for (const p of S.world.players) {
+        if (!p.tail || p === me || p.out) continue;
+        const c = COLORS[(p.color || 0) % COLORS.length][1];
+        const ndc = cam.position.clone().set(p.x, p.y + 1, p.z).project(cam);
+        items.push({ key: i + ':' + p.id, ndc, icon: '🦊', color: '#' + c.toString(16).padStart(6, '0'), urgent: false, rect: { x: i * vw, y: 0, w: vw, h: innerHeight } });
+      }
+    });
+  }
+  marks.update(items);
+}
+
 // ---------------- HUD ----------------
 function renderHudFrame() {
   const S = app.show; if (!S || !S.R) return;
+  edgeMarks(S);
   const Rd = S.R, W = S.world;
   const tl = S.timeLeft;
   const mm = Math.floor(tl / 60), ss = Math.floor(tl % 60);
