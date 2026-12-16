@@ -9,7 +9,7 @@ import { TEAM_HEX } from './arenaview.js';
 import { readInput, endFrame, setupTouch, showTouch, HELP, PAD_HELP, bindMouse, anyMenuPress, padIndexFor } from './input.js';
 import { comfortControls, rumble, HitStop, onLeave, applyHudScale } from '../../shared/feel.js';
 import { makeResGovernor } from '../../shared/perf.js';
-import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
+import { awardsHTML, best, recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
 import * as audio from './audio.js';
 import { makeTension } from '../../shared/tension.js';
 import { syncName, setSharedName } from '../../shared/profile.js';
@@ -674,6 +674,7 @@ function titleScreen() {
     <div class="title">
       <div class="logo"><span class="l1">TURBO</span><span class="l2">GOAL</span></div>
       <div class="tag">Rocket cars. Giant ball. Pure chaos.</div>
+      ${welcomeHTML()}
       <div class="menu">
         <button class="btn primary big" data-a="quick">⚡ Quick Play</button>
         <button class="btn big" data-a="surprise">🎲 Surprise Me</button>

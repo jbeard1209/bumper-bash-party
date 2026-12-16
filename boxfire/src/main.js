@@ -13,7 +13,7 @@ import { Host, Client } from './net.js';
 import { comfortControls, rumble, HitStop, onLeave, applyHudScale } from '../../shared/feel.js';
 import { makeResGovernor } from '../../shared/perf.js';
 import { startPadMenu } from '../../shared/padmenu.js';
-import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
+import { awardsHTML, best, recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
 import { makeTension } from '../../shared/tension.js';
 
 const $ = (s) => document.querySelector(s);
@@ -950,6 +950,7 @@ function oldMenuHTML() {
   return `<div class="panel menu">
     ${logo}
     ${profileHTML()}
+    ${welcomeHTML()}
     <label class="field">Your name<input id="name" maxlength="14" placeholder="Player" value="${esc(settings.name)}"></label>
     <button class="btn primary" data-act="solo">Play vs bots</button>
     <button class="btn" data-act="surprise">🎲 Surprise me</button>

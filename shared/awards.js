@@ -23,6 +23,7 @@ function css() {
   .aw .v{font-size:.85em;opacity:.85}
   .rv{margin:8px auto;padding:8px 14px;border-radius:999px;background:rgba(0,0,0,.25);display:inline-flex;gap:10px;align-items:center;font-weight:700}
   .rv small{opacity:.7;font-weight:600}
+  .rv.wb{margin:6px 0}
   @keyframes awIn{from{transform:scale(.6) translateY(10px);opacity:0}to{transform:none;opacity:1}}
   @media (prefers-reduced-motion: reduce){.aw{animation:none}}`;
   document.head.appendChild(s);
@@ -85,4 +86,23 @@ export function rivalryHTML(game, names) {
     return `<div class="rv">${s.streak >= 2 ? `🔥 ${s.streak} wins in a row` : s.streak === 1 ? 'Win streak started' : s.best ? 'Streak reset, go again' : 'First win is next'} <small>best ${s.best} · ${s.wins} of ${s.games} won on this device</small></div>`;
   }
   return '';
+}
+
+// A short "welcome back" line for title screens: the shared player name, their current streak
+// and their closest rivalry on this device (returning-player research: remind people of their
+// progress and their rival the moment they come back). '' for first-time players.
+export function welcomeHTML() {
+  css();
+  const d = load();
+  let name = '';
+  try { name = (JSON.parse(localStorage.getItem('bbp.profile.v1')) || {}).name || ''; } catch (e) { /* none */ }
+  const bits = [];
+  const s = name && d.solo[name];
+  if (s && s.streak >= 2) bits.push(`🔥 ${s.streak} wins in a row`);
+  else if (s && s.wins) bits.push(`${s.wins} win${s.wins > 1 ? 's' : ''} vs the computer`);
+  const pairs = Object.values(d.pairs).filter((r) => !name || r.a === name || r.b === name).sort((x, y) => (y.all[0] + y.all[1]) - (x.all[0] + x.all[1]));
+  const r = pairs[0];
+  if (r) bits.push(`${esc(r.a)} <span>${r.all[0]} – ${r.all[1]}</span> ${esc(r.b)}`);
+  if (!name && !bits.length) return '';
+  return `<div class="rv wb">${name ? `Welcome back, ${esc(name)}` : 'Welcome back'}${bits.length ? ` <small>${bits.join(' · ')}</small>` : ''}</div>`;
 }

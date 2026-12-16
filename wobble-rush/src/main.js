@@ -6,7 +6,7 @@ import { Renderer, isTouch } from './render.js';
 import { initInput, readPlayer, keyPressed, endFrame, padPressed, releasePointer, lastDevice, padCount, padIndexFor } from './input.js';
 import { comfortControls, rumble, onLeave, applyHudScale } from '../../shared/feel.js';
 import { makeResGovernor } from '../../shared/perf.js';
-import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
+import { awardsHTML, best, recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
 import { Show, PHASE_T } from './game.js';
 import { World, mkPlayer } from './sim.js';
 import { buildRound, ROUNDS } from './rounds.js';
@@ -100,6 +100,7 @@ const GO = {
       <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>WASD</kbd> move <kbd>Space</kbd> jump <kbd>Shift</kbd> dive <kbd>Q</kbd><kbd>E</kbd> camera</span></div>
     </div>` : `<div class="title">${logo}
       <div class="tag">A wobbly obstacle-course party for 1 to 10 players</div>
+      ${welcomeHTML()}
       <div class="menu">
         <button class="btn big primary" data-go="local">Play</button>
         <button class="btn big" data-go="online">Play online</button>

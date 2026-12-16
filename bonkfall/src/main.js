@@ -12,7 +12,7 @@ import { makeTension } from '../../shared/tension.js';
 import { Host, Client } from './net.js';
 import { comfortControls, rumble, onLeave, applyHudScale } from '../../shared/feel.js';
 import { makeResGovernor } from '../../shared/perf.js';
-import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
+import { awardsHTML, best, recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
 import { GRAB, ITEM_MOVES } from './sim.js';
 import { syncName, setSharedName } from '../../shared/profile.js';
 import { startPadMenu } from '../../shared/padmenu.js';
@@ -112,6 +112,7 @@ function titleScreen() {
   </div>` : `<div class="scr title-scr">
     <div class="logo">BONK<span>FALL</span></div>
     <div class="tagline">Rack up damage. Launch your friends off the map.</div>
+    ${welcomeHTML()}
     <div class="menu">
       <button class="btn primary" id="play">Play</button>
       <button class="btn" id="surprise">🎲 Surprise me</button>
