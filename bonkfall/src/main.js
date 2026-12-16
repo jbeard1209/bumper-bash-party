@@ -101,6 +101,7 @@ function titleScreen() {
       <div class="fe-kick">Platform fighter</div>
       ${B.logo('bonkfall')}
       <div class="fe-tagline">Rack up damage. Launch your friends off the map.</div>
+      ${welcomeHTML()}
       <div class="fe-menu">
         <button class="fe-item primary" id="play">Play<small>VS CPU OR FRIENDS</small></button>
         <button class="fe-item" id="surprise">🎲 Surprise me<small>RANDOM MODE + STAGE</small></button>

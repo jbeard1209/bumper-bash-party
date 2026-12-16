@@ -631,6 +631,7 @@ function showHome() {
       <div class="fe-tl">
         <div class="fe-kick">Robot arena brawler</div>
         ${B.logo('shardfall')}
+        ${welcomeHTML()}
         <div class="fe-menu">
           <button class="fe-item primary" id="h-play">Play<small>1–10 PLAYERS</small></button>
           <button class="fe-item" id="h-surprise">🎲 Surprise me<small>RANDOM MODE + MAP</small></button>
