@@ -33,7 +33,13 @@ export function loadModels(onProgress) {
   const loader = new GLTFLoader();
   const names = Object.keys(MODEL_FILES);
   let done = 0;
-  ready = Promise.all(names.map((n) => loader.loadAsync(MODEL_FILES[n]).then((g) => {
+  // hosts that can't serve .glb files get a .glb.js copy (a base64 module) instead
+  const load = (url) => loader.loadAsync(url).catch(() => import(new URL(url + '.js', location.href).href).then((mod) => {
+    const bin = atob(mod.default); const buf = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+    return loader.parseAsync(buf.buffer, new URL(url, location.href).href.replace(/[^/]*$/, ''));
+  }));
+  ready = Promise.all(names.map((n) => load(MODEL_FILES[n]).then((g) => {
     g.scene.traverse((o) => {
       if (o.isMesh) {
         o.castShadow = true; o.receiveShadow = true;
