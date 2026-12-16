@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Wobble Rush</title>
+  <meta name="description" content="Wobble Rush: a colorful 3D obstacle-course party game for 1 to 10 players. Race over spinning bars and swinging hammers, survive vanishing tiles, steal tails, and climb the tower to grab the crown. Play with smart CPU players, on one screen, or online with a room code.">
+  <meta name="claude:search" content="Wobble Rush is a colorful 3D obstacle-course party game in the browser for 1 to 10 players. Squishy gumdrop characters run, jump and dive through rotating rounds: races over spinning bars, fake doors, seesaws and swinging hammers; survival rounds on vanishing hex tiles and spinning sweepers; a tail-stealing hunt; and a tower-climb final to grab the crown. It has Party Points and Knockout shows, smart CPU players, catch-up boosts for whoever is behind, same-screen split view for two players, and online rooms with a code.">
+  <meta name="theme-color" content="#ff5fa2">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><path d=%22M50 8C28 8 18 30 18 56c0 22 14 36 32 36s32-14 32-36C82 30 72 8 50 8z%22 fill=%22%23ff5fa2%22/><circle cx=%2240%22 cy=%2246%22 r=%228%22 fill=%22white%22/><circle cx=%2260%22 cy=%2246%22 r=%228%22 fill=%22white%22/><circle cx=%2241%22 cy=%2247%22 r=%224%22 fill=%22%23222%22/><circle cx=%2261%22 cy=%2247%22 r=%224%22 fill=%22%23222%22/></svg>">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    { "imports": { "three": "../vendor/three.module.js", "three/addons/": "../vendor/addons/" } }
+  </script>
+</head>
+<body>
+  <div id="game"></div>
+  <div id="hud" class="hidden">
+    <div id="hud-top"><div id="hud-round"></div><div id="hud-timer"></div></div>
+    <div id="hud-info"></div>
+    <div id="hud-standings"></div>
+    <div id="hud-feed"></div>
+    <div class="vcol v0"><div class="vmsg" id="vmsg0"></div><div class="vbadge" id="vbadge0"></div></div>
+    <div class="vcol v1"><div class="vmsg" id="vmsg1"></div><div class="vbadge" id="vbadge1"></div></div>
+    <div id="hud-center"></div>
+    <div id="hud-hint"></div>
+    <button id="hud-pause" aria-label="Pause">❚❚</button>
+  </div>
+  <div id="intro" class="hidden"></div>
+  <div id="screen"></div>
+  <div id="toast"></div>
+  <noscript>Wobble Rush needs JavaScript.</noscript>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,404 @@
+// The rounds. Each builds its colliders into a World and returns rules + hints for
+// the bots and the renderer. Obstacles move as pure functions of round time t, so
+// every device computes the same positions from the same clock.
+import { mkCol, setPose, resetColIds, rng } from './sim.js';
+
+export const THEMES = {
+  candy: { skyTop: 0x3f9bff, skyBot: 0xffc4e4, goo: 0xff4f9a, floor: 0xffc7e1, floor2: 0xfff09a, accent: 0x7c5cff, hazard: 0xff3d6e, env: 'park', fog: 0xffd3ea, sun: 0xfff1d6, door: [0xff7ab8, 0xffd23f, 0x6cc6ff] },
+  lagoon: { skyTop: 0x2f86ff, skyBot: 0xbff0ff, goo: 0x18c9b5, floor: 0xa8e8ff, floor2: 0xfff0a6, accent: 0xff8a3d, hazard: 0xff4d6d, env: 'park', fog: 0xc8f2ff, sun: 0xffffff, door: [0xff7ab8, 0xffc53d, 0x9b7bff] },
+  sunset: { skyTop: 0x5546d6, skyBot: 0xffa877, goo: 0xff6a2e, floor: 0xffd3ad, floor2: 0xffe680, accent: 0x9b5cff, hazard: 0xff3d6e, env: 'sunset', fog: 0xffbe99, sun: 0xffcf9e, door: [0x6cc6ff, 0xff7ab8, 0x8be04e] },
+  mint: { skyTop: 0x3aa8ff, skyBot: 0xd8ffe6, goo: 0x7c4dff, floor: 0xb4f2c6, floor2: 0xffd3ef, accent: 0x3a6bff, hazard: 0xff5a36, env: 'park', fog: 0xd8fbe6, sun: 0xffffff, door: [0xff7ab8, 0xffd23f, 0x6cc6ff] },
+  dusk: { skyTop: 0x2a2470, skyBot: 0xff8fb8, goo: 0x22d3ff, floor: 0xd8c6ff, floor2: 0xa6efff, accent: 0xff5fa2, hazard: 0xff4f7a, env: 'dawn', fog: 0xc59ad8, sun: 0xffc6e0, door: [0xffd23f, 0x6cc6ff, 0xff7ab8] },
+};
+
+export const ROUNDS = {
+  sprint: { name: 'Spinner Sprint', type: 'race', icon: '🌀', desc: 'Leap the spinning bars, bounce through the bumpers and dodge the rolling balls up the hill.', theme: 'candy', build: buildSprint },
+  doors: { name: 'Door Dash', type: 'race', icon: '🚪', desc: 'Some doors smash open, some are solid walls. Pick fast and follow the brave.', theme: 'lagoon', build: buildDoors },
+  tilt: { name: 'Tilt Trek', type: 'race', icon: '⚖️', desc: 'Seesaws tip under your weight, platforms slide, and the belt drags you back.', theme: 'mint', build: buildTilt },
+  hammer: { name: 'Hammer Hall', type: 'race', icon: '🔨', desc: 'Giant hammers swing across a narrow bridge. Then dodge the punching walls.', theme: 'sunset', build: buildHammer },
+  hex: { name: 'Hex Drop', type: 'survival', icon: '⬢', desc: 'Tiles vanish once you step on them. Three floors. Be the last ones standing.', theme: 'dusk', build: buildHex },
+  spin: { name: 'Spin Cycle', type: 'survival', icon: '🔄', desc: 'Jump the low bar, dive under the high bar. They keep getting faster.', theme: 'candy', build: buildSpin },
+  tails: { name: 'Tail Tag', type: 'tag', icon: '🦊', desc: 'Have a tail when the clock runs out. Dive into tail-holders to steal theirs.', theme: 'lagoon', build: buildTails },
+  lobby: { name: 'Lobby', type: 'lobby', icon: '🎈', desc: '', theme: 'candy', build: buildLobby },
+  summit: { name: 'Summit Scramble', type: 'final', icon: '👑', desc: 'Climb the spiral tower past the sweepers. First to grab the crown wins it all.', theme: 'dusk', build: buildSummit },
+};
+export const POOL = { race: ['sprint', 'doors', 'tilt', 'hammer'], survival: ['hex', 'spin'], tag: ['tails'] };
+
+// ---------- helpers ----------
+function kit(w) {
+  const add = (o) => w.add(mkCol(o));
+  return {
+    add,
+    plat: (x, top, z, sx, sz, o = {}) => add(Object.assign({ x, y: top - (o.th || 1) / 2, z, hx: sx / 2, hy: (o.th || 1) / 2, hz: sz / 2, look: 'floor' }, o)),
+    box: (x, y, z, sx, sy, sz, o = {}) => add(Object.assign({ x, y, z, hx: sx / 2, hy: sy / 2, hz: sz / 2 }, o)),
+    cyl: (x, y, z, r, h, o = {}) => add(Object.assign({ shape: 'cyl', x, y, z, r, hy: h / 2 }, o)),
+    sph: (x, y, z, r, o = {}) => add(Object.assign({ shape: 'sph', x, y, z, r }, o)),
+  };
+}
+function grid(cx, top, z0, dir = 1) {
+  const s = [];
+  for (let i = 0; i < 12; i++) {
+    const row = Math.floor(i / 6), col = i % 6;
+    s.push({ x: cx + (col - 2.5) * 1.7, y: top + 0.05, z: z0 - row * 1.8 * dir, yaw: dir > 0 ? 0 : Math.PI });
+  }
+  return s;
+}
+function ring(cx, top, cz, r, n = 12, face = true) {
+  const s = [];
+  for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; s.push({ x: cx + Math.sin(a) * r, y: top + 0.05, z: cz + Math.cos(a) * r, yaw: face ? a + Math.PI : 0 }); }
+  return s;
+}
+function finishArch(R, z, top, w) { R.decor.push({ type: 'arch', x: 0, y: top, z, w, label: 'FINISH' }); }
+
+function base(id, seed) {
+  const def = ROUNDS[id];
+  return { id, name: def.name, type: def.type, desc: def.desc, icon: def.icon, theme: THEMES[def.theme], themeName: def.theme, seed,
+    decor: [], path: [], checkpoints: [], killY: -8, timeLimit: 120, cam: { dist: 10, height: 4.4, pitch: 0.4 }, arena: false };
+}
+
+export function buildRound(id, seed, w) {
+  resetColIds();
+  w.cols = []; w.t = 0;
+  const R = base(id, seed);
+  ROUNDS[id].build(R, w, kit(w), rng(seed));
+  w.round = R; R.world = w;
+  // freeze the starting pose of moving things
+  for (const c of w.cols) if (c.motion) setPose(c, c.motion(0));
+  for (const c of w.cols) { c.pm.set(c.m); c.px = c.x; c.py = c.y; c.pz = c.z; c.pry = c.ry; }
+  return R;
+}
+
+// shared race respawn
+function raceRespawn(R) {
+  R.respawnAt = (p, r) => {
+    let cp = R.checkpoints[0];
+    for (const c of R.checkpoints) if (p.cp >= c.i) cp = c;
+    return { x: cp.x + (r() - 0.5) * (cp.w || 3), y: cp.y + 0.2, z: cp.z + (r() - 0.5) * 1.2, yaw: cp.yaw || 0 };
+  };
+  R.cpFor = (p) => { let i = 0; for (const c of R.checkpoints) if (p.z >= c.z - 0.5 && p.y > c.y - 2) i = Math.max(i, c.i); return i; };
+}
+
+// ---------- Spinner Sprint ----------
+function buildSprint(R, w, K, r) {
+  R.timeLimit = 110;
+  K.plat(0, 0, 0, 18, 12, { look: 'start' });
+  K.plat(0, 0, 7, 6, 2.2);
+  const disc = (z, spin, bars) => {
+    K.cyl(0, -0.5, z, 8, 1, { look: 'disc', motion: (t) => ({ ry: t * spin }) });
+    K.cyl(0, 0.55, z, 0.9, 1.1, { look: 'hub', motion: (t) => ({ ry: t * spin }) });
+    for (const b of bars) {
+      K.box(0, b.y, z, 15.6, 0.56, 0.56, { look: b.high ? 'sweeperHigh' : 'sweeper', hazard: true, push: 9, alwaysPush: true,
+        motion: (t) => ({ ry: b.w * t + b.o }) });
+    }
+  };
+  disc(16, 0.35, [{ y: 0.42, w: 1.75, o: 0 }]);
+  K.plat(0, 0, 25, 6, 2.2);
+  disc(34, -0.45, [{ y: 0.42, w: -1.95, o: 0 }, { y: 1.62, high: true, w: -1.95, o: Math.PI / 2 }]);
+  K.plat(0, 0, 43, 6, 2.2);
+  // bumper field with sliding pushers
+  K.plat(0, 0, 57, 16, 26, { look: 'floor2' });
+  const bumps = [[-5, 48], [0, 49], [5, 48], [-2.5, 54], [2.5, 54], [-6, 60], [0, 61], [6, 60], [-3, 66], [3, 66]];
+  for (const [x, z] of bumps) K.cyl(x, 0.75, z, 0.75, 1.5, { look: 'bumper', bounce: 9 });
+  [51.5, 57.5, 63.5].forEach((z, i) => K.box(0, 0.8, z, 3.2, 1.6, 1.4, { look: 'pusher', hazard: true, push: 8,
+    motion: (t) => ({ x: 5.6 * Math.sin(1.25 * t + i * 2.1) }) }));
+  // rolling-ball hill
+  const a = -0.18, tanA = Math.tan(-a);
+  K.box(0, 2.52 - 0.5 * Math.cos(a), 84, 12, 1, 28.5, { look: 'ramp', rx: a });
+  const surf = (z) => (z - 84) * tanA + 2.52;
+  for (let lane = 0; lane < 3; lane++) for (let k = 0; k < 2; k++) {
+    const x = (lane - 1) * 3.6, ph = lane * 7 + k * 16;
+    K.sph(x, 0, 99, 1.15, { look: 'ball', hazard: true, push: 10, alwaysPush: true, motion: (t) => {
+      const s = (t * 7.5 + ph) % 34; const z = 99.5 - s;
+      const y = z >= 70 ? surf(z) + 1.15 : surf(70) + 1.15 - (70 - z) * 2.2;
+      return { x, y, z, rx: -s / 1.15 };
+    } });
+  }
+  K.plat(0, 5, 106, 14, 16, { look: 'finish' });
+  finishArch(R, 108, 5, 14);
+  R.finishZ = 108; R.finishMinY = 3;
+  R.spawns = grid(0, 0, 2);
+  R.checkpoints = [{ i: 0, x: 0, y: 0, z: 0, w: 8 }, { i: 1, x: 0, y: 0, z: 25, w: 3 }, { i: 2, x: 0, y: 0, z: 43, w: 3 }, { i: 3, x: 0, y: 0, z: 67, w: 8 }, { i: 4, x: 0, y: 5, z: 100, w: 8 }];
+  R.path = [{ x: 0, y: 0, z: 3 }, { x: 0, y: 0, z: 8 }, { x: 3.2, y: 0, z: 16 }, { x: 0, y: 0, z: 25 }, { x: -3.2, y: 0, z: 34 }, { x: 0, y: 0, z: 43 },
+    { x: 0, y: 0, z: 52 }, { x: 0, y: 0, z: 62 }, { x: 0, y: 0, z: 70 }, { x: 0, y: 2.5, z: 84 }, { x: 0, y: 5, z: 99 }, { x: 0, y: 5, z: 110 }];
+  R.decor.push({ type: 'balloons', z0: -6, z1: 112, spread: 22 });
+  raceRespawn(R);
+}
+
+// ---------- Door Dash ----------
+function buildDoors(R, w, K, r) {
+  R.timeLimit = 110;
+  K.plat(0, 0, 0, 20, 12, { look: 'start' });
+  const rows = [16, 28, 40, 52, 64], fakes = [3, 3, 2, 2, 2];
+  K.plat(0, 0, 20, 20, 28, { look: 'floor' });       // 6..34
+  K.plat(0, 0, 39, 20, 10, { look: 'floor2' });      // 34..44
+  K.plat(0, 0, 47, 20, 6, { look: 'conveyor', conv: [0, -2.6] }); // 44..50
+  K.plat(0, 0, 60, 20, 20, { look: 'floor' });       // 50..70
+  K.plat(0, 0, 80, 20, 20, { look: 'finish' });      // 70..90
+  K.box(-10.4, 2, 48, 0.8, 4, 84, { look: 'glass' });
+  K.box(10.4, 2, 48, 0.8, 4, 84, { look: 'glass' });
+  R.doors = [];
+  rows.forEach((z, ri) => {
+    const idx = [0, 1, 2, 3, 4]; for (let i = 4; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+    const fake = new Set(idx.slice(0, fakes[ri]));
+    for (let d = -10; d <= 10; d += 4) K.box(d, 2.1, z, 0.6, 4.2, 0.9, { look: 'pillar' });
+    K.box(0, 4.45, z, 21, 0.5, 0.9, { look: 'lintel' });
+    for (let i = 0; i < 5; i++) {
+      const c = K.box(-8 + i * 4, 1.85, z, 3.4, 3.7, 0.5, { look: 'door', kind: 'door' });
+      c.fake = fake.has(i); c.row = ri; c.revealed = false; c.brokeAt = -1;
+      R.doors.push(c);
+    }
+  });
+  // spinning blockers between rows 3 and 4
+  [-5, 5].forEach((x, i) => K.box(x, 0.9, 34 + 12 + 10, 4.6, 1.8, 0.5, { look: 'pusher', hazard: true, push: 7, alwaysPush: true, motion: (t) => ({ ry: (i ? -1 : 1) * 1.6 * t }) }));
+  R.onTouch = (p, c, grounded, W) => {
+    if (c.kind !== 'door' || grounded) return;
+    if (c.fake && c.active) { c.active = false; c.brokeAt = W.t; c.hitDir = Math.sign(p.vz || 1); W.ev('smash', p, { col: c.id }); }
+    else if (!c.fake && !c.revealed) { c.revealed = true; W.ev('thud', p, { col: c.id }); }
+  };
+  R.getDyn = () => R.doors.map((c) => (c.active ? 0 : 1) | (c.revealed ? 2 : 0));
+  R.setDyn = (d, W) => d.forEach((v, i) => { const c = R.doors[i]; if (!c) return; if ((v & 1) && c.active) { c.active = false; c.brokeAt = W.t; } if (v & 2) c.revealed = true; });
+  R.finishZ = 76; R.finishMinY = -1;
+  finishArch(R, 76, 0, 20);
+  R.spawns = grid(0, 0, 2);
+  R.checkpoints = [{ i: 0, x: 0, y: 0, z: 0, w: 10 }];
+  R.path = [{ x: 0, y: 0, z: 3 }];
+  rows.forEach((z, ri) => { R.path.push({ x: 0, y: 0, z: z - 3, doorRow: ri }); R.path.push({ x: 0, y: 0, z: z + 2.5, doorRow: ri }); });
+  R.path.push({ x: 0, y: 0, z: 80 });
+  // bots pick a door per row: an open one if known, otherwise one not known to be solid
+  R.botLane = (p, node, bot) => {
+    if (node.doorRow === undefined) return null;
+    const row = R.doors.filter((c) => c.row === node.doorRow);
+    const open = row.filter((c) => !c.active);
+    bot.doorPick = bot.doorPick || {};
+    let pick = bot.doorPick[node.doorRow];
+    if (open.length && (pick === undefined || row[pick].active)) {
+      // run to the nearest open door (smart bots see it from further away)
+      let best = null, bd = 1e9; for (const c of open) { const d = Math.abs(c.x - p.x) + r() * 0.01; if (d < bd) { bd = d; best = c; } }
+      if (bd < bot.sight) pick = row.indexOf(best);
+    }
+    if (pick === undefined || (row[pick].revealed && row[pick].active)) {
+      const cands = row.map((c, i) => i).filter((i) => !(row[i].revealed && row[i].active));
+      pick = cands.length ? cands[Math.floor(bot.r() * cands.length)] : 2;
+    }
+    bot.doorPick[node.doorRow] = pick;
+    return row[pick].x;
+  };
+  R.decor.push({ type: 'balloons', z0: -6, z1: 90, spread: 24 });
+  raceRespawn(R);
+}
+
+// ---------- Tilt Trek ----------
+function buildTilt(R, w, K, r) {
+  R.timeLimit = 115;
+  K.plat(0, 0, 0, 16, 12, { look: 'start' });
+  R.seesaws = [];
+  const see = (x, z, len, wid) => {
+    const c = K.box(x, -0.4, z, wid, 0.8, len, { look: 'seesaw', kind: 'seesaw' });
+    c.moving = true; c.ang = 0; c.av = 0; c.load = 0; R.seesaws.push(c);
+    R.decor.push({ type: 'pivot', x, y: -0.8, z, len });
+  };
+  see(-2, 11, 10, 7);
+  K.plat(0, 0, 17.5, 5, 3);
+  see(2, 24, 10, 7);
+  K.plat(0, 0, 30.5, 5, 3);
+  see(-2, 37, 10, 6);
+  K.plat(0, 0, 44, 8, 4, { look: 'floor2' });
+  R.movers = [];
+  for (let i = 0; i < 5; i++) {
+    const z = 49 + i * 5, ph = i * 1.25 + r() * 0.3, sp = 0.85 + i * 0.07;
+    R.movers.push(K.box(0, -0.4, z, 4, 0.8, 4, { look: 'mover', motion: (t) => ({ x: 4.6 * Math.sin(sp * t + ph) }) }));
+  }
+  K.plat(0, 0, 74.5, 8, 5, { look: 'floor2' });
+  K.plat(0, 0, 87.5, 5.5, 21, { look: 'conveyor', conv: [0, -2.4] });
+  [81, 87, 93].forEach((z, i) => K.box(0, 0.6, z, 1.3, 1.2, 1.3, { look: 'pusher', hazard: true, push: 8, motion: (t) => ({ x: 2.5 * Math.sin(1.5 * t + i * 2) }) }));
+  K.plat(0, 0, 104, 12, 12, { look: 'finish' });
+  finishArch(R, 104, 0, 12);
+  R.finishZ = 104; R.finishMinY = -1;
+  R.update = (t, dt, W) => {
+    for (const c of R.seesaws) {
+      let tq = 0;
+      for (const p of W.players) if (!p.out && p.ground === c) tq += (p.x - c.x);
+      if (R.remoteDyn) continue;
+      c.av += (-tq * 0.9 - c.ang * 5 - c.av * 2.2) * dt;
+      c.ang = Math.max(-0.42, Math.min(0.42, c.ang + c.av * dt));
+      if (Math.abs(c.ang) >= 0.42) c.av *= -0.2;
+    }
+    for (const c of R.seesaws) { c.px = c.x; c.py = c.y; c.pz = c.z; c.pry = c.ry; c.pm.set(c.m); setPose(c, { rz: c.ang }); }
+  };
+  R.getDyn = () => R.seesaws.map((c) => [+c.ang.toFixed(3), +c.av.toFixed(3)]);
+  R.setDyn = (d) => d.forEach((v, i) => { const c = R.seesaws[i]; if (c) { c.ang = v[0]; c.av = v[1]; } });
+  R.spawns = grid(0, 0, 2);
+  R.checkpoints = [{ i: 0, x: 0, y: 0, z: 0, w: 8 }, { i: 1, x: 0, y: 0, z: 44, w: 4 }, { i: 2, x: 0, y: 0, z: 74.5, w: 5 }];
+  R.path = [{ x: 0, y: 0, z: 4 }, { x: -2, y: 0, z: 8 }, { x: -2, y: 0, z: 14 }, { x: 0, y: 0, z: 17.5 }, { x: 2, y: 0, z: 21 }, { x: 2, y: 0, z: 27 },
+    { x: 0, y: 0, z: 30.5 }, { x: -2, y: 0, z: 34 }, { x: -2, y: 0, z: 40 }, { x: 0, y: 0, z: 44.5 }];
+  R.movers.forEach((c) => R.path.push({ x: 0, y: 0, z: c.z, follow: c, jump: true }));
+  R.path.push({ x: 0, y: 0, z: 75, jump: true }, { x: 0, y: 0, z: 88 }, { x: 0, y: 0, z: 106 });
+  R.decor.push({ type: 'balloons', z0: -6, z1: 110, spread: 20 });
+  raceRespawn(R);
+}
+
+// ---------- Hammer Hall ----------
+function buildHammer(R, w, K, r) {
+  R.timeLimit = 115;
+  K.plat(0, 0, 0, 16, 12, { look: 'start' });
+  K.plat(0, 0, 33, 6, 54, { look: 'bridge' });
+  const L = 8.3;
+  [13, 21, 29, 37, 45, 53].forEach((z, i) => {
+    const ph = i * 1.9 + r() * 0.5, sp = 1.55 + (i % 3) * 0.12;
+    const piv = { x: 0, y: 9.6, z };
+    K.box(0, 0, z, 2.1, 2.2, 1.7, { look: 'hammer', hazard: true, push: 12, pivot: piv, motion: (t) => {
+      const th = 1.1 * Math.sin(sp * t + ph);
+      return { x: Math.sin(th) * L, y: piv.y - Math.cos(th) * L, rz: th };
+    } });
+    R.decor.push({ type: 'gantry', z, y: piv.y, w: 9 });
+  });
+  K.plat(0, 0, 73, 16, 26, { look: 'floor2' });
+  K.box(-8.6, 1.5, 73, 1.2, 3, 26, { look: 'wall' });
+  K.box(8.6, 1.5, 73, 1.2, 3, 26, { look: 'wall' });
+  [65, 72, 79].forEach((z, i) => [-1, 1].forEach((s) => {
+    const ph = r() + i * 0.33 + (s > 0 ? 0.5 : 0);
+    K.box(s * 8, 1, z, 4, 2, 3, { look: 'puncher', hazard: true, push: 11, motion: (t) => {
+      const u = (t * 0.55 + ph) % 1;
+      const e = u < 0.12 ? u / 0.12 : u < 0.45 ? 1 : u < 0.75 ? 1 - (u - 0.45) / 0.3 : 0;
+      return { x: s * (8 - e * 5.2) };
+    } });
+  }));
+  K.plat(0, 0, 96, 16, 20, { look: 'finish' });
+  [-5, 0, 5].forEach((x, i) => {
+    K.cyl(x, 1.2, 90, 0.3, 2.4, { look: 'hub' });
+    K.box(x, 1.2, 90, 4.2, 2.2, 0.3, { look: 'pusher', hazard: true, push: 6, alwaysPush: true, motion: (t) => ({ ry: (i % 2 ? -1 : 1) * 1.3 * t + i }) });
+  });
+  finishArch(R, 100, 0, 16);
+  R.finishZ = 100; R.finishMinY = -1;
+  R.spawns = grid(0, 0, 2);
+  R.checkpoints = [{ i: 0, x: 0, y: 0, z: 0, w: 8 }, { i: 1, x: 0, y: 0, z: 25, w: 2 }, { i: 2, x: 0, y: 0, z: 41, w: 2 }, { i: 3, x: 0, y: 0, z: 62, w: 6 }];
+  R.path = [{ x: 0, y: 0, z: 4 }, { x: 0, y: 0, z: 9 }];
+  for (let z = 13; z <= 53; z += 8) R.path.push({ x: 0, y: 0, z: z - 3.5, wait: true }, { x: 0, y: 0, z: z + 3 });
+  R.path.push({ x: 0, y: 0, z: 62 }, { x: 0, y: 0, z: 68 }, { x: 0, y: 0, z: 75 }, { x: 0, y: 0, z: 84 }, { x: 2.5, y: 0, z: 90 }, { x: 0, y: 0, z: 102 });
+  raceRespawn(R);
+}
+
+// ---------- Hex Drop ----------
+function buildHex(R, w, K, r) {
+  R.timeLimit = 120; R.arena = true; R.killY = -24;
+  R.cam = { dist: 12, height: 8, pitch: 0.72 };
+  const s = 1.14, dx = 1.5 * s, dz = Math.sqrt(3) * s;
+  R.tiles = [];
+  [0, -7, -14].forEach((top, layer) => {
+    const rad = 11 - layer * 0.7;
+    for (let i = -9; i <= 9; i++) for (let j = -8; j <= 8; j++) {
+      const x = i * dx, z = j * dz + (i & 1 ? dz / 2 : 0);
+      if (Math.hypot(x, z) > rad) continue;
+      const c = K.cyl(x, top - 0.3, z, 0.99, 0.6, { look: 'hex', kind: 'hex' });
+      c.layer = layer; c.baseY = c.y; c.trig = -1; R.tiles.push(c);
+    }
+  });
+  R.onTouch = (p, c, grounded, W) => {
+    if (c.kind === 'hex' && grounded && c.trig < 0) { c.trig = W.t; c.moving = true; W.ev('tile', p, { col: c.id }); }
+  };
+  const ar = rng(R.seed + 7);
+  R.update = (t, dt, W) => {
+    // late game: random tiles start dropping by themselves
+    if (!R.remoteDyn && t > 50 && ar() < dt * (0.8 + (t - 50) * 0.05)) {
+      const live = R.tiles.filter((c) => c.trig < 0); if (live.length) { const c = live[Math.floor(ar() * live.length)]; c.trig = t; c.moving = true; }
+    }
+    for (const c of R.tiles) {
+      if (c.trig < 0 || !c.active) continue;
+      c.px = c.x; c.py = c.y; c.pz = c.z; c.pry = c.ry; c.pm.set(c.m);
+      const e = t - c.trig - 0.95;
+      if (e > 0) { c.y = c.baseY - 0.5 * 26 * e * e; if (e > 1.4) c.active = false; }
+    }
+  };
+  R.getDyn = () => { const o = []; R.tiles.forEach((c, i) => { if (c.trig >= 0) o.push(i, +c.trig.toFixed(2)); }); return o; };
+  R.setDyn = (d) => { for (let k = 0; k < d.length; k += 2) { const c = R.tiles[d[k]]; if (c && c.trig < 0) { c.trig = d[k + 1]; c.moving = true; } } };
+  R.spawns = ring(0, 0, 0, 5.2, 12);
+  R.botMode = 'hex';
+  R.decor.push({ type: 'balloons', z0: -20, z1: 20, spread: 34, ring: true });
+}
+
+// ---------- Spin Cycle ----------
+function buildSpin(R, w, K, r) {
+  R.timeLimit = 100; R.arena = true; R.killY = -8;
+  R.cam = { dist: 12, height: 8.5, pitch: 0.55 };
+  K.cyl(0, -0.5, 0, 11, 1, { look: 'arena' });
+  K.cyl(0, 0.9, 0, 1.15, 1.8, { look: 'hub', motion: (t) => ({ ry: t }) });
+  const ang = (t, w0, acc, cap) => { const tc = Math.min(t, cap); return w0 * tc + 0.5 * acc * tc * tc + (t - tc) * (w0 + acc * cap); };
+  const bar = (y, high, w0, acc, off) => K.box(0, y, 0, 10.6, 0.56, 0.56, { look: high ? 'sweeperHigh' : 'sweeper', hazard: true, push: 10, alwaysPush: true,
+    motion: (t) => { const a = ang(t, w0, acc, 70) + off; return { ry: a, x: Math.cos(a) * 6.45, z: -Math.sin(a) * 6.45 }; } });
+  bar(0.42, false, 1.05, 0.024, 0);
+  bar(1.62, true, -0.85, -0.02, Math.PI);
+  R.spawns = ring(0, 0, 0, 6.5, 12);
+  R.botMode = 'spin';
+  R.decor.push({ type: 'balloons', z0: -20, z1: 20, spread: 34, ring: true });
+}
+
+// ---------- Tail Tag ----------
+function buildTails(R, w, K, r) {
+  R.timeLimit = 60; R.arena = true; R.killY = -8;
+  R.cam = { dist: 12, height: 9, pitch: 0.6 };
+  K.plat(0, 0, 0, 32, 32, { look: 'floor' });
+  for (const s of [-1, 1]) { K.box(s * 16.5, 0.8, 0, 1, 1.6, 34, { look: 'wall' }); K.box(0, 0.8, s * 16.5, 32, 1.6, 1, { look: 'wall' }); }
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    K.plat(sx * 11, 1.6, sz * 11, 7, 7, { look: 'floor2', th: 1.6 });
+    K.cyl(sx * 11, 0.08, sz * 5.6, 0.9, 0.16, { look: 'pad', kind: 'pad', padV: 15 });
+  }
+  K.cyl(0, -0.46, 0, 4.6, 1, { look: 'disc', motion: (t) => ({ ry: 0.5 * t }) });
+  K.box(0, 0.45, 0, 9, 0.5, 0.5, { look: 'sweeper', hazard: true, push: 7, alwaysPush: true, motion: (t) => ({ ry: 1.5 * t }) });
+  for (const [x, z] of [[-7, 0], [7, 0], [0, -7], [0, 7]]) K.cyl(x, 0.75, z, 0.75, 1.5, { look: 'bumper', bounce: 9 });
+  R.spawns = ring(0, 0, 0, 9, 12);
+  R.botMode = 'tag';
+  R.onPlayerTouch = (a, b, W) => tryTail(a, b, W) || tryTail(b, a, W);
+  const tryTail = (taker, holder, W) => {
+    if (!R.authority || taker.tail || !holder.tail || holder.tailCd > 0) return false;
+    holder.tail = false; taker.tail = true; taker.tailCd = 1.3; W.ev('steal', taker, { from: holder.id }); return true;
+  };
+  R.update = (t, dt, W) => {
+    if (!R.authority) return;
+    for (const a of W.players) {
+      if (a.out || a.tail || a.state !== 'dive') continue;
+      for (const b of W.players) if (b.tail && !b.out && Math.hypot(b.x - a.x, b.z - a.z) < 1.7 && Math.abs(b.y - a.y) < 1.5 && tryTail(a, b, W)) break;
+    }
+    for (const p of W.players) if (p.tail) p.tailTime = (p.tailTime || 0) + dt;
+  };
+  R.respawnAt = () => ({ x: (r() - 0.5) * 6, y: 0.2, z: (r() - 0.5) * 6, yaw: 0 });
+}
+
+// ---------- Summit Scramble (final) ----------
+function buildSummit(R, w, K, r) {
+  R.timeLimit = 180; R.killY = -8;
+  R.cam = { dist: 11, height: 5.5, pitch: 0.42 };
+  K.cyl(0, -0.5, 0, 10.5, 1, { look: 'start' });
+  const H = 22.6;
+  K.cyl(0, H / 2, 0, 2.6, H, { look: 'tower' });
+  const RAD = 5.2, N = 22, a0 = 0;
+  R.path = [];
+  for (let i = 0; i < N; i++) {
+    const a = a0 + i * 0.62, top = i + 1;
+    const moving = i % 5 === 3;
+    const c = K.box(Math.sin(a) * RAD, top - 0.4, Math.cos(a) * RAD, 3.5, 0.8, 3.0, { look: i % 2 ? 'step' : 'step2', ry: a, hy: 0.3, y: top - 0.3, hx: 1.3,
+      motion: moving ? (t) => { const rr = RAD + 1.3 * Math.sin(1.2 * t + i); return { x: Math.sin(a) * rr, z: Math.cos(a) * rr, ry: a }; } : null });
+    R.path.push({ x: Math.sin(a) * RAD, y: top, z: Math.cos(a) * RAD, follow: moving ? c : null, step: true });
+  }
+  K.cyl(0, H + 0.2, 0, 4.1, 0.8, { look: 'finish' });
+  const sweep = (y, w0, off) => K.box(0, y, 0, 5.4, 0.5, 0.5, { look: 'sweeper', hazard: true, push: 9, alwaysPush: true,
+    motion: (t) => { const a = w0 * t + off; return { ry: a, x: Math.cos(a) * 5.3, z: -Math.sin(a) * 5.3 }; } });
+  sweep(7.45, 1.2, 0); sweep(14.45, -1.35, 1); sweep(19.45, 1.5, 2);
+  R.crown = { x: 0, y: H + 2.4, z: 0 };
+  R.path.push({ x: 0, y: H + 0.6, z: 0, step: true });
+  R.spawns = [];
+  for (let i = 0; i < 12; i++) { const a = -1.2 + (i % 6) * 0.22, rr = 7.5 + Math.floor(i / 6) * 1.6; R.spawns.push({ x: Math.sin(a) * rr, y: 0.05, z: Math.cos(a) * rr, yaw: a + Math.PI }); }
+  R.respawnAt = (p) => { const a = r() * 6.28; return { x: Math.sin(a) * 8, y: 0.2, z: Math.cos(a) * 8, yaw: a + Math.PI }; };
+  R.botMode = 'climb';
+  R.decor.push({ type: 'balloons', z0: -24, z1: 24, spread: 40, ring: true });
+}
+
+// ---------- menu lobby ----------
+function buildLobby(R, w, K, r) {
+  R.arena = true; R.killY = -8; R.timeLimit = 1e9;
+  K.cyl(0, -0.5, 0, 9, 1, { look: 'start' });
+  K.cyl(0, 0.08, 0, 1.2, 0.16, { look: 'pad', kind: 'pad', padV: 14 });
+  for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2 + 0.3; K.cyl(Math.sin(a) * 6.8, 0.6, Math.cos(a) * 6.8, 0.6, 1.2, { look: 'bumper', bounce: 8 }); }
+  R.spawns = ring(0, 0, 0, 3.5, 12);
+  R.respawnAt = () => ({ x: (r() - 0.5) * 4, y: 6, z: (r() - 0.5) * 4, yaw: 0 });
+  R.decor.push({ type: 'balloons', z0: -20, z1: 20, spread: 26, ring: true });
+}

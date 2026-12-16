@@ -1,0 +1,222 @@
+// The Wobblers: squishy gumdrop critters with big eyes, little feet and hats.
+// All the animation (run, jump stretch, landing squash, dive, stumble wobble) lives here.
+import * as THREE from 'three';
+import { textLabel } from './textures.js';
+
+export const COLORS = [
+  ['Bubblegum', 0xff5fa2], ['Sky', 0x45c4ff], ['Lime', 0x8be04e], ['Tangerine', 0xff9f1c], ['Grape', 0x9b5de5], ['Lemon', 0xffd23f],
+  ['Lagoon', 0x2ec4b6], ['Cherry', 0xff4d4d], ['Mint', 0x7bf1a8], ['Cobalt', 0x3a86ff], ['Peach', 0xffb4a2], ['Lilac', 0xc77dff],
+];
+export const HATS = ['None', 'Propeller', 'Bow', 'Antenna', 'Sprout', 'Party hat', 'Cat ears', 'Bunny ears', 'Cap', 'Halo'];
+
+let G = null;
+function geos() {
+  if (G) return G;
+  const pts = [];
+  const prof = [[0, 0], [0.3, 0.015], [0.47, 0.09], [0.555, 0.24], [0.575, 0.48], [0.555, 0.74], [0.5, 0.96], [0.41, 1.17], [0.28, 1.34], [0.12, 1.44], [0, 1.465]];
+  const curve = new THREE.SplineCurve(prof.map(([x, y]) => new THREE.Vector2(x, y)));
+  for (const p of curve.getPoints(36)) pts.push(new THREE.Vector2(Math.max(0, p.x), p.y));
+  pts[0].x = 0; pts[pts.length - 1].x = 0;
+  const body = new THREE.LatheGeometry(pts, 40);
+  body.computeVertexNormals();
+  G = {
+    body,
+    eye: new THREE.SphereGeometry(1, 20, 14),
+    sphere: new THREE.SphereGeometry(1, 16, 12),
+    smile: new THREE.TorusGeometry(0.075, 0.016, 6, 16, Math.PI),
+    cone: new THREE.ConeGeometry(1, 1, 20),
+    cyl: new THREE.CylinderGeometry(1, 1, 1, 16),
+    torus: new THREE.TorusGeometry(1, 0.18, 10, 28),
+    blade: new THREE.BoxGeometry(0.5, 0.02, 0.09),
+    tail: new THREE.ConeGeometry(0.16, 0.7, 12),
+  };
+  return G;
+}
+
+const M = {};
+function mat(key, make) { return M[key] || (M[key] = make()); }
+const white = () => mat('white', () => new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.1 }));
+const black = () => mat('black', () => new THREE.MeshPhysicalMaterial({ color: 0x14101f, roughness: 0.15, clearcoat: 1 }));
+const blush = () => mat('blush', () => new THREE.MeshBasicMaterial({ color: 0xff7aa8, transparent: true, opacity: 0.55 }));
+const gold = () => mat('gold', () => new THREE.MeshPhysicalMaterial({ color: 0xffc83a, metalness: 0.85, roughness: 0.22, clearcoat: 1, emissive: 0x4a2a00, emissiveIntensity: 0.4 }));
+
+export function makeWobbler(colorIdx = 0, hatIdx = 0, name = '') {
+  const g = geos();
+  const base = new THREE.Color(COLORS[colorIdx % COLORS.length][1]);
+  const light = base.clone().lerp(new THREE.Color(0xffffff), 0.55);
+  const dark = base.clone().multiplyScalar(0.72);
+  // body with a lighter belly patch baked into vertex colors
+  const body = g.body.clone();
+  const pos = body.attributes.position, cols = new Float32Array(pos.count * 3);
+  const c = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const ang = Math.atan2(x, z); // 0 = front
+    const front = Math.max(0, Math.cos(ang));
+    const belly = Math.max(0, 1 - Math.hypot((y - 0.5) / 0.36, ang / 0.95)) ;
+    const t = Math.min(1, Math.pow(belly, 0.6) * 1.15) * (front > 0.2 ? 1 : 0);
+    c.copy(base).lerp(light, t);
+    const shade = 0.86 + 0.14 * Math.min(1, y / 0.5); // a touch darker at the very bottom
+    cols[i * 3] = c.r * shade; cols[i * 3 + 1] = c.g * shade; cols[i * 3 + 2] = c.b * shade;
+  }
+  body.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  const bodyMat = new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.42, clearcoat: 0.55, clearcoatRoughness: 0.3, sheen: 0.6, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.5 });
+  const limbMat = new THREE.MeshPhysicalMaterial({ color: dark, roughness: 0.4, clearcoat: 0.6 });
+  const handMat = new THREE.MeshPhysicalMaterial({ color: base, roughness: 0.4, clearcoat: 0.6 });
+
+  const root = new THREE.Group();       // position + yaw
+  const tilt = new THREE.Group();       // lean, dive, stumble rotation (pivot at hips)
+  tilt.position.y = 0.55; root.add(tilt);
+  const squash = new THREE.Group(); squash.position.y = -0.55; tilt.add(squash);
+  const bodyMesh = new THREE.Mesh(body, bodyMat); bodyMesh.castShadow = true; squash.add(bodyMesh);
+
+  // face
+  const face = new THREE.Group(); face.position.set(0, 1.02, 0); squash.add(face);
+  const eyes = [];
+  for (const s of [-1, 1]) {
+    const e = new THREE.Group(); e.position.set(s * 0.165, 0, 0.43); e.rotation.y = s * 0.28;
+    const ball = new THREE.Mesh(g.eye, white()); ball.scale.set(0.125, 0.155, 0.08); e.add(ball);
+    const pupil = new THREE.Mesh(g.eye, black()); pupil.scale.set(0.075, 0.095, 0.05); pupil.position.set(0, -0.01, 0.045); e.add(pupil);
+    const hi = new THREE.Mesh(g.eye, white()); hi.scale.setScalar(0.026); hi.position.set(0.028, 0.035, 0.09); e.add(hi);
+    face.add(e); eyes.push(e);
+  }
+  const smile = new THREE.Mesh(g.smile, black()); smile.position.set(0, -0.16, 0.468); smile.rotation.set(-0.25, 0, Math.PI); face.add(smile);
+  for (const s of [-1, 1]) { const b = new THREE.Mesh(g.eye, blush()); b.scale.set(0.075, 0.045, 0.02); b.position.set(s * 0.27, -0.12, 0.42); b.rotation.y = s * 0.55; face.add(b); }
+
+  // feet + hands
+  const feet = [], hands = [];
+  for (const s of [-1, 1]) {
+    const f = new THREE.Mesh(g.sphere, limbMat); f.scale.set(0.15, 0.1, 0.22); f.position.set(s * 0.2, 0.07, 0.04); f.castShadow = true; squash.add(f); feet.push(f);
+    const h = new THREE.Mesh(g.sphere, handMat); h.scale.setScalar(0.115); h.position.set(s * 0.6, 0.6, 0.05); h.castShadow = true; squash.add(h); hands.push(h);
+  }
+  // hat
+  const hat = buildHat(hatIdx, base, light, dark);
+  if (hat) { hat.position.y = 1.42; squash.add(hat); }
+  // tail (Tail Tag)
+  const tail = new THREE.Group(); tail.position.set(0, 0.45, -0.52); tail.visible = false;
+  const tc = new THREE.Mesh(g.tail, new THREE.MeshPhysicalMaterial({ color: 0xff8a3d, roughness: 0.6, sheen: 1, sheenColor: new THREE.Color(0xffffff) }));
+  tc.rotation.x = -2.1; tc.position.set(0, 0.12, -0.25); tail.add(tc);
+  const tip = new THREE.Mesh(g.sphere, white()); tip.scale.setScalar(0.11); tip.position.set(0, 0.32, -0.55); tail.add(tip);
+  squash.add(tail);
+  // crown (leader)
+  const crown = makeCrown(0.22); crown.position.y = hat ? 1.78 : 1.55; crown.visible = false; squash.add(crown);
+
+  // name tag
+  let tag = null;
+  if (name) {
+    const tex = textLabel(name, { size: 58, color: '#ffffff' });
+    tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthWrite: false, transparent: true }));
+    tag.scale.set(1.9, 0.48, 1); tag.position.y = 2.25; tag.renderOrder = 10; root.add(tag);
+  }
+
+  const W = {
+    root, tilt, squash, eyes, feet, hands, hat, tail, crown, tag, face,
+    phase: Math.random() * 6, blink: 2 + Math.random() * 3, sq: 0, sqv: 0, lean: 0, side: 0, leanV: 0, sideV: 0,
+    lvx: 0, lvz: 0, wasGround: true, spin: 0, dive: 0, celebrate: 0,
+    dispose() { body.dispose(); bodyMat.dispose(); limbMat.dispose(); handMat.dispose(); if (tag) { tag.material.map.dispose(); tag.material.dispose(); } },
+  };
+  return W;
+}
+
+export function makeCrown(s = 1) {
+  const g = geos(), grp = new THREE.Group();
+  const band = new THREE.Mesh(g.cyl, gold()); band.scale.set(s, s * 0.45, s); grp.add(band);
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    const sp = new THREE.Mesh(g.cone, gold()); sp.scale.set(s * 0.28, s * 0.6, s * 0.28); sp.position.set(Math.sin(a) * s * 0.8, s * 0.48, Math.cos(a) * s * 0.8); grp.add(sp);
+    const gem = new THREE.Mesh(g.sphere, mat('gem' + i, () => new THREE.MeshPhysicalMaterial({ color: [0xff4d6d, 0x4cc9ff, 0x8be04e, 0xc77dff, 0xffd23f][i], roughness: 0.05, clearcoat: 1, emissive: [0xff4d6d, 0x4cc9ff, 0x8be04e, 0xc77dff, 0xffd23f][i], emissiveIntensity: 0.35 })));
+    gem.scale.setScalar(s * 0.14); gem.position.set(Math.sin(a) * s * 1.0, 0, Math.cos(a) * s * 1.0); grp.add(gem);
+  }
+  grp.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  return grp;
+}
+
+function buildHat(i, base, light, dark) {
+  const g = geos(); const grp = new THREE.Group();
+  const m = (color, extra = {}) => new THREE.MeshPhysicalMaterial(Object.assign({ color, roughness: 0.45, clearcoat: 0.5 }, extra));
+  const add = (geo, material, sx, sy, sz, x, y, z, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(geo, material); o.scale.set(sx, sy, sz); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = true; grp.add(o); return o; };
+  switch (i) {
+    case 1: { // propeller beanie
+      add(g.sphere, m(0xff4d6d), 0.3, 0.16, 0.3, 0, -0.04, 0);
+      add(g.cyl, m(0xffd23f), 0.02, 0.12, 0.02, 0, 0.13, 0);
+      const prop = new THREE.Group(); prop.position.y = 0.2; grp.add(prop); grp.userData.prop = prop;
+      for (const c of [0x4cc9ff, 0x8be04e]) { const b = new THREE.Mesh(g.blade, m(c)); b.rotation.y = c === 0x4cc9ff ? 0 : Math.PI / 2; prop.add(b); }
+      break;
+    }
+    case 2: add(g.sphere, m(0xff5fa2), 0.13, 0.1, 0.07, -0.12, 0, 0.05, 0, 0, 0.5); add(g.sphere, m(0xff5fa2), 0.13, 0.1, 0.07, 0.12, 0, 0.05, 0, 0, -0.5); add(g.sphere, m(0xff8ac0), 0.06, 0.06, 0.06, 0, 0, 0.07); break;
+    case 3: add(g.cyl, m(0x333344), 0.015, 0.3, 0.015, 0, 0.12, 0); add(g.sphere, m(0xffd23f, { emissive: 0xffaa00, emissiveIntensity: 0.6 }), 0.08, 0.08, 0.08, 0, 0.3, 0); break;
+    case 4: add(g.cyl, m(0x3c9a3c), 0.02, 0.14, 0.02, 0, 0.06, 0); add(g.sphere, m(0x6fd36f), 0.12, 0.03, 0.06, -0.08, 0.14, 0, 0, 0, 0.4); add(g.sphere, m(0x6fd36f), 0.12, 0.03, 0.06, 0.08, 0.15, 0, 0, 0, -0.4); break;
+    case 5: add(g.cone, m(0x7c5cff), 0.2, 0.42, 0.2, 0, 0.15, 0); add(g.sphere, m(0xffd23f), 0.06, 0.06, 0.06, 0, 0.37, 0); break;
+    case 6: for (const s of [-1, 1]) { add(g.cone, m(base), 0.1, 0.2, 0.07, s * 0.2, -0.02, 0, 0, 0, -s * 0.35); add(g.cone, m(0xffb3d1), 0.06, 0.13, 0.03, s * 0.2, -0.03, 0.035, 0, 0, -s * 0.35); } break;
+    case 7: for (const s of [-1, 1]) { add(g.sphere, m(0xffffff), 0.07, 0.28, 0.05, s * 0.12, 0.17, 0, 0, 0, -s * 0.2); add(g.sphere, m(0xffb3d1), 0.04, 0.2, 0.02, s * 0.12, 0.17, 0.035, 0, 0, -s * 0.2); } break;
+    case 8: add(g.sphere, m(dark), 0.31, 0.15, 0.31, 0, -0.06, 0); add(g.cyl, m(dark), 0.22, 0.02, 0.2, 0, -0.07, 0.24); break;
+    case 9: { const h = add(g.torus, m(0xfff2a8, { emissive: 0xffe066, emissiveIntensity: 1.2 }), 0.22, 0.22, 0.22, 0, 0.22, 0, Math.PI / 2); h.castShadow = false; break; }
+    default: return null;
+  }
+  return grp;
+}
+
+// p: sim player; dt: frame time; t: clock
+export function animateWobbler(W, p, dt, t, extra = {}) {
+  const r = W.root;
+  r.position.set(p.x, p.y, p.z);
+  r.rotation.y = p.yaw;
+  r.visible = !p.hidden && !p.out;
+  if (!r.visible) return;
+  const hs = Math.hypot(p.vx, p.vz);
+  const grounded = p.local ? !!p.ground : p.remoteGround !== false && Math.abs(p.vy || 0) < 0.1;
+  const run = grounded && hs > 0.6 && p.state === 'run';
+  W.phase += dt * (run ? 4 + hs * 1.25 : 2);
+  const ph = W.phase;
+
+  // squash & stretch spring
+  if (grounded && !W.wasGround) W.sqv -= Math.min(5, Math.abs(p.landV || 6) * 0.35 + 1.5);
+  if (!grounded && W.wasGround && p.vy > 3) W.sqv += 4;
+  W.wasGround = grounded;
+  W.sqv += (-W.sq * 160 - W.sqv * 11) * dt; W.sq += W.sqv * dt;
+  let stretch = W.sq + (!grounded ? Math.max(-0.12, Math.min(0.15, (p.vy || 0) * 0.012)) : 0);
+  if (run) stretch += Math.sin(ph * 2) * 0.03;
+  if (!run && grounded && p.state === 'run') stretch += Math.sin(t * 2.6 + W.phase * 0.1) * 0.02; // breathing
+  const sy = 1 + stretch, sxz = 1 / Math.sqrt(Math.max(0.5, sy));
+  W.squash.scale.set(sxz, sy, sxz);
+
+  // lean into acceleration, jiggle sideways
+  const ax = ((p.vx - W.lvx) / Math.max(dt, 1e-3)), az = ((p.vz - W.lvz) / Math.max(dt, 1e-3));
+  W.lvx = p.vx; W.lvz = p.vz;
+  const cy = Math.cos(p.yaw), sny = Math.sin(p.yaw);
+  const fwdA = ax * sny + az * cy, sideA = ax * cy - az * sny;
+  const targetLean = Math.max(-0.35, Math.min(0.35, hs * 0.03 + fwdA * 0.006));
+  const targetSide = Math.max(-0.3, Math.min(0.3, -sideA * 0.006));
+  W.leanV += ((targetLean - W.lean) * 90 - W.leanV * 9) * dt; W.lean += W.leanV * dt;
+  W.sideV += ((targetSide - W.side) * 90 - W.sideV * 7) * dt; W.side += W.sideV * dt;
+
+  // poses
+  const diving = p.state === 'dive' || p.state === 'prone';
+  W.dive += ((diving ? 1 : 0) - W.dive) * Math.min(1, dt * 14);
+  if (p.state === 'stumble') W.spin += dt * 9; else W.spin *= Math.max(0, 1 - dt * 8);
+  const st = p.state === 'stumble';
+  W.tilt.rotation.set(W.lean + W.dive * 1.35 + (st ? Math.sin(W.spin) * 0.35 : 0), 0, W.side + (st ? Math.cos(W.spin * 1.3) * 0.45 : 0));
+  W.tilt.position.y = 0.55 - W.dive * 0.18;
+
+  // feet & hands
+  const sw = run ? Math.sin(ph) : 0;
+  W.feet[0].position.z = 0.04 + sw * 0.2; W.feet[1].position.z = 0.04 - sw * 0.2;
+  W.feet[0].position.y = 0.07 + Math.max(0, sw) * 0.1; W.feet[1].position.y = 0.07 + Math.max(0, -sw) * 0.1;
+  const up = !grounded ? Math.min(1, Math.max(0, (p.vy || 0) * 0.15 + 0.4)) : 0;
+  const cel = extra.celebrate ? (Math.sin(t * 10) * 0.5 + 0.5) : 0;
+  for (let i = 0; i < 2; i++) {
+    const s = i ? 1 : -1, h = W.hands[i];
+    const arm = W.dive > 0.5 ? 1 : Math.max(up, cel);
+    h.position.set(s * (0.6 - arm * 0.12), 0.6 + arm * 0.62 + (run ? -sw * s * 0.05 : 0), 0.05 + (run ? -sw * s * 0.18 : 0) + W.dive * 0.25);
+  }
+  // eyes blink & look
+  W.blink -= dt;
+  const bl = W.blink < 0.12 ? 0.15 : 1; if (W.blink < 0) W.blink = 2 + Math.random() * 3.5;
+  const dizzy = st ? Math.sin(t * 20) * 0.03 : 0;
+  for (const e of W.eyes) { e.scale.y = bl; e.children[1].position.x = dizzy; }
+  if (W.hat && W.hat.userData.prop) W.hat.userData.prop.rotation.y += dt * (6 + hs * 3);
+  W.tail.visible = !!p.tail;
+  if (p.tail) W.tail.rotation.y = Math.sin(t * 9) * 0.35;
+  W.crown.visible = !!p.crown;
+  if (W.tag) W.tag.visible = extra.showTag !== false;
+}
