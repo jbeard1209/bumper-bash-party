@@ -147,7 +147,8 @@ export class BotBrain {
     let best = null, bs = 1e9;
     for (const q of visible) {
       const d = hypot(q.x - p.x, q.y - p.y);
-      if (d > h.attack.range + 7) continue;
+      // ignore far-off enemies, unless they can already reach us
+      if (d > Math.max(h.attack.range + 7, ((HEROES[q.hero] && HEROES[q.hero].attack.range) || 0) + 2)) continue;
       let s = d + 3.5 * (q.hp / q.maxHp);
       if (q.shards) s -= Math.min(6, q.shards * 0.8);
       if (g.mode === 'bounty') s -= (q.bounty - 2) * 0.6;
@@ -201,7 +202,9 @@ export class BotBrain {
     if (best) {
       const d = hypot(best.x - p.x, best.y - p.y);
       const melee = this.preferredRange() < 2.5;
-      const engageRange = melee ? 7.5 : h.attack.range + (this.objectiveUrgent ? 1 : 4);
+      // short-range heroes can't stand still while a sniper plinks them: close in when we're inside their reach
+      const theirReach = (HEROES[best.hero] && HEROES[best.hero].attack.range) || 0;
+      const engageRange = melee ? Math.max(7.5, theirReach + 1.5) : h.attack.range + (this.objectiveUrgent ? 1 : 4);
       if (d < engageRange || !obj) {
         this.mode = 'fight';
         const want = this.preferredRange();
@@ -228,7 +231,7 @@ export class BotBrain {
   preferredRange() {
     const A = this.h.attack;
     if (A.type === 'slash') return 0.9;
-    if (A.type === 'cone') return 2.2;
+    if (A.type === 'cone') return 1.7;
     if (this.p.hero === 'tusk') return 2.3;
     const hpF = this.p.hp / this.p.maxHp;
     return A.range * (hpF < 0.5 ? 0.92 : 0.75);
@@ -401,7 +404,8 @@ export class BotBrain {
     o.tx = p.x + Math.cos(a) * ad; o.ty = p.y + Math.sin(a) * ad;
 
     const los = A.type === 'lob' || g.grid.los(p.x, p.y, t.x, t.y);
-    const inRange = A.type === 'slash' ? d < A.range + 0.2 : d < A.range * (A.type === 'lob' ? 1.0 : 0.97);
+    // flames spread out: wait until most of the cone will land
+    const inRange = A.type === 'slash' ? d < A.range + 0.2 : d < A.range * (A.type === 'lob' ? 1.0 : A.type === 'cone' ? 0.78 : 0.97);
     if (los && inRange) {
       // keep a shot in reserve unless the kill is close
       const reserve = lv.smart > 0.6 && p.ammo < 1.6 && t.hp > A.dmg * (A.count || 1) * 1.2 && d > A.range * 0.6 && this.mode !== 'retreat';
