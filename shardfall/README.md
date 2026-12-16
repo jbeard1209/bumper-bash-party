@@ -27,6 +27,10 @@ Everyone also has a **dodge roll** with a split second of invulnerability, **3 a
 - **🥊 Knockout**: no respawns, best of 3 rounds, the storm closes in.
 - **☠️ Showdown**: free-for-all (or duos), break boxes for power cubes, last one standing as the storm shrinks.
 
+## Arenas
+- Team arenas: Sunny Meadow, Crystal Canyon, Lazy Lagoon, Bramble Maze, Frozen Fort, Dusk River.
+- Showdown arenas: Sunken Ruins, Mushroom Grove, Frostbite Peaks.
+
 ## Comebacks
 The team that's behind gets an **Underdog** boost (harder hits, faster supers, quicker respawns). Whoever lost the last match starts the next one with super charge. Knockout round losers get a shield.
 
