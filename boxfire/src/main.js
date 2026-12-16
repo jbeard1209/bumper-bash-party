@@ -475,6 +475,7 @@ function setPaused(v) {
   if (S.paused === v) return;
   S.paused = v;
   $('#pause').classList.toggle('hidden', !v);
+  $('#pause-restart').style.display = S.role === 'solo' ? '' : 'none';
   if (v) releaseLock();
 }
 
@@ -1203,6 +1204,8 @@ addEventListener('keydown', (e) => {
 // pause menu
 $('#pause-resume').onclick = () => { setPaused(false); requestLock(); };
 $('#pause-settings').onclick = () => openSettings();
+// Restart (solo only): one press back to a fresh match with the same setup
+$('#pause-restart').onclick = () => { if (S.role !== 'solo') return; setPaused(false); startSolo(); };
 $('#pause-leave').onclick = () => { setPaused(false); leaveMatch(); };
 R.canvas.addEventListener('click', () => { if (S.view === 'play' && !locked()) { setPaused(false); requestLock(); } });
 document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) setPaused(false); });

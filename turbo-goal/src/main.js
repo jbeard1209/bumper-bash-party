@@ -591,6 +591,7 @@ function pauseMenu() {
         <button class="btn primary" data-a="resume">Resume</button>
         <button class="btn" data-a="cam">Ball cam: ${rigs[0].ballCam ? 'ON' : 'OFF'}</button>
         <button class="btn" data-a="mute">${audio.isMuted() ? 'Sound: OFF' : 'Sound: ON'}</button>
+        ${S && S.kind === 'local' ? '<button class="btn" data-a="restart">Restart</button>' : ''}
         <button class="btn" data-a="help">Controls</button>
         <button class="btn danger" data-a="quit">Quit match</button>
       </div>
@@ -600,6 +601,7 @@ function pauseMenu() {
     mute: () => { audio.toggleMute(); pauseMenu(); },
     help: () => helpScreen(pauseMenu),
     quit: () => quitToMenu(),
+    restart: () => { if (!S || S.kind !== 'local') return; quitToMenu(); startLocal(); },
   });
 }
 function quitToMenu() {
