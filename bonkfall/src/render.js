@@ -79,6 +79,7 @@ class FighterViz {
     this.bubble.position.y = 0.95; this.bubble.visible = false; this.root.add(this.bubble);
     R.scene.add(this.root);
     this.yawAngle = 0; this.tiltZ = 0; this.prevState = ''; this.spin = 0; this.time = 0;
+    this.sq = 0; this.sqv = 0; this.lean = 0; this.idleT = 0; this.celebT = 0;
   }
 
   dispose() { this.R.scene.remove(this.root); this.R.scene.remove(this.ring); }
@@ -88,7 +89,14 @@ class FighterViz {
     const key = f.def.key;
     const C = (n) => this.R.clipLen(n);
     const st = f.state;
-    const idle = IDLE[key] || 'Idle_Combat';
+    // waiting around for a while: drop into a relaxed stance
+    const idle = this.idleT > 5 && st === 'idle' ? 'Idle' : (IDLE[key] || 'Idle_Combat');
+    // match over: the winner celebrates, everyone else flops over
+    const cel = this.R.celebrate;
+    if (cel && !['air', 'helpless', 'tumble', 'hitstun'].includes(st)) {
+      if (cel.has(f.id)) { const n = TAUNT[key] === 'Spellcast_Summon' ? 'Cheer' : (this.celebT % 6 < 3 ? 'Cheer' : (TAUNT[key] || 'Cheer')); return [n, (this.celebT * 1.1) % C(n), 0.2]; }
+      return ['Death_A', Math.min(C('Death_A') - 0.02, this.celebT * 1.2), 0.15];
+    }
     if (st === 'attack' && f.mdef) {
       const m = f.mdef;
       let clip = m.clip;
@@ -112,7 +120,8 @@ class FighterViz {
     switch (st) {
       case 'run': return Math.abs(f.vx) < f.st.run * 0.6 ? ['Walking_A', (this.time * 1.2) % C('Walking_A'), 0.12] : ['Running_A', (this.time * 1.15 * Math.max(0.6, Math.abs(f.vx) / f.st.run)) % C('Running_A'), 0.12];
       case 'jumpsquat': return ['Jump_Start', 0.15, 0.05];
-      case 'air': case 'helpless': case 'respawn': return ['Jump_Idle', (this.time) % C('Jump_Idle'), 0.15];
+      case 'respawn': return ['Spawn_Air', Math.min(C('Spawn_Air') * 0.45, this.time % 3 * 0.6), 0.15];
+      case 'air': case 'helpless': return ['Jump_Idle', (this.time) % C('Jump_Idle'), 0.15];
       case 'tumble': return ['Hit_B', 0.25, 0.1];
       case 'land': return ['Jump_Land', Math.min(0.5, f.t / 30), 0.05];
       case 'hitstun': return [f.tumble ? 'Hit_B' : 'Hit_A', Math.min(C('Hit_A') * 0.7, f.t / 40 + 0.05), 0.03];
@@ -139,6 +148,8 @@ class FighterViz {
 
   update(f, dt, frame) {
     this.time += dt;
+    this.idleT = f.state === 'idle' ? this.idleT + dt : 0;
+    this.celebT = this.R.celebrate ? this.celebT + dt : 0;
     const R = this.R;
     const vis = !f.out && !f.vanished;
     this.root.visible = vis; this.ring.visible = vis && f.state !== 'respawn';
@@ -172,12 +183,29 @@ class FighterViz {
     else this.tumbleRot = 0;
     if (f.state === 'helpless') tz = Math.sin(this.time * 3) * 0.1;
     if (f.state === 'ledge') { this.root.position.y = f.y - 0.15; }
+    // lean into a run, lean back when skidding to turn around
+    const runK = f.state === 'run' ? Math.min(1, Math.abs(f.vx) / (f.st.run || 1)) : 0;
+    const skid = f.state === 'run' && f.vx * face < -0.5 ? 1 : 0;
+    this.lean += ((skid ? 0.25 : -0.16 * runK) - this.lean) * Math.min(1, dt * 10);
+    if (skid && frame % 4 === 0) R.fx.dust(f.x, f.y, 2, face);
+    tz += this.lean;
     const sgn = face > 0 ? 1 : -1;
     this.tiltZ = tz * sgn;
     this.tilt.rotation.z = this.tiltZ;
     this.yaw.rotation.y = this.yawAngle + extraYaw;
     // squash on crouch & jumpsquat
-    const sq = f.state === 'crouch' ? 0.82 : f.state === 'jumpsquat' ? 0.88 : 1;
+    // squash & stretch: a spring kicked by jumps, landings and launches
+    if (this.prevState !== f.state) {
+      if (f.state === 'land' || (f.state === 'idle' && ['air', 'helpless'].includes(this.prevState))) this.sqv -= 3.2;
+      if (f.state === 'air' && this.prevState === 'jumpsquat') this.sqv += 3.5;
+      if (f.state === 'hitstun' || f.state === 'tumble') this.sqv += 2.5;
+    }
+    if (this._djump && !this._djK) this.sqv += 2;
+    this._djK = this._djump;
+    this.sqv += (-this.sq * 260 - this.sqv * 14) * dt; this.sq += this.sqv * dt;
+    const fallStretch = f.state === 'air' && f.vy < -14 ? 0.08 : 0;
+    const sq = (f.state === 'crouch' ? 0.82 : f.state === 'jumpsquat' ? 0.88 : 1) * (1 + Math.max(-0.3, Math.min(0.3, this.sq)) + fallStretch)
+      * (this.R.celebrate && this.R.celebrate.has(f.id) ? 1 + Math.abs(Math.sin(this.celebT * 6)) * 0.05 : 1);
     this.rig.root.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
     // animation
     const [clip, t, blend] = this.clipFor(f);
@@ -283,6 +311,7 @@ export class Renderer {
   async setupMatch(stageDef, fighters, colors) {
     const token = this.setupToken = (this.setupToken || 0) + 1;
     this.clear();
+    this.celebrate = null; this.celebT = 0;
     this.stageDef = stageDef;
     const stage = await buildStage(stageDef, this.scene);
     if (token !== this.setupToken) { stage.dispose(); return false; }
@@ -341,20 +370,23 @@ export class Renderer {
   updateCamera(view, dt) {
     const B = this.stageDef.blast;
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, n = 0;
+    const cel = this.celebrate && this.celebT > 0.6;
+    this.celebT = this.celebrate ? (this.celebT || 0) + dt : 0;
     for (const f of view.fighters) {
       if (f.out) continue;
+      if (cel && !this.celebrate.has(f.id)) continue;
       const fx = Math.max(B.l * 0.75, Math.min(B.r * 0.75, f.x)), fy = Math.max(B.b * 0.6, Math.min(B.t * 0.6, f.y));
       x0 = Math.min(x0, fx); x1 = Math.max(x1, fx); y0 = Math.min(y0, fy); y1 = Math.max(y1, fy + 1.8); n++;
     }
     if (!n) { x0 = -8; x1 = 8; y0 = 0; y1 = 4; }
     // always keep the main stage partly in view
-    x0 = Math.min(x0, -5); x1 = Math.max(x1, 5); y0 = Math.min(y0, -0.5); y1 = Math.max(y1, 3);
+    if (!cel) { x0 = Math.min(x0, -5); x1 = Math.max(x1, 5); y0 = Math.min(y0, -0.5); y1 = Math.max(y1, 3); }
     if (view.zone) { x0 = Math.min(x0, view.zone[0] - 2); x1 = Math.max(x1, view.zone[0] + 2); }
     const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
     const w = x1 - x0 + 7, h = y1 - y0 + 6;
     const tf = Math.tan((this.camera.fov / 2) * Math.PI / 180);
     let dist = Math.max(h / 2 / tf, w / 2 / (tf * this.camera.aspect));
-    dist = Math.max(17, Math.min(dist, 33));
+    dist = Math.max(cel ? 10 : 17, Math.min(dist, 33));
     if (this.zoomPunch) { dist *= 1 - this.zoomPunch * 0.25; this.zoomPunch = Math.max(0, this.zoomPunch - dt * 2); }
     const tx = cx, ty = cy + 0.8;
     const k = 1 - Math.pow(0.0015, dt);
@@ -602,6 +634,14 @@ export class Renderer {
       case 'grab': fx.add('glow', { x: e.x, y: e.y, z: 0.7, s0: 1, s1: 0.2, life: 0.15, color: '#ffffff' }); break;
       case 'charge': break;
       case 'itemspawn': fx.sparkle(e.x, e.y + 0.4, '#ffffff', 8); break;
+      case 'gameover': {
+        const F = view ? view.fighters : [];
+        const ids = F.filter((f) => (e.team !== undefined && f.team === e.team) || f.id === e.winner).map((f) => f.id);
+        this.celebrate = new Set(ids.length ? ids : [e.winner]);
+        const w = this.fighters[e.winner];
+        if (w) for (let i = 0; i < 3; i++) setTimeout(() => this.fx.sparkle(w.root.position.x, w.root.position.y + 2.2, '#ffd23f', 18), 500 + i * 450);
+        break;
+      }
     }
   }
 }

@@ -71,7 +71,17 @@ async function makePortraits() {
 }
 
 // ---------------- screens ----------------
-function show(html) { screenEl.innerHTML = ''; if (html) screenEl.appendChild(typeof html === 'string' ? el(html) : html); }
+let shownKind = '';
+function show(html) {
+  screenEl.innerHTML = '';
+  if (!html) { shownKind = ''; return; }
+  const node = typeof html === 'string' ? el(html) : html;
+  // animate in only when switching to a different screen, not on every refresh
+  const kind = (node.className || '') + '|' + ((node.querySelector && node.querySelector('h1, .logo')) ? node.querySelector('h1, .logo').textContent : '');
+  if (kind !== shownKind) node.classList.add('enter');
+  shownKind = kind;
+  screenEl.appendChild(node);
+}
 function bindClicks(map) { for (const [sel, fn] of Object.entries(map)) for (const b of screenEl.querySelectorAll(sel)) b.addEventListener('click', (e) => { initAudio(); sfx.ui(); fn(e, b); }); }
 
 function titleScreen() {
@@ -94,6 +104,11 @@ function titleScreen() {
 function howTo() {
   show(`<div class="scr dim"><div class="help panel">
     <div class="hdr"><h1>How to play</h1><span class="sp"></span><button class="btn small" id="back">Back</button></div>
+    <div class="howsteps">
+      <div><b>1 · Hit them</b>Every hit raises their damage %. The higher it is, the farther they fly.</div>
+      <div><b>2 · Launch them</b>Knock them past the edge of the screen to take one of their lives.</div>
+      <div><b>3 · Stay on</b>If you get knocked off, jump and use Up + Special to fly back to the stage.</div>
+    </div>
     <h3>The goal</h3>
     <p>Hitting someone raises their <b>damage %</b>. The higher it gets, the farther they fly. Knock rivals past the edge of the screen to take one of their lives (a <b>stock</b>). Last fighter standing wins. Timed and Hot Zone modes score differently.</p>
     <h3>Controls</h3>
@@ -495,7 +510,34 @@ function buildHUD(fighters, cfg) {
   lastPct = fighters.map(() => -1);
   if (cards.children.length > 6) cards.style.transform = 'scale(0.8)'; else cards.style.transform = '';
   cards.style.transformOrigin = 'bottom center';
-  void cfg;
+  showBrief(cfg);
+}
+
+// start-of-match card: how to win this mode, and the buttons each local player needs
+function modeGoal(cfg) {
+  if (cfg.mode === 'time') return `Most KOs in ${Math.round((cfg.time || 120) / 60)} minutes wins. Falling off loses you a point.`;
+  if (cfg.mode === 'zone') return `Stand in the glowing zone to score. First to ${cfg.zoneTarget || 40} points wins. Knock others out of it!`;
+  return `Hit rivals to raise their damage %, then launch them off the screen. Everyone has ${cfg.stocks || 3} lives. Last one standing wins.`;
+}
+function keyChips(help) {
+  // keyboard help reads "Action: Key", gamepad/touch help reads "Key: action"
+  const keyFirst = help === KEY_HELP.pad || help === KEY_HELP.touch;
+  return help.split(' · ').map((part) => {
+    const i = part.indexOf(':'); if (i < 0) return `<span>${esc(part)}</span>`;
+    const a = part.slice(0, i).trim(), b = part.slice(i + 1).trim();
+    return keyFirst ? `<span><kbd>${esc(a)}</kbd>${esc(b)}</span>` : `<span><kbd>${esc(b)}</kbd>${esc(a.toLowerCase())}</span>`;
+  }).join('');
+}
+function showBrief(cfg) {
+  const b = $('#brief'); if (!b) return;
+  if (!cfg || !cfg.players || (game && game.kind === 'demo')) { b.className = ''; b.innerHTML = ''; return; }
+  const humans = cfg.players.filter((p) => !p.cpu && !p.remoteId);
+  const helpFor = (p) => (p.ctrl === 'kb1' || p.ctrl === 'kb2') ? KEY_HELP[p.ctrl] : p.ctrl && p.ctrl.startsWith('pad') ? KEY_HELP.pad : p.ctrl === 'touch' ? KEY_HELP.touch : KEY_HELP.solo;
+  const rows = (humans.length ? humans : [{ tag: 'You', ctrl: game && game.kind === 'guest' ? (isTouchDevice() ? 'touch' : 'solo') : 'solo' }]).slice(0, 4)
+    .map((p) => `<div class="bk"><b>${esc(p.tag || p.name || '')}</b>${keyChips(helpFor(p))}</div>`).join('');
+  b.innerHTML = `<div class="bmode">${{ stock: 'STOCKS', time: 'TIMED', zone: 'HOT ZONE' }[cfg.mode] || 'BATTLE'}</div><div class="bgoal">${modeGoal(cfg)}</div>${rows}
+    <div class="btip">Up + Special brings you back if you get knocked off. Guard right as a hit lands to parry.</div>`;
+  b.className = ''; void b.offsetWidth; b.className = 'show';
 }
 function pctColor(p) {
   const k = Math.min(1, p / 160);
