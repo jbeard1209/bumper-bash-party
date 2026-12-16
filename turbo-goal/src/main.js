@@ -12,6 +12,7 @@ import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards
 import * as audio from './audio.js';
 import { makeTension } from '../../shared/tension.js';
 import { syncName, setSharedName } from '../../shared/profile.js';
+import { startPadMenu } from '../../shared/padmenu.js';
 import { Host, Client } from './net.js';
 
 // ------------------------------------------------------------------ settings
@@ -1107,3 +1108,10 @@ window.__tg = {
   manual(on) { manual = on; },
   run(n, dt = 1 / 60, keys = null) { for (let i = 0; i < n; i++) { skipRender = i < n - 1; if (keys) keys(i); step(dt); endFrame(); } skipRender = false; },
   get S() { return S; }, get attract() { return attract; }, view, rigs, cfg, startLocal, titleScreen, setupScreen, helpScreen, onlineScreen };
+
+// Gamepad menu navigation (D-pad/stick to move, A to press, B to go back) on menus, results and pause.
+startPadMenu({
+  active: () => screen.classList.contains('show') && !!screen.querySelector('button'),
+  root: () => screen,
+  back: '[data-a=back], [data-a=resume], [data-a=cancel]',
+});

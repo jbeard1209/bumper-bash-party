@@ -1,6 +1,7 @@
 // Wobble Rush: menus, the game loop, the HUD and online glue.
 import { syncName, setSharedName } from '../../shared/profile.js';
 import { makeEdgeMarkers } from '../../shared/markers.js';
+import { startPadMenu } from '../../shared/padmenu.js';
 import { Renderer, isTouch } from './render.js';
 import { initInput, readPlayer, keyPressed, endFrame, padPressed, releasePointer, lastDevice, padCount, padIndexFor } from './input.js';
 import { comfortControls, rumble, onLeave } from '../../shared/feel.js';
@@ -657,3 +658,10 @@ GO.title();
 // first tap or key anywhere starts the menu music (browsers need a gesture before audio)
 for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { initAudio(); if (app.mode === 'menu') playMusic('menu'); }, { once: true });
 requestAnimationFrame(frame);
+
+// Gamepad menu navigation (D-pad/stick to move, A to press, B to go back) on menus, results and pause.
+startPadMenu({
+  active: () => !screen.classList.contains('hidden') && !!screen.querySelector('button'),
+  root: () => screen,
+  back: '[data-go=back], [data-go=title], [data-go=resume]',
+});

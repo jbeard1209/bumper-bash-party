@@ -14,6 +14,7 @@ import { comfortControls, rumble, onLeave } from '../../shared/feel.js';
 import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
 import { GRAB, ITEM_MOVES } from './sim.js';
 import { syncName, setSharedName } from '../../shared/profile.js';
+import { startPadMenu } from '../../shared/padmenu.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const el = (html) => { const d = document.createElement('div'); d.innerHTML = html.trim(); return d.firstElementChild; };
@@ -800,3 +801,11 @@ function loop(now) {
   };
 })();
 void BTN; void menuKey; void Client;
+
+// Gamepad menu navigation (D-pad/stick to move, A to press, B to go back). Character select keeps
+// its own "press A to join" handling, so the shared menu stays off there.
+startPadMenu({
+  active: () => !!screenEl.querySelector('button') && !screenEl.querySelector('.css-wrap'),
+  root: () => screenEl,
+  back: '#back, #res',
+});
