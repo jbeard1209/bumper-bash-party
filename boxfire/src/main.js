@@ -11,6 +11,7 @@ import { initInput, readInput, endFrame, keyPressed, locked, requestLock, releas
 import { initAudio, sfx, setVolume, getVolume, setMusicVolume, getMusicVolume, musicFor, setMusicRate } from './audio.js';
 import { Host, Client } from './net.js';
 import { comfortControls, rumble, HitStop, onLeave, applyHudScale } from '../../shared/feel.js';
+import { makeResGovernor } from '../../shared/perf.js';
 import { startPadMenu } from '../../shared/padmenu.js';
 import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
 import { makeTension } from '../../shared/tension.js';
@@ -389,6 +390,7 @@ let last = performance.now();
 let fpsAcc = 0, fpsN = 0;
 function frame(now) {
   requestAnimationFrame(frame);
+  resGov.tick(now);
   let dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   const t = now / 1000;
@@ -1196,3 +1198,6 @@ void CELL; void fpsAcc;
 
 // HUD / text size from the shared comfort settings
 applyHudScale('#hud', { skip: '#dmg, #scope, #hurtdir, #crosshair, #hitmarker' });
+
+// dynamic resolution: keeps the frame rate smooth on slower devices (shared comfort setting)
+const resGov = makeResGovernor({ renderer: () => R.r, composer: () => R.composer });

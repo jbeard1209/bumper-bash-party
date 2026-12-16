@@ -5,6 +5,7 @@ import { startPadMenu } from '../../shared/padmenu.js';
 import { Renderer, isTouch } from './render.js';
 import { initInput, readPlayer, keyPressed, endFrame, padPressed, releasePointer, lastDevice, padCount, padIndexFor } from './input.js';
 import { comfortControls, rumble, onLeave, applyHudScale } from '../../shared/feel.js';
+import { makeResGovernor } from '../../shared/perf.js';
 import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
 import { Show, PHASE_T } from './game.js';
 import { World, mkPlayer } from './sim.js';
@@ -303,6 +304,7 @@ let lastT = performance.now(), acc = 0;
 const STEP = 1 / 60;
 function frame(now) {
   requestAnimationFrame(frame);
+  resGov.tick(now);
   if (window.__wrManual) { lastT = now; return; }
   const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
   if (app.mode === 'menu') {
@@ -668,3 +670,6 @@ startPadMenu({
 
 // HUD / text size from the shared comfort settings
 applyHudScale('#hud');
+
+// dynamic resolution: keeps the frame rate smooth on slower devices (shared comfort setting)
+const resGov = makeResGovernor({ renderer: () => R.r, composer: () => R.composer });

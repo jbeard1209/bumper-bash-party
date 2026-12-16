@@ -10,7 +10,7 @@
 // No dependencies, no three.js. Safe to import from any game: ../../shared/feel.js
 
 const KEY = 'bbp.comfort.v1';
-const DEFAULTS = { shake: 1, calm: false, rumble: true, autoPause: true, hud: 1 };
+const DEFAULTS = { shake: 1, calm: false, rumble: true, autoPause: true, hud: 1, autoRes: true };
 
 function load() {
   try { return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY)) || {}) }; } catch { return { ...DEFAULTS }; }
@@ -136,6 +136,7 @@ export function comfortControls({ title = 'Comfort', autoPause = true } = {}) {
     <label class="cf-row"><span>HUD and text size <b data-cf="hudv">${Math.round(hudScale() * 100)}%</b></span>
       <input type="range" min="0.85" max="1.45" step="0.15" value="${hudScale()}" data-cf="hud" aria-label="HUD and text size"></label>
     <div class="cf-row"><span>Fewer flashes<small>Softer full-screen flashes and glows</small></span><button type="button" class="cf-tog" data-cf="calm"></button></div>
+    <div class="cf-row"><span>Smooth frame rate<small>Lowers sharpness a little when the game would stutter</small></span><button type="button" class="cf-tog" data-cf="autoRes"></button></div>
     <div class="cf-row"><span>Rumble<small>Controller and phone vibration</small></span><button type="button" class="cf-tog" data-cf="rumble"></button></div>
     ${autoPause ? '<div class="cf-row"><span>Pause when I switch away<small>Local games only, not online</small></span><button type="button" class="cf-tog" data-cf="autoPause"></button></div>' : ''}`;
   const sync = () => box.querySelectorAll('.cf-tog').forEach((b) => {
