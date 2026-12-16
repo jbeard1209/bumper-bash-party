@@ -189,3 +189,17 @@ button { font-family: inherit; }
 .scr.enter > *:nth-child(2) { animation-delay: .06s; } .scr.enter > *:nth-child(3) { animation-delay: .12s; } .scr.enter > *:nth-child(n+4) { animation-delay: .18s; }
 @keyframes bfIn { 0% { opacity: 0; transform: translateY(24px) scale(.96); } 100% { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .scr.enter > *, .howsteps div { animation: none !important; } }
+
+/* ---------- phone landscape: keep the touch buttons low and out of the fight ---------- */
+@media (max-height: 520px) {
+  #touch .tbtns { bottom: max(6px, env(safe-area-inset-bottom)); right: max(8px, env(safe-area-inset-right)); width: 210px; height: 170px; }
+  #touch .tb { background: rgba(20,24,50,.28); }
+  #touch .tb.atk { right: 58px; bottom: 0; width: 70px; height: 70px; font-size: 12px; }
+  #touch .tb.jump { right: 0; bottom: 60px; width: 60px; height: 60px; font-size: 11px; }
+  #touch .tb.heavy { right: 132px; bottom: 6px; width: 56px; height: 56px; font-size: 10.5px; }
+  #touch .tb.spec { right: 70px; bottom: 80px; width: 56px; height: 56px; font-size: 10.5px; }
+  #touch .tb.guard { right: 140px; bottom: 76px; width: 50px; height: 50px; font-size: 10px; }
+  #touch .stick-base { left: 90px; top: 72%; }
+  #brief { top: 8px; width: min(520px, 70vw); padding: 6px 12px; }
+  #brief .bgoal { font-size: 13px; margin: 3px 0 2px; } #brief .bk, #brief .btip { display: none; }
+}

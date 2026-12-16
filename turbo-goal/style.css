@@ -194,3 +194,38 @@ table.stats small { opacity: .5; }
 #tip kbd { font-size: 16px; }
 @media (max-width: 760px) { #tip { bottom: 120px; font-size: 16px; } }
 #hud.ended #pviews, #hud.ended #tip { display: none; }
+
+/* ---------------------------------------------------------------- touch: boost lives on the BOOST button */
+body.touchui .boost { display: none; }
+body.touchui .tboost { --b: 33; background: radial-gradient(circle, rgba(10,14,30,.7) 58%, transparent 59%), conic-gradient(#ffb02e calc(var(--b) * 1%), rgba(10,14,30,.45) 0); display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1; }
+body.touchui .tboost::after { content: attr(data-n); font-size: 20px; margin-top: 3px; color: #ffd27a; }
+body.touchui .tboost.low::after { color: #ff6b6b; }
+
+/* ---------------------------------------------------------------- phone landscape */
+@media (max-height: 520px) {
+  #screen { padding: 8px 12px; }
+  .title { min-height: calc(100vh - 16px); padding-left: 4vw; align-items: flex-start; text-align: left; }
+  .logo .l1, .logo .l2 { font-size: 64px; } .logo .l2 { margin-left: .5em; }
+  .tag { font-size: 13px; margin: 6px 0 10px; letter-spacing: 3px; }
+  .menu { gap: 7px; width: min(360px, 60vw); }
+  .btn.big { font-size: 17px; padding: 9px 18px; } .btn { font-size: 15px; padding: 8px 14px; }
+  .panel { margin: 0 auto; padding: 14px 16px; } .panel h2 { font-size: 24px; margin-bottom: 8px; }
+  .foot { display: none; }
+  .tstick { left: 3vw; bottom: 5vh; width: 120px; height: 120px; } .tknob { left: 30px; top: 30px; }
+  .tjump { right: 3vw; bottom: 6vh; width: 80px; height: 80px; font-size: 14px; }
+  .tboost { right: calc(3vw + 92px); bottom: 3vh; width: 74px; height: 74px; font-size: 12px; }
+  .tslide { right: calc(3vw + 8px); bottom: calc(6vh + 92px); width: 58px; height: 58px; font-size: 11px; }
+  .tcam { right: calc(3vw + 92px); bottom: calc(3vh + 88px); width: 48px; height: 48px; font-size: 10px; }
+  #tip { bottom: auto; top: 22%; font-size: 14px; padding: 8px 14px; max-width: 60vw; }
+  .intro { bottom: 30%; } .ib { font-size: 40px; } .im { font-size: 14px; }
+}
+@media (max-height: 520px) {
+  .cards { grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .card { padding: 6px 8px; border-radius: 10px; } .card .ci { font-size: 18px; } .card .cn { font-size: 14px; }
+  .card .cb { font-size: 10.5px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .card.arena { min-height: 60px; }
+  .setup .grid2 { grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  .setup .sec { margin-top: 6px; }
+  .setup .chip { padding: 5px 10px; font-size: 13px; }
+  .setup .row.center { position: sticky; bottom: -8px; padding: 8px 0; background: linear-gradient(transparent, rgba(10,12,26,.95) 35%); z-index: 2; }
+}

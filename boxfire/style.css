@@ -284,3 +284,51 @@ tr.th td { font-weight: 900; text-transform: uppercase; letter-spacing: 0.08em; 
 .help .goalbox { background: rgba(255,204,51,0.12); border: 1px solid rgba(255,204,51,0.4); border-radius: 12px; padding: 10px 12px; font-weight: 700; line-height: 1.45; }
 @media (prefers-reduced-motion: reduce) { #screen.enter *, .modal, .modal .panel, .menu .logo { animation: none !important; } }
 #hud.ended > :not(#pop):not(#feed):not(#topbar) { display: none !important; }
+
+/* ---------------------------------------------------------------- phone landscape (short touch screens) */
+@media (pointer: coarse) and (max-height: 520px) {
+  #minimap { width: 92px; height: 92px; left: 6px; top: 6px; border-radius: 12px; }
+  #topbar { top: 6px; transform: translateX(-50%) scale(0.72); transform-origin: top center; }
+  #feed { top: 104px; left: 6px; right: auto; align-items: flex-start; transform: scale(0.72); transform-origin: left top; }
+  #hpbox { left: 50%; bottom: 6px; transform: translateX(-118%) scale(0.56); transform-origin: right bottom; }
+  #ammobox { top: auto; bottom: 6px; right: auto; left: 50%; transform: translateX(-12%) scale(0.56); transform-origin: left bottom; }
+  #badges { top: 56px; transform: translateX(-50%) scale(0.8); }
+  #brief { top: 22%; } #brief .goal { font-size: 14px; padding: 6px 12px; }
+  #hints { bottom: auto; top: 58%; transform: translate(-50%, 0) scale(0.72); transform-origin: top center; }
+  #hints.show { transform: translate(-50%, 0) scale(0.72); }
+  #pop { top: 24%; font-size: 22px; } #pop.big { font-size: 32px; }
+  #death { bottom: 70px; padding: 10px 14px; } #death-title { font-size: 18px; }
+  #t-joy { left: 22px; bottom: 18px; width: 112px; height: 112px; }
+  #t-knob { left: 31px; top: 31px; }
+  .tbtn { width: 56px; height: 56px; font-size: 11px; }
+  .tbtn.big { width: 82px; height: 82px; right: 20px; bottom: 76px; }
+  #t-crouch { right: 24px; bottom: 12px; width: 52px; height: 52px; }
+  #t-jump { right: 112px; bottom: 14px; width: 62px; height: 62px; }
+  #t-scope { right: 112px; bottom: 96px; width: 52px; height: 52px; }
+  .tbtn.sm { width: 42px; height: 42px; font-size: 14px; }
+  #t-reload { right: 188px; bottom: 18px; }
+  #t-swap { right: 188px; bottom: 70px; }
+  #t-nade { right: 30px; bottom: 170px; }
+  #t-dash { right: 86px; bottom: 160px; }
+}
+
+/* ---------------------------------------------------------------- menus on short (phone landscape) screens */
+@media (max-height: 520px) {
+  #screen { padding: 8px !important; justify-content: flex-start !important; }
+  #screen > .panel { margin-top: auto; margin-bottom: auto; flex-shrink: 0; }
+  .panel { padding: 12px 14px !important; gap: 8px !important; border-radius: 16px; }
+  .panel h2 { font-size: 20px; }
+  .panel h3 { margin: 4px 0 0; font-size: 11px; }
+  .logo { margin: 0 0 2px; } .logo span { font-size: 34px; padding: 3px 8px; } .logo .tag { margin-top: 6px; font-size: 10px; }
+  .btn { padding: 9px 14px; font-size: 15px; } .btn.big { padding: 10px; font-size: 17px; margin-top: 2px; }
+  input { padding: 8px 12px; font-size: 15px; }
+  .profile { padding: 6px 10px; } .profile .lvbig { font-size: 17px; }
+  .back { width: 34px; height: 34px; }
+  .cols { grid-template-columns: 1.15fr 1fr !important; gap: 12px; }
+  .modes, .maps { grid-template-columns: 1fr 1fr; gap: 5px; }
+  .card { padding: 6px 8px; } .card b { font-size: 13px; } .card small { font-size: 10.5px; }
+  .lo { padding: 5px 4px; } .lo small { display: none; }
+  .opt { padding: 2px 0; } .seg button { padding: 5px 9px; font-size: 12px; } .stepper button { width: 30px; height: 30px; }
+  .panel > .btn.big.primary:last-child, .panel .btn.big.primary.sticky { position: sticky; bottom: 0; z-index: 2; box-shadow: 0 4px 0 #c99a14, 0 -10px 24px rgba(14,16,30,0.9); }
+  .foot { display: none; }
+}

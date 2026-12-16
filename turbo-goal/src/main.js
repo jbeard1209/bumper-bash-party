@@ -38,6 +38,8 @@ const hud = $('#hud');
 const view = new View($('#game'), cfg.quality);
 bindMouse(view.renderer.domElement);
 const hasTouch = setupTouch();
+if (hasTouch) document.body.classList.add('touchui');
+const tboostEl = document.querySelector('.tboost');
 const rigs = [new CamRig(), new CamRig()];
 const views = view.views;
 
@@ -503,6 +505,7 @@ function updateHud(src, f, sess) {
     fg.style.strokeDashoffset = String(314 * (1 - boost / 100));
     pvs[i].querySelector('.bnum').textContent = boost;
     pvs[i].classList.toggle('lowboost', boost < 15);
+    if (i === 0 && tboostEl) { tboostEl.style.setProperty('--b', boost); tboostEl.dataset.n = boost; tboostEl.classList.toggle('low', boost < 15); }
     pvs[i].querySelector('.pcam').textContent = v.rig.ballCam ? 'BALL CAM' : 'CAR CAM';
     // off-screen ball arrow
     const ar = pvs[i].querySelector('.arrow');
