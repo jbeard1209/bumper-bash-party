@@ -19,10 +19,12 @@ export const ROUNDS = {
   hex: { name: 'Hex Drop', type: 'survival', icon: '⬢', desc: 'Tiles vanish once you step on them. Three floors. Be the last ones standing.', theme: 'dusk', build: buildHex },
   spin: { name: 'Spin Cycle', type: 'survival', icon: '🔄', desc: 'Jump the low bar, dive under the high bar. They keep getting faster.', theme: 'candy', build: buildSpin },
   tails: { name: 'Tail Tag', type: 'tag', icon: '🦊', desc: 'Have a tail when the clock runs out. Dive into tail-holders to steal theirs.', theme: 'lagoon', build: buildTails },
+  gates: { name: 'Gate Crash', type: 'race', icon: '🚧', desc: 'Slip through the sliding gaps in the walls, hop the twirling sweepers, then fight the belt to the finish.', theme: 'mint', build: buildGates },
+  boulder: { name: 'Boulder Bowl', type: 'survival', icon: '🪨', desc: 'Giant balls roll across the bowl from every side, faster and more of them. Stay on.', theme: 'sunset', build: buildBoulder },
   lobby: { name: 'Lobby', type: 'lobby', icon: '🎈', desc: '', theme: 'candy', build: buildLobby },
   summit: { name: 'Summit Scramble', type: 'final', icon: '👑', desc: 'Climb the spiral tower past the sweepers. First to grab the crown wins it all.', theme: 'dusk', build: buildSummit },
 };
-export const POOL = { race: ['sprint', 'doors', 'tilt', 'hammer'], survival: ['hex', 'spin'], tag: ['tails'] };
+export const POOL = { race: ['sprint', 'doors', 'tilt', 'hammer', 'gates'], survival: ['hex', 'spin', 'boulder'], tag: ['tails'] };
 
 // ---------- helpers ----------
 function kit(w) {
@@ -276,6 +278,76 @@ function buildHammer(R, w, K, r) {
   for (let z = 13; z <= 53; z += 8) R.path.push({ x: 0, y: 0, z: z - 3.5, wait: true }, { x: 0, y: 0, z: z + 3 });
   R.path.push({ x: 0, y: 0, z: 62 }, { x: 0, y: 0, z: 68 }, { x: 0, y: 0, z: 75 }, { x: 0, y: 0, z: 84 }, { x: 2.5, y: 0, z: 90 }, { x: 0, y: 0, z: 102 });
   raceRespawn(R);
+}
+
+// ---------- Gate Crash ----------
+// Walls with a gap that slides side to side; the bots aim for where the gap will be when they get there.
+function buildGates(R, w, K, r) {
+  R.timeLimit = 115;
+  K.plat(0, 0, 0, 16, 12, { look: 'start' });
+  K.plat(0, 0, 31, 13, 50, { look: 'bridge' });
+  const GAP = 3.4, WW = 13;
+  const gates = [12, 19, 26, 33, 40, 47].map((z, i) => {
+    const amp = 3.2 - (i % 2) * 0.6, sp = 0.75 + i * 0.09, ph = r() * 6.28;
+    const gx = (t) => amp * Math.sin(sp * t + ph);
+    for (const sd of [-1, 1]) K.box(0, 1.2, z, WW, 2.4, 0.9, { look: 'puncher', hazard: true, push: 5, motion: (t) => ({ x: gx(t) + sd * (GAP / 2 + WW / 2) }) });
+    return { z, gx };
+  });
+  // twirling sweepers and bumpers
+  K.plat(0, 0, 66, 16, 20, { look: 'floor2' });
+  [[-4, 61, 1.5], [4, 61, -1.7], [0, 70, 1.9]].forEach(([x, z, sp], i) => {
+    K.cyl(x, 0.55, z, 0.5, 1.1, { look: 'hub' });
+    K.box(x, 0.42, z, 7.2, 0.56, 0.56, { look: 'sweeper', hazard: true, push: 8, alwaysPush: true, motion: (t) => ({ ry: sp * t + i * 1.3 }) });
+  });
+  for (const [x, z] of [[-6.5, 66], [6.5, 66], [0, 58], [-3, 74], [3, 74]]) K.cyl(x, 0.75, z, 0.7, 1.5, { look: 'bumper', bounce: 9 });
+  // the belt runs backwards; pushers slide across it
+  K.plat(0, 0, 86, 7, 20, { look: 'conveyor', conv: [0, -2.2] });
+  [80, 86, 92].forEach((z, i) => K.box(0, 0.6, z, 1.4, 1.2, 1.4, { look: 'pusher', hazard: true, push: 8, motion: (t) => ({ x: 2.6 * Math.sin(1.4 * t + i * 2.2) }) }));
+  K.plat(0, 0, 102, 14, 12, { look: 'finish' });
+  finishArch(R, 102, 0, 14);
+  R.finishZ = 102; R.finishMinY = -1;
+  R.spawns = grid(0, 0, 2);
+  R.checkpoints = [{ i: 0, x: 0, y: 0, z: 0, w: 8 }, { i: 1, x: 0, y: 0, z: 30, w: 4 }, { i: 2, x: 0, y: 0, z: 54, w: 8 }, { i: 3, x: 0, y: 0, z: 76, w: 4 }];
+  R.path = [{ x: 0, y: 0, z: 4 }];
+  for (const g of gates) R.path.push({ x: 0, y: 0, z: g.z - 2.2, gate: g }, { x: 0, y: 0, z: g.z + 1.4, gate: g });
+  R.path.push({ x: 0, y: 0, z: 54 }, { x: 0, y: 0, z: 58 }, { x: 0, y: 0, z: 66 }, { x: 0, y: 0, z: 75 }, { x: 0, y: 0, z: 86 }, { x: 0, y: 0, z: 104 });
+  // line up with the gap at the moment we'll reach the wall
+  R.botLane = (p, n, b) => {
+    if (!n.gate) return null;
+    const eta = Math.max(0, n.gate.z - p.z) / 6.5 + b.react;
+    return n.gate.gx(w.t + eta * (1 + b.noise)) + b.laneOff * 0.25 + (b.r() - 0.5) * b.noise * 7;
+  };
+  R.decor.push({ type: 'balloons', z0: -6, z1: 108, spread: 20 });
+  raceRespawn(R);
+}
+
+// ---------- Boulder Bowl ----------
+// Balls roll across the bowl on random lines. One more joins every 9 seconds, and they speed up.
+function buildBoulder(R, w, K, r) {
+  R.timeLimit = 100; R.arena = true; R.killY = -8;
+  R.cam = { dist: 13, height: 9, pitch: 0.6 };
+  K.cyl(0, -0.5, 0, 11, 1, { look: 'arena' });
+  for (const [x, z] of [[0, 0], [5.5, 3], [-5.5, -3]]) K.cyl(x, 0.75, z, 0.75, 1.5, { look: 'bumper', bounce: 8 });
+  const seed = (r() * 1e6) | 0;
+  const hash = (n, k) => { let h = (n * 374761393 + k * 668265263 + seed) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  const RB = 1.25, SPAN = 30;
+  for (let k = 0; k < 7; k++) {
+    const start = 2 + k * 9;
+    K.sph(0, -60, 0, RB, { look: 'ball', hazard: true, push: 11, alwaysPush: true, motion: (t) => {
+      if (t < start) return { x: 0, y: -60, z: 0 };
+      const v = Math.min(12, 7 + (t - start) * 0.05 + k * 0.3), P = (SPAN + 4) / v;
+      // passes have a fixed length in time once started, so position is a pure function of t
+      const u = t - start, n = Math.floor(u / P), f = (u - n * P) / P;
+      const ang = hash(n, k) * 6.283, off = (hash(n, k + 50) - 0.5) * 12;
+      const dx = Math.cos(ang), dz = Math.sin(ang), s = -SPAN / 2 - 2 + f * (SPAN + 4);
+      const x = dx * s - dz * off, z = dz * s + dx * off;
+      const inside = Math.hypot(x, z) < 11;
+      return { x, y: inside ? RB : RB - 3, z, rx: s / RB };
+    } });
+  }
+  R.spawns = ring(0, 0, 0, 6.5, 12);
+  R.botMode = 'spin';
+  R.decor.push({ type: 'balloons', z0: -20, z1: 20, spread: 34, ring: true });
 }
 
 // ---------- Hex Drop ----------
