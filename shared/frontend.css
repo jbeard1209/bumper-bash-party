@@ -1,0 +1,150 @@
+/* Shared front-end look: game logos, the boot/loading screen and the launch wipe.
+   Used by the hub (../index.html) and every game page. Original art direction:
+   chunky slanted logos with an ink outline and extruded shadow, key-art backdrops,
+   slanted panels and a sweep of light. */
+@import url('https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;800;900&display=swap');
+
+/* ---------------------------------------------------------------- logo */
+.fe-logo {
+  --ink: #120a2a;
+  display: inline-flex; flex-direction: column; align-items: flex-start;
+  font-family: 'Lilita One', 'Arial Black', Impact, sans-serif; font-weight: 400;
+  line-height: .84; letter-spacing: .01em; text-transform: uppercase;
+  transform: skewX(-8deg) rotate(-3deg); transform-origin: left center;
+  font-size: 96px; user-select: none; white-space: nowrap;
+}
+.fe-logo > span { position: relative; display: block; }
+.fe-logo > .l2 { margin-left: .42em; font-size: 1.14em; margin-top: -.04em; }
+.fe-logo > span::before, .fe-logo > span::after {
+  content: attr(data-t); position: absolute; left: 0; top: 0; pointer-events: none;
+}
+/* back layer: thick ink outline + chunky extrusion + soft drop */
+.fe-logo > span::before {
+  color: var(--ink); -webkit-text-stroke: .16em var(--ink); z-index: 0;
+  text-shadow: 0 .07em 0 var(--ink), 0 .13em 0 var(--ink), 0 .2em .16em rgba(0,0,0,.45);
+}
+/* the visible text itself is a gradient fill; a light streak sweeps across it */
+.fe-logo > span { color: transparent; z-index: 1; }
+.fe-logo > span::after {
+  z-index: 2; color: transparent;
+  background:
+    linear-gradient(105deg, transparent 38%, rgba(255,255,255,.95) 47%, rgba(255,255,255,.95) 50%, transparent 59%) -160% 0 / 260% 100% no-repeat,
+    linear-gradient(180deg, rgba(255,255,255,.55) 0 8%, transparent 9%) 0 0 / 100% 100%,
+    linear-gradient(180deg, var(--a1) 20%, var(--a2) 88%);
+  -webkit-background-clip: text; background-clip: text;
+  animation: fe-sheen 5.5s ease-in-out infinite 1.2s;
+}
+.fe-logo > .l2::after {
+  background:
+    linear-gradient(105deg, transparent 38%, rgba(255,255,255,.95) 47%, rgba(255,255,255,.95) 50%, transparent 59%) -160% 0 / 260% 100% no-repeat,
+    linear-gradient(180deg, rgba(255,255,255,.5) 0 8%, transparent 9%) 0 0 / 100% 100%,
+    linear-gradient(180deg, var(--b1) 18%, var(--b2) 90%);
+  -webkit-background-clip: text; background-clip: text;
+  animation-delay: 1.45s;
+}
+@keyframes fe-sheen { 0%, 62% { background-position: -160% 0, 0 0, 0 0; } 80%, 100% { background-position: 160% 0, 0 0, 0 0; } }
+
+/* ---------------------------------------------------------------- boot / loading screen */
+#fe-boot *, #fe-boot *::before, #fe-boot *::after { box-sizing: border-box; }
+#fe-boot {
+  position: fixed; inset: 0; z-index: 2147483000; overflow: hidden; color: #fff;
+  background: #0b0820; font-family: 'Nunito', system-ui, sans-serif;
+  --acc: #ffd23f;
+}
+#fe-boot .fe-art {
+  position: absolute; inset: -4%; background-size: cover; background-position: center;
+  transform: scale(1.04); animation: fe-kenburns 14s ease-out forwards; filter: saturate(1.15);
+}
+@keyframes fe-kenburns { from { transform: scale(1.12) translate3d(1.5%, 1%, 0); } to { transform: scale(1.02) translate3d(0, 0, 0); } }
+#fe-boot .fe-shade {
+  position: absolute; inset: 0;
+  background:
+    linear-gradient(90deg, rgba(8,6,24,.92) 0%, rgba(8,6,24,.66) 34%, rgba(8,6,24,.08) 64%, rgba(8,6,24,.25) 100%),
+    linear-gradient(0deg, rgba(8,6,24,.9) 0%, rgba(8,6,24,0) 34%),
+    radial-gradient(120% 90% at 0% 100%, color-mix(in srgb, var(--acc) 38%, transparent) 0%, transparent 55%);
+}
+#fe-boot .fe-stripes {
+  position: absolute; left: -10%; top: 0; bottom: 0; width: 62%;
+  background: repeating-linear-gradient(115deg, rgba(255,255,255,.035) 0 2px, transparent 2px 22px);
+  mask-image: linear-gradient(90deg, #000 30%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, #000 30%, transparent);
+  animation: fe-stripes 2.2s linear infinite;
+}
+@keyframes fe-stripes { to { background-position: 46px 0; } }
+#fe-boot .fe-slab {
+  position: absolute; left: -6vw; bottom: 0; width: 64vw; height: 14vh; min-height: 90px;
+  background: linear-gradient(90deg, var(--acc), color-mix(in srgb, var(--acc) 40%, #ff3d6e));
+  transform: skewX(-24deg); transform-origin: bottom left; opacity: .16;
+}
+#fe-boot .fe-lockup { position: absolute; left: 7vw; top: 50%; transform: translateY(-62%); display: flex; flex-direction: column; align-items: flex-start; }
+#fe-boot .fe-kicker {
+  display: inline-flex; align-items: center; gap: 10px; margin: 0 0 14px 6px;
+  font-weight: 900; font-size: 15px; letter-spacing: .34em; text-transform: uppercase; color: rgba(255,255,255,.85);
+}
+#fe-boot .fe-kicker::before { content: ''; width: 34px; height: 4px; border-radius: 2px; background: var(--acc); box-shadow: 0 0 14px var(--acc); }
+#fe-boot .fe-logo { font-size: clamp(64px, 11vw, 168px); }
+#fe-boot .fe-tagline { margin: 30px 0 0 10px; font-weight: 800; font-size: clamp(16px, 1.6vw, 22px); color: rgba(255,255,255,.92); text-shadow: 0 2px 10px rgba(0,0,0,.6); max-width: 44vw; }
+
+#fe-boot .fe-foot { position: absolute; left: 7vw; right: 5vw; bottom: 5.5vh; display: flex; align-items: flex-end; gap: 4vw; }
+#fe-boot .fe-tip { flex: 1; min-width: 0; display: flex; align-items: center; gap: 16px; max-width: 760px; }
+#fe-boot .fe-tip b {
+  flex: none; padding: 6px 16px 6px 14px; font-family: 'Lilita One', sans-serif; font-weight: 400; font-size: 18px; letter-spacing: .08em;
+  color: #120a2a; background: var(--acc); transform: skewX(-14deg); box-shadow: 4px 4px 0 rgba(0,0,0,.4);
+}
+#fe-boot .fe-tip b i { display: inline-block; font-style: normal; transform: skewX(14deg); }
+#fe-boot .fe-tip span { display: block; color: #fff; margin: 0; font-weight: 800; font-size: clamp(15px, 1.35vw, 20px); text-shadow: 0 2px 8px rgba(0,0,0,.7); line-height: 1.3; }
+#fe-boot .fe-tip span.in { animation: fe-tipin .5s cubic-bezier(.2,.9,.3,1.2) both; }
+@keyframes fe-tipin { from { opacity: 0; transform: translateX(26px); } }
+
+#fe-boot .fe-load { flex: none; width: min(380px, 34vw); text-align: right; }
+#fe-boot .fe-load .fe-row { display: flex; align-items: baseline; justify-content: flex-end; gap: 12px; margin-bottom: 10px; }
+#fe-boot .fe-load .fe-lbl { font-weight: 900; font-size: 13px; letter-spacing: .28em; text-transform: uppercase; color: rgba(255,255,255,.75); display: inline-flex; align-items: center; gap: 10px; }
+#fe-boot .fe-load .fe-gem { width: 12px; height: 12px; background: var(--acc); transform: rotate(45deg); animation: fe-gem 1.1s cubic-bezier(.6,0,.4,1) infinite; box-shadow: 0 0 12px var(--acc); }
+@keyframes fe-gem { 50% { transform: rotate(225deg) scale(.7); } 100% { transform: rotate(405deg); } }
+#fe-boot .fe-load .fe-pct { font-family: 'Lilita One', sans-serif; font-size: 44px; line-height: 1; min-width: 3.2ch; font-variant-numeric: tabular-nums; text-shadow: 0 3px 0 rgba(0,0,0,.45); }
+#fe-boot .fe-load .fe-pct small { font-size: .5em; opacity: .75; margin-left: 2px; }
+#fe-boot .fe-track { position: relative; height: 14px; transform: skewX(-24deg); background: rgba(255,255,255,.14); box-shadow: inset 0 0 0 2px rgba(255,255,255,.18); overflow: hidden; }
+#fe-boot .fe-fill {
+  position: absolute; inset: 0; transform-origin: left; transform: scaleX(0);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--acc) 70%, #fff), var(--acc));
+  box-shadow: 0 0 18px var(--acc);
+}
+#fe-boot .fe-fill::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 18px, rgba(0,0,0,.18) 18px 21px); }
+#fe-boot .fe-track::after { content: ''; position: absolute; top: 0; bottom: 0; width: 30%; background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); animation: fe-run 1.3s ease-in-out infinite; }
+@keyframes fe-run { from { left: -35%; } to { left: 105%; } }
+#fe-boot .fe-status { margin-top: 10px; font-size: 13px; font-weight: 800; color: rgba(255,255,255,.6); letter-spacing: .04em; }
+
+/* entrance pieces (only when the screen is opened as a transition) */
+#fe-boot.enter .fe-lockup { animation: fe-slam .55s cubic-bezier(.2,1.4,.4,1) .18s both; }
+#fe-boot.enter .fe-foot { animation: fe-up .45s ease-out .3s both; }
+#fe-boot.enter { animation: fe-wipein .42s cubic-bezier(.7,0,.3,1) both; }
+@keyframes fe-wipein { from { clip-path: polygon(0 0, 0 0, -30% 100%, 0 100%); } to { clip-path: polygon(0 0, 130% 0, 100% 100%, 0 100%); } }
+@keyframes fe-slam { from { opacity: 0; transform: translateY(-62%) scale(1.35); filter: blur(6px); } }
+@keyframes fe-up { from { opacity: 0; transform: translateY(24px); } }
+
+/* exit: a diagonal wipe off to the right, with the logo punching forward */
+#fe-boot.out { animation: fe-wipeout .62s cubic-bezier(.7,0,.25,1) forwards; pointer-events: none; }
+#fe-boot.out .fe-lockup { animation: fe-punch .62s ease-in forwards; }
+@keyframes fe-wipeout { from { clip-path: polygon(0 0, 130% 0, 100% 100%, 0 100%); } to { clip-path: polygon(130% 0, 130% 0, 100% 100%, 100% 100%); } }
+@keyframes fe-punch { to { transform: translateY(-62%) scale(1.25); opacity: 0; } }
+
+@media (max-width: 760px), (max-height: 460px) {
+  #fe-boot .fe-lockup { left: 6vw; right: 6vw; top: 42%; }
+  #fe-boot .fe-logo { font-size: clamp(54px, 17vw, 120px); }
+  #fe-boot .fe-tagline { max-width: none; margin-top: 18px; }
+  #fe-boot .fe-foot { flex-direction: column; align-items: stretch; gap: 16px; left: 6vw; right: 6vw; bottom: 4vh; }
+  #fe-boot .fe-load { width: auto; }
+  #fe-boot .fe-tip span { font-size: 14px; }
+}
+@media (max-height: 460px) {
+  #fe-boot .fe-lockup { top: 40%; }
+  #fe-boot .fe-logo { font-size: clamp(44px, 17vh, 84px); }
+  #fe-boot .fe-kicker { margin-bottom: 6px; }
+  #fe-boot .fe-tagline { display: none; }
+  #fe-boot .fe-foot { flex-direction: row; align-items: flex-end; }
+  #fe-boot .fe-load { width: 36vw; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #fe-boot .fe-art, #fe-boot .fe-stripes, #fe-boot .fe-track::after, .fe-logo > span::after { animation: none !important; }
+  #fe-boot.out { animation-duration: .2s; }
+}

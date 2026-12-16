@@ -8,12 +8,14 @@
   <meta name="description" content="Boxfire: a fast, blocky first-person arena shooter in the browser. Slide, bunny-hop and launch across chunky arenas against smart bots or friends online with a room code.">
   <meta name="theme-color" content="#14172a">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="../shared/frontend.css">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><rect x=%2210%22 y=%2210%22 width=%2280%22 height=%2280%22 rx=%2218%22 fill=%22%23ffcc33%22/><rect x=%2230%22 y=%2230%22 width=%2240%22 height=%2240%22 rx=%228%22 fill=%22%2314172a%22/></svg>">
   <script type="importmap">
     { "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/addons/" } }
   </script>
 </head>
 <body>
+  <script src="../shared/brand.js"></script><script src="../shared/boot.js"></script>
   <div id="loading"><div class="logo"><span class="b1">BOX</span><span class="b2">FIRE</span></div><div class="bar"><i></i></div></div>
   <div id="game"></div>
   <div id="hud" class="hidden">
