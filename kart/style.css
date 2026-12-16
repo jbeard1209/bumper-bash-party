@@ -180,3 +180,37 @@ button.small { font-size: 14px; padding: 2px 10px; }
 .brow span { color: var(--c); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 110px; }
 .brow.me { font-size: 16px; }
 @media (max-width: 700px) { #hud-board { transform: scale(.8); transform-origin: top right; } }
+
+/* ---------- Phones held sideways: everything smaller so the road stays visible ---------- */
+@media (max-height: 520px) {
+  #screen { place-items: start center; padding: 8px; }
+  .panel { padding: 10px 16px; border-width: 3px; border-radius: 20px; margin: auto 0; }
+  h2 { font-size: 26px; margin: 0 0 4px; }
+  h1.logo { font-size: clamp(36px, 8vw, 60px); }
+  .sub, .howto { font-size: 15px; margin: 4px 0 8px; }
+  button, .btn { font-size: 16px; padding: 4px 14px; margin: 3px; border-radius: 12px; box-shadow: 0 3px 0 #c99700; }
+  button.alt { box-shadow: 0 3px 0 #6741d9; }
+  .row { margin: 2px 0; gap: 2px; }
+  .label { font-size: 15px; min-width: 100px; }
+  .controls { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; margin: 6px 0; }
+  .ctl { font-size: 12px; padding: 4px 8px; }
+  .ctl b { font-size: 14px; }
+  .tip { font-size: 13px; }
+  .namebox { font-size: 14px; width: 120px; padding: 2px 8px; }
+  #hud-top { top: 6px; gap: 6px; }
+  #hud-mode, #hud-timer { font-size: 15px; padding: 0 10px; border-width: 2px; border-radius: 12px; }
+  #hud-timer { min-width: 48px; }
+  #hud-center { font-size: 64px; }
+  #hud-toast { top: 40px; }
+  .toast { font-size: 14px; }
+  body.touch #hud-players { top: 40px; justify-content: flex-start; gap: 6px; padding: 0 8px; }
+  .pcard { min-width: 0; padding: 1px 8px 3px; border-width: 2px; border-radius: 12px; }
+  .pcard .name { font-size: 13px; }
+  .pcard .rs { font-size: 15px; }
+  .pcard .energy { height: 10px; }
+  .pcard .energy span { font-size: 8px; line-height: 9px; }
+  .pcard .item { width: 26px; height: 26px; font-size: 16px; top: 4px; right: 4px; }
+  #hud-board { transform: scale(.62); transform-origin: top right; top: 6px; right: 6px; }
+  #t-action { width: 70px; height: 70px; font-size: 30px; bottom: 70px; right: 14px; }
+  #t-brake { width: 72px; height: 72px; font-size: 13px; bottom: 24px; }
+}
