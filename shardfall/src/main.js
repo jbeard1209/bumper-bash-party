@@ -4,7 +4,7 @@ import { Game } from './sim.js';
 import { BotBrain } from './bots.js';
 import { Renderer, loadAssets, heroPortraits, isTouch } from './render.js';
 import { initInput, readScheme, endFrame, buildTouch, setTouchSuper, SCHEMES, keyPressed, padCount, padIndexFor } from './input.js';
-import { comfortControls, rumble, HitStop, onLeave } from '../../shared/feel.js';
+import { comfortControls, rumble, HitStop, onLeave, applyHudScale } from '../../shared/feel.js';
 import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
 import { initAudio, sfx, startMusic, stopMusic, audioSettings, saveAudio, setMusicRate } from './audio.js';
 import { makeTension } from '../../shared/tension.js';
@@ -999,3 +999,6 @@ startPadMenu({
   root: () => (!$('#pause').classList.contains('hidden') ? $('#pause') : $('#screen')),
   back: '#p-resume, #lb-back, #j-back, #hp-x, #set-ok, #how-ok, .btn.ghost',
 });
+
+// HUD / text size from the shared comfort settings
+applyHudScale('#hud');

@@ -10,7 +10,7 @@ import { Controller, endInputFrame, padsConnected, setupTouch, isTouchDevice, KE
 import { initAudio, sfx, startMusic, stopMusic, setMuted, isMuted, setMusic, setMusicRate } from './audio.js';
 import { makeTension } from '../../shared/tension.js';
 import { Host, Client } from './net.js';
-import { comfortControls, rumble, onLeave } from '../../shared/feel.js';
+import { comfortControls, rumble, onLeave, applyHudScale } from '../../shared/feel.js';
 import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
 import { GRAB, ITEM_MOVES } from './sim.js';
 import { syncName, setSharedName } from '../../shared/profile.js';
@@ -809,3 +809,6 @@ startPadMenu({
   root: () => screenEl,
   back: '#back, #res',
 });
+
+// HUD / text size from the shared comfort settings
+applyHudScale('#hud', { skip: '#tags, #offscreen' });

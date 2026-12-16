@@ -10,7 +10,7 @@ import { eyeHeight, newBody } from './physics.js';
 import { initInput, readInput, endFrame, keyPressed, locked, requestLock, releaseLock, settings, saveSettings, showTouch, pad, padActive } from './input.js';
 import { initAudio, sfx, setVolume, getVolume, setMusicVolume, getMusicVolume, musicFor, setMusicRate } from './audio.js';
 import { Host, Client } from './net.js';
-import { comfortControls, rumble, HitStop, onLeave } from '../../shared/feel.js';
+import { comfortControls, rumble, HitStop, onLeave, applyHudScale } from '../../shared/feel.js';
 import { startPadMenu } from '../../shared/padmenu.js';
 import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
 import { makeTension } from '../../shared/tension.js';
@@ -1193,3 +1193,6 @@ loadAll((f) => { loadEl.querySelector('i').style.width = (f * 100).toFixed(0) + 
 for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { initAudio(); if (S.view !== 'play') musicFor('menu'); }, { once: true });
 window.__bf = S; window.__bfR = R; // handy for debugging
 void CELL; void fpsAcc;
+
+// HUD / text size from the shared comfort settings
+applyHudScale('#hud', { skip: '#dmg, #scope, #hurtdir, #crosshair, #hitmarker' });
