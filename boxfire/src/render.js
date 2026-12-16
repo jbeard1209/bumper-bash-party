@@ -1,6 +1,6 @@
 // Everything you see: the arena, sky, characters, your gun, shots and particles.
 import * as THREE from 'three';
-import { CELL } from './maps.js';
+import { CELL, groundAt } from './maps.js';
 import { WEAPONS } from './weapons.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -57,6 +57,8 @@ export class Renderer {
     this.tracers = [];
     this.nadeMeshes = new Map();
     this.booms = [];
+    this.fx = [];
+    this.shells = [];
     this.shake = 0;
     this.initParticles();
     // one light that flashes when you fire
@@ -211,41 +213,145 @@ export class Renderer {
   // ---------------------------------------------------------------- avatars
   avatar(p) {
     let a = this.avatars.get(p.id);
-    if (!a) { a = (A.models.character ? makeKenneyAvatar(p) : null) || makeAvatar(p); this.avatars.set(p.id, a); this.scene.add(a.g); }
+    if (!a) {
+      a = (A.models.character ? makeKenneyAvatar(p) : null) || makeAvatar(p);
+      Object.assign(a, { vx: 0, vy: 0, vz: 0, air: 0, airT: 0, squash: 0, spawnT: 0, recoil: 0, mflash: 0, seed: (p.id * 2.39) % 6.28, gunZ: a.gunHolder.position.z, crownY: a.crown.position.y, wasAlive: true });
+      this.avatars.set(p.id, a); this.scene.add(a.g);
+    }
     return a;
   }
   removeAvatar(id) { const a = this.avatars.get(id); if (a) { this.scene.remove(a.g); disposeTree(a.g); this.avatars.delete(id); } }
 
   updateAvatar(p, dt, t, showTag) {
     const a = this.avatar(p);
-    a.g.visible = p.alive && !p.isMe;
-    if (!a.g.visible) return;
+    // spawn-in: pop up out of a light beam
+    if (p.alive && !a.wasAlive && this.map) { a.spawnT = 1; this.spawnBeam(p.x, p.y, p.z, p.color); }
+    a.wasAlive = p.alive;
+    const showSelf = this.celebrate && this.celebrate.has(p.id);
+    a.g.visible = p.alive && (!p.isMe || !!this.endCam);
+    if (!a.g.visible) { a.py = undefined; return; }
+    // velocity from movement so remote players and bots animate the same way
+    const ddt = Math.max(dt, 1e-3);
+    if (a.py === undefined) { a.px = p.x; a.py = p.y; a.pz = p.z; }
+    const vx = (p.x - a.px) / ddt, vz = (p.z - a.pz) / ddt, vy = (p.y - a.py) / ddt;
+    a.px = p.x; a.py = p.y; a.pz = p.z;
+    const kv = Math.min(1, dt * 10);
+    a.vx += (vx - a.vx) * kv; a.vz += (vz - a.vz) * kv; a.vy += (vy - a.vy) * kv;
+    const gh = this.map ? groundAt(this.map, p.x, p.z, 0.3) : p.y;
+    const airNow = p.y - gh > 0.3;
+    a.air += ((airNow ? 1 : 0) - a.air) * Math.min(1, dt * 12);
+    if (airNow) a.airT += dt;
+    else { if (a.airT > 0.35) { a.squash = Math.min(1, a.airT * 0.9); this.burst(p.x, p.y + 0.05, p.z, ['#d9d4c7', '#b8b2a5'], 6, { speed: 2.4, size: 0.16, life: 0.45, up: 0.6, grav: 3 }); } a.airT = 0; }
+    a.squash = Math.max(0, a.squash - dt * 5);
+    a.spawnT = Math.max(0, a.spawnT - dt * 2.2);
+    a.recoil = Math.max(0, a.recoil - dt * 9);
+    a.mflash = Math.max(0, a.mflash - dt);
+
     a.g.position.set(p.x, p.y, p.z);
     a.g.rotation.y = p.yaw;
+    // spawn pop (elastic) and landing squash
+    const sp0 = a.spawnT > 0 ? 1 - a.spawnT : 1;
+    const pop = a.spawnT > 0 ? 1 - Math.pow(2, -9 * sp0) * Math.cos(sp0 * 9) : 1;
+    const sq = Math.sin(a.squash * Math.PI) * 0.22 * a.squash;
+    a.g.scale.set(pop * (1 + sq * 0.6), pop * (1 - sq), pop * (1 + sq * 0.6));
+
     const crouch = p.crouch ? 0.62 : 1;
     a.body.scale.y += (crouch - a.body.scale.y) * Math.min(1, dt * 14);
-    const sp = Math.hypot(p.vx || 0, p.vz || 0);
-    a.walk += dt * sp * 1.6;
-    const sw = Math.sin(a.walk) * Math.min(1, sp / 5) * 0.7;
-    a.legL.rotation.x = sw; a.legR.rotation.x = -sw;
+    const sp = Math.hypot(a.vx, a.vz);
+    const s = Math.sin(p.yaw), c = Math.cos(p.yaw);
+    const fwdV = -s * a.vx - c * a.vz, sideV = c * a.vx - s * a.vz;
+    const ground = 1 - a.air;
+    a.walk += dt * sp * 1.6 * ground;
+    const sw = Math.sin(a.walk) * Math.min(1, sp / 5) * 0.7 * ground;
+    // lean into turns/strafes and forward when sprinting; knock back when hit
+    const leanZ = Math.max(-0.22, Math.min(0.22, -sideV * 0.025));
+    const leanX = Math.max(-0.12, Math.min(0.18, -fwdV * 0.015)) + a.flash * 0.28;
+    a.body.rotation.z += (leanZ - a.body.rotation.z) * Math.min(1, dt * 8);
+    a.body.rotation.x += (-leanX - a.body.rotation.x) * Math.min(1, dt * 10);
+    // airborne: legs tuck, one forward one back
+    a.legL.rotation.x = sw - a.air * 0.75; a.legR.rotation.x = -sw + a.air * 0.45;
+    const idle = Math.max(0, 1 - sp / 1.2) * ground;
     if (a.kenney) {
-      a.armL.rotation.x = -sw * 0.6;
-      a.antenna.rotation.x = -Math.min(0.5, sp * 0.05) + Math.sin(t * 9 + a.walk) * 0.05 * Math.min(1, sp / 4);
-      a.model.position.y = Math.abs(Math.sin(a.walk)) * 0.05 * Math.min(1, sp / 5);
+      a.armL.rotation.x = -sw * 0.6 - a.air * 1.1 - a.recoil * 0.2;
+      a.armL.rotation.z = a.air * 0.5;
+      a.antenna.rotation.x = -Math.min(0.5, sp * 0.05) + Math.sin(t * 9 + a.walk) * 0.05 * Math.min(1, sp / 4) + a.vy * 0.03 + Math.sin(t * 2.3 + a.seed) * 0.08 * idle;
+      a.antenna.rotation.z = Math.sin(t * 1.7 + a.seed) * 0.1 * idle;
+      a.model.position.y = Math.abs(Math.sin(a.walk)) * 0.05 * Math.min(1, sp / 5) + Math.sin(t * 2.2 + a.seed) * 0.012 * idle;
       a.model.rotation.z = Math.sin(a.walk) * 0.04 * Math.min(1, sp / 5);
+      a.model.rotation.y = Math.PI + Math.sin(t * 0.6 + a.seed) * 0.12 * idle;
+    } else {
+      a.head.rotation.y = Math.sin(t * 0.6 + a.seed) * 0.25 * idle;
     }
-    a.armPivot.rotation.x = -p.pitch * 0.8;
+    a.armPivot.rotation.x = -p.pitch * 0.8 + a.recoil * 0.35 - a.air * 0.15;
+    a.gunHolder.position.z = a.gunZ + a.recoil * 0.09;
     a.head.rotation.x = -p.pitch * 0.5;
     if (a.weapon !== p.weapon) setAvatarGun(a, p.weapon);
+    if (a.gunFlash) { a.gunFlash.visible = a.mflash > 0; if (a.gunFlash.visible) { a.gunFlash.rotation.z = Math.random() * 3; a.gunFlash.scale.setScalar(0.8 + Math.random() * 0.6); } }
+    // match over: winners dance, everyone else slumps
+    if (this.endCam) {
+      if (showSelf) {
+        const b = t * 7 + a.seed;
+        a.g.position.y += Math.abs(Math.sin(b)) * 0.55;
+        a.g.rotation.y = p.yaw + Math.sin(t * 1.4) * 1.2;
+        a.armPivot.rotation.x = -1.9 + Math.sin(b * 2) * 0.25;
+        if (a.kenney) { a.armL.rotation.x = -2.6 + Math.sin(b * 2 + 1) * 0.3; a.armL.rotation.z = 0.3; }
+        a.body.rotation.z = Math.sin(b) * 0.15;
+        a.legL.rotation.x = Math.sin(b) * 0.5; a.legR.rotation.x = -Math.sin(b) * 0.5;
+      } else {
+        a.body.rotation.x = 0.35; a.head.rotation.x = 0.5;
+        a.armPivot.rotation.x = 0.9;
+        if (a.kenney) a.antenna.rotation.x = 0.7;
+      }
+    }
     a.crown.visible = !!p.leader;
     a.crown.rotation.y = t * 2;
+    a.crown.position.y = a.crownY + Math.sin(t * 3) * 0.06;
     a.boost.visible = !!p.overdrive;
-    if (a.boost.visible) a.boost.rotation.y = -t * 4;
-    a.tag.visible = showTag;
+    if (a.boost.visible) { a.boost.rotation.y = -t * 4; a.boost.position.y = 0.15 + (Math.sin(t * 5) * 0.5 + 0.5) * 1.6; }
+    a.tag.visible = showTag && !this.endCam;
     if (a.teamColor !== p.color) { a.teamColor = p.color; a.setColor(p.color); }
     const f0 = a.flash;
     a.flash = Math.max(0, a.flash - dt * 6);
-    if (f0 > 0 || a.flash > 0) for (const m of a.mats) m.emissive.setRGB(a.flash, a.flash * 0.3, a.flash * 0.3);
+    const glow = a.spawnT * 0.6;
+    if (f0 > 0 || a.flash > 0 || glow > 0 || a.glowed) { a.glowed = glow > 0; for (const m of a.mats) m.emissive.setRGB(a.flash + glow, a.flash * 0.3 + glow, a.flash * 0.3 + glow); }
+  }
+  avatarFired(id) { const a = this.avatars.get(id); if (a) { a.recoil = 1; a.mflash = 0.06; } }
+  spawnBeam(x, y, z, color) {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 7, 20, 1, true), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    m.position.set(x, y + 3.5, z);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.9, 32), new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2; ring.position.set(x, y + 0.06, z);
+    this.scene.add(m, ring);
+    this.fx.push({ kind: 'beam', m, ring, t: 0, life: 0.7 });
+    this.burst(x, y + 0.4, z, [color, '#ffffff'], 12, { speed: 1.6, size: 0.08, life: 0.8, up: 4, grav: 2 });
+  }
+  shockwave(x, y, z, color, size = 4, life = 0.45) {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 1, 40), new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2; ring.position.set(x, y + 0.08, z);
+    this.scene.add(ring);
+    this.fx.push({ kind: 'ring', ring, t: 0, life, size });
+  }
+  impact(x, y, z, color) {
+    if (!this.sparkTex) this.sparkTex = A.sprites.burst || flashTex();
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.sparkTex, color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    sp.position.set(x, y, z); sp.scale.setScalar(0.5);
+    sp.material.rotation = Math.random() * 6;
+    this.scene.add(sp);
+    this.fx.push({ kind: 'spark', sp, t: 0, life: 0.14 });
+  }
+  collect(x, y, z, color) {
+    this.shockwave(x, y, z, color, 3, 0.4);
+    this.burst(x, y + 0.8, z, [color, '#ffffff'], 16, { speed: 3, size: 0.09, life: 0.6, up: 3, grav: 6 });
+  }
+  updateFx(dt) {
+    for (let i = this.fx.length - 1; i >= 0; i--) {
+      const f = this.fx[i]; f.t += dt;
+      const k = Math.min(1, f.t / f.life);
+      if (f.kind === 'beam') { f.m.scale.set(1 - k * 0.8, 1 + k * 0.3, 1 - k * 0.8); f.m.material.opacity = 0.6 * (1 - k); f.ring.scale.setScalar(1 + k * 2.5); f.ring.material.opacity = 1 - k; }
+      if (f.kind === 'ring') { f.ring.scale.setScalar(0.3 + k * f.size); f.ring.material.opacity = 1 - k; }
+      if (f.kind === 'spark') { f.sp.scale.setScalar(0.5 + k * 0.5); f.sp.material.opacity = 1 - k; }
+      if (k >= 1) { for (const o of [f.m, f.ring, f.sp]) if (o) { this.scene.remove(o); disposeTree(o); } this.fx.splice(i, 1); }
+    }
   }
   hitFlash(id) { const a = this.avatars.get(id); if (a) a.flash = 1; }
 
@@ -296,6 +402,9 @@ export class Renderer {
     const a = this.avatars.get(p.id);
     const cols = [p.color, '#2b2f3a', '#ffe2c4', p.color];
     this.burst(p.x, p.y + 1, p.z, cols, 26, { speed: 4, size: 0.24, life: 1.6, up: 3, grav: 16 });
+    this.burst(p.x, p.y + 1, p.z, ['#ffffff', p.color], 14, { speed: 6, size: 0.07, life: 0.5, up: 2, grav: 4 });
+    this.shockwave(p.x, p.y, p.z, p.color, 5, 0.5);
+    this.impact(p.x, p.y + 1, p.z, p.color);
     if (a) a.g.visible = false;
   }
 
@@ -349,6 +458,8 @@ export class Renderer {
       if (c.userData.clouds) c.children.forEach((k) => { k.position.x += k.userData.v * dt; if (k.position.x > k.userData.max) k.position.x = k.userData.min; });
     });
     this.updateNadesAndBooms(dt, t);
+    this.updateFx(dt);
+    this.updateShells(dt);
     if (this.hill && this.hill.visible) this.hillCol.material.opacity = 0.08 + Math.sin(t * 3) * 0.03;
   }
 
@@ -427,6 +538,30 @@ export class Renderer {
     }
   }
 
+  // brass shells flicked out of the first-person gun
+  ejectShell() {
+    if (!this.vm || !this.vm.visible) return;
+    let sh = this.shells.find((x) => x.life <= 0);
+    if (!sh) {
+      if (this.shells.length > 14) return;
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.028, 6), new THREE.MeshStandardMaterial({ color: '#e8b04a', metalness: 0.8, roughness: 0.3, emissive: '#3a2200' }));
+      this.vmScene.add(m);
+      sh = { m, life: 0 }; this.shells.push(sh);
+    }
+    sh.m.position.set(this.vm.position.x + 0.02, this.vm.position.y + 0.05, this.vm.position.z + 0.12);
+    sh.vx = 0.7 + Math.random() * 0.4; sh.vy = 0.9 + Math.random() * 0.4; sh.vz = 0.1 + Math.random() * 0.2;
+    sh.rx = Math.random() * 20; sh.rz = Math.random() * 20;
+    sh.life = 0.5; sh.m.visible = true;
+  }
+  updateShells(dt) {
+    for (const sh of this.shells) {
+      if (sh.life <= 0) { sh.m.visible = false; continue; }
+      sh.life -= dt; sh.vy -= 4.5 * dt;
+      sh.m.position.x += sh.vx * dt; sh.m.position.y += sh.vy * dt; sh.m.position.z += sh.vz * dt;
+      sh.m.rotation.x += sh.rx * dt; sh.m.rotation.z += sh.rz * dt;
+    }
+  }
+
   // gun sway / recoil / reload animation
   animateGun(st, dt) {
     if (!this.vm) return;
@@ -436,11 +571,12 @@ export class Renderer {
     const x = (K ? 0.2 : 0.15) + Math.cos(bob) * 0.012 * st.moveAmt + st.swayX;
     const y = (K ? -0.135 : -0.14) + Math.abs(Math.sin(bob)) * 0.014 * st.moveAmt - st.kick * 0.03 - this.vmSwitch * 0.25 + st.swayY - st.land * 0.04;
     const z = (K ? -0.55 : -0.3) + st.kick * 0.05;
-    let rx = st.kick * 0.25, rz = 0;
+    const sw = this.vmSwitch;
+    let rx = st.kick * 0.25 + sw * 0.9, rz = sw * 0.6 + (st.slide || 0) * 0.32 - (st.air || 0) * 0.04;
     if (st.reload > 0) { const k = Math.sin(Math.min(1, st.reload) * Math.PI); rx -= k * 0.7; rz = k * 0.4; }
     if (st.scoped) { this.vm.visible = false; return; }
     this.vm.visible = true;
-    this.vm.position.set(x, y, z);
+    this.vm.position.set(x - (st.slide || 0) * 0.05, y + (st.air || 0) * 0.02 - (st.throwT || 0) * 0.3, z);
     this.vm.rotation.set(rx, K ? 0.09 : 0, rz + (K ? -0.04 : 0));
     const fl = this.vm.userData.flash;
     if (fl) { fl.visible = st.flash > 0; fl.rotation.z = Math.random() * 3; fl.scale.setScalar(0.8 + Math.random() * 0.5); }
@@ -795,6 +931,11 @@ function setAvatarGun(a, key) {
   const m = k || makeGunModel(key, false);
   if (!k) m.scale.setScalar(0.9);
   a.gunHolder.add(m);
+  const fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: A.sprites.burst || flashTex(), color: WEAPONS[key].color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  fl.position.set(0, 0.03, (m.userData.muzzleZ ?? -0.35) - 0.08);
+  fl.scale.setScalar(0.45); fl.visible = false;
+  a.gunHolder.add(fl);
+  a.gunFlash = fl;
 }
 
 function makeNameTag(name, color) {

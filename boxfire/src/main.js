@@ -47,6 +47,7 @@ S.stats = { kills: 0, heads: 0, streaks: 0, nadeKills: 0 };
 
 // ------------------------------------------------------------------ attract mode: bots fighting behind the menu
 function startDemo() {
+  R.endCam = false; R.celebrate = null;
   const ids = ['sunbaked', 'frost', 'neon', 'canopy'];
   const map = loadMap(ids[(Math.random() * ids.length) | 0]);
   const g = new Game(map, { mode: 'frenzy', bots: 6, difficulty: 'sharp', goalScale: 50 }, { onEvent: (e) => handleEvent(e, true) });
@@ -67,6 +68,7 @@ function makeGame(setup, seed, authority) {
 
 function beginPlay(g) {
   S.demo = null;
+  R.endCam = false; R.celebrate = null; hud.classList.remove('ended');
   S.game = g;
   R.buildWorld(g.map);
   S.view = 'play'; S.paused = false; S.playStart = performance.now();
@@ -278,12 +280,14 @@ function handleEvent(e, demo) {
       const p = g.byId(e.id);
       const col = WEAPONS[e.w]?.color || '#fff';
       const from = p ? gunPoint(p) : { x: e.from[0], y: e.from[1] - 0.25, z: e.from[2] };
-      for (const t of e.to) { R.tracer(from, { x: t[0], y: t[1], z: t[2] }, col); if (t[3] === 2) R.burst(t[0], t[1], t[2], '#ffffff', 3, { speed: 2, size: 0.05, life: 0.3, up: 1 }); }
+      R.avatarFired(e.id);
+      for (const t of e.to) { R.tracer(from, { x: t[0], y: t[1], z: t[2] }, col); if (t[3] === 2) { R.burst(t[0], t[1], t[2], '#ffffff', 3, { speed: 2, size: 0.05, life: 0.3, up: 1 }); R.impact(t[0], t[1], t[2], col); } }
       if (!demo) sfx.shot(e.w, Math.hypot(e.from[0] - meX, e.from[2] - meZ));
       break;
     }
     case 'hit': {
       R.hitFlash(e.vic);
+      if (demo || e.vic !== S.myId) R.impact(e.x, e.y, e.z, e.head ? '#ffe14d' : '#ff8a8a');
       if (!demo && e.vic === S.myId) { /* no blood cubes in your own face */ } else R.burst(e.x, e.y, e.z, e.head ? ['#ffe14d', '#ffffff'] : ['#ff5d6c', '#ffffff'], e.head ? 7 : 4, { speed: 2.5, size: 0.07, life: 0.35 });
       if (demo) break;
       if (e.att === S.myId) { hitMarker(e.head, false); dmgNumber(e); sfx.hit(e.head); }
@@ -328,6 +332,7 @@ function handleEvent(e, demo) {
     }
     case 'pick': {
       R.setPickupVisible(e.i, e.up);
+      { const pk = g.map.pickups[e.i]; if (pk) { const col = pk.type === 'health' ? '#5cf08a' : '#ffcc33'; if (e.up) R.shockwave(pk.x, pk.y, pk.z, col, 2.5, 0.5); else R.collect(pk.x, pk.y, pk.z, col); } }
       if (!demo && e.id === S.myId) { sfx.pickup(e.type); centerPop(e.type === 'health' ? '+60 HEALTH' : 'OVERDRIVE<small>faster + harder hits for 12s</small>', e.type === 'health' ? 'green' : 'gold'); }
       break;
     }
@@ -438,7 +443,7 @@ function runGame(dt, t) {
   for (const p of g.players) { p.isMe = p.id === S.myId; R.updateAvatar(p, dt, t, true); }
   if (S.host || S.role === 'solo') sweepAvatars(g);
   R.setHill(g.currentHill(), hillColor(g));
-  const view = cameraView(g, me, dt, inp);
+  const view = g.over && S.endInfo ? endView(g, dt) : cameraView(g, me, dt, inp);
   R.render(view);
   updateHUD(g, me, dt, inp);
 }
@@ -487,7 +492,7 @@ function controlMe(g, me, inp, dt) {
   }
   if (inp.nade && g.countdown <= 0 && me.nades > 0) {
     const r = g.throwNade(me);
-    sfx.throwNade(); C.gunKick = 1.5;
+    sfx.throwNade(); C.gunKick = 1.5; C.throwT = 1;
     if (S.client && r) { S.client.send({ t: 'nade', pos: r.pos.map(round2), vel: r.vel.map(round2) }); }
   }
   if (inp.reload && g.startReload(me)) sfx.reload();
@@ -506,8 +511,9 @@ function controlMe(g, me, inp, dt) {
     const from = scoped ? { x: me.x, y: ey - 0.15, z: me.z } : { x: me.x - s * 0.6 + c * 0.18, y: ey - 0.17 + Math.sin(me.pitch) * 0.5, z: me.z - c * 0.6 - s * 0.18 };
     for (const tt of shot.to) {
       R.tracer(from, { x: tt[0], y: tt[1], z: tt[2] }, w.color);
-      if (tt[3] === 2) R.burst(tt[0], tt[1], tt[2], ['#ffffff', w.color], 4, { speed: 2, size: 0.05, life: 0.3, up: 1 });
+      if (tt[3] === 2) { R.burst(tt[0], tt[1], tt[2], ['#ffffff', w.color], 4, { speed: 2, size: 0.05, life: 0.3, up: 1 }); R.impact(tt[0], tt[1], tt[2], w.color); }
     }
+    R.ejectShell();
     if (S.client) S.client.send({ t: 'shot', w: shot.w, from: shot.from.map(round2), to: shot.to.map((a) => a.map(round2)), hits: shot.hits.map((h) => ({ id: h.id, head: h.head, dist: round2(h.dist) })) });
     if (S.client) for (const h of shot.hits) { hitMarker(h.head, false); } // instant feedback; damage numbers come from the host
   } else if (inp.fire && me.ammo === 0 && wasAmmo === 0 && me.reloadT <= 0) {
@@ -539,6 +545,7 @@ function cameraView(g, me, dt, inp) {
   C.flash = Math.max(0, C.flash - dt);
   C.gunKick = Math.max(0, (C.gunKick || 0) - dt * 9);
   C.land = Math.max(0, C.land - dt * 4);
+  C.throwT = Math.max(0, (C.throwT || 0) - dt * 3.5);
   if (!me) return { x: g.map.width / 2, y: 30, z: g.map.depth / 2, yaw: 0, pitch: -1.2, showGun: false };
   if (!me.alive) {
     // look down at where we fell, slowly rising
@@ -563,9 +570,59 @@ function cameraView(g, me, dt, inp) {
   S.speed = sp;
   C.fov += (fovTarget - C.fov) * Math.min(1, dt * (scoped ? 18 : 8));
   R.setViewWeapon(me.weapon);
-  R.animateGun({ bob: C.bob, moveAmt: C.moveAmt, kick: C.gunKick, flash: C.flash, reload: me.reloadT > 0 ? 1 - me.reloadT / w.reload : 0, scoped, swayX: C.swayX * 0.5, swayY: C.swayY * 0.5, land: C.land }, dt);
+  R.animateGun({ bob: C.bob, moveAmt: C.moveAmt, kick: C.gunKick, flash: C.flash, reload: me.reloadT > 0 ? 1 - me.reloadT / w.reload : 0, scoped, swayX: C.swayX * 0.5, swayY: C.swayY * 0.5, land: C.land, slide: me.body.slide > 0 ? 1 : 0, air: me.body.grounded ? 0 : 1, throwT: Math.sin((C.throwT || 0) * Math.PI) }, dt);
   const bobY = Math.sin(C.bob * 2) * 0.035 * C.moveAmt - C.land * 0.18;
   return { x: me.x, y: me.y + C.eyeY + bobY, z: me.z, yaw: C.yaw + C.kickYaw, pitch: C.pitch + C.kick, roll: C.roll, fov: C.fov, showGun: true, hurt: Math.min(0.8, S.hurt) };
+}
+
+// ------------------------------------------------------------------ match briefing + control hints
+// plain-language goal for each mode, shown at the start of every match
+function objectiveText(g) {
+  const goal = g.goal;
+  switch (g.s.mode) {
+    case 'ladder': return `Every 2 eliminations swaps you to the next gun. Get a kill with all ${goal / 2} guns first to win.`;
+    case 'hill': return `Stand inside the glowing zone with no enemies in it to score points. First to ${goal} wins. The zone moves every 40 seconds.`;
+    case 'squad': return `Two teams. Every elimination scores for your team. First team to ${goal} wins.`;
+    default: return `Everyone for themselves. First to ${goal} eliminations wins. The leader wears a crown and is worth 2 points.`;
+  }
+}
+const CONTROL_CHIPS = isTouch
+  ? [['Left thumb', 'move'], ['Drag right side', 'look'], ['FIRE', 'shoot'], ['JUMP · SLIDE', 'move fast'], ['💣', 'grenade'], ['»', 'dash']]
+  : [['WASD', 'move'], ['Mouse', 'aim + shoot'], ['Space', 'jump'], ['Shift', 'crouch / slide'], ['G', 'grenade'], ['E', 'dash'], ['Q', 'swap gun'], ['Tab', 'scores']];
+const briefEl = $('#brief'), hintsEl = $('#hints');
+let briefFor = null;
+function updateBriefing(g, dt) {
+  if (briefFor !== g) {
+    briefFor = g; S.hintT = 0;
+    const m = MODES[g.s.mode];
+    briefEl.innerHTML = `<div class="mode">${esc(m.name)}</div><div class="goal">${objectiveText(g)}</div>`;
+    hintsEl.innerHTML = CONTROL_CHIPS.map(([k, v]) => `<span><kbd>${k}</kbd>${v}</span>`).join('') + (isTouch ? '' : '<span class="dim">Esc pauses · H hides this</span>');
+    profile.matches = (profile.matches || 0) + 1; saveProfile();
+    S.showHints = profile.matches <= 4;
+  }
+  if (keyPressed('KeyH')) S.showHints = !S.showHints;
+  S.hintT += dt;
+  briefEl.classList.toggle('show', g.countdown > 0 || S.hintT < 4.5);
+  const me = g.byId(S.myId);
+  hintsEl.classList.toggle('show', !!(me && me.alive) && (g.countdown > 0 || (S.showHints && S.hintT < 40)));
+}
+
+// match over: orbit the winner while they celebrate
+function endView(g, dt) {
+  const e = S.endInfo;
+  if (!R.endCam) {
+    R.endCam = true;
+    R.celebrate = new Set(g.players.filter((p) => (e.team !== undefined ? p.team === e.team : p.id === e.id)).map((p) => p.id));
+    S.endT = 0;
+    hud.classList.add('ended');
+  }
+  S.endT += dt;
+  const w = g.players.find((p) => R.celebrate.has(p.id) && p.alive) || g.byId(e.id) || g.players[0];
+  const a = S.endT * 0.35 + (w ? w.yaw : 0) + Math.PI;
+  const r = 5.5 - Math.min(1, S.endT * 0.6) * 1.5;
+  const x = w.x - Math.sin(a) * r, z = w.z - Math.cos(a) * r, y = w.y + 2.2;
+  const yaw = Math.atan2(-(w.x - x), -(w.z - z));
+  return { x, y, z, yaw, pitch: -0.2, fov: 55, showGun: false };
 }
 
 // ------------------------------------------------------------------ HUD
@@ -594,10 +651,11 @@ function updateHUD(g, me, dt, inp) {
   xh.classList.toggle('hidden', !!me.scoped || !me.alive);
   scope.classList.toggle('hidden', !me.scoped || !me.alive);
 
+  updateBriefing(g, dt);
   // countdown
   const cd = Math.ceil(g.countdown);
-  if (g.countdown > 0) { countdownEl.textContent = cd; countdownEl.classList.remove('hidden'); if (cd !== lastCount) { sfx.countdown(false); lastCount = cd; } }
-  else if (lastCount > 0) { countdownEl.textContent = 'GO!'; sfx.countdown(true); lastCount = 0; setTimeout(() => countdownEl.classList.add('hidden'), 700); }
+  if (g.countdown > 0) { countdownEl.classList.remove('hidden'); if (cd !== lastCount) { countdownEl.textContent = cd; countdownEl.className = ''; void countdownEl.offsetWidth; countdownEl.className = 'tick'; sfx.countdown(false); lastCount = cd; } }
+  else if (lastCount > 0) { countdownEl.textContent = 'GO!'; countdownEl.className = 'tick go'; sfx.countdown(true); lastCount = 0; setTimeout(() => countdownEl.classList.add('hidden'), 700); }
 
   // top bar
   const left = Math.max(0, g.timeLimit - g.time);
@@ -802,14 +860,17 @@ function endMatch(e) {
   setTimeout(() => {
     if (S.game !== g) return;
     S.view = 'end'; releaseLock(); showTouch(false); renderScreen();
-  }, 2200);
+  }, 3400);
+  releaseLock(); showTouch(false);
   const title = e.team !== undefined ? `${TEAM_NAMES[e.team]} team wins!` : (e.id === S.myId ? 'You win!' : `${esc(g.byId(e.id)?.name || '?')} wins!`);
   centerPop(title, 'gold big');
 }
 
 // ------------------------------------------------------------------ menus
+let shownView = null;
 function renderScreen(busy) {
-  screen.className = S.view;
+  screen.className = S.view + (S.view !== shownView ? ' enter' : '');
+  shownView = S.view;
   $('#pause').classList.add('hidden');
   if (S.view === 'play') { screen.innerHTML = ''; return; }
   hud.classList.add('hidden');
@@ -988,6 +1049,10 @@ function openHelp() {
   const d = document.createElement('div');
   d.className = 'modal';
   d.innerHTML = `<div class="panel help"><h2>How to play</h2>
+    <div class="goalbox">Shoot the other players to score. Each mode has its own target, shown at the top of the screen, and the first to reach it wins.</div>
+    <h3>Modes</h3>
+    <div class="modelist">${Object.values(MODES).map((m) => `<div><b>${m.name}</b> · ${m.blurb}</div>`).join('')}</div>
+    <h3>Controls</h3>
     <div class="keys">
       <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</div>
       <div><kbd>Mouse</kbd> aim · <kbd>Click</kbd> shoot</div>
