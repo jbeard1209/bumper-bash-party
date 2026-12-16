@@ -2,6 +2,7 @@
 // buttons, A presses the focused one, B presses a "back" button if the menu has one.
 // Usage: startPadMenu({ active: () => menuIsOpen, root: () => element, back: '.btn.ghost' })
 // Never runs while active() is false, so it doesn't steal input during play.
+// The keyboard works the same way: arrow keys move the focus ring, Enter presses.
 
 const FOCUSABLE = 'button:not([disabled]), [data-act], [data-go], [data-a], select, input[type=range]';
 
@@ -74,4 +75,23 @@ export function startPadMenu({ active, root = () => document.body, back = null, 
     prev = gp.buttons.map((b) => !!(b && b.pressed));
   }
   requestAnimationFrame(tick);
+  // keyboard: arrows move, Enter presses (typing in a text box is left alone)
+  addEventListener('keydown', (e) => {
+    if (!active() || e.altKey || e.ctrlKey || e.metaKey) return;
+    const t = e.target;
+    if (t && t.matches && t.matches('input:not([type=range]), textarea, select, [contenteditable]')) return;
+    const dirs = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
+    if (!dirs[e.key] && e.key !== 'Enter') return;
+    const list = items(); if (!list.length) return;
+    let cur = focusOf(list);
+    if (dirs[e.key]) {
+      e.preventDefault();
+      if (cur && cur.matches('input[type=range]') && dirs[e.key][1] === 0) {
+        const step = +cur.step || 0.05; cur.value = +cur.value + dirs[e.key][0] * step;
+        cur.dispatchEvent(new Event('input', { bubbles: true })); cur.dispatchEvent(new Event('change', { bubbles: true }));
+        return;
+      }
+      setFocus(list, cur ? move(list, cur, dirs[e.key][0], dirs[e.key][1]) : move(list, null));
+    } else if (cur) { e.preventDefault(); if (onPress) onPress(cur); cur.click(); }
+  });
 }
