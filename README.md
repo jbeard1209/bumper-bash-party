@@ -12,7 +12,7 @@ There's one glowing star. **Whoever holds it scores every second**, and points c
 - **Zap** them from close range with energy.
 - If the holder **crashes** into a barrier or falls off, the star flies down the road for anyone to grab.
 
-**Nobody can pass the star:** the holder, or the loose star, is always the front of the pack (the golden line across the road), so everyone else is always hunting from behind. The star is heavy, so the holder is a little slower and only gets defensive power-ups. Anyone who falls far behind the star gets pulled back into the hunt,. With only two players it becomes a tense 1v1 chase where the chaser recharges faster. Add CPU karts for more chaos.
+**Nobody can pass the star:** the holder, or the loose star, is always the front of the pack (the golden line across the road), so everyone else is always hunting from behind. The star is heavy, so the holder is a little slower and only gets defensive power-ups. Anyone who falls far behind the star gets pulled back into the hunt. With only two players it becomes a tense 1v1 chase where the chaser recharges faster. Add CPU karts for more chaos.
 
 ## Controls: go, change lanes, jump, and one ⚡ Action button
 
@@ -27,11 +27,23 @@ Gamepads work too: stick to steer, RT to go, A to jump, X to use Action.
 
 **Energy** (the blue bar) fills up over time and when you grab blue sparks. **Action** does the smart thing: **Zap** (half a bar) if the star holder is just ahead of you, otherwise **Dash** (a third of a bar), a burst of speed that blasts you straight through barriers.
 
+**Air tricks:** press jump again in mid-air to flip. Land it for a speed boost and energy; land mid-flip and you wipe out. **Close calls** fill energy too: hop a wall, or skim right past one at speed.
+
 **Barriers are solid.** Hop the low red-and-white walls. The tall purple towers can't be jumped, so steer around them or Dash through. Rainbow **?** boxes give a power-up right away: 🚀 Turbo, 🛡️ Shield, 🧲 Magnet, ⚡ Full charge, 🦖 Mega, ☄️ Comet.
+
+## Pick a ride
+
+| Ride | Strength |
+|---|---|
+| 🚙 All-rounder | Good at everything |
+| 🏍️ Racer | Fastest and nimblest, but gets shoved around |
+| 🛻 Bruiser | Heavy: wins every bump and shrugs off hits |
+| 🔋 Techie | Energy recharges 50% faster, and Zaps reach further |
+| 🦘 Hopper | Jumps higher, and air tricks give a bigger boost |
 
 ## CPU karts
 
-CPU drivers dodge barriers, time their jumps, and hunt the holder: they line up behind to ram, swerve in to side-bash, Zap from range, and Dash through towers when boxed in. A CPU holding the star weaves away from chasers and bursts away from Zap range. Pick **Chill**, **Normal** or **Spicy** in match setup.
+CPU drivers dodge barriers, time their jumps, and hunt the holder: they line up behind to ram, swerve in to side-bash, Zap from range, and Dash through towers when boxed in. A CPU holding the star weaves away from chasers and bursts away from Zap range. They flip off ramps when there's time to land it. Pick **Chill**, **Normal** or **Spicy** in match setup.
 
 ## Rounds
 
@@ -41,6 +53,7 @@ CPU drivers dodge barriers, time their jumps, and hunt the holder: they line up 
 | ❄️ **Frosty Star** | Icy road: lane changes are slow, and giant snowballs roll at you |
 | ☁️ **Sky Star** | A road in the clouds full of holes. Fall with the star and you lose it |
 | 🌃 **Neon Night** | Two stars at once on a glowing night track |
+| 👑 **Star Royale** | The lowest scorer is knocked out every few seconds. Last kart driving wins (3+ racers) |
 | 🌋 **Lava Escape** | Party round: outrun a lava wall. The last kart driving wins |
 | 💣 **Hot Potato** | Party round: bump or Zap people to pass the bomb before it blows |
 
@@ -69,9 +82,9 @@ Pick **🌐 Play online**. One player hosts and gets a 5-letter room code and a 
 ## Run it locally
 
 ```sh
-python3 -m http.server 8000   # then open http://localhost:8000
+python3 -m http.server 8000   # from the repo root, then open http://localhost:8000/kart/
 ```
 
 ## Tech
 
-Plain JavaScript with [three.js](https://threejs.org) (bloom post-processing, HDR environment lighting, physical clearcoat materials) and [PeerJS](https://peerjs.com), both vendored in `vendor/` under the MIT license. The HDR environment maps are CC0 images from [Poly Haven](https://polyhaven.com), via [pmndrs/assets](https://github.com/pmndrs/assets). There's no build step. Tracks are generated from a seed, so every player builds the same course. All the sounds and music are synthesized in code.
+Plain JavaScript with [three.js](https://threejs.org) (bloom post-processing, HDR environment lighting) and [PeerJS](https://peerjs.com), both vendored in `vendor/` under the MIT license. The HDR environment maps are CC0 images from [Poly Haven](https://polyhaven.com), via [pmndrs/assets](https://github.com/pmndrs/assets). There's no build step. Tracks are generated from a seed, so every player builds the same course. The karts, buildings, trees, clouds and the engine, crash and jump sounds are CC0 assets by [Kenney](https://kenney.nl) (from Kenney's racing, city-builder and platformer starter kits); see `kart/assets/LICENSE.txt`. The music and the other sound effects are synthesized in code.

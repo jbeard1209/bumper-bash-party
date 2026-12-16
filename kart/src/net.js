@@ -53,7 +53,7 @@ export class Host {
     conn.on('data', (d) => {
       const c = this.clients.get(conn.peer);
       if (!c || !d) return;
-      if (d.t === 'hello') { c.name = String(d.name || 'Guest').slice(0, 12); this.onLobby(); }
+      if (d.t === 'hello') { c.name = String(d.name || 'Guest').slice(0, 12); c.cls = typeof d.cls === 'string' ? d.cls.slice(0, 12) : 'allround'; this.onLobby(); }
       if (d.t === 'ctl') {
         const n = d.c;
         // keep "pressed" edges until the game reads them
@@ -93,7 +93,7 @@ export class Client {
     this.ctl = blankCtl();
     this.sendT = 0;
   }
-  async join(code, name) {
+  async join(code, name, cls = "allround") {
     const Peer = await loadPeerJS();
     code = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
     return new Promise((resolve, reject) => {
@@ -104,7 +104,7 @@ export class Client {
       this.peer.on('error', (e) => fail(e.type === 'peer-unavailable' ? `No game found with code ${code}.` : 'Connection problem: ' + (e.type || e.message)));
       this.peer.on('open', () => {
         this.conn = this.peer.connect(PREFIX + code, { serialization: 'json' });
-        this.conn.on('open', () => { done = true; this.conn.send({ t: 'hello', name }); resolve(); });
+        this.conn.on('open', () => { done = true; this.conn.send({ t: 'hello', name, cls }); resolve(); });
         this.conn.on('data', (d) => this.onMessage(d));
         this.conn.on('close', () => this.onClose());
       });

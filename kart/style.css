@@ -28,13 +28,19 @@ html, body {
   position: absolute; bottom: 12px; left: 0; right: 0;
   display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; padding: 0 12px;
 }
+body:not(.touch) #hud-players.v2, body:not(.touch) #hud-players.v3, body:not(.touch) #hud-players.v4 {
+  top: 0; bottom: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0; padding: 0;
+}
+body:not(.touch) #hud-players.v3, body:not(.touch) #hud-players.v4 { grid-template-rows: 1fr 1fr; }
+body:not(.touch) #hud-players.v1 { justify-content: flex-start; }
+#hud-players.v2 .pcard, #hud-players.v3 .pcard, #hud-players.v4 .pcard { align-self: end; justify-self: start; margin: 0 0 12px 12px; }
 .pcard {
   min-width: 150px; background: rgba(30, 16, 60, .8); border: 3px solid var(--c);
   border-radius: 16px; padding: 4px 12px 6px; box-shadow: 0 4px 0 rgba(0,0,0,.35);
   position: relative;
 }
 .pcard .name { font-weight: 800; color: var(--c); font-size: 18px; display: flex; gap: 6px; align-items: center; }
-.pcard .rs { font-size: 26px; font-weight: 800; line-height: 1; }
+.pcard .rs { font-size: 22px; font-weight: 800; line-height: 1; }
 .pcard .ms { font-size: 13px; opacity: .85; }
 .pcard .item {
   position: absolute; right: 8px; top: 8px; width: 40px; height: 40px; border-radius: 10px;

@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { LANES, LANE_W, laneX, ZAP_COST, DASH_COST } from './kart.js';
 import { Track, hazardRow, sparkLine, pickLanes, CHUNK, OBST } from './track.js';
-import { mesh, tree, pine, rock, snowman, volcanoRock, cloud, balloon, lollipop, gumdrop, crystal, neonTower, bush } from './world.js';
+import { mesh, tree, pine, rock, snowman, volcanoRock, cloud, balloon, lollipop, gumdrop, crystal, neonTower, bush, kenney } from './world.js';
 import { sfx } from './audio.js';
 
 const at = (r, a, b) => a + r() * (b - a);
@@ -34,6 +34,21 @@ class Mode {
   onBump() {}
   onCrash() {}
   onSpark(k, it) { k.energy = Math.min(100, k.energy + (it.value || 12)); }
+  closeCall(k, it, over) {
+    it.close = it.close || new Set();
+    if (it.close.has(k)) return;
+    it.close.add(k);
+    k.energy = Math.min(100, k.energy + (over ? 6 : 4));
+    if (!k.isBot) { this.game.particles.emit(k.x, 1.4, k.z, 0x66e8ff, 6, 3); this.game.popText && this.game.popText(k, over ? 'HOP +6⚡' : 'CLOSE CALL +4⚡'); }
+  }
+  // a finished air trick: Kart.land already gave the boost; this adds the flourish
+  onTrick(k, n) {
+    const g = this.game;
+    if (n > 0) {
+      g.particles.emit(k.x, 1.5, k.z, k.color, 10 + n * 6, 6);
+      if (!k.isBot) g.popText && g.popText(k, n > 1 ? `TRICK x${n}! 🚀` : 'TRICK! 🚀');
+    } else if (!k.isBot) g.popText && g.popText(k, 'WIPEOUT 💫');
+  }
   gen(r, ci, z0) {
     const out = [];
     for (let z = z0 + 6; z < z0 + CHUNK; z += 14) {
@@ -77,7 +92,7 @@ class Mode {
     for (const o of this.game.karts) {
       if (o === k || o.out || o.falling) continue;
       const dz = o.z - k.z;
-      if (dz < -1 || dz > 16 || Math.abs(o.lane - k.lane) > 1) continue;
+      if (dz < -1 || dz > 16 * (k.stats ? k.stats.zap : 1) || Math.abs(o.lane - k.lane) > 1) continue;
       if (dz < bd) { bd = dz; best = o; }
     }
     return best;
@@ -174,13 +189,14 @@ class Mode {
   // Dash through, or are Mega/Comet (which smash them)
   solid(k, it) {
     const o = OBST[it.type];
-    if (k.y >= o.h - 0.05) return;
     const s = k.scale;
     const halfW = (LANE_W - 0.35) / 2 + KART_HALF_W * s - 0.2;
     const px = halfW - Math.abs(k.x - it.x);
-    if (px <= 0) return;
     const front = k.z + KART_FRONT * s, back = k.z - KART_BACK * s;
-    if (front <= it.z - o.hd || back >= it.z + o.hd) return;
+    const overlapZ = front > it.z - o.hd && back < it.z + o.hd;
+    // close calls fill your energy: hop a wall, or skim past one at speed
+    if (overlapZ && (k.y >= o.h - 0.05 ? px > 0 : px > -1.1 && px <= 0 && k.speed > 26)) this.closeCall(k, it, k.y >= o.h - 0.05);
+    if (k.y >= o.h - 0.05 || px <= 0 || !overlapZ) return;
     const g = this.game;
     if (k.mega > 0 || k.comet > 0) {
       this.track.take(it); g.netEvent('take', it.id);
@@ -298,6 +314,11 @@ class Mode {
       if (c.left || c.right) m.cd = 0.45 - skill * 0.3;
     }
     if (jumpNow && k.grounded) c.jump = true;
+    // style points: flip if there's clearly time to land it (skilled drivers chance it more)
+    if (!k.grounded && !k.falling && k.trick <= 0 && k.y > 0.6) {
+      const land = (k.vy + Math.sqrt(Math.max(0, k.vy * k.vy + 60 * k.y))) / 30;
+      if (land > 0.42 + 0.25 - skill * 0.12 && Math.random() < skill * 0.5) c.jump = true;
+    }
     // a tower dead ahead, no way around and no energy to dash: hit the brakes
     if (blockAhead && blockAhead < k.speed * 0.22 + 3.5 && k.energy < DASH_COST && cost[k.lane] <= Math.min(...cost) + 0.5 && Math.random() < 0.3 + skill) { c.go = 0; c.back = 1; }
     // stuck against something: dash through it (or hop if out of energy)
@@ -327,7 +348,13 @@ class Mode {
 }
 
 // ---------------------------------------------------------------- shared theme bits
-const meadowDecor = [() => tree(0x51cf66), () => tree(0x94d82d), () => tree(0x2fb344), () => bush(0x40c057), () => bush(0x69db7c), () => rock(0xadb5bd), () => { const b = balloon(); b.position.y = 10 + Math.random() * 8; return b; }];
+const meadowDecor = [
+  () => kenney('forest', 1.3, { pad: 8 }), () => kenney('forest', 1.3, { pad: 8 }), () => kenney('tents', 1.2, { pad: 8, noSpin: true }),
+  () => kenney('trees-tall', 7, { pad: 3 }), () => kenney('trees', 7, { pad: 3 }), () => kenney('trees-tall', 7, { pad: 3 }),
+  () => kenney('house-a', 7, { pad: 4, noSpin: true }), () => kenney('house-b', 7, { pad: 4, noSpin: true }), () => kenney('house-c', 7, { pad: 4, noSpin: true }), () => kenney('house-d', 7, { pad: 4, noSpin: true }),
+  () => { const c = cloud(); c.position.y = 26 + Math.random() * 10; return c; },
+];
+const cloudDecor = () => kenney('cloud', 10 + Math.random() * 8, { y: -14 - Math.random() * 12, pad: 6 });
 
 // =====================================================================
 // STAR CHASE: hold the star to score
@@ -370,7 +397,7 @@ export class StarMode extends Mode {
     g.add(st);
     const halo = new THREE.Mesh(new THREE.SphereGeometry(1.7, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffd43b, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending }));
     g.add(halo);
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.9, 60, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.6, 60, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xffc94d, transparent: true, opacity: 0.07, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
     beam.position.y = 30;
     const light = new THREE.PointLight(0xffc94d, 40, 18, 1.6);
     light.position.y = 0.5;
@@ -399,7 +426,7 @@ export class StarMode extends Mode {
 
   modeUpdate(dt, karts, t) {
     const n = karts.length;
-    const last10 = this.timeLeft <= 10;
+    const last10 = !this.noDouble && this.timeLeft <= 10;
     if (last10 && !this.doubled) { this.doubled = true; this.game.center('DOUBLE STAR TIME!'); sfx.item(); }
     for (const k of karts) {
       if (this.holderStar(k)) { k.carryMul = n <= 2 ? 0.92 : 0.94; continue; }
@@ -509,7 +536,7 @@ export class StarMode extends Mode {
       const o = s.holder;
       if (!o || o === k || o.immune > 0) continue;
       const dz = o.z - k.z;
-      const range = this.game.karts.length <= 2 ? 22 : 16;
+      const range = (this.game.karts.length <= 2 ? 22 : 16) * (k.stats ? k.stats.zap : 1);
       if (dz < -5 || dz > range || Math.abs(o.lane - k.lane) > 1) continue;
       best = o;
     }
@@ -527,7 +554,7 @@ export class StarMode extends Mode {
       s.star.rotation.y += dt * (s.state === 'held' ? 3 : 1.6);
       s.mesh.scale.setScalar(s.state === 'held' ? 0.85 : 1.15 + Math.sin(t * 5) * 0.06);
       s.beam.position.set(s.x, 0, s.z);
-      s.beam.visible = true;
+      s.beam.visible = !!this.constructor.info.theme.night;
     }
   }
 
@@ -619,7 +646,7 @@ export class FrostStarMode extends StarMode {
     tip: 'Plan your lane changes early. Dash (Action) blasts you straight through a snowball.',
     theme: {
       sky: [0x1d3b7a, 0x9fb7ff], fog: 0x9fb2e6, sun: 0xd0ebff, music: 220, night: false, hdri: 'dawn',
-      road: '#bcd7ff', roadSpeck1: '#e7f1ff', roadSpeck2: '#9dbdf0', roadRough: 0.08, roadGloss: 1, ground: '#d6e4fa', groundDots: ['#e8f0ff', '#c3d6f5', '#b5cbef'], sunI: 1.7, bloom: 0.15,
+      road: '#7d9fd0', roadSpeck1: '#9bb8e2', roadSpeck2: '#6a8cc0', roadRough: 0.2, roadGloss: 0.5, ground: '#c9d9f2', groundDots: ['#d8e4f7', '#b8cbea', '#aabfe3'], sunI: 1.4, bloom: 0.08,
       curb: [0x3d9bff, 0xffffff], rail: 0xdbe9ff, neon: 0x4dabf7, decor: [() => pine(0x2b8a3e, true), () => pine(0x2f9e44, true), () => pine(0x237032, true), snowman, () => crystal(0x74c0fc)], decorCount: 16, hills: 0xf1f6ff,
     },
   };
@@ -641,7 +668,7 @@ export class SkyStarMode extends StarMode {
       sky: [0x4dabf7, 0xfff3bf], fog: 0xe3ecff, sun: 0xffffff, music: 196, hdri: 'sunset',
       road: '#8f7bff', roadSpeck1: '#a597ff', roadSpeck2: '#7c66f0', ground: null, groundDots: [], roadDepth: 1.2, noRails: true,
       curb: [0xff7ac3, 0xffd43b, 0x74c0fc], neon: 0xff7ac3,
-      decor: [() => { const c = cloud(); c.position.y = -12 - Math.random() * 10; c.scale.setScalar(2.5); return c; }, () => { const b = balloon(); b.position.y = 4 + Math.random() * 10; return b; }],
+      decor: [cloudDecor, cloudDecor, cloudDecor, () => kenney('cloud', 6, { y: 8 + Math.random() * 10, pad: 4 })],
       decorCount: 9,
     },
   };
@@ -676,6 +703,59 @@ export class NeonStarMode extends StarMode {
   get starCount() { return 2; }
 }
 
+// ---- Star Royale: the lowest scorer is knocked out every few seconds. Last kart standing wins.
+const CITY_DECOR = [
+  () => kenney('house-a', 7, { pad: 4, noSpin: true }), () => kenney('house-b', 7, { pad: 4, noSpin: true }), () => kenney('house-c', 7, { pad: 4, noSpin: true }),
+  () => kenney('house-d', 7, { pad: 4, noSpin: true }), () => kenney('garage', 7, { pad: 4, noSpin: true }), () => kenney('trees', 7, { pad: 3 }), () => kenney('trees-tall', 7, { pad: 3 }),
+];
+export class RoyaleStarMode extends StarMode {
+  static info = {
+    id: 'royale', name: 'Star Royale', icon: '👑', minKarts: 3,
+    howto: 'Star Chase with knockouts! Every few seconds whoever has the fewest star points is OUT. Keep scoring to survive. Last kart driving wins the round.',
+    tip: 'Watch the knockout timer. If you\'re at the bottom, you need the star NOW.',
+    theme: {
+      sky: [0xff7b54, 0xffe8a3], fog: 0xffd8a8, sun: 0xffc078, music: 247, hdri: 'sunset', sunI: 2.2,
+      road: '#4a4458', roadSpeck1: '#5a5468', roadSpeck2: '#3a3446', ground: '#8ccf5a', groundDots: ['#7dc24c', '#9bd96a', '#b5e48c'],
+      curb: [0xffa94d, 0xffffff], rail: 0xf1f3f5, neon: 0xffa94d, decor: CITY_DECOR, decorCount: 18, hills: 0x82c45a,
+    },
+  };
+  constructor(game, seed) {
+    super(game, seed);
+    const n = game.karts.length;
+    this.every = n > 6 ? 9 : 12;
+    this.duration = 14 + this.every * Math.max(1, n - 1) + 2;
+    this.nextKO = 14;
+    this.noDouble = true;
+    this.elim = new Map();
+  }
+  get timeLeft() { return Math.max(0, this.nextKO - this.time); }
+  modeUpdate(dt, karts, t) {
+    super.modeUpdate(dt, karts.filter((k) => !k.out), t);
+    if (this.time < this.nextKO) return;
+    const alive = karts.filter((k) => !k.out);
+    if (alive.length <= 1) return;
+    this.nextKO += this.every;
+    // lowest score goes; ties go to whoever is furthest back
+    alive.sort((a, b) => this.score(a) - this.score(b) || a.z - b.z);
+    const k = alive[0];
+    const s = this.holderStar(k);
+    if (s) this.toss(s, k.x, k.z, s.y, k.z + 10);
+    k.out = true; this.elim.set(k, this.time);
+    sfx.fall();
+    this.game.particles.emit(k.x, 1.5, k.z, 0xffd43b, 30, 8, 8);
+    this.game.toast(`👑 ${k.name} is knocked out!`, k.css);
+    if (alive.length === 3) this.game.center('FINAL TWO!');
+  }
+  isOver() { return this.game.karts.filter((k) => !k.out).length <= 1; }
+  standing(k) { return k.out ? (this.elim.get(k) || 0) : 1e5 + this.score(k); }
+  hudText(k) {
+    if (k.out) return '👑 OUT';
+    return super.hudText(k);
+  }
+  netState() { return { ...super.netState(), ko: +this.nextKO.toFixed(2) }; }
+  applyNet(st) { super.applyNet(st); this.nextKO = st.ko; }
+}
+
 // =====================================================================
 // LAVA: Lava Escape
 // =====================================================================
@@ -686,7 +766,7 @@ export class LavaMode extends Mode {
     tip: 'Save energy: a Dash blasts you through barriers when you\'re boxed in. Zap the kart ahead to slow them down.',
     theme: {
       sky: [0x4a1010, 0xff8c5a], fog: 0x6b2418, sun: 0xffc9a8, music: 175, hdri: 'sunset',
-      road: '#2e2a33', roadSpeck1: '#3f3945', roadSpeck2: '#221f27', ground: '#231a1a', groundDots: ['#ff6b00', '#ffd43b', '#e03131', '#3b2f2f'],
+      road: '#2e2a33', roadSpeck1: '#3f3945', roadSpeck2: '#221f27', ground: '#231a1a', groundDots: ['#3b2f2f', '#2e2424', '#4a3434', '#ff6b00'],
       curb: [0xffa94d, 0x343a40], rail: 0x3b3540, neon: 0xff6b00, night: true, decor: [volcanoRock, volcanoRock, () => rock(0x3b2f2f), () => crystal(0xff6b00)], decorCount: 12, hills: 0x2b1d1d,
     },
   };
@@ -860,6 +940,6 @@ export class BombMode extends Mode {
   clientUpdate(dt, t, karts) { super.clientUpdate(dt, t, karts); this.syncBomb(t); }
 }
 
-export const STAR_MODES = [StarMode, FrostStarMode, SkyStarMode, NeonStarMode];
+export const STAR_MODES = [StarMode, FrostStarMode, SkyStarMode, NeonStarMode, RoyaleStarMode];
 export const PARTY_MODES = [LavaMode, BombMode];
 export const MODES = [...STAR_MODES, ...PARTY_MODES];
