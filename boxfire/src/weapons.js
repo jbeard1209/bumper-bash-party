@@ -8,13 +8,13 @@ export const WEAPONS = {
   },
   smg: {
     name: 'Buzz SMG', short: 'SMG', desc: 'Sprays fast, moves fastest.',
-    auto: true, rate: 15, dmg: 12, head: 1.4, pellets: 1, spread: 0.02, moveSpread: 0.03,
+    auto: true, rate: 15, dmg: 13, head: 1.4, pellets: 1, spread: 0.02, moveSpread: 0.03,
     mag: 40, reload: 1.3, range: 80, recoil: 0.008, speed: 1.08, color: '#7dff6a', falloff: [18, 45, 0.55],
   },
   scatter: {
     name: 'Scatter Cannon', short: 'Scatter', desc: 'Close-range pellet blast.',
-    auto: false, rate: 1.4, dmg: 12, head: 1.3, pellets: 9, spread: 0.075, moveSpread: 0.01,
-    mag: 6, reload: 1.9, range: 45, recoil: 0.05, speed: 1.02, color: '#ffb23d', falloff: [8, 22, 0.35],
+    auto: false, rate: 1.6, dmg: 13, head: 1.3, pellets: 9, spread: 0.065, moveSpread: 0.01,
+    mag: 6, reload: 1.7, range: 45, recoil: 0.05, speed: 1.05, color: '#ffb23d', falloff: [10, 26, 0.4],
   },
   rail: {
     name: 'Longshot Rail', short: 'Rail', desc: 'Right-click to scope. Headshot = one hit.',
@@ -23,7 +23,7 @@ export const WEAPONS = {
   },
   cannon: {
     name: 'Hand Cannon', short: 'Cannon', desc: 'Slow, heavy pistol.',
-    auto: false, rate: 3.2, dmg: 42, head: 1.7, pellets: 1, spread: 0.004, moveSpread: 0.025,
+    auto: false, rate: 3.0, dmg: 40, head: 1.7, pellets: 1, spread: 0.004, moveSpread: 0.025,
     mag: 8, reload: 1.4, range: 100, recoil: 0.04, speed: 1.05, color: '#ffe14d', falloff: [25, 60, 0.6],
   },
 };

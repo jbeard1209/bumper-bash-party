@@ -6,9 +6,9 @@ import { moveInfo } from './fighters.js';
 
 const LV = {
   1: { think: 20, react: 24, aggro: 0.35, mistake: 0.25, parry: 0, tech: 0.1, shield: 0.2, edge: 0, combo: 0.1, di: 0.2 },
-  2: { think: 11, react: 15, aggro: 0.55, mistake: 0.1, parry: 0.04, tech: 0.4, shield: 0.45, edge: 0.3, combo: 0.4, di: 0.5 },
-  3: { think: 6, react: 10, aggro: 0.7, mistake: 0.04, parry: 0.18, tech: 0.7, shield: 0.65, edge: 0.6, combo: 0.75, di: 0.8 },
-  4: { think: 3, react: 7, aggro: 0.8, mistake: 0.0, parry: 0.4, tech: 0.92, shield: 0.8, edge: 0.85, combo: 0.95, di: 1 },
+  2: { think: 13, react: 16, aggro: 0.5, mistake: 0.1, parry: 0.04, tech: 0.4, shield: 0.45, edge: 0.3, combo: 0.4, di: 0.5 },
+  3: { think: 6, react: 10, aggro: 0.85, mistake: 0.04, parry: 0.18, tech: 0.7, shield: 0.65, edge: 0.6, combo: 0.75, di: 0.8 },
+  4: { think: 3, react: 7, aggro: 0.95, mistake: 0.0, parry: 0.4, tech: 0.92, shield: 0.8, edge: 0.85, combo: 0.95, di: 1 },
 };
 const ZONERS = new Set(['lumen', 'wren', 'mortis']);
 
@@ -52,7 +52,10 @@ export class Bot {
 
     const stage = m.plats[0];
     const main = this.mainBounds(m);
-    const offstage = !f.ground && (f.x < main.x0 - 0.3 || f.x > main.x1 + 0.3 || f.y < main.y - 0.5);
+    // offstage = not above any solid ground (stages like Red Dust Outpost and Windmill Isles have pits
+    // between their islands, so 'inside the outer edges' is not the same as 'safe')
+    const overSolid = main.solids.some((p) => f.x > p.x0 - 0.3 && f.x < p.x1 + 0.3 && f.y > p.y - 0.5);
+    const offstage = !f.ground && !overSolid;
     if (offstage && !['attack', 'dodge'].includes(f.state)) return this.recover(m, f, o, main);
     if (f.state === 'helpless') { o.x = Math.sign((main.x0 + main.x1) / 2 - f.x); return o; }
     void stage;
@@ -333,7 +336,7 @@ export class Bot {
     const adx = Math.abs(dx);
     const dir = Math.sign(dx) || f.face;
     const mv = f.def.moves, sp = f.def.specials;
-    const tOff = !t.ground && (t.x < main.x0 - 0.5 || t.x > main.x1 + 0.5 || t.y < main.y - 1);
+    const tOff = !t.ground && !main.solids.some((p) => t.x > p.x0 - 0.5 && t.x < p.x1 + 0.5 && t.y > p.y - 1);
 
     // edge-guard
     if (tOff && r() < L.edge) {

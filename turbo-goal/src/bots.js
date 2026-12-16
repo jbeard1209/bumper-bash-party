@@ -5,9 +5,9 @@ import { Vector3, Quaternion } from 'three';
 import { Ball, G, RIDE, THROTTLE_MAX, BOOST_MAX } from './physics.js';
 
 export const SKILLS = {
-  rookie: { name: 'Rookie', react: 0.32, aim: 3.2, aerial: false, dodge: 0.15, jumpH: 5.5, boostUse: 0.45, speed: 0.85, rotate: 0.5 },
-  pro: { name: 'Pro', react: 0.14, aim: 1.4, aerial: true, aerialH: 11, dodge: 0.6, jumpH: 6.2, boostUse: 0.85, speed: 1, rotate: 0.85 },
-  allstar: { name: 'All-Star', react: 0.05, aim: 0.5, aerial: true, aerialH: 20, dodge: 0.95, jumpH: 6.6, boostUse: 1, speed: 1, rotate: 1 },
+  rookie: { name: 'Rookie', shadow: 0, react: 0.42, aim: 4.5, aerial: false, dodge: 0.1, jumpH: 5.2, boostUse: 0.3, speed: 0.78, rotate: 0.5 },
+  pro: { name: 'Pro', shadow: 0.8, react: 0.14, aim: 1.4, aerial: true, aerialH: 11, dodge: 0.6, jumpH: 6.2, boostUse: 0.85, speed: 0.85, rotate: 0.85 },
+  allstar: { name: 'All-Star', shadow: 1, react: 0.05, aim: 0.5, aerial: true, aerialH: 20, dodge: 0.95, jumpH: 6.6, boostUse: 1, speed: 0.9, rotate: 1 },
 };
 
 const PRED_DT = 1 / 30;
@@ -72,7 +72,7 @@ export class BotBrain {
       this.plan(ball, pred, role, ownZ, oppZ, dirSign);
     }
 
-    if (g.phase === 'countdown') { this.kickDodge = Math.random() < sk.dodge; return; }
+    if (g.phase === 'countdown') { this.kickDodge = Math.random() < sk.dodge; this.koSide = undefined; return; }
 
     // in-air sequences (jump shots, dodges, aerials) and recovery
     if (!c.grounded || this.seq) { this.air(dt, ball, pred); return; }
@@ -88,16 +88,42 @@ export class BotBrain {
     // kickoff: straight at the ball
     if (g.phase === 'countdown' || (ball.vel.lengthSq() < 0.01 && Math.abs(ball.pos.x) < 0.1 && Math.abs(ball.pos.z) < 0.1)) {
       if (role === 'attack') {
+        // hit it slightly off-centre so the ball rolls toward a corner instead of popping up
+        // into the crossbar and bouncing straight back into our own empty net
+        if (this.koSide === undefined) this.koSide = Math.random() < 0.5 ? -1 : 1;
         this.target.copy(ball.pos).addScaledVector(_v.set(0, 0, -dirSign), ball.r * 0.6);
+        this.target.x += this.koSide * ball.r * 0.45;
         this.arrive = 0; this.mode = 'kickoff';
         return;
       }
     }
 
+    // shadow defence: if an opponent will clearly get to the ball first and nobody on our team is
+    // back, don't charge in and get beaten; drop between the ball and our goal and wait for the touch
+    if (role === 'attack' && sk.shadow && g.phase === 'play') {
+      const myD = Math.hypot(ball.pos.x - c.pos.x, ball.pos.z - c.pos.z);
+      let oppD = 1e9, backMate = false;
+      for (const o of g.cars) {
+        if (!o.alive) continue;
+        if (o.team !== c.team) oppD = Math.min(oppD, Math.hypot(ball.pos.x - o.pos.x, ball.pos.z - o.pos.z));
+        else if (o !== c && (ball.pos.z - o.pos.z) * dirSign > 4) backMate = true;
+      }
+      const ourHalf = (ball.pos.z - ownZ) * dirSign < A.hz * 1.2;
+      if (!backMate && ourHalf && oppD < 12 && oppD < myD * 0.55 * sk.shadow) {
+        const gz = ownZ, gx = 0;
+        const dx = gx - ball.pos.x, dz = gz - ball.pos.z, L = Math.hypot(dx, dz) || 1;
+        const back = Math.min(22, L * 0.45);
+        this.target.set(clamp(ball.pos.x + dx / L * back, -A.hx + 4, A.hx - 4), 0, clamp(ball.pos.z + dz / L * back, -A.hz + 3, A.hz - 3));
+        this.face.copy(ball.pos); this.arrive = 0; this.mode = 'shadow'; this.hit = null;
+        return;
+      }
+    }
     if (role === 'attack' || role === 'clear') {
       // earliest reachable intercept
       let pick = null;
-      const reachH = sk.aerial && c.boost > 30 ? sk.aerialH : sk.jumpH;
+      // don't bet our goal on an aerial: when the ball is coming back at us, only count ground/jump touches
+      const incoming = ball.vel.z * dirSign < -6;
+      const reachH = sk.aerial && c.boost > 30 && !incoming ? sk.aerialH : sk.jumpH;
       for (let i = 0; i < pred.length; i += 1) {
         const s = pred[i];
         if (s.p.y > reachH) continue;
@@ -112,6 +138,17 @@ export class BotBrain {
         if (s.p.y > 3) eta += 0.25 + s.p.y * 0.04;
         if (eta <= s.t) { pick = s; break; }
       }
+      // the ball is heading into our net and we cannot meet it in time: sprint back to the goal line
+      // on the ball's path (a "shadow" save) instead of chasing a point we will never reach
+      if (!pick) {
+        let threat = null;
+        for (const q of pred) if (Math.abs(q.p.z) > A.hz - 1) { if ((q.p.z - ownZ) * dirSign < 0 || Math.abs(q.p.z - ownZ) < 2) threat = q; break; }
+        if (threat && Math.abs(threat.p.x) < A.goalW + 3) {
+          this.target.set(clamp(threat.p.x * 0.8, -A.goalW * 0.8, A.goalW * 0.8), 0, ownZ + dirSign * 2.5);
+          this.face.copy(ball.pos); this.arrive = 0; this.mode = 'save'; this.hit = null;
+          return;
+        }
+      }
       const s = pick || pred[Math.min(pred.length - 1, 45)];
       const aim = this.aimDir(s.p, role, oppZ, ownZ, dirSign);
       this.aimV = aim.clone();
@@ -123,7 +160,7 @@ export class BotBrain {
       const behind = (c.pos.z - s.p.z) * dirSign; // >0 means we are past the ball
       if (behind > 2 && role !== 'clear') {
         const sx = c.pos.x > s.p.x ? 1 : -1;
-        this.target.set(s.p.x + sx * 7, 0, s.p.z - dirSign * 8);
+        this.target.set(clamp(s.p.x + sx * 7, -A.hx + 3, A.hx - 3), 0, clamp(s.p.z - dirSign * 8, -A.hz + 3, A.hz - 3));
         this.arrive = 0; this.mode = 'around';
       }
       return;
@@ -198,20 +235,21 @@ export class BotBrain {
     let want;
     if (this.mode === 'kickoff') want = BOOST_MAX;
     else if (this.arrive > 0.05) want = clamp(dist / Math.max(this.arrive - 0.1, 0.1), 4, BOOST_MAX);
-    else if (this.mode === 'goalie' || this.mode === 'support') want = dist < 3 ? 0 : clamp(dist * 1.2, 0, BOOST_MAX * 0.8);
+    else if (this.mode === 'save') want = dist < 4 ? 0 : BOOST_MAX;
+    else if (this.mode === 'goalie' || this.mode === 'support' || this.mode === 'shadow') want = dist < 3 ? 0 : clamp(dist * 1.2, 0, BOOST_MAX * 0.8);
     else want = BOOST_MAX;
     want *= sk.speed;
     const turnLimit = Math.abs(ang) > 1.2 ? 12 : 99;
     want = Math.min(want, turnLimit);
     // reverse into position if it is right behind us and close (goalie/support)
-    if ((this.mode === 'goalie' || this.mode === 'support') && Math.abs(ang) > 2.4 && dist < 10) {
+    if ((this.mode === 'goalie' || this.mode === 'support' || this.mode === 'shadow') && Math.abs(ang) > 2.4 && dist < 10) {
       inp.throttle = -1; inp.steer = -inp.steer; inp.boost = false;
     } else {
       inp.throttle = sf < want - 1 ? 1 : sf > want + 3 ? -0.6 : 0.15;
       inp.boost = sf < want - 3 && want > THROTTLE_MAX - 2 && Math.abs(ang) < 0.35 && c.boost > 0 && Math.random() < sk.boostUse + 0.1;
     }
     // stopped facing the ball as goalie/support: turn toward ball
-    if ((this.mode === 'goalie' || this.mode === 'support') && dist < 3) {
+    if ((this.mode === 'goalie' || this.mode === 'support' || this.mode === 'save' || this.mode === 'shadow') && dist < 4) {
       const tf = _v.copy(this.face).sub(c.pos);
       const a2 = Math.atan2(tf.dot(right), tf.dot(fwd));
       inp.steer = clamp(a2 * 2, -1, 1);
@@ -246,13 +284,18 @@ export class BotBrain {
       }
       void timeTo;
     }
-    if (Math.abs(facing) < 0.6 && tHit < 1.2) {
+    // only swing at the ball when the hit would send it the right way: from 'around' or a
+    // goal-line save, a jump or flip into a ball on the wrong side is how own goals happen
+    const ownZ2 = c.team === 0 ? -g.arena.hz : g.arena.hz;
+    const sendZ = (b.pos.z - c.pos.z) * (c.team === 0 ? 1 : -1); // >0: the ball would go upfield
+    const safe = this.mode === 'attack' || this.mode === 'clear' ? sendZ > -1 : sendZ > 1.5 || Math.abs(b.pos.z - ownZ2) < 6;
+    if (Math.abs(facing) < 0.6 && tHit < 1.2 && safe) {
       if (h > 2.4 && h < sk.jumpH) {
         // time a jump so we meet it near the top
         const need = h > 4.2 ? 'djump' : 'jump';
         const tUp = need === 'djump' ? 0.55 : 0.38;
         if (tHit < tUp + 0.08) this.startSeq(need);
-      } else if (h < 2.4 && bd < 5 + c.vel.length() * 0.12 && Math.random() < sk.dodge * 0.25 && this.mode !== 'goalie') {
+      } else if (h < 2.4 && bd < 5 + c.vel.length() * 0.12 && Math.random() < sk.dodge * 0.25 && (this.mode === 'attack' || this.mode === 'clear')) {
         // power shot: dodge into the ball
         const lx2 = rel.dot(right), lz2 = rel.dot(fwd);
         this.startSeq('dodge', clamp(lx2 / 3, -1, 1), lz2 > 0 ? 1 : -1);
