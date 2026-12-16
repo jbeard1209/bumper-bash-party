@@ -13,6 +13,7 @@ import { Host, Client } from './net.js';
 import { comfortControls, rumble, HitStop, onLeave } from '../../shared/feel.js';
 import { startPadMenu } from '../../shared/padmenu.js';
 import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
+import { makeTension } from '../../shared/tension.js';
 
 const $ = (s) => document.querySelector(s);
 const screen = $('#screen');
@@ -701,7 +702,9 @@ function updateHUD(g, me, dt, inp) {
     const steps = LADDER.map((k, i) => `<i class="${i < me.rung ? 'done' : i === me.rung ? 'cur' : ''}">${WEAPONS[k].short}</i>`).join('');
     extra = `<div class="sub ladder">${steps}</div>`;
   }
-  const tb = `<div class="row"><span class="mode">${g.mode.name}</span>${mid}<span class="time">${mm}:${ss}</span></div>${extra}`;
+  tension.update(left, !g.over && g.countdown <= 0);
+  const tcls = left <= 10 ? ' tn-30 tn-10 tn-beat' : left <= 30 ? ' tn-30' : '';
+  const tb = `<div class="row"><span class="mode">${g.mode.name}</span>${mid}<span class="time${tcls}">${mm}:${ss}</span></div>${extra}`;
   if (tb !== S.lastTop) { S.lastTop = tb; topbar.innerHTML = tb; }
 
   // catch-up badges
@@ -835,6 +838,7 @@ function hitMarker(head, kill) {
   hm.className = 'show' + (kill ? ' kill' : head ? ' head' : '');
 }
 const pop = $('#pop');
+const tension = makeTension({ tick: () => sfx.countdown(false), announce: (t) => centerPop(t, 'gold') });
 function centerPop(html, cls = '') {
   pop.innerHTML = html; pop.className = ''; void pop.offsetWidth; pop.className = 'show ' + cls;
 }

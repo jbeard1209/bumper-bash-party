@@ -7,7 +7,8 @@ import { Show, PHASE_T } from './game.js';
 import { World, mkPlayer } from './sim.js';
 import { buildRound, ROUNDS } from './rounds.js';
 import { COLORS, HATS } from './character.js';
-import { initAudio, sfx, playMusic, stopMusic, vol, setVolumes } from './audio.js';
+import { initAudio, sfx, playMusic, stopMusic, vol, setVolumes, setMusicRate } from './audio.js';
+import { makeTension } from '../../shared/tension.js';
 import { Host, Client } from './net.js';
 
 const $ = (s) => document.querySelector(s);
@@ -476,6 +477,7 @@ function renderHudFrame() {
   setHTML('#hud-round', `<span class="ic">${Rd.icon}</span>${esc(Rd.name)}${S.totalRounds ? `<small>Round ${S.roundNo + 1}/${S.totalRounds}</small>` : `<small>Round ${S.roundNo + 1}</small>`}`);
   setHTML('#hud-timer', showTimer ? `${mm}:${String(ss).padStart(2, '0')}` : '');
   $('#hud-timer').classList.toggle('low', showTimer && tl < 10);
+  tension.update(tl, showTimer);
   const P = W.players, act = P.filter((p) => !p.out);
   let info = '';
   if (Rd.type === 'race') info = S.mode === 'knockout' ? `🏁 Qualified <b>${S.finishCount || P.filter((p) => p.done).length}</b> / ${S.Q}` : `🏁 Finished <b>${P.filter((p) => p.done).length}</b> / ${P.length}`;
@@ -527,6 +529,7 @@ function feed(t) {
   while (el.children.length > 4) el.lastChild.remove();
   setTimeout(() => d.classList.add('fade'), 3500); setTimeout(() => d.remove(), 4200);
 }
+const tension = makeTension({ el: () => $('#hud-timer'), setRate: setMusicRate, tick: () => sfx('count'), announce: (t) => toast(t) });
 function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.to); toast.to = setTimeout(() => el.classList.remove('on'), 2600); }
 
 // plain-language "what do I do" line per round type, plus the keys that matter

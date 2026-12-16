@@ -7,7 +7,8 @@ import { Bot } from './ai.js';
 import { Renderer, PLAYER_COLORS, TEAM_COLORS } from './render.js';
 import { loadGLB, loadClips, Rig } from './assets.js';
 import { Controller, endInputFrame, padsConnected, setupTouch, isTouchDevice, KEY_HELP, menuKey } from './input.js';
-import { initAudio, sfx, startMusic, stopMusic, setMuted, isMuted, setMusic } from './audio.js';
+import { initAudio, sfx, startMusic, stopMusic, setMuted, isMuted, setMusic, setMusicRate } from './audio.js';
+import { makeTension } from '../../shared/tension.js';
 import { Host, Client } from './net.js';
 import { comfortControls, rumble, onLeave } from '../../shared/feel.js';
 import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
@@ -559,6 +560,7 @@ function buzz(id, strength, ms) {
 }
 function shakeCard(i) { const p = hudCards[i] && hudCards[i].querySelector('.pct'); if (!p) return; p.classList.remove('shake'); void p.offsetWidth; p.classList.add('shake'); }
 function feed(html) { const f = $('#feed'); const d = el(`<div>${html}</div>`); f.prepend(d); while (f.children.length > 4) f.lastChild.remove(); setTimeout(() => d.remove(), 4500); }
+const tension = makeTension({ setRate: setMusicRate, tick: () => sfx.count(), announce: (t) => announceSmall(t, '#ffd23f') });
 function announce(txt, go = false) { const a = $('#announce'); a.innerHTML = `<div class="big ${go ? 'go' : ''}">${esc(txt)}</div>`; clearTimeout(announce.t); announce.t = setTimeout(() => { a.innerHTML = ''; }, go ? 1200 : 700); }
 function announceSmall(txt, color) { const a = $('#announce'); a.innerHTML = `<div class="big" style="font-size:56px;color:${color}">${esc(txt)}</div>`; clearTimeout(announce.t); announce.t = setTimeout(() => { a.innerHTML = ''; }, 650); }
 function windWarn(dir) { const w = $('#windwarn'); w.textContent = dir > 0 ? 'WIND ▶▶▶' : '◀◀◀ WIND'; w.classList.remove('hidden'); setTimeout(() => w.classList.add('hidden'), 2400); }
@@ -604,7 +606,8 @@ function updateHUD(view) {
   // top bar
   const tb = $('#topbar');
   let html = '';
-  if (view.timeLeft > 0) { const s = Math.ceil(view.timeLeft / 60); html += `<div class="tb-pill" style="${s <= 10 ? 'color:#ff6b6b' : ''}">${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</div>`; }
+  tension.update(view.timeLeft / 60, !view.over && !(view.countdown > 0));
+  if (view.timeLeft > 0) { const s = Math.ceil(view.timeLeft / 60); html += `<div class="tb-pill${s <= 30 ? ' tn-30' : ''}${s <= 10 ? ' tn-10 tn-beat' : ''}">${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</div>`; }
   if (cfg.mode === 'zone') {
     const teams = {};
     for (const f of F) { const k = cfg.teams ? f.team : f.id; teams[k] = teams[k] || { pts: 0, color: cfg.teams ? TEAM_COLORS[f.team % 4] : f.color }; teams[k].pts += f.zonePts; }

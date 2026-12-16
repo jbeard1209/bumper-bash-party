@@ -6,7 +6,8 @@ import { Renderer, loadAssets, heroPortraits, isTouch } from './render.js';
 import { initInput, readScheme, endFrame, buildTouch, setTouchSuper, SCHEMES, keyPressed, padCount, padIndexFor } from './input.js';
 import { comfortControls, rumble, HitStop, onLeave } from '../../shared/feel.js';
 import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
-import { initAudio, sfx, startMusic, stopMusic, audioSettings, saveAudio } from './audio.js';
+import { initAudio, sfx, startMusic, stopMusic, audioSettings, saveAudio, setMusicRate } from './audio.js';
+import { makeTension } from '../../shared/tension.js';
 import { Host, Client } from './net.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -463,6 +464,7 @@ function updateHud(dt) {
     sc[0].textContent = s0; sc[1].textContent = s1;
     top.querySelector('.sc0').classList.toggle('ud', g.underdog.has(0)); top.querySelector('.sc1').classList.toggle('ud', g.underdog.has(1));
     timer.textContent = g.mode === 'knockout' ? `Round ${g.round || 1}` : fmt(g.timeLeft || 0);
+    tension.update(g.timeLeft, !g.over && g.mode !== 'knockout');
     let st = '';
     if (g.countdown) st = `<b style="color:${TEAM_HEX[g.countdown.team]}">${TEAM_NAMES[g.countdown.team]} wins in ${Math.ceil(Math.max(0, g.countdown.t))}</b>`;
     else if (g.mode === 'zone') st = g.zoneState === 'contested' ? 'Zone contested!' : g.zoneState === 0 ? '<b style="color:#3d8bff">Blue holds the zone</b>' : g.zoneState === 1 ? '<b style="color:#ff4d5e">Red holds the zone</b>' : 'Zone is empty';
@@ -517,6 +519,7 @@ function killFeed(k, v) {
   const f = $('#feed'); f.prepend(row); while (f.children.length > 5) f.lastChild.remove();
   setTimeout(() => row.classList.add('fade'), 4000); setTimeout(() => row.remove(), 4600);
 }
+const tension = makeTension({ el: () => $('#hud-top .timer'), setRate: setMusicRate, tick: () => sfx('beep'), announce: (t) => toast(t) });
 function announce(title, sub = '', dur = 2.5, color = '#fff') {
   const a = $('#announce');
   a.innerHTML = `<div class="at" style="--c:${color}">${esc(title)}</div>${sub ? `<div class="as">${esc(sub)}</div>` : ''}`;

@@ -78,7 +78,8 @@ export function sfx(name, opts = {}) {
 }
 
 // ---------- music: a small upbeat loop built from synth voices ----------
-let musicTimer = null, step = 0, nextT = 0;
+let musicTimer = null, step = 0, nextT = 0, rate = 1;
+export function setMusicRate(r) { rate = r; }
 const BPM = 112, STEP = 60 / BPM / 4;
 const CHORDS = [[57, 60, 64], [53, 57, 60], [55, 59, 62], [52, 55, 59]];
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
@@ -98,7 +99,7 @@ function schedule() {
     if (s % 4 === 0 || s === 6 || s === 14) mnote(mtof(ch[0] - 24), nextT, STEP * 1.8, 'triangle', 0.22);
     if ([0, 3, 6, 10, 12].includes(s)) mnote(mtof(ch[(s / 3 | 0) % 3] + 12), nextT, STEP * 1.2, 'square', 0.035);
     if (s === 0) for (const n of ch) mnote(mtof(n), nextT, STEP * 14, 'sawtooth', 0.018);
-    nextT += STEP; step++;
+    nextT += STEP / rate; step++;
   }
 }
 export function startMusic() {
@@ -106,4 +107,4 @@ export function startMusic() {
   nextT = ctx.currentTime + 0.05; step = 0;
   musicTimer = setInterval(schedule, 50);
 }
-export function stopMusic() { clearInterval(musicTimer); musicTimer = null; }
+export function stopMusic() { clearInterval(musicTimer); musicTimer = null; rate = 1; }

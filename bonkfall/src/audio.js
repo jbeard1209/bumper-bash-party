@@ -104,6 +104,8 @@ const SONGS = {
   menu: { bpm: 104, root: 50, prog: [0, 4, 5, 3], scale: [0, 2, 4, 5, 7, 9, 11], lead: 'triangle', calm: true },
 };
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
+let rate = 1;
+export function setMusicRate(r) { rate = r; }
 
 export function startMusic(name) {
   if (!ctx) return;
@@ -112,7 +114,7 @@ export function startMusic(name) {
   step = 0; nextT = ctx.currentTime + 0.1;
   musicTimer = setInterval(tick, 40);
 }
-export function stopMusic() { if (musicTimer) clearInterval(musicTimer); musicTimer = null; }
+export function stopMusic() { if (musicTimer) clearInterval(musicTimer); musicTimer = null; rate = 1; }
 
 function note(type, f, t, dur, vol, cutoff = 3000) {
   const o = ctx.createOscillator(), g = ctx.createGain(), fl = ctx.createBiquadFilter();
@@ -126,7 +128,7 @@ function drum(kind, t) {
 }
 function tick() {
   if (!ctx || !song) return;
-  const spb = 60 / song.bpm / 4; // 16th notes
+  const spb = 60 / (song.bpm * rate) / 4; // 16th notes
   while (nextT < ctx.currentTime + 0.15) {
     const bar = Math.floor(step / 16) % song.prog.length, s = step % 16;
     const deg = song.prog[bar];
