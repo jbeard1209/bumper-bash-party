@@ -9,6 +9,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { buildArena, THEMES, TEAM_COLORS } from './arenaview.js';
 import { CarView, glowTex } from './cars.js';
+import { GADGETS } from './game.js';
 
 const isTouch = matchMedia('(pointer: coarse)').matches;
 
@@ -428,6 +429,7 @@ export class View {
         if (heat > 0.2 && !b.hidden && Math.random() < heat) this.sparks.emit(b.pos.x + rand(b.r * 0.6), b.pos.y + rand(b.r * 0.6), b.pos.z + rand(b.r * 0.6), -b.vel.x * 0.1 + rand(1), -b.vel.y * 0.1 + rand(1), -b.vel.z * 0.1 + rand(1), tc, 0.9, 0.35, { grow: -0.5, drag: 2 });
       }
     });
+    this.drawGadgets(state, t, dt);
     if (this.arenaView) {
       this.arenaView.pads.update(t, state.pads);
       this.arenaView.stands.uni.uTime.value = t;
@@ -481,6 +483,65 @@ export class View {
   }
 
   // flat expanding ring aligned with a normal
+  // Gadget Ball: floating gadget crystals on the pitch and a glow around cars that hold one
+  drawGadgets(state, t, dt) {
+    const G = state.gadgets;
+    if (!G || !G.length) { if (this.gadgetGroup) this.gadgetGroup.visible = false; for (const cv of this.carViews) if (cv && cv.aura) cv.aura.visible = false; return; }
+    const key = G.map((g) => g.x.toFixed(1) + ',' + g.z.toFixed(1)).join(';');
+    if (this.gadgetKey !== key) {
+      if (this.gadgetGroup) { this.scene.remove(this.gadgetGroup); disposeTree(this.gadgetGroup); }
+      this.gadgetKey = key;
+      this.gadgetGroup = new THREE.Group();
+      this.gadgetItems = G.map((g) => {
+        const grp = new THREE.Group();
+        const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.75, roughness: 0.3, metalness: 0.2, flatShading: true });
+        const gem = new THREE.Mesh(new THREE.OctahedronGeometry(1.25, 0), mat);
+        gem.castShadow = true;
+        const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(1.8, 1), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, wireframe: true, toneMapped: false }));
+        const disc = new THREE.Mesh(new THREE.CircleGeometry(2.6, 40), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+        disc.rotation.x = -Math.PI / 2; disc.position.y = 0.06;
+        grp.add(gem, shell, disc);
+        grp.position.set(g.x, 0, g.z);
+        this.gadgetGroup.add(grp);
+        return { grp, gem, shell, disc, mat, kind: null };
+      });
+      this.scene.add(this.gadgetGroup);
+    }
+    this.gadgetGroup.visible = true;
+    G.forEach((g, i) => {
+      const it = this.gadgetItems[i];
+      const on = !!g.kind;
+      if (on && it.kind !== g.kind) {
+        const col = GADGETS[g.kind].color;
+        it.mat.color.setHex(col); it.mat.emissive.setHex(col); it.shell.material.color.setHex(col); it.disc.material.color.setHex(col);
+        if (it.kind === '') { this.ring(g.x, 0.2, g.z, new THREE.Color(col), 4, 0.5, _upV); }
+      }
+      it.kind = on ? g.kind : '';
+      it.gem.visible = it.shell.visible = on;
+      it.disc.material.opacity = on ? 0.28 + Math.sin(t * 4 + i) * 0.08 : 0.06;
+      it.gem.position.y = 1.7 + Math.sin(t * 2.2 + i) * 0.25;
+      it.gem.rotation.y = t * 1.8 + i; it.gem.rotation.x = Math.sin(t + i) * 0.3;
+      it.shell.position.y = it.gem.position.y; it.shell.rotation.y = -t * 0.7; it.shell.rotation.z = t * 0.4;
+    });
+    // car auras
+    (state.powers || []).forEach((kind, i) => {
+      const cv = this.carViews[i], c = state.cars[i];
+      if (!cv || !c) return;
+      if (!cv.aura) {
+        cv.aura = new THREE.Mesh(new THREE.SphereGeometry(2.1, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+        this.scene.add(cv.aura);
+      }
+      const show = !!kind && kind !== 'shock' && c.alive;
+      cv.aura.visible = show;
+      if (show) {
+        cv.aura.material.color.setHex(GADGETS[kind].color);
+        cv.aura.position.copy(c.pos);
+        cv.aura.scale.setScalar(1 + Math.sin(t * 9) * 0.06);
+        cv.aura.material.opacity = 0.16 + Math.sin(t * 6) * 0.05;
+      }
+    });
+  }
+
   ring(x, y, z, col, size, dur, normal) {
     const m = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
     m.position.set(x, y, z);
