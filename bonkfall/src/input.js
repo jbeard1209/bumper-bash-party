@@ -50,7 +50,10 @@ export class Controller {
       if (gp) {
         const b = (i) => gp.buttons[i] && (gp.buttons[i].pressed || gp.buttons[i].value > 0.4);
         x = gp.axes[0] || 0; y = -(gp.axes[1] || 0);
-        if (Math.abs(x) < 0.22) x = 0; if (Math.abs(y) < 0.22) y = 0;
+        { // scaled radial dead zone: no snapping to axes, no jump at the edge of the zone
+          const m = Math.hypot(x, y), dz = 0.22;
+          if (m < dz) { x = 0; y = 0; } else { const k = Math.min(1, (m - dz) / (1 - dz)) / m; x *= k; y *= k; }
+        }
         if (b(14)) x = -1; if (b(15)) x = 1; if (b(12)) y = 1; if (b(13)) y = -1;
         if (b(0)) held |= BTN.JUMP; if (b(2)) held |= BTN.ATK; if (b(3)) held |= BTN.HEAVY; if (b(1)) held |= BTN.SPEC;
         if (b(4) || b(5) || b(6) || b(7)) held |= BTN.GUARD; if (b(8)) held |= BTN.TAUNT;
