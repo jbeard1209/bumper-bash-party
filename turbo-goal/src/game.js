@@ -1,0 +1,313 @@
+// Match rules: kickoffs, goals, timer, overtime, modes, mutators, catch-up, stats, boost pads.
+import { Vector3 } from 'three';
+import { Arena, ARENAS } from './arena.js';
+import { Ball, Car, carBall, carCar, BALL_R, blankInput } from './physics.js';
+
+export const MODES = {
+  classic: { id: 'classic', name: 'Classic', icon: '⚽', blurb: 'Standard match. Most goals when the clock runs out wins. Tied? Next goal wins.' },
+  seeker: { id: 'seeker', name: 'Seeker Ball', icon: '🎯', blurb: 'After every touch the ball curves toward the goal it is heading for, and gets faster each time.' },
+  moon: { id: 'moon', name: 'Moon Ball', icon: '🌙', blurb: 'Low gravity and a giant ball. Long floaty aerials for everyone.' },
+  twin: { id: 'twin', name: 'Twin Balls', icon: '⚽⚽', blurb: 'Two balls on the pitch at once. Chaos in front of both goals.' },
+  mayhem: { id: 'mayhem', name: 'Mayhem', icon: '🎲', blurb: 'A new random twist after every goal: tiny ball, bouncy ball, endless boost, low gravity and more.' },
+};
+
+export const MAYHEM = [
+  { id: 'giant', name: 'Giant Ball', apply: (g) => { g.ballScale = 1.6; } },
+  { id: 'tiny', name: 'Tiny Ball', apply: (g) => { g.ballScale = 0.65; } },
+  { id: 'bouncy', name: 'Super Bouncy', apply: (g) => { g.ballBounce = 0.95; } },
+  { id: 'floaty', name: 'Low Gravity', apply: (g) => { g.grav = 0.5; } },
+  { id: 'boost', name: 'Endless Boost', apply: (g) => { g.infBoost = true; } },
+  { id: 'speed', name: 'Rocket Ball', apply: (g) => { g.ballMax = 95; g.hitScale = 1.5; } },
+  { id: 'heavy', name: 'Heavy Ball', apply: (g) => { g.grav = 1.6; g.hitScale = 0.8; } },
+];
+
+export const TEAM_NAMES = ['Blue', 'Orange'];
+export const STEP = 1 / 120;
+
+export class Game {
+  constructor(opts) {
+    this.opts = opts; // { arena, mode, minutes, demos, players:[{name, team, bot, skill, local}], seed }
+    this.arena = new Arena(ARENAS[opts.arena] || ARENAS.sunset);
+    this.mode = opts.mode || 'classic';
+    this.cars = [];
+    opts.players.forEach((p, i) => {
+      const c = new Car(i, p.team, p.name);
+      c.bot = p.bot; c.skill = p.skill || 'pro'; c.human = !p.bot; c.body = p.body ?? i % 3; c.local = p.local;
+      this.cars.push(c);
+    });
+    this.score = [0, 0];
+    this.time = (opts.minutes || 5) * 60;
+    this.overtime = false;
+    this.otTime = 0;
+    this.phase = 'countdown';
+    this.phaseT = 3.2;
+    this.events = [];
+    this.clock = 0;
+    this.lastGoal = null;
+    this.resetMutators();
+    this.balls = [new Ball(0)];
+    if (this.mode === 'twin') this.balls.push(new Ball(1));
+    this.applyBallSettings();
+    this.kickoff();
+    this.acc = 0;
+  }
+
+  resetMutators() {
+    const moon = this.mode === 'moon';
+    this.grav = moon ? 0.42 : 1;
+    this.ballScale = moon ? 1.45 : 1;
+    this.ballBounce = moon ? 0.7 : 0.6;
+    this.ballMax = 60;
+    this.hitScale = 1;
+    this.infBoost = !!this.opts.infBoost;
+    this.mutator = null;
+  }
+  applyBallSettings() {
+    for (const b of this.balls) { b.r = BALL_R * this.ballScale; b.bounce = this.ballBounce; b.maxV = this.ballMax; }
+    for (const c of this.cars) c.infiniteBoost = this.infBoost;
+  }
+
+  // catch-up: the team that is behind gets boost regen, harder hits and more kickoff boost
+  underdog(team) {
+    const diff = this.score[1 - team] - this.score[team];
+    return Math.max(0, Math.min(3, diff));
+  }
+  applyCatchup() {
+    for (const c of this.cars) {
+      const u = this.underdog(c.team);
+      c.boostRegen = u * 4;
+      c.hitBonus = 1 + u * 0.08;
+    }
+  }
+
+  kickoff() {
+    const A = this.arena;
+    const s = A.hz / 54;
+    const spots = [
+      [0, -44 * s], [-20 * s, -26 * s], [20 * s, -26 * s], [-3 * s, -38 * s], [3 * s, -38 * s],
+    ];
+    const extra = [[-12 * s, -46 * s], [12 * s, -46 * s]];
+    for (const team of [0, 1]) {
+      const mine = this.cars.filter((c) => c.team === team);
+      // order: diagonals first so 1v1 is a straight-ish kickoff
+      const order = mine.length === 1 ? [0] : mine.length === 2 ? [1, 2] : mine.length === 3 ? [1, 2, 3] : mine.length === 4 ? [1, 2, 3, 4] : [1, 2, 3, 4, 0];
+      mine.forEach((c, i) => {
+        const sp = order[i] !== undefined ? spots[order[i]] : extra[(i - 5) % 2];
+        const sign = team === 0 ? 1 : -1;
+        const x = sp[0] * sign, z = sp[1] * sign;
+        c.place(x, z, Math.atan2(-x, -z));
+        const u = this.underdog(team);
+        c.boost = Math.min(100, 33 + u * 22);
+      });
+    }
+    this.balls.forEach((b, i) => b.reset(this.balls.length > 1 ? (i ? 12 : -12) : 0, 0, false));
+    for (const p of A.pads) p.t = 0;
+    this.applyCatchup();
+    this.phase = 'countdown';
+    this.phaseT = 3;
+    this.events.push(['kickoff']);
+  }
+
+  // fixed-step update; inputs already set on cars
+  update(dt, onTick) {
+    this.acc += Math.min(dt, 0.1);
+    let n = 0;
+    while (this.acc >= STEP) { this.acc -= STEP; if (onTick) onTick(STEP); this.tick(STEP); n++; }
+    return n;
+  }
+
+  tick(dt) {
+    this.clock += dt;
+    const P = this.phase;
+    if (P === 'countdown') {
+      const before = Math.ceil(this.phaseT);
+      this.phaseT -= dt;
+      if (Math.ceil(this.phaseT) !== before && this.phaseT > 0) this.events.push(['count', Math.ceil(this.phaseT)]);
+      for (const c of this.cars) {
+        c.input = blankInput();
+        c.step(dt, this.arena, this.grav, null);
+      }
+      if (this.phaseT <= 0) { this.phase = 'play'; this.events.push(['go']); }
+      return;
+    }
+    if (P === 'goal') {
+      // slow-mo celebration; physics keeps running
+      this.phaseT -= dt;
+      const slow = this.phaseT > 1.6 ? 0.35 : 1;
+      this.physics(dt * slow, false);
+      if (this.phaseT <= 0) {
+        if (this.ended) { this.phase = 'ended'; this.events.push(['end']); return; }
+        this.phase = 'replay'; this.phaseT = 5.5; this.events.push(['replay']);
+      }
+      return;
+    }
+    if (P === 'replay') {
+      this.phaseT -= dt;
+      if (this.phaseT <= 0) this.afterReplay();
+      return;
+    }
+    if (P === 'ended') return;
+    // play
+    if (!this.overtime) {
+      // the clock keeps running at 0 until the ball touches the ground (like the real sport's "last play")
+      this.time -= dt;
+      if (this.time <= 0) {
+        this.time = 0;
+        const grounded = this.balls.every((b) => b.pos.y < b.r + 0.3);
+        if (grounded || this.time < -8) {
+          if (this.score[0] !== this.score[1]) { this.finish(); return; }
+          this.overtime = true;
+          this.events.push(['overtime']);
+          this.kickoff();
+          return;
+        }
+      }
+    } else this.otTime += dt;
+    this.physics(dt, true);
+  }
+  skipReplay() { if (this.phase === 'replay') this.afterReplay(); }
+  afterReplay() {
+    if (this.mode === 'mayhem') {
+      this.resetMutators();
+      const pick = MAYHEM[Math.floor(Math.random() * MAYHEM.length)];
+      pick.apply(this);
+      this.mutator = pick;
+      this.applyBallSettings();
+      this.events.push(['mutator', pick.name]);
+    }
+    this.kickoff();
+  }
+  finish() {
+    this.phase = 'ended';
+    this.events.push(['end']);
+  }
+
+  physics(dt, live) {
+    const ev = this.events;
+    for (const c of this.cars) {
+      if (c.demoT > 0) {
+        c.demoT -= dt;
+        if (c.demoT <= 0) this.respawn(c);
+        continue;
+      }
+      if (!live) c.input = blankInput();
+      c.step(dt, this.arena, this.grav, ev);
+      c.input.jumpPressed = false;
+    }
+    for (let i = 0; i < this.cars.length; i++) {
+      for (let j = i + 1; j < this.cars.length; j++) carCar(this.cars[i], this.cars[j], this.opts.demos !== false, ev);
+    }
+    for (const b of this.balls) {
+      if (this.mode === 'seeker' && b.homing > 0 && b.lastTouch) this.seek(b, dt);
+      b.step(dt, this.arena, this.grav, ev);
+      for (const c of this.cars) {
+        const before = live ? this.predictGoal(b) : 0;
+        const s = carBall(c, b, this.hitScale, ev);
+        if (s > 0 && live) this.touch(c, b, before);
+      }
+      if (live) {
+        const g = this.arena.goalCheck(b.pos, b.r);
+        if (g) { this.goal(g > 0 ? 0 : 1, b); return; }
+      }
+    }
+    if (live) this.pads(dt);
+  }
+
+  seek(b, dt) {
+    // gently curve toward the goal the last toucher attacks, once it is already heading that way
+    const tz = b.lastTouch.team === 0 ? this.arena.hz + 3 : -this.arena.hz - 3;
+    const to = _t.set(0, this.arena.goalH * 0.4, tz).sub(b.pos);
+    if (b.vel.z * Math.sign(tz) <= 2) return;
+    const sp = b.vel.length();
+    const want = Math.min(38, 16 + b.homing * 2.5);
+    const desired = to.normalize().multiplyScalar(Math.max(sp, want));
+    b.vel.lerp(desired, Math.min(1, 0.45 * dt));
+  }
+
+  // quick check: is this ball going in one of the goals in the next ~2 s? (+1 orange goal, -1 blue)
+  predictGoal(b) {
+    if (b.vel.lengthSq() < 25) return 0;
+    const t = Math.abs(b.vel.z) > 1 ? ((b.vel.z > 0 ? this.arena.hz : -this.arena.hz) - b.pos.z) / b.vel.z : 99;
+    if (t < 0 || t > 2) return 0;
+    const x = b.pos.x + b.vel.x * t;
+    const y = b.pos.y + b.vel.y * t - 0.5 * 13 * this.grav * t * t;
+    if (Math.abs(x) < this.arena.goalW && y < this.arena.goalH && y > -2) return b.vel.z > 0 ? 1 : -1;
+    return 0;
+  }
+
+  touch(c, b, before) {
+    const now = this.clock;
+    if (b.lastTouch !== c || now - b.touchTime > 1) {
+      c.stats.touches++;
+      c.stats.score += 2;
+    }
+    if (b.lastTouch && b.lastTouch !== c) b.prevTouch = b.lastTouch;
+    b.lastTouch = c;
+    b.touchTime = now;
+    if (this.mode === 'seeker') b.homing = Math.min(8, b.homing + 1);
+    const after = this.predictGoal(b);
+    const ownGoal = c.team === 0 ? -1 : 1;
+    if (before === ownGoal && after !== ownGoal) {
+      c.stats.saves++; c.stats.score += 50;
+      const epic = b.pos.y > 4 || Math.abs(b.pos.z) > this.arena.hz - 4;
+      this.events.push(['save', c.id, epic]);
+    } else if (after === -ownGoal && before !== -ownGoal) {
+      c.stats.shots++; c.stats.score += 10;
+      this.events.push(['shot', c.id]);
+    }
+    if (b.pos.y > 6 && !c.grounded) this.events.push(['aerial', c.id]);
+  }
+
+  goal(team, b) {
+    this.score[team]++;
+    const scorer = b.lastTouch && b.lastTouch.team === team ? b.lastTouch : null;
+    const assist = scorer && b.prevTouch && b.prevTouch.team === team && b.prevTouch !== scorer && this.clock - b.touchTime < 6 ? b.prevTouch : null;
+    if (scorer) { scorer.stats.goals++; scorer.stats.score += 100; }
+    if (assist) { assist.stats.assists++; assist.stats.score += 50; }
+    const speed = b.vel.length();
+    this.lastGoal = { team, scorer: scorer ? scorer.id : -1, assist: assist ? assist.id : -1, own: !scorer && b.lastTouch ? b.lastTouch.id : -1, speed, x: b.pos.x, y: b.pos.y, z: b.pos.z };
+    this.events.push(['goal', team, this.lastGoal]);
+    this.phase = 'goal';
+    this.phaseT = 3;
+    if (this.overtime || (this.time <= 0)) this.ended = true;
+    // explode the ball: send it into the net and park it
+    b.vel.multiplyScalar(0.2);
+    this.applyCatchup();
+  }
+
+  respawn(c) {
+    const A = this.arena;
+    const sign = c.team === 0 ? -1 : 1;
+    const x = (Math.random() < 0.5 ? -1 : 1) * (A.hx * 0.35);
+    c.place(x, sign * (A.hz - A.r - 4), sign < 0 ? 0 : Math.PI);
+    c.boost = 33;
+  }
+
+  pads(dt) {
+    for (const p of this.arena.pads) {
+      if (p.t > 0) { p.t -= dt; continue; }
+      for (const c of this.cars) {
+        if (!c.alive || c.pos.y > 3) continue;
+        if (c.boost >= 100) continue;
+        const dx = c.pos.x - p.x, dz = c.pos.z - p.z;
+        const R = p.big ? 2.6 : 1.7;
+        if (dx * dx + dz * dz < R * R) {
+          c.boost = Math.min(100, c.boost + (p.big ? 100 : 12));
+          p.t = p.big ? 10 : 4;
+          this.events.push(['pad', c.id, p.id, p.big]);
+          break;
+        }
+      }
+    }
+  }
+
+  takeEvents() { const e = this.events; this.events = []; return e; }
+
+  mvp() {
+    let best = null;
+    for (const c of this.cars) if (!best || c.stats.score > best.stats.score) best = c;
+    return best;
+  }
+}
+const _t = new Vector3();
+export { Vector3 };
