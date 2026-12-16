@@ -1,6 +1,6 @@
 // Turbo Goal: menus, match flow, split screen, HUD, replays and online play.
 import * as THREE from 'three';
-import { Game, MODES } from './game.js';
+import { Game, MODES, GADGETS } from './game.js';
 import { ARENAS } from './arena.js';
 import { BotBrain, assignRoles, predictBall, SKILLS } from './bots.js';
 import { View, CamRig } from './render.js';
@@ -149,6 +149,8 @@ function liveFrame(game) {
     cars: game.cars.map((c) => ({ pos: c.pos, quat: c.quat, vel: c.vel, boosting: c.boosting, supersonic: c.supersonic, alive: c.alive, grounded: c.grounded, steer: c.input.steer, slide: c.input.slide && c.grounded, boost: c.boost, team: c.team })),
     balls: game.balls.map((b) => ({ pos: b.pos, quat: b.quat, r: b.r, vel: b.vel, team: b.lastTouch ? b.lastTouch.team : -1, hidden: game.phase === 'goal' && game.phaseT < 2.6 && game.arena.goalCheck(b.pos, b.r) !== 0 })),
     pads: game.arena.pads.map((p) => p.t),
+    gadgets: game.gadgets.map((g) => ({ x: g.x, z: g.z, kind: g.t > 0 ? '' : g.kind })),
+    powers: game.cars.map((c) => (c.power ? c.power.kind : '')),
   };
 }
 const r2 = (v) => Math.round(v * 100) / 100;
@@ -161,7 +163,9 @@ function pack(f) {
   }
   const b = [];
   for (const k of f.balls) b.push(r2(k.pos.x), r2(k.pos.y), r2(k.pos.z), r3(k.quat.x), r3(k.quat.y), r3(k.quat.z), r3(k.quat.w), r2(k.vel.x), r2(k.vel.y), r2(k.vel.z), r2(k.r), k.team, k.hidden ? 1 : 0);
-  return { c, b, p: f.pads.map((t) => (t > 0 ? 1 : 0)).join('') };
+  const out = { c, b, p: f.pads.map((t) => (t > 0 ? 1 : 0)).join('') };
+  if (f.gadgets && f.gadgets.length) { out.g = f.gadgets.map((g) => [r2(g.x), r2(g.z), g.kind]); out.pw = f.powers; }
+  return out;
 }
 const CW = 13, BW = 13;
 function makeFrame(nc, nb, teams) {
@@ -202,6 +206,9 @@ function unpack(a, b, k, f) {
   });
   const p = (b || a).p;
   f.pads = Array.from(p, (ch) => (ch === '1' ? 1 : 0));
+  const src = b || a;
+  f.gadgets = src.g ? src.g.map(([x, z, kind]) => ({ x, z, kind })) : [];
+  f.powers = src.pw || [];
   return f;
 }
 
@@ -339,7 +346,7 @@ function replayFrame(rp, dt, nc, nb, teams) {
 }
 
 // ------------------------------------------------------------------ events -> effects, sounds, messages
-const NET_EVENTS = new Set(['hit', 'bounce', 'jump', 'dodge', 'pad', 'bump', 'demo', 'goal', 'save', 'count', 'go', 'overtime', 'end', 'mutator', 'aerial', 'replay', 'kickoff']);
+const NET_EVENTS = new Set(['hit', 'bounce', 'jump', 'dodge', 'pad', 'bump', 'demo', 'goal', 'save', 'count', 'go', 'overtime', 'end', 'mutator', 'aerial', 'replay', 'kickoff', 'gadget', 'stun', 'punch']);
 function netEvent(e) {
   if (e[0] === 'goal') return ['goal', e[1], e[2]];
   return e;
@@ -394,6 +401,22 @@ function handleEvents(events, game, sess) {
       case 'go': if (!quiet) { audio.sfx('go'); big('<div class="count go">GO!</div>', 0.7); } break;
       case 'kickoff': view.cheer(0, 0.3); if (!quiet) showCatchup(game || sess); break;
       case 'overtime': if (!quiet) { audio.sfx('whistle'); big('<div class="goaltxt">OVERTIME</div><div class="goalsub">Next goal wins!</div>', 2.4); } break;
+      case 'gadget': {
+        const G = GADGETS[e[2]];
+        const cp = view.carViews[e[1]] ? view.carViews[e[1]].view.group.position : null;
+        if (cp) view.ring(cp.x, cp.y, cp.z, new THREE.Color(G.color), e[2] === 'shock' ? 24 : 6, e[2] === 'shock' ? 0.7 : 0.45, new THREE.Vector3(0, 1, 0));
+        if (!quiet) {
+          audio.sfx(e[2] === 'shock' ? 'demo' : 'bigpad');
+          if (localIds.has(e[1])) { toast(`${G.icon} ${G.name.toUpperCase()}: ${G.blurb}`, localIndex(e[1], sess)); buzz(e[1], sess, 0.4, 90); }
+          else feed(`${G.icon} <b class="t${teamOf(e[1])}">${esc(names[e[1]])}</b> grabbed ${G.name}`);
+        }
+        break;
+      }
+      case 'stun': if (!quiet && localIds.has(e[1])) { toast('⚡ ZAPPED!', localIndex(e[1], sess)); buzz(e[1], sess, 0.8, 250); } break;
+      case 'punch':
+        view.hitFx(e[2], e[3], e[4], 60, teamOf(e[1]), 0, 1, 0);
+        if (!quiet) { audio.sfx('demo'); if (sess.kind === 'local') stop.trigger(0.06, 0.2); }
+        break;
       case 'mutator': if (!quiet) big(`<div class="goaltxt mut">🎲 ${esc(e[1])}</div>`, 2.2); break;
       case 'end': if (!quiet) { audio.sfx('whistle'); podium(game, sess); endMatch(game || sess); } break;
       default: break;

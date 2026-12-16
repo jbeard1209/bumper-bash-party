@@ -6,7 +6,7 @@ An original rocket-car soccer game that runs in the browser. Boost, jump, flip a
 
 - 1v1 up to 5v5. Empty spots are filled with bots (Rookie, Pro, All-Star) that read the ball, take turns attacking and defending, jump, flip and fly.
 - 2 players on one screen (split screen), or online with a 5-letter room code on any device.
-- Modes: Classic, Seeker Ball, Moon Ball, Twin Balls, Mayhem (a new twist after every goal).
+- Modes: Classic, Seeker Ball, Moon Ball, Twin Balls, Gadget Ball (grab Power Hit, Magnet, Rocket and Shockwave pickups), Mayhem (a new twist after every goal).
 - Arenas: Sunset Coliseum, Neon Nightbowl, Frostbite Rink (slippery), Greenfield Park (small), Titan Dome (big).
 - Drive up the curved walls, powerslide, demolish opponents at top speed, watch goal replays.
 - Catch-up: the team that is behind gets extra kickoff boost, boost that refills and harder hits.

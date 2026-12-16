@@ -8,6 +8,7 @@ export const MODES = {
   seeker: { id: 'seeker', name: 'Seeker Ball', icon: '🎯', blurb: 'After every touch the ball curves toward the goal it is heading for, and gets faster each time.' },
   moon: { id: 'moon', name: 'Moon Ball', icon: '🌙', blurb: 'Low gravity and a giant ball. Long floaty aerials for everyone.' },
   twin: { id: 'twin', name: 'Twin Balls', icon: '⚽⚽', blurb: 'Two balls on the pitch at once. Chaos in front of both goals.' },
+  gadget: { id: 'gadget', name: 'Gadget Ball', icon: '🧲', blurb: 'Grab glowing gadgets on the pitch: Power Hit, Magnet, Rocket boost and Shockwave.' },
   mayhem: { id: 'mayhem', name: 'Mayhem', icon: '🎲', blurb: 'A new random twist after every goal: tiny ball, bouncy ball, endless boost, low gravity and more.' },
 };
 
@@ -22,6 +23,16 @@ export const MAYHEM = [
 ];
 
 export const TEAM_NAMES = ['Blue', 'Orange'];
+
+// Gadget Ball power-ups. They trigger by themselves when picked up, so they work the same on
+// keyboard, controller and touch, and bots use them without extra logic.
+export const GADGETS = {
+  punch: { name: 'Power Hit', icon: '💥', color: 0xff4d6d, dur: 8, blurb: 'your next touch blasts the ball' },
+  magnet: { name: 'Magnet', icon: '🧲', color: 0x4dabf7, dur: 5, blurb: 'the ball is pulled toward you' },
+  rocket: { name: 'Rocket', icon: '🚀', color: 0xffb02e, dur: 5, blurb: 'endless boost' },
+  shock: { name: 'Shockwave', icon: '⚡', color: 0xb197fc, dur: 0.6, blurb: 'stuns nearby opponents' },
+};
+export const GADGET_KEYS = Object.keys(GADGETS);
 export const STEP = 1 / 120;
 
 export class Game {
@@ -45,6 +56,11 @@ export class Game {
     this.clock = 0;
     this.lastGoal = null;
     this.resetMutators();
+    this.gadgets = [];
+    if (this.mode === 'gadget') {
+      const A = this.arena;
+      for (const [x, z] of [[-0.5, -0.32], [0.5, -0.32], [-0.5, 0.32], [0.5, 0.32], [0, 0.62], [0, -0.62]]) this.gadgets.push({ x: x * A.hx, z: z * A.hz, t: 4, kind: GADGET_KEYS[(Math.random() * GADGET_KEYS.length) | 0] });
+    }
     this.balls = [new Ball(0)];
     if (this.mode === 'twin') this.balls.push(new Ball(1));
     this.applyBallSettings();
@@ -92,6 +108,7 @@ export class Game {
       // order: diagonals first so 1v1 is a straight-ish kickoff
       const order = mine.length === 1 ? [0] : mine.length === 2 ? [1, 2] : mine.length === 3 ? [1, 2, 3] : mine.length === 4 ? [1, 2, 3, 4] : [1, 2, 3, 4, 0];
       mine.forEach((c, i) => {
+        c.power = null; c.stunT = 0;
         const sp = order[i] !== undefined ? spots[order[i]] : extra[(i - 5) % 2];
         const sign = team === 0 ? 1 : -1;
         const x = sp[0] * sign, z = sp[1] * sign;
@@ -192,7 +209,7 @@ export class Game {
         if (c.demoT <= 0) this.respawn(c);
         continue;
       }
-      if (!live) c.input = blankInput();
+      if (!live || c.stunT > 0) c.input = blankInput();
       c.step(dt, this.arena, this.grav, ev);
       c.input.jumpPressed = false;
     }
@@ -213,6 +230,43 @@ export class Game {
       }
     }
     if (live) this.pads(dt);
+    if (live && this.gadgets.length) this.gadgetTick(dt);
+  }
+
+  gadgetTick(dt) {
+    for (const gd of this.gadgets) {
+      if (gd.t > 0) { gd.t -= dt; continue; }
+      for (const c of this.cars) {
+        if (!c.alive || c.pos.y > 4.5 || (c.power && c.power.kind !== 'shock')) continue;
+        const dx = c.pos.x - gd.x, dz = c.pos.z - gd.z;
+        if (dx * dx + dz * dz < 3.2 * 3.2) { this.givePower(c, gd.kind); gd.t = 9; gd.kind = GADGET_KEYS[(Math.random() * GADGET_KEYS.length) | 0]; break; }
+      }
+    }
+    for (const c of this.cars) {
+      if (c.stunT > 0) { c.stunT -= dt; c.vel.multiplyScalar(Math.max(0, 1 - dt * 3)); }
+      const P = c.power;
+      if (!P) continue;
+      P.t -= dt;
+      if (P.kind === 'rocket') c.boost = 100;
+      if (P.kind === 'magnet' && c.alive) {
+        for (const b of this.balls) {
+          _t.copy(c.pos).sub(b.pos); const d = _t.length();
+          if (d < 22 && d > 2.5) b.vel.addScaledVector(_t.normalize(), 30 * dt * (1 - d / 26));
+        }
+      }
+      if (P.t <= 0) { c.power = null; this.events.push(['gadgetEnd', c.id]); }
+    }
+  }
+
+  givePower(c, kind) {
+    c.power = { kind, t: GADGETS[kind].dur };
+    this.events.push(['gadget', c.id, kind]);
+    if (kind === 'shock') {
+      for (const o of this.cars) {
+        if (o.team === c.team || !o.alive) continue;
+        if (o.pos.distanceTo(c.pos) < 24) { o.stunT = 1.3; o.vel.multiplyScalar(0.25); o.vel.y += 6; this.events.push(['stun', o.id]); }
+      }
+    }
   }
 
   seek(b, dt) {
@@ -238,6 +292,10 @@ export class Game {
   }
 
   touch(c, b, before) {
+    if (c.power && c.power.kind === 'punch') {
+      b.vel.multiplyScalar(1.9); if (b.vel.length() < 45) b.vel.setLength(45); b.vel.y = Math.max(b.vel.y, 4);
+      c.power = null; this.events.push(['punch', c.id, b.pos.x, b.pos.y, b.pos.z]);
+    }
     const now = this.clock;
     if (b.lastTouch !== c || now - b.touchTime > 1) {
       c.stats.touches++;

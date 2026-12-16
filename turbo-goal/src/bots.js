@@ -165,6 +165,12 @@ export class BotBrain {
       }
       return;
     }
+    // Gadget Ball: supports and goalies detour for a nearby gadget when the ball is far away
+    if (role !== 'attack' && role !== 'clear' && g.gadgets && g.gadgets.length && !c.power && Math.abs(ball.pos.z - ownZ) > A.hz * 0.7) {
+      let best = null, bd = 30;
+      for (const gd of g.gadgets) { if (gd.t > 0.5) continue; const d = Math.hypot(gd.x - c.pos.x, gd.z - c.pos.z); if (d < bd) { bd = d; best = gd; } }
+      if (best) { this.target.set(best.x, 0, best.z); this.mode = 'boost'; this.arrive = 0; return; }
+    }
     if (role === 'support') {
       // hang back between ball and our goal, a bit off to the side; grab boost when low
       if (c.boost < 35) { const pad = this.nearPad(true, dirSign, ball); if (pad) { this.target.set(pad.x, 0, pad.z); this.mode = 'boost'; this.arrive = 0; return; } }
