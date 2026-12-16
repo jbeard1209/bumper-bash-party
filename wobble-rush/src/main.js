@@ -2,6 +2,7 @@
 import { Renderer, isTouch } from './render.js';
 import { initInput, readPlayer, keyPressed, endFrame, padPressed, releasePointer, lastDevice, padCount, padIndexFor } from './input.js';
 import { comfortControls, rumble, onLeave } from '../../shared/feel.js';
+import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
 import { Show, PHASE_T } from './game.js';
 import { World, mkPlayer } from './sim.js';
 import { buildRound, ROUNDS } from './rounds.js';
@@ -404,7 +405,7 @@ function handleEvent(e, remote) {
     case 'bonk': sfx('bonk', near); if (mine >= 0) buzz(mine, 0.3, 60); break;
     case 'smash': sfx('smash', near); R.fx.confetti(e.x, e.y + 1.5, e.z + 0.5, 30, 0.6); R.fx.puff(e.x, e.y + 1, e.z, 14, 0xffffff, 5, 0.7, 1); break;
     case 'thud': sfx('thud', near); break;
-    case 'splash': { sfx('splash', mine >= 0 ? 1 : near); const gy = S.R.id === 'hex' ? -27 : -7; R.fx.puff(e.x, gy + 0.3, e.z, 22, S.R.theme.goo, 5, 0.9, 3); if (mine >= 0) { viewMsg(mine, 'SPLAT!', 'bad', 0.9); buzz(mine, 0.8, 220); } break; }
+    case 'splash': { S.splats = S.splats || {}; S.splats[e.id] = (S.splats[e.id] || 0) + 1; sfx('splash', mine >= 0 ? 1 : near); const gy = S.R.id === 'hex' ? -27 : -7; R.fx.puff(e.x, gy + 0.3, e.z, 22, S.R.theme.goo, 5, 0.9, 3); if (mine >= 0) { viewMsg(mine, 'SPLAT!', 'bad', 0.9); buzz(mine, 0.8, 220); } break; }
     case 'tile': sfx('tile', near * 0.6); break;
     case 'respawn': if (mine >= 0) sfx('respawn'); R.fx.puff(e.x, e.y + 0.5, e.z, 12, 0xffffff, 2, 0.6, 1); break;
     case 'finish':
@@ -584,10 +585,21 @@ function showChampion() {
   sfx('crown');
   for (let k = 0; k < 4; k++) setTimeout(() => { const v = app.views[0]; if (v) R.fx.confetti(v.x + (Math.random() - 0.5) * 6, v.y + 3, v.z + 4, 120, 1.5); }, k * 500);
   const sorted = [...S.roster].sort((a, b) => (b.id === id) - (a.id === id) || b.score - a.score || b.wins - a.wins);
+  const hex = (x) => '#' + COLORS[x.color % 12][1].toString(16).padStart(6, '0');
+  const rw = best(S.roster.filter((x) => x.id !== id), (x) => x.wins);
+  const spl = best(S.roster, (x) => (S.splats || {})[x.id]);
+  const awards = awardsHTML([
+    rw && { title: 'Round winner', name: rw.p.name, value: `won ${rw.v} round${rw.v > 1 ? 's' : ''}`, color: hex(rw.p) },
+    spl && spl.v >= 2 && { title: 'Gravity fan', name: spl.p.name, value: `${spl.v} splats`, color: hex(spl.p) },
+  ]);
+  const localNames = app.locals.map((p) => (S.roster.find((x) => x.id === p.id) || {}).name).filter(Boolean);
+  if (!S.recorded && !(app.net && app.net.kind === 'client')) { S.recorded = true; recordResult('wobble-rush', app.locals.map((p) => ({ name: (S.roster.find((x) => x.id === p.id) || {}).name, won: p.id === id }))); }
+  const rivalry = app.net && app.net.kind === 'client' ? '' : rivalryHTML('wobble-rush', localNames);
   show(`<div class="panel champ"><div class="crownbig">👑</div><div class="cname" style="--c:#${COLORS[r.color % 12][1].toString(16).padStart(6, '0')}">${esc(r.name)}</div>
     <div class="csub">${mine ? 'YOU WON THE SHOW!' : 'wins the show!'}</div>
     <div class="podium">${sorted.slice(0, 3).map((x, i) => `<div class="pod p${i}"><span>${['🥇', '🥈', '🥉'][i]}</span>${esc(x.name)}${S.mode === 'party' ? `<b>${x.score}</b>` : ''}</div>`).join('')}</div>
-    <div class="row">${S.authority ? '<button class="btn primary big" data-go="rematch">Play again</button>' : ''}<button class="btn" data-go="leave">Menu</button></div></div>`);
+    <div class="row">${S.authority ? '<button class="btn primary big" data-go="rematch">Play again</button>' : ''}<button class="btn" data-go="leave">Menu</button></div>
+    ${awards}${rivalry ? `<div style="text-align:center">${rivalry}</div>` : ''}</div>`);
   screen.classList.add('overlay');
 }
 

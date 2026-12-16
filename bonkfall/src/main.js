@@ -642,8 +642,8 @@ function resultsScreen(view) {
     <table class="rtable"><tr><th>Player</th><th>KOs</th><th>Falls</th><th>Damage dealt</th>${cfg.mode === 'zone' ? '<th>Zone pts</th>' : cfg.mode === 'time' ? '<th>Score</th>' : '<th>Stocks left</th>'}</tr>
     ${order.map((f, i) => `<tr style="--pc:${f.color}"><td>${i + 1}. ${esc(f.name)} <span style="color:var(--dim)">(${esc(f.def.name)})</span></td><td>${f.kos ?? 0}</td><td>${f.falls ?? 0}</td><td>${Math.round(f.dealt || 0)}%</td><td>${cfg.mode === 'zone' ? Math.floor(f.zonePts) : cfg.mode === 'time' ? f.score : Math.max(0, f.stocks)}</td></tr>`).join('')}
     </table>
-    ${awards}${rivalry ? `<div style="text-align:center">${rivalry}</div>` : ''}
     <div class="row">${isGuest ? '<div class="hint">Waiting for the host…</div><button class="btn ghost" id="leave">Leave room</button>' : `<button class="btn primary" id="again">Rematch</button><button class="btn" id="css">Change fighters</button><button class="btn" id="stage">Change stage</button><button class="btn ghost" id="menu">${isHost ? 'Close room' : 'Main menu'}</button>`}</div>
+    ${awards}${rivalry ? `<div style="text-align:center">${rivalry}</div>` : ''}
   </div>`);
   bindClicks({
     '#again': () => { endGame(); startMatch(); },

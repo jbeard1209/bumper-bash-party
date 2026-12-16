@@ -585,12 +585,12 @@ function showResults(title, color) {
       <table class="board"><tr><th></th><th>Player</th><th>KOs</th><th>Downs</th><th>Damage</th><th>Healing</th></tr>
       ${rows.map((p) => `<tr class="${match.localIds.has(p.id) ? 'me' : ''}"><td><img src="${portraits[p.hero]}"></td><td><span class="dot" style="background:${g.def.teams ? TEAM_HEX[p.team] : '#888'}"></span>${esc(p.name)}${p.human ? '' : ' <small>bot</small>'}</td><td>${p.kills}</td><td>${p.deaths}</td><td>${Math.round(p.damage).toLocaleString()}</td><td>${Math.round(p.healing || 0).toLocaleString()}</td></tr>`).join('')}
       </table>
-      ${awards}${rivalry ? `<div style="text-align:center">${rivalry}</div>` : ''}
       ${series.length > 1 ? `<div class="series">Series: ${series.map(([n, w]) => `<b>${esc(n)}</b> ${w}`).join(' · ')}${S.lastResult && S.lastResult.losers.length ? ' · <span class="udtag">Underdog bonus next match: ' + S.lastResult.losers.map(esc).join(', ') + '</span>' : ''}</div>` : ''}
       <div class="row">
         ${isLocal ? '<button class="btn big go" id="again">Play again</button><button class="btn" id="tolobby">Change heroes / mode</button>' : '<div class="wait">Waiting for the host to start the next match…</div>'}
         <button class="btn ghost" id="tohome">Main menu</button>
       </div>
+      ${awards}${rivalry ? `<div style="text-align:center">${rivalry}</div>` : ''}
     </div>`;
   if (isLocal) {
     $('#again').onclick = () => { sfx('click'); launch(); };
