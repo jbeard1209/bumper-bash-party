@@ -10,6 +10,7 @@ import { initAudio, sfx, startMusic, stopMusic, audioSettings, saveAudio, setMus
 import { makeTension } from '../../shared/tension.js';
 import { syncName, setSharedName } from '../../shared/profile.js';
 import { makeEdgeMarkers } from '../../shared/markers.js';
+import { startPadMenu } from '../../shared/padmenu.js';
 import { Host, Client } from './net.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -991,3 +992,10 @@ window.__sf = {
   S, hostHandlers, guestMsg: (d) => onGuestMessage(d), snapshot: () => snapshot(match.g, []), get match() { return match; }, startMatch: (s) => startMatch(s), buildSetup, launch, get R() { return R; } };
 
 boot();
+
+// Gamepad menu navigation (D-pad/stick to move, A to press, B to go back) on menus, results and pause.
+startPadMenu({
+  active: () => $('#screen').classList.contains('show') || !$('#pause').classList.contains('hidden'),
+  root: () => (!$('#pause').classList.contains('hidden') ? $('#pause') : $('#screen')),
+  back: '#p-resume, #lb-back, #j-back, #hp-x, #set-ok, #how-ok, .btn.ghost',
+});
