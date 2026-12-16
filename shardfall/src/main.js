@@ -9,6 +9,7 @@ import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards
 import { initAudio, sfx, startMusic, stopMusic, audioSettings, saveAudio, setMusicRate } from './audio.js';
 import { makeTension } from '../../shared/tension.js';
 import { syncName, setSharedName } from '../../shared/profile.js';
+import { makeEdgeMarkers } from '../../shared/markers.js';
 import { Host, Client } from './net.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -144,6 +145,7 @@ function startMatch(setup, opts = {}) {
 }
 
 function clearMatch() {
+  marks.update([]);
   R.celebrate = null; R.focusCelebrate = false;
   if (!match) return;
   $('#labels').innerHTML = '';
@@ -937,6 +939,29 @@ function updateAttract(dt) {
   R.setAimGuides([]);
 }
 
+// ======================= edge markers =======================
+// Off-screen objectives and enemy carriers get an arrow badge on the screen edge.
+const marks = makeEdgeMarkers();
+let markV = null;
+function edgeMarks(g, lp) {
+  if (!R.camera || !lp.length || !g.def.teams || g.over) { marks.update([]); return; }
+  markV = markV || R.camera.position.clone();
+  const my = lp[0].team, items = [];
+  const at = (x, y) => markV.set(R.wx(x), 0.8, R.wz(y)).clone().project(R.camera);
+  if ((g.mode === 'shards' || g.mode === 'zone') && g.center) {
+    const enemyHolds = g.mode === 'zone' && g.zoneState === 1 - my;
+    items.push({ key: 'obj', ndc: at(g.center.x, g.center.y), icon: g.mode === 'zone' ? '🎯' : '💎', color: enemyHolds ? TEAM_HEX[1 - my] : '#ffffff', urgent: enemyHolds });
+  }
+  let topBounty = null;
+  for (const p of g.players) {
+    if (!p.alive || p.team === my) continue;
+    if (g.mode === 'shards' && p.shards >= 5) items.push({ key: 'p' + p.id, ndc: at(p.x, p.y), icon: '💎', color: TEAM_HEX[p.team], urgent: p.shards >= 10 });
+    if (g.mode === 'bounty' && p.bounty > 2 && (!topBounty || p.bounty > topBounty.bounty)) topBounty = p;
+  }
+  if (topBounty) items.push({ key: 'p' + topBounty.id, ndc: at(topBounty.x, topBounty.y), icon: '⭐', color: TEAM_HEX[topBounty.team], urgent: topBounty.bounty >= 5 });
+  marks.update(items);
+}
+
 // ======================= main loop =======================
 let last = performance.now();
 function loop(now) {
@@ -949,6 +974,7 @@ function loop(now) {
     R.sync(match.g, dt, lp);
     R.updateCamera(focusPoints(), dt);
     R.updateLabels(match.g, lp, match.localIds);
+    edgeMarks(match.g, lp);
     updateHud(dt);
   } else if (attract) updateAttract(dt);
   R.render();
