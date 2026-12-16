@@ -5,8 +5,18 @@ import { clone as skeletonClone } from '../lib/utils/SkeletonUtils.js';
 
 const loader = new GLTFLoader();
 const cache = new Map();
+// Hosts that can't serve .glb files (the Claude preview) get a base64 copy
+// (assets/embed.js, built outside the repo); it is only tried when a download fails.
+let embed = null;
+const fromEmbed = async (url, err) => {
+  if (!embed) embed = import('../assets/embed.js').then((m) => m.EMBED).catch(() => ({}));
+  const b64 = (await embed)[url];
+  if (!b64) throw err;
+  const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  return new Promise((res, rej) => loader.parse(bin.buffer, '', res, rej));
+};
 export const loadGLB = (url) => {
-  if (!cache.has(url)) cache.set(url, new Promise((res, rej) => loader.load(url, res, undefined, rej)));
+  if (!cache.has(url)) cache.set(url, new Promise((res, rej) => loader.load(url, res, undefined, rej)).catch((e) => fromEmbed(url, e)));
   return cache.get(url);
 };
 
