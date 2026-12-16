@@ -1,5 +1,6 @@
 // Shardfall renderer: floating-island arenas, animated robot heroes, glowing effects.
 import * as THREE from 'three';
+import { shakeScale } from '../../shared/feel.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -1002,7 +1003,7 @@ export class Renderer {
     this.camPos.x += (tx - this.camPos.x) * k; this.camPos.y += (ty - this.camPos.y) * k; this.camPos.z += (tz - this.camPos.z) * k;
     this.camLook.x += (cx - this.camLook.x) * k; this.camLook.z += (cz + 0.6 - this.camLook.z) * k;
     this.camera.position.copy(this.camPos);
-    if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt); const s = this.shake * 0.6; this.camera.position.x += (Math.random() - 0.5) * s; this.camera.position.y += (Math.random() - 0.5) * s; }
+    if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt); const s = this.shake * 0.6 * shakeScale(); this.camera.position.x += (Math.random() - 0.5) * s; this.camera.position.y += (Math.random() - 0.5) * s; }
     this.camera.lookAt(this.camLook.x, 0, this.camLook.z);
     // keep the sun's shadow box on the action
     const sun = this.arena.children.find((o) => o.isDirectionalLight && o.castShadow);
