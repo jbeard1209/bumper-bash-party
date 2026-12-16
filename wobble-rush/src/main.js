@@ -4,7 +4,7 @@ import { makeEdgeMarkers } from '../../shared/markers.js';
 import { startPadMenu } from '../../shared/padmenu.js';
 import { Renderer, isTouch } from './render.js';
 import { initInput, readPlayer, keyPressed, endFrame, padPressed, releasePointer, lastDevice, padCount, padIndexFor } from './input.js';
-import { comfortControls, rumble, onLeave } from '../../shared/feel.js';
+import { comfortControls, rumble, onLeave, applyHudScale } from '../../shared/feel.js';
 import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
 import { Show, PHASE_T } from './game.js';
 import { World, mkPlayer } from './sim.js';
@@ -665,3 +665,6 @@ startPadMenu({
   root: () => screen,
   back: '[data-go=back], [data-go=title], [data-go=resume]',
 });
+
+// HUD / text size from the shared comfort settings
+applyHudScale('#hud');

@@ -7,7 +7,7 @@ import { View, CamRig } from './render.js';
 import { BODIES, PAINTS } from './cars.js';
 import { TEAM_HEX } from './arenaview.js';
 import { readInput, endFrame, setupTouch, showTouch, HELP, PAD_HELP, bindMouse, anyMenuPress, padIndexFor } from './input.js';
-import { comfortControls, rumble, HitStop, onLeave } from '../../shared/feel.js';
+import { comfortControls, rumble, HitStop, onLeave, applyHudScale } from '../../shared/feel.js';
 import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
 import * as audio from './audio.js';
 import { makeTension } from '../../shared/tension.js';
@@ -1115,3 +1115,6 @@ startPadMenu({
   root: () => screen,
   back: '[data-a=back], [data-a=resume], [data-a=cancel]',
 });
+
+// HUD / text size from the shared comfort settings
+applyHudScale('#hud');

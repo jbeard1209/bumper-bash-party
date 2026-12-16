@@ -10,7 +10,7 @@
 // No dependencies, no three.js. Safe to import from any game: ../../shared/feel.js
 
 const KEY = 'bbp.comfort.v1';
-const DEFAULTS = { shake: 1, calm: false, rumble: true, autoPause: true };
+const DEFAULTS = { shake: 1, calm: false, rumble: true, autoPause: true, hud: 1 };
 
 function load() {
   try { return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY)) || {}) }; } catch { return { ...DEFAULTS }; }
@@ -29,6 +29,23 @@ export function onComfortChange(f) { listeners.add(f); return () => listeners.de
 export function shakeScale() { return comfort.shake; }
 // Multiply full-screen flashes / bloom pops by this. "Fewer flashes" keeps a hint, not zero.
 export function flashScale() { return comfort.calm ? 0.25 : 1; }
+
+// HUD / text size (accessibility: readable on phones and from the couch). Scales the given
+// HUD roots with CSS zoom, which keeps edge-anchored panels in their corners.
+export function hudScale() { return comfort.hud || 1; }
+// root: the HUD container. skip: children that are placed at projected world positions in
+// pixels (name tags, damage numbers) or cover the whole screen; those keep their size.
+export function applyHudScale(root, { skip = '' } = {}) {
+  const set = () => {
+    const r = typeof root === 'string' ? document.querySelector(root) : root; if (!r) return;
+    const z = hudScale() === 1 ? '' : String(hudScale());
+    for (const el of r.children) if (!(skip && el.matches(skip))) el.style.zoom = z;
+  };
+  set(); onComfortChange(set);
+  // HUDs that are rebuilt per match get the size too
+  const r = typeof root === 'string' ? document.querySelector(root) : root;
+  if (r && window.MutationObserver) new MutationObserver(() => { if (hudScale() !== 1) set(); }).observe(r, { childList: true });
+}
 
 // ---------------------------------------------------------------- rumble
 // strength 0..1, ms duration. pad: a Gamepad index (number), 'all' (default), or 'touch'.
@@ -116,6 +133,8 @@ export function comfortControls({ title = 'Comfort', autoPause = true } = {}) {
   box.innerHTML = `${title ? `<h3>${title}</h3>` : ''}
     <label class="cf-row"><span>Screen shake <b data-cf="shakev">${shakeLabel()}</b></span>
       <input type="range" min="0" max="1.5" step="0.25" value="${comfort.shake}" data-cf="shake" aria-label="Screen shake"></label>
+    <label class="cf-row"><span>HUD and text size <b data-cf="hudv">${Math.round(hudScale() * 100)}%</b></span>
+      <input type="range" min="0.85" max="1.45" step="0.15" value="${hudScale()}" data-cf="hud" aria-label="HUD and text size"></label>
     <div class="cf-row"><span>Fewer flashes<small>Softer full-screen flashes and glows</small></span><button type="button" class="cf-tog" data-cf="calm"></button></div>
     <div class="cf-row"><span>Rumble<small>Controller and phone vibration</small></span><button type="button" class="cf-tog" data-cf="rumble"></button></div>
     ${autoPause ? '<div class="cf-row"><span>Pause when I switch away<small>Local games only, not online</small></span><button type="button" class="cf-tog" data-cf="autoPause"></button></div>' : ''}`;
@@ -125,6 +144,9 @@ export function comfortControls({ title = 'Comfort', autoPause = true } = {}) {
   sync();
   box.querySelector('[data-cf=shake]').addEventListener('input', (e) => {
     comfort.shake = +e.target.value; box.querySelector('[data-cf=shakev]').textContent = shakeLabel(); saveComfort();
+  });
+  box.querySelector('[data-cf=hud]').addEventListener('input', (e) => {
+    comfort.hud = +e.target.value; box.querySelector('[data-cf=hudv]').textContent = `${Math.round(comfort.hud * 100)}%`; saveComfort();
   });
   box.querySelectorAll('.cf-tog').forEach((b) => b.addEventListener('click', () => {
     comfort[b.dataset.cf] = !comfort[b.dataset.cf]; saveComfort(); sync();
