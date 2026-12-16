@@ -91,6 +91,7 @@ const GO = {
         <div class="fe-kick">Obstacle-course party</div>
         ${B.logo('wobble-rush')}
         <div class="fe-tagline">Run, dive and wobble your way to the crown.</div>
+        ${welcomeHTML()}
         <div class="fe-menu">
           <button class="fe-item primary" data-go="local">Play<small>1–10 PLAYERS</small></button>
           <button class="fe-item" data-go="online">Play online<small>ROOM CODE</small></button>

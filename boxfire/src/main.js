@@ -928,6 +928,7 @@ function menuHTML() {
     <div class="fe-tl">
       <div class="fe-kick">Arena shooter</div>
       ${B.logo('boxfire')}
+      ${welcomeHTML()}
       <div class="fe-menu">
         <button class="fe-item primary" data-act="solo">Play<small>VS BOTS</small></button>
         <button class="fe-item" data-act="surprise">🎲 Surprise me<small>RANDOM MODE + MAP</small></button>

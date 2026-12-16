@@ -268,3 +268,8 @@
 @media (hover: none) { .fe-bl .fe-keys { display: none; } }
 @media (prefers-reduced-motion: reduce) { .fe-title.enter *, .fe-item.primary::after { animation: none !important; } }
 .fe-credit { font-weight: 700; font-size: 11px; opacity: .6; }
+/* "Welcome back" line from shared/awards.js, restyled for the title kit */
+.fe-tl .rv.wb { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 16px 0 0 4px; padding: 0; border-radius: 0; background: none; font-weight: 900; font-size: 15px; color: #fff; text-shadow: 0 2px 8px rgba(0,0,0,.7); }
+.fe-tl .rv.wb small { font-weight: 800; font-size: 13px; opacity: .8; }
+.fe-tl .rv.wb span { color: var(--acc); }
+@media (max-height: 520px) and (orientation: landscape) { .fe-tl .rv.wb { display: none; } }
