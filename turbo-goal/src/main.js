@@ -8,6 +8,7 @@ import { BODIES, PAINTS } from './cars.js';
 import { TEAM_HEX } from './arenaview.js';
 import { readInput, endFrame, setupTouch, showTouch, HELP, PAD_HELP, bindMouse, anyMenuPress, padIndexFor } from './input.js';
 import { comfortControls, rumble, HitStop, onLeave } from '../../shared/feel.js';
+import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
 import * as audio from './audio.js';
 import { Host, Client } from './net.js';
 
@@ -589,6 +590,16 @@ function endMatch(src) {
       <tr><th>${t ? 'ORANGE' : 'BLUE'} · ${score[t]}</th><th>Score</th><th>Goals</th><th>Assists</th><th>Saves</th><th>Shots</th><th>Demos</th></tr>
       ${cars.filter((c) => c.team === t).sort((a, b) => b.stats.score - a.stats.score).map((c) => `<tr class="${c === mvp ? 'mvp' : ''}"><td>${c === mvp ? '⭐ ' : ''}${esc(c.name)}${c.bot ? ' <small>bot</small>' : ''}</td><td>${c.stats.score}</td><td>${c.stats.goals}</td><td>${c.stats.assists}</td><td>${c.stats.saves}</td><td>${c.stats.shots}</td><td>${c.stats.demos}</td></tr>`).join('')}
     </table>`;
+  const tc = (c) => (c.team ? '#ff9b3d' : '#4aa8ff');
+  const ag = best(cars, (c) => c.stats.goals), asv = best(cars, (c) => c.stats.saves), ad = best(cars, (c) => c.stats.demos);
+  const awards = awardsHTML([
+    ag && { title: 'Top scorer', name: ag.p.name, value: `${ag.v} goal${ag.v > 1 ? 's' : ''}`, color: tc(ag.p) },
+    asv && { title: 'The wall', name: asv.p.name, value: `${asv.v} save${asv.v > 1 ? 's' : ''}`, color: tc(asv.p) },
+    ad && { title: 'Wrecking ball', name: ad.p.name, value: `${ad.v} demo${ad.v > 1 ? 's' : ''}`, color: tc(ad.p) },
+  ]);
+  const localNames = S && S.localCars ? S.localCars.map((c) => c.name) : [];
+  if (S && S.kind !== 'client' && !S.recorded) { S.recorded = true; recordResult('turbo-goal', (S.localCars || []).map((c) => ({ name: c.name, won: c.team === win }))); }
+  const rivalry = S && S.kind !== 'client' ? rivalryHTML('turbo-goal', localNames) : '';
   setTimeout(() => {
     if (!S) return;
     showTouch(false);
@@ -602,6 +613,7 @@ function endMatch(src) {
           ${S.kind === 'client' ? '<span class="hint">Waiting for the host to start a rematch…</span>' : '<button class="btn primary" data-a="again">Rematch</button>'}
           <button class="btn" data-a="menu">Main menu</button>
         </div>
+        ${awards}${rivalry ? `<div style="text-align:center">${rivalry}</div>` : ''}
       </div>`, {
       again: () => { if (S.kind === 'host') hostRematch(); else startLocal(); },
       menu: () => quitToMenu(),
