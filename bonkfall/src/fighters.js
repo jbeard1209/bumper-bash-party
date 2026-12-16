@@ -90,7 +90,7 @@ export const FIGHTERS = [
     color: '#ff8787', style: 'Huge, slow and terrifying. Every swing can end a stock.',
     trait: 'Rage: hits harder the more damage he has taken.',
     stats: { weight: 128, walk: 3.0, run: 6.6, air: 4.0, airAcc: 0.45, grav: 0.7, fall: 12.5, ffall: 17.5, jump: 15.0, djump: 13.0, jumps: 2, armorSmash: true },
-    moves: swordMoves(1.15, 1.22, '2H'),
+    moves: swordMoves(1.09, 1.15, '2H'),
     specials: {
       n: { type: 'charge', label: 'Earthsplitter', clip: '2H_Melee_Attack_Chop', len: 44, hold: 70, release: 14, armor: true, hit: H(14, 18, 1.2, 0.9, 0.85, 14, 40, 30, 70, { fx: 'heavy' }), maxMult: 2.0 },
       s: { type: 'lunge', label: 'Bull Charge', clip: '2H_Melee_Attack_Stab', len: 40, speed: 11.5, from: 8, to: 24, armor: [8, 24], hit: H(8, 24, 0.9, 1.0, 0.7, 11, 38, 30, 50), airOnce: true },
@@ -103,10 +103,10 @@ export const FIGHTERS = [
     color: '#b197fc', style: 'Floaty zoner. Keeps you away with magic and teleports out of trouble.',
     trait: 'Float: hold Jump in the air to hover for a moment.',
     stats: { weight: 84, walk: 3.4, run: 6.8, air: 4.4, airAcc: 0.5, grav: 0.5, fall: 9, ffall: 13.5, jump: 14.6, djump: 13.4, jumps: 2, float: 80 },
-    moves: staffMoves(0.95),
+    moves: staffMoves(0.91),
     specials: {
-      n: { type: 'proj', label: 'Star Bolt', clip: 'Spellcast_Shoot', len: 34, fire: 10, chargeMax: 60, proj: { kind: 'orb', speed: 13, life: 70, r: 0.4, d: 5, a: 35, b: 12, g: 28, color: '#d0bfff' }, chargeProj: { r: 0.85, d: 18, b: 26, g: 66 } },
-      s: { type: 'proj', label: 'Wisp', clip: 'Spellcast_Raise', len: 40, fire: 14, once: 'wisp', proj: { kind: 'wisp', speed: 6.5, life: 200, r: 0.45, d: 8, a: 50, b: 18, g: 34, homing: 0.06, color: '#ffd43b' } },
+      n: { type: 'proj', label: 'Star Bolt', clip: 'Spellcast_Shoot', len: 34, fire: 10, chargeMax: 60, proj: { kind: 'orb', speed: 13, life: 70, r: 0.4, d: 5, a: 35, b: 12, g: 28, color: '#d0bfff' }, chargeProj: { r: 0.85, d: 15, b: 24, g: 60 } },
+      s: { type: 'proj', label: 'Wisp', clip: 'Spellcast_Raise', len: 40, fire: 14, once: 'wisp', proj: { kind: 'wisp', speed: 6.5, life: 200, r: 0.45, d: 6, a: 50, b: 18, g: 34, homing: 0.06, color: '#ffd43b' } },
       u: { type: 'blink', label: 'Blink', clip: 'Spawn_Air', len: 40, dist: 6.5, vanish: [8, 20] },
       d: { type: 'reflect', label: 'Mirror Ward', clip: 'Block', len: 30, window: [4, 22], hit: H(4, 6, 0, 1.0, 1.1, 3, 60, 18, 10) },
     },
@@ -115,9 +115,9 @@ export const FIGHTERS = [
     key: 'vex', name: 'Vex', title: 'Twin Fang', model: 'rogue', show: ['Knife', 'Knife_Offhand'],
     color: '#63e6be', style: 'Lightning fast combos with two daggers. Light, so she flies far.',
     trait: 'Three jumps, and quicker dodges.',
-    stats: { weight: 80, walk: 4.2, run: 9.4, air: 5.3, airAcc: 0.7, grav: 0.72, fall: 12.5, ffall: 18.5, jump: 15.6, djump: 13.6, jumps: 3, quickDodge: true },
+    stats: { weight: 85, walk: 4.2, run: 9.4, air: 5.3, airAcc: 0.7, grav: 0.72, fall: 12.5, ffall: 18.5, jump: 15.6, djump: 13.6, jumps: 3, quickDodge: true },
     moves: (() => {
-      const m = swordMoves(0.9, 0.9, 'Dualwield');
+      const m = swordMoves(0.96, 0.96, 'Dualwield');
       m.jab = { len: 12, clip: 'Dualwield_Melee_Attack_Stab', c1: 0.5, hits: [H(3, 4, 0.85, 1.0, 0.45, 2.5, 25, 8, 5)], cancel: 8 };
       m.jab2 = { len: 14, clip: 'Dualwield_Melee_Attack_Slice', c1: 0.6, hits: [H(3, 5, 0.9, 1.0, 0.5, 2.5, 25, 8, 5)], cancel: 9 };
       m.ftilt = { len: 22, clip: 'Dualwield_Melee_Attack_Slice', hits: [H(5, 8, 1.0, 1.0, 0.6, 8, 34, 15, 50)] };
@@ -134,10 +134,10 @@ export const FIGHTERS = [
     key: 'wren', name: 'Wren', title: 'Hooded Ranger', model: 'rogue_hooded', show: ['1H_Crossbow', 'Knife_Offhand'],
     color: '#a9e34b', style: 'Sharpshooter. Controls the stage with bolts, traps and explosives.',
     trait: 'Quickdraw: her bolts fly faster the longer she stands still.',
-    stats: { weight: 88, walk: 3.8, run: 8.0, air: 4.8, airAcc: 0.6, grav: 0.64, fall: 11.5, ffall: 16.5, jump: 15.4, djump: 13.6, jumps: 2 },
-    moves: unarmedMoves(0.95),
+    stats: { weight: 92, walk: 3.9, run: 8.2, air: 4.8, airAcc: 0.6, grav: 0.64, fall: 11.5, ffall: 16.5, jump: 15.4, djump: 13.6, jumps: 2 },
+    moves: unarmedMoves(1.02),
     specials: {
-      n: { type: 'proj', label: 'Crossbow', clip: '1H_Ranged_Shoot', len: 30, fire: 7, quickdraw: true, proj: { kind: 'bolt', speed: 24, life: 40, r: 0.3, d: 7, a: 25, b: 14, g: 32, color: '#ffe066' } },
+      n: { type: 'proj', label: 'Crossbow', clip: '1H_Ranged_Shoot', len: 30, fire: 7, quickdraw: true, proj: { kind: 'bolt', speed: 24, life: 40, r: 0.3, d: 8, a: 25, b: 15, g: 34, color: '#ffe066' } },
       s: { type: 'proj', label: 'Blast Bolt', clip: '1H_Ranged_Shoot', len: 40, fire: 12, once: 'blast', proj: { kind: 'bomb', speed: 10, vy: 7, grav: 0.35, life: 120, r: 0.35, d: 12, a: 50, b: 26, g: 52, explode: 1.6, color: '#ff922b' } },
       u: { type: 'rise', label: 'Updraft Volley', clip: '1H_Ranged_Shoot', len: 38, vy: 20, vx: 4, from: 6, fireDown: { kind: 'bolt', speed: 20, life: 24, r: 0.3, d: 5, a: 270, b: 10, g: 20, color: '#ffe066' } },
       d: { type: 'trap', label: 'Snare', clip: 'Use_Item', len: 34, fire: 14, ground: true, trap: { kind: 'snare', life: 600, r: 0.7, d: 4, stun: 70, color: '#adb5bd' } },
@@ -161,7 +161,7 @@ export const FIGHTERS = [
     color: '#da77f2', style: 'Tricky caster. Summons grave hands and curse mines from afar.',
     trait: 'Float: hold Jump in the air to hover for a moment.',
     stats: { weight: 92, walk: 3.3, run: 6.9, air: 4.4, airAcc: 0.5, grav: 0.55, fall: 9.5, ffall: 14.5, jump: 14.8, djump: 13.4, jumps: 2, float: 60 },
-    moves: staffMoves(1.0),
+    moves: staffMoves(0.94),
     specials: {
       n: { type: 'proj', label: 'Soul Orb', clip: 'Spellcast_Shoot', len: 40, fire: 12, once: 'soul', proj: { kind: 'soul', speed: 6, life: 120, r: 0.6, d: 2, a: 40, b: 6, g: 2, rehit: 10, pierce: true, finish: { d: 6, b: 20, g: 40 }, color: '#e599f7' } },
       s: { type: 'erupt', label: 'Grave Hands', clip: 'Spellcast_Summon', c1: 0.35, len: 44, fire: 16, dist: 4.5, delay: 18, hit: H(0, 10, 0, 0.8, 0.9, 12, 85, 26, 50) },
@@ -173,8 +173,8 @@ export const FIGHTERS = [
     key: 'grin', name: 'Grin', title: 'Axe Jester', model: 'skeleton_rogue', weapons: { r: 'Skeleton_Axe' },
     color: '#ffa94d', style: 'Wild axe-throwing trickster. Great at chasing people off the stage.',
     trait: 'Wall of axes: his thrown axe comes back and hits again.',
-    stats: { weight: 94, walk: 3.9, run: 8.6, air: 5.0, airAcc: 0.62, grav: 0.66, fall: 12, ffall: 17, jump: 15.4, djump: 13.8, jumps: 2 },
-    moves: swordMoves(1.0, 1.02),
+    stats: { weight: 97, walk: 3.9, run: 8.6, air: 5.0, airAcc: 0.62, grav: 0.66, fall: 12, ffall: 17, jump: 15.4, djump: 13.8, jumps: 2 },
+    moves: swordMoves(1.04, 1.05),
     specials: {
       n: { type: 'proj', label: 'Axe Boomerang', clip: 'Throw', len: 34, fire: 12, once: 'axe', hideWeapon: true, proj: { kind: 'axe', speed: 15, life: 80, r: 0.5, d: 8, a: 42, b: 18, g: 40, boomerang: true, color: '#ffa94d' } },
       s: { type: 'lunge', label: 'Spin Cycle', clip: '2H_Melee_Attack_Spinning', loopClip: true, len: 42, speed: 9, from: 6, to: 30, hit: H(6, 30, 0.2, 1.0, 1.0, 3, 60, 10, 0, { rehit: 5 }), last: H(31, 33, 0.3, 1.0, 1.05, 5, 40, 26, 46), airOnce: true },
@@ -186,8 +186,8 @@ export const FIGHTERS = [
     key: 'knuckles', name: 'Knuckles', title: 'Bare-Bone Brawler', model: 'skeleton_minion',
     color: '#ffd43b', style: 'Fists only. Builds combos, then cashes out with a massive punch.',
     trait: 'Combo heat: each hit in a quick string adds +6% damage.',
-    stats: { weight: 98, walk: 3.8, run: 8.4, air: 4.9, airAcc: 0.62, grav: 0.68, fall: 12, ffall: 17.5, jump: 15.4, djump: 13.8, jumps: 2, comboHeat: true },
-    moves: unarmedMoves(1.08),
+    stats: { weight: 102, walk: 3.9, run: 8.6, air: 4.9, airAcc: 0.62, grav: 0.68, fall: 12, ffall: 17.5, jump: 15.4, djump: 13.8, jumps: 2, comboHeat: true },
+    moves: unarmedMoves(1.2),
     specials: {
       n: { type: 'charge', label: 'Megaton Punch', clip: 'Unarmed_Melee_Attack_Punch_B', len: 40, hold: 90, release: 12, armor: false, hit: H(12, 15, 1.0, 1.05, 0.75, 10, 38, 26, 64, { fx: 'heavy' }), maxMult: 2.4 },
       s: { type: 'lunge', label: 'Flying Knee', clip: 'Unarmed_Melee_Attack_Kick', len: 32, speed: 15, from: 6, to: 16, hit: H(6, 16, 0.7, 0.9, 0.6, 9, 42, 22, 46), airOnce: true },
