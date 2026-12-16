@@ -1,0 +1,269 @@
+// Shardfall game data: heroes, modes and arenas. No three.js here, so the rules can run in node too.
+
+// ---------- Heroes ----------
+// attack.type: bolt (straight shots), lob (arcs over walls), cone (flame volley), slash (melee arc)
+// super.type: lance, charge, megabomb, ring, totem, leap, whirlpool, turret
+export const HEROES = {
+  nova: {
+    name: 'Nova', role: 'Sharpshooter', color: '#38b6ff', trim: '#f2f6ff', glow: '#7fd8ff',
+    blurb: 'Long-range laser bolts. Keep your distance and pick enemies off.',
+    hp: 2800, speed: 3.3, superCost: 3600,
+    attack: { type: 'bolt', name: 'Laser Bolt', range: 9.5, speed: 21, dmg: 980, width: 0.2, count: 1, spread: 0, reload: 1.45, ammo: 3, cd: 0.42 },
+    super: { type: 'lance', name: 'Piercing Lance', desc: 'A huge beam that pierces everyone in a line.', range: 12, speed: 28, dmg: 2000, width: 0.55 },
+  },
+  tusk: {
+    name: 'Tusk', role: 'Tank', color: '#ff7a2f', trim: '#3a2a22', glow: '#ffb15c',
+    blurb: 'Huge health and a shotgun blast that shreds anything up close.',
+    hp: 5600, speed: 3.05, superCost: 3800, scale: 1.18,
+    attack: { type: 'bolt', name: 'Scrap Blast', range: 4.2, speed: 15, dmg: 340, width: 0.2, count: 5, spread: 0.55, reload: 1.6, ammo: 3, cd: 0.5 },
+    super: { type: 'charge', name: 'Bulldozer', desc: 'Charge forward, smash through walls and knock enemies flying.', range: 6.5, dmg: 1700 },
+  },
+  pip: {
+    name: 'Pip', role: 'Thrower', color: '#ffd23f', trim: '#2b2b3a', glow: '#ffe98a',
+    blurb: 'Lobs bombs over walls. Fragile, so hide behind cover.',
+    hp: 2400, speed: 3.2, superCost: 3300, scale: 0.92,
+    attack: { type: 'lob', name: 'Fizz Bomb', range: 7.2, dmg: 1150, radius: 1.25, flight: 0.75, reload: 1.7, ammo: 3, cd: 0.5 },
+    super: { type: 'megabomb', name: 'Big Boom', desc: 'A giant bomb that blasts a wide area and destroys walls.', range: 8, dmg: 2600, radius: 2.7, flight: 1.0 },
+  },
+  ember: {
+    name: 'Ember', role: 'Brawler', color: '#ff4057', trim: '#2c1a20', glow: '#ff9a3c',
+    blurb: 'Short-range flamethrower that hits everyone in the cone.',
+    hp: 4300, speed: 3.5, superCost: 3200,
+    attack: { type: 'cone', name: 'Flame Burst', range: 4.1, speed: 12, dmg: 320, width: 0.38, count: 5, spread: 0.62, reload: 1.3, ammo: 3, cd: 0.38 },
+    super: { type: 'ring', name: 'Nova Ring', desc: 'Explode in a ring of fire that blasts nearby enemies away.', radius: 3.3, dmg: 2300 },
+  },
+  moss: {
+    name: 'Moss', role: 'Healer', color: '#4fd67a', trim: '#26402b', glow: '#a5ff8a',
+    blurb: 'Spore bombs hurt enemies and heal friends where they land.',
+    hp: 3000, speed: 3.25, superCost: 3000,
+    attack: { type: 'lob', name: 'Spore Pod', range: 6.8, dmg: 850, heal: 650, radius: 1.45, flight: 0.65, reload: 1.5, ammo: 3, cd: 0.45 },
+    super: { type: 'totem', name: 'Bloom Totem', desc: 'Plant a totem that heals allies and hurts enemies around it.', range: 6, radius: 3.3, heal: 520, dmg: 300, time: 7 },
+  },
+  vex: {
+    name: 'Vex', role: 'Assassin', color: '#a45cff', trim: '#1c1430', glow: '#d79bff',
+    blurb: 'Super fast melee slashes. Leap in, finish someone, get out.',
+    hp: 3800, speed: 3.85, superCost: 2700,
+    attack: { type: 'slash', name: 'Twin Slash', range: 2.2, arc: 1.9, dmg: 1150, reload: 1.1, ammo: 3, cd: 0.36 },
+    super: { type: 'leap', name: 'Shadow Leap', desc: 'Leap to a spot (you can\'t be hit in the air) and slam down.', range: 6.8, radius: 1.9, dmg: 1900 },
+  },
+  tide: {
+    name: 'Tide', role: 'Controller', color: '#2fd3c7', trim: '#13343a', glow: '#8ffff2',
+    blurb: 'Wide waves that pierce and slow. Super pulls enemies into a whirlpool.',
+    hp: 3300, speed: 3.25, superCost: 3500,
+    attack: { type: 'bolt', name: 'Tidal Wave', range: 7.2, speed: 12.5, dmg: 760, width: 0.6, count: 1, spread: 0, pierce: true, slow: 1.3, reload: 1.55, ammo: 3, cd: 0.45 },
+    super: { type: 'whirlpool', name: 'Whirlpool', desc: 'Summon a whirlpool that drags enemies to its center.', range: 7.5, radius: 2.6, dmg: 520, time: 2.6, pull: 2.6 },
+  },
+  gizmo: {
+    name: 'Gizmo', role: 'Builder', color: '#c7d0dc', trim: '#ff5aa8', glow: '#ff8ac7',
+    blurb: 'Rapid twin shots. Super builds an auto turret.',
+    hp: 2900, speed: 3.25, superCost: 3200,
+    attack: { type: 'bolt', name: 'Rivet Burst', range: 7.8, speed: 18, dmg: 470, width: 0.18, count: 2, burst: 0.09, spread: 0.06, reload: 1.35, ammo: 3, cd: 0.4 },
+    super: { type: 'turret', name: 'Sentry Bot', desc: 'Build a turret that shoots nearby enemies for 14 seconds.', range: 4, hp: 2600, dmg: 340, rate: 0.5, reach: 7.5, time: 14 },
+  },
+};
+export const HERO_IDS = Object.keys(HEROES);
+
+export const RULES = {
+  radius: 0.36,
+  regenDelay: 3.0, regenRate: 0.13,          // fraction of max hp per second
+  dodgeDist: 2.4, dodgeTime: 0.2, dodgeCd: 4.5, dodgeInvuln: 0.24,
+  bushReveal: 2.3,                           // enemies this close can see you in a bush
+  cubeBonus: 0.1,                            // showdown power cubes
+  underdogDmg: 0.12, underdogCharge: 0.45,
+};
+
+// ---------- Modes ----------
+export const MODES = {
+  shards: { name: 'Shard Rush', icon: '💎', teams: true, time: 180, respawn: 3,
+    desc: 'Grab crystals from the center mine. Hold 10 as a team for 15 seconds to win. Die and you drop them all.' },
+  bounty: { name: 'Bounty', icon: '⭐', teams: true, time: 120, respawn: 3,
+    desc: 'Each knockout earns stars. Players on a streak are worth more, so take down the leaders.' },
+  zone: { name: 'Hot Zone', icon: '🔥', teams: true, time: 150, respawn: 3,
+    desc: 'Stand in the glowing zone to fill your meter. First to 100% wins. Enemies in the zone stop your progress.' },
+  knockout: { name: 'Knockout', icon: '🥊', teams: true, time: 0, respawn: 0,
+    desc: 'No respawns. Wipe out the other team to win the round. Best of 3. The storm closes in after 40 seconds.' },
+  showdown: { name: 'Showdown', icon: '☠️', teams: false, time: 0, respawn: 0,
+    desc: 'Everyone for themselves. Break boxes for power cubes, stay out of the closing storm, be the last one standing.' },
+};
+export const MODE_IDS = Object.keys(MODES);
+
+// ---------- Arenas ----------
+// Tiles: . floor  # wall (supers can break it)  X steel (unbreakable)  * bush  ~ water  C power box
+//        a team spawn (mirrored to b)  S solo spawn  M objective center
+// Team arenas: left half (17 columns incl. center, 21 rows), mirrored by point symmetry -> 33 x 21.
+// Solo arenas: one quarter (16 x 16), rotated 4 ways -> 31 x 31.
+const TEAM_MAPS = {
+  meadow: { name: 'Sunny Meadow', theme: 'meadow', half: [
+    '......****.......',
+    '..##..****...#...',
+    '..#..........#..*',
+    '..#....##....#..*',
+    '...........~~....',
+    '**.....*...~~....',
+    '**.....*.........',
+    '.......*...###...',
+    'a.....#..........',
+    'a.....#....**....',
+    'a.....#....**...M',
+    'a..........**....',
+    'a......*.........',
+    '**.....*....##...',
+    '**..........#....',
+    '.....~~......*...',
+    '..#..~~......*...',
+    '..#..........*...',
+    '..##....##.......',
+    '......****.......',
+    '......****.......',
+  ] },
+  canyon: { name: 'Crystal Canyon', theme: 'canyon', half: [
+    'XX.......***.....',
+    'X........***.....',
+    '...###.......##..',
+    '...#.........#...',
+    '...#...**....#...',
+    '.......**.......*',
+    '..***......###..*',
+    '..***............',
+    'a......##........',
+    'a.......#...**...',
+    'a.......#...**..M',
+    'a.......#...**...',
+    'a......##........',
+    '..***............',
+    '..***.....###....',
+    '.......**........',
+    '...#...**....#...',
+    '...#.........#...',
+    '...###.......##..',
+    'X........***.....',
+    'XX.......***.....',
+  ] },
+  lagoon: { name: 'Lazy Lagoon', theme: 'lagoon', half: [
+    '.....~~~.........',
+    '.....~~~...**....',
+    '..**.......**..##',
+    '..**...##.......#',
+    '.......#.....~~..',
+    '~~.....#.....~~..',
+    '~~...........~~..',
+    '.......***.......',
+    'a......***...#...',
+    'a............#...',
+    'a.....~~.....#..M',
+    'a.....~~.........',
+    'a......***.......',
+    '.......***...~~..',
+    '~~...........~~..',
+    '~~.....#.....~~..',
+    '.......#.........',
+    '..**...##.....#..',
+    '..**.......**.#..',
+    '.....~~~...**....',
+    '.....~~~.........',
+  ] },
+  bramble: { name: 'Bramble Maze', theme: 'bramble', half: [
+    '***....***....***',
+    '***....***....***',
+    '...##.......#....',
+    '...#****....#....',
+    '...#****...***...',
+    '.......#...***...',
+    '.**....#.........',
+    '.**.......##..##.',
+    'a....***.........',
+    'a....***...#.....',
+    'a..........#....M',
+    'a....***...#.....',
+    'a....***.........',
+    '.**.......##..##.',
+    '.**....#.........',
+    '.......#...***...',
+    '...#****...***...',
+    '...#****....#....',
+    '...##.......#....',
+    '***....***....***',
+    '***....***....***',
+  ] },
+};
+
+const SOLO_MAPS = {
+  ruins: { name: 'Sunken Ruins', theme: 'canyon', quad: [
+    '................',
+    '.S....***.....C.',
+    '......***..##...',
+    '..##.......#....',
+    '..#..C.........*',
+    '.......~~....***',
+    '.***...~~....***',
+    '.***.......C....',
+    '.....##.........',
+    '.C...#.....###..',
+    '.........S.#....',
+    '...**..........C',
+    '..***.C..**.....',
+    '..**.....**..#..',
+    '.S..........C#..',
+    '....*****.......',
+  ] },
+  grove: { name: 'Mushroom Grove', theme: 'bramble', quad: [
+    '****............',
+    '*S..C....***....',
+    '.........***..C.',
+    '..###...........',
+    '..#.....~~~.....',
+    '..#.C...~~~..###',
+    '........~~~.....',
+    '.***...........C',
+    '.***....C...**..',
+    '.....#......**..',
+    '..C..#...S......',
+    '.....###.....#..',
+    '.**.........C#..',
+    '.**..S..***.....',
+    '........***.....',
+    '...C............',
+  ] },
+};
+
+function mirrorChar(c) { return c === 'a' ? 'b' : c; }
+
+function buildTeamMap(id, def) {
+  const H = def.half.length, W = 33;
+  const rows = def.half.map((r) => r.padEnd(17, '.').slice(0, 17));
+  const g = [];
+  for (let y = 0; y < H; y++) {
+    const line = new Array(W);
+    for (let x = 0; x < 16; x++) line[x] = rows[y][x];
+    for (let x = 0; x < 16; x++) line[32 - x] = mirrorChar(rows[H - 1 - y][x]);
+    line[16] = y <= (H - 1) / 2 ? rows[y][16] : rows[H - 1 - y][16];
+    g.push(line);
+  }
+  return { id, name: def.name, theme: def.theme, w: W, h: H, rows: g.map((l) => l.join('')), solo: false };
+}
+
+function buildSoloMap(id, def) {
+  const N = 31, g = [];
+  for (let y = 0; y < N; y++) g.push(new Array(N).fill('.'));
+  const q = def.quad.map((r) => r.padEnd(16, '.').slice(0, 16));
+  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    const c = q[y][x];
+    g[y][x] = c; g[x][N - 1 - y] = c; g[N - 1 - y][N - 1 - x] = c; g[N - 1 - x][y] = c;
+  }
+  g[15][15] = 'M';
+  return { id, name: def.name, theme: def.theme, w: N, h: N, rows: g.map((l) => l.join('')), solo: true };
+}
+
+export const MAPS = {};
+for (const [id, def] of Object.entries(TEAM_MAPS)) MAPS[id] = buildTeamMap(id, def);
+for (const [id, def] of Object.entries(SOLO_MAPS)) MAPS[id] = buildSoloMap(id, def);
+export const TEAM_MAP_IDS = Object.keys(TEAM_MAPS);
+export const SOLO_MAP_IDS = Object.keys(SOLO_MAPS);
+export function mapsForMode(mode) { return MODES[mode].teams ? TEAM_MAP_IDS : SOLO_MAP_IDS; }
+
+export const THEMES = {
+  meadow: { grassA: '#5fb83a', grassB: '#54ab33', wall: '#d9823a', wallTop: '#f7b267', bush: '#2f9e44', water: '#3fb6e8', sky: '#9fdcff', fog: '#bfe7ff', rim: '#5f9e3a', sun: 1.0 },
+  canyon: { grassA: '#d9ad68', grassB: '#cfa25c', wall: '#b5523a', wallTop: '#e0805a', bush: '#5aa83c', water: '#38c4d6', sky: '#ffd6a8', fog: '#ffe2c2', rim: '#b98455', sun: 1.05 },
+  lagoon: { grassA: '#62c98a', grassB: '#57bd7f', wall: '#5f78a8', wallTop: '#98aedb', bush: '#22a06b', water: '#2aa9e0', sky: '#a6f0ff', fog: '#c8f6ff', rim: '#4fa982', sun: 1.0 },
+  bramble: { grassA: '#86bd4c', grassB: '#7ab243', wall: '#7a5638', wallTop: '#a87c55', bush: '#3f8f2a', water: '#4ab7d8', sky: '#d8f0b0', fog: '#e8f6cc', rim: '#6d8f3c', sun: 0.95 },
+};

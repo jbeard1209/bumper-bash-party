@@ -1,0 +1,893 @@
+// Shardfall: menus, match loop, HUD and online sync.
+import { HEROES, HERO_IDS, MODES, MODE_IDS, MAPS, mapsForMode, RULES, THEMES } from './data.js';
+import { Game } from './sim.js';
+import { BotBrain } from './bots.js';
+import { Renderer, loadAssets, heroPortraits, isTouch } from './render.js';
+import { initInput, readScheme, endFrame, buildTouch, setTouchSuper, SCHEMES, keyPressed, padCount } from './input.js';
+import { initAudio, sfx, startMusic, stopMusic, audioSettings, saveAudio } from './audio.js';
+import { Host, Client } from './net.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const hypot = Math.hypot;
+const BOT_NAMES = ['Sprocket', 'Rusty', 'Widget', 'Cogsworth', 'Byte', 'Servo', 'Zappy', 'Gearbox', 'Pixel', 'Bolt', 'Ratchet', 'Fuse', 'Turbo', 'Dynamo'];
+const TEAM_NAMES = ['Blue', 'Red'];
+const TEAM_HEX = ['#3d8bff', '#ff4d5e'];
+
+// ---------- persistent settings ----------
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('sf_' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('sf_' + k, JSON.stringify(v)); } catch (e) { /* ignore */ } },
+};
+const S = {
+  locals: store.get('locals', [{ name: 'Player 1', hero: 'nova', scheme: isTouch ? 'touch' : 'mouse' }]),
+  settings: store.get('settings', { mode: 'shards', map: 'meadow', bots: 4, level: 'normal', humans: 'together' }),
+  quality: store.get('quality', isTouch ? 'low' : 'high'),
+  role: 'local', net: null, guests: new Map(), myGuestHero: store.get('guestHero', 'tusk'),
+  series: new Map(), lastResult: null,
+};
+if (!MAPS[S.settings.map]) S.settings.map = mapsForMode(S.settings.mode)[0];
+const saveLocals = () => store.set('locals', S.locals);
+const saveSettings = () => store.set('settings', S.settings);
+
+let R = null, portraits = {};
+let match = null;      // current match
+let attract = null;    // background bot match behind the menus
+
+// ======================= boot =======================
+async function boot() {
+  initInput();
+  const bar = $('#load-bar');
+  try {
+    await Promise.all([document.fonts && document.fonts.load('40px "Lilita One"'), loadAssets((f) => { bar.style.width = (f * 90) + '%'; })]);
+  } catch (e) {
+    $('#loading .load-msg').textContent = 'Could not load the game files. Please refresh.'; console.error(e); return;
+  }
+  R = new Renderer($('#game'), S.quality);
+  portraits = heroPortraits(220);
+  bar.style.width = '100%';
+  if (isTouch) buildTouch($('#touch'));
+  setTimeout(() => $('#loading').classList.add('gone'), 150);
+  startAttract();
+  showHome();
+  requestAnimationFrame(loop);
+  const unlock = () => { initAudio(); startMusic(); removeEventListener('pointerdown', unlock); removeEventListener('keydown', unlock); };
+  addEventListener('pointerdown', unlock); addEventListener('keydown', unlock);
+  // auto-join from a link like ?room=ABCDE
+  const room = new URLSearchParams(location.search).get('room');
+  if (room) showJoin(room);
+}
+
+// ======================= setup building =======================
+function buildSetup() {
+  const st = S.settings, mode = st.mode, def = MODES[mode];
+  const humans = [];
+  S.locals.forEach((l, i) => humans.push({ name: l.name || 'Player ' + (i + 1), hero: l.hero, local: i }));
+  for (const g of S.guests.values()) humans.push({ name: g.name, hero: g.hero || 'tusk', guest: g.peer });
+  const total = Math.min(10, humans.length + st.bots);
+  const players = [];
+  let id = 1;
+  const usedNames = new Set(humans.map((h) => h.name));
+  const botNames = BOT_NAMES.filter((n) => !usedNames.has(n)).sort(() => Math.random() - 0.5);
+  if (def.teams) {
+    const size = [0, 0], cap = Math.ceil(total / 2);
+    humans.forEach((h, i) => {
+      let team = st.humans === 'rivals' ? i % 2 : 0;
+      if (size[team] >= cap) team = 1 - team;
+      size[team]++;
+      players.push({ id: id++, name: h.name, hero: h.hero, team, human: true, local: h.local, guest: h.guest });
+    });
+    for (let b = 0; b < total - humans.length; b++) {
+      const team = size[0] <= size[1] ? 0 : 1; size[team]++;
+      const taken = new Set(players.filter((p) => p.team === team).map((p) => p.hero));
+      const pool = HERO_IDS.filter((h) => !taken.has(h));
+      players.push({ id: id++, name: botNames[b % botNames.length], hero: pool[Math.floor(Math.random() * pool.length)] || 'nova', team, botLevel: st.level });
+    }
+  } else {
+    const duos = st.humans === 'together' && humans.length === 2;
+    humans.forEach((h, i) => players.push({ id: id++, name: h.name, hero: h.hero, team: duos ? 0 : i, human: true, local: h.local, guest: h.guest }));
+    let nextTeam = duos ? 1 : humans.length;
+    for (let b = 0; b < total - humans.length; b++) {
+      const team = duos ? 1 + Math.floor(b / 2) : nextTeam++;
+      players.push({ id: id++, name: botNames[b % botNames.length], hero: HERO_IDS[Math.floor(Math.random() * HERO_IDS.length)], team, botLevel: st.level });
+    }
+  }
+  // catch-up between matches: whoever lost last time starts with some super charge
+  const lr = S.lastResult;
+  for (const p of players) {
+    if (!p.human) continue;
+    const w = S.series.get(p.name) || 0;
+    const most = Math.max(0, ...players.filter((q) => q.human).map((q) => S.series.get(q.name) || 0));
+    if (most - w >= 1) p.startSuper = Math.min(1, 0.4 + 0.2 * (most - w));
+    if (lr && lr.losers.includes(p.name)) p.startSuper = Math.max(p.startSuper || 0, 0.35);
+  }
+  return { mode, map: st.map, players };
+}
+
+// ======================= match =======================
+function startMatch(setup, opts = {}) {
+  stopAttract();
+  clearMatch();
+  const g = new Game(setup);
+  const guest = !!opts.guest;
+  for (const ps of setup.players) if (ps.guest) { const p = g.byId(ps.id); if (p) p.guestPeer = ps.guest; }
+  const localIds = new Set();
+  const locals = [];
+  for (const ps of setup.players) {
+    if (guest ? opts.you.includes(ps.id) : ps.local != null) {
+      localIds.add(ps.id);
+      locals.push({ id: ps.id, scheme: guest ? (isTouch ? 'touch' : (S.guestScheme || 'mouse')) : S.locals[ps.local].scheme });
+    }
+  }
+  match = {
+    g, setup, guest, localIds, locals,
+    brains: guest ? [] : g.players.filter((p) => !p.human).map((p) => new BotBrain(g, p)),
+    guestInputs: new Map(), acc: 0, netT: 0, evBuf: [], over: false, endShown: false, startT: performance.now(),
+    paused: false, lastSuperReady: new Map(),
+  };
+  if (guest) { match.snapTime = 0; match.predict = new Map(); }
+  R.buildArena(g);
+  R.updateCamera(focusPoints(), 0, true);
+  document.body.classList.add('playing');
+  hideScreens();
+  buildHud();
+  announce(`${MODES[setup.mode].icon} ${MODES[setup.mode].name}`, MODES[setup.mode].desc, 3.2);
+  sfx('spawn');
+}
+
+function clearMatch() {
+  if (!match) return;
+  $('#labels').innerHTML = '';
+  match = null;
+  document.body.classList.remove('playing');
+  $('#hud').classList.add('hidden');
+}
+
+function localPlayers() { return match ? match.locals.map((l) => match.g.byId(l.id)).filter(Boolean) : []; }
+function focusPoints() {
+  if (!match) return [];
+  const ps = localPlayers();
+  const alive = ps.filter((p) => p.alive);
+  if (alive.length) return alive.map((p) => ({ x: p.x, y: p.y }));
+  // dead or spectating: watch the action
+  const g = match.g; const any = g.players.find((p) => p.alive && (ps[0] ? p.team === ps[0].team : true)) || g.players.find((p) => p.alive);
+  return any ? [{ x: any.x, y: any.y }] : [{ x: g.center.x, y: g.center.y }];
+}
+
+// Convert raw control intent to a sim input for player p
+function toSimInput(raw, p) {
+  const h = HEROES[p.hero];
+  const inp = { mx: raw.mx, my: raw.my, fire: raw.fire, sup: raw.sup, dodge: raw.dodge, tx: null, ty: null, auto: false };
+  const spec = raw.sup || raw.guide === 'sup' ? h.super : h.attack;
+  const range = spec.range || spec.radius || 3;
+  if (raw.aim && raw.aim.point) { inp.tx = raw.aim.point.x; inp.ty = raw.aim.point.y; }
+  else if (raw.aim && raw.aim.dir) {
+    const lobby = ['lob', 'megabomb', 'totem', 'whirlpool', 'leap', 'turret'].includes(spec.type);
+    const d = lobby ? Math.max(0.15, raw.aim.dir.len) * range : range;
+    inp.tx = p.x + raw.aim.dir.x * d; inp.ty = p.y + raw.aim.dir.y * d;
+  } else inp.auto = raw.auto || raw.fire || raw.sup;
+  return inp;
+}
+
+function guideFor(raw, p) {
+  if (!raw.guide || !p.alive) return null;
+  const h = HEROES[p.hero], sup = raw.guide === 'sup';
+  if (sup && p.superCharge < 1) return null;
+  const inp = toSimInput({ ...raw, sup }, p);
+  if (inp.tx == null) return null;
+  const spec = sup ? h.super : h.attack;
+  const a = Math.atan2(inp.ty - p.y, inp.tx - p.x);
+  const range = spec.range || spec.radius;
+  const t = spec.type;
+  if (['bolt', 'cone', 'slash', 'lance', 'charge'].includes(t)) {
+    const width = t === 'cone' || t === 'slash' ? 1.2 : t === 'lance' ? 1.0 : t === 'charge' ? 0.9 : (spec.count > 1 ? 0.9 : Math.max(0.35, (spec.width || 0.2) * 2));
+    return { kind: 'line', x: p.x, y: p.y, a, len: range, width, sup };
+  }
+  if (t === 'ring') return { kind: 'circle', tx: p.x, ty: p.y, r: spec.radius, sup };
+  const d = Math.min(range, hypot(inp.tx - p.x, inp.ty - p.y));
+  return { kind: 'circle', tx: p.x + Math.cos(a) * d, ty: p.y + Math.sin(a) * d, r: spec.radius || 0.6, sup };
+}
+
+const STEP = 1 / 60;
+function updateMatch(dt) {
+  const m = match, g = m.g;
+  // read local controls
+  const raws = m.locals.map((l) => readScheme(l.scheme, (x, y) => R.screenToGame(x, y)));
+  if (keyPressed('Escape') || keyPressed('KeyP')) togglePause();
+  const guides = [];
+  m.locals.forEach((l, i) => { const p = g.byId(l.id); guides.push(p ? guideFor(raws[i], p) : null); });
+  R.setAimGuides(m.paused ? [] : guides);
+  if (m.paused) return;
+
+  if (m.guest) {
+    // send input; predict own movement
+    const p = g.byId(m.locals[0].id);
+    if (p) {
+      const raw = raws[0];
+      const inp = toSimInput(raw, p);
+      predictGuest(p, inp, dt);
+      m.inBuf = m.inBuf || { fire: false, sup: false, dodge: false };
+      m.inBuf.fire = m.inBuf.fire || inp.fire; m.inBuf.sup = m.inBuf.sup || inp.sup; m.inBuf.dodge = m.inBuf.dodge || inp.dodge;
+      m.netT -= dt;
+      if (m.netT <= 0 && S.net) {
+        m.netT = 1 / 30;
+        S.net.send({ t: 'in', mx: +inp.mx.toFixed(2), my: +inp.my.toFixed(2), tx: inp.tx == null ? null : +inp.tx.toFixed(2), ty: inp.ty == null ? null : +inp.ty.toFixed(2), auto: inp.auto, fire: m.inBuf.fire, sup: m.inBuf.sup, dodge: m.inBuf.dodge, x: +p.x.toFixed(3), y: +p.y.toFixed(3) });
+        m.inBuf = { fire: false, sup: false, dodge: false };
+      }
+    }
+    advanceGuestView(dt);
+    return;
+  }
+
+  // host / local simulation with fixed steps
+  m.acc += Math.min(dt, 0.1);
+  const localInputs = new Map();
+  m.locals.forEach((l, i) => { const p = g.byId(l.id); if (p) localInputs.set(l.id, toSimInput(raws[i], p)); });
+  if (S.autopilot) { m.autoBrains = m.autoBrains || m.locals.map((l) => new BotBrain(g, g.byId(l.id))); }
+  let first = true;
+  while (m.acc >= STEP) {
+    m.acc -= STEP;
+    const inputs = new Map(localInputs);
+    if (m.autoBrains) for (const b of m.autoBrains) inputs.set(b.p.id, { ...b.update(STEP) });
+    for (const b of m.brains) inputs.set(b.p.id, { ...b.update(STEP) });
+    for (const [id, gi] of m.guestInputs) { inputs.set(id, gi); gi.fire = gi.fireHeld; gi.dodge = false; if (gi.sup && !gi.supHeld) gi.sup = false; }
+    g.update(STEP, inputs);
+    if (first) { for (const li of localInputs.values()) li.dodge = false; first = false; }
+    const evs = g.events.splice(0);
+    for (const e of evs) handleEvent(e);
+    if (S.role === 'host') m.evBuf.push(...evs);
+  }
+  if (S.role === 'host' && S.net) {
+    m.netT -= dt;
+    if (m.netT <= 0) { m.netT = 1 / 20; S.net.send(snapshot(g, m.evBuf)); m.evBuf = []; }
+  }
+}
+
+function togglePause() {
+  if (!match) return;
+  const p = $('#pause');
+  if (!p.classList.contains('hidden')) { match.paused = false; p.classList.add('hidden'); return; }
+  match.paused = S.role === 'local';
+  p.classList.remove('hidden');
+  p.querySelector('.ptitle').textContent = S.role === 'local' ? 'Paused' : 'Menu (the match keeps running)';
+}
+
+// ======================= networking: snapshots =======================
+const HERO_IDX = Object.fromEntries(HERO_IDS.map((h, i) => [h, i]));
+const r2 = (v) => Math.round(v * 100) / 100;
+function snapshot(g, evs) {
+  const s = {
+    t: 's', time: r2(g.time),
+    p: g.players.map((p) => [p.id, r2(p.x), r2(p.y), r2(p.face), Math.round(p.hp), Math.round(p.maxHp), r2(p.ammo), r2(p.superCharge),
+      (p.alive ? 1 : 0) | (p.moving ? 2 : 0) | (p.inBush ? 4 : 0) | (p.dodgeT > 0 ? 8 : 0) | (p.invulnT > 0 ? 16 : 0) | (p.slowT > 0 ? 32 : 0) | (p.revealT > 0 ? 64 : 0) | (p.leap ? 128 : 0),
+      p.shards, p.cubes, p.bounty, p.posSeq, Math.round(p.shield), p.kills, p.deaths, r2(Math.max(0, p.respawnT)), r2(p.dodgeCd), Math.round(p.damage)]),
+    pr: g.projectiles.map((pr) => pr.kind === 'bolt' ? [pr.id, 0, HERO_IDX[pr.hero], r2(pr.x), r2(pr.y), r2(pr.a), pr.sup ? 1 : 0, r2(Math.hypot(pr.vx, pr.vy)), pr.team]
+      : [pr.id, 1, HERO_IDX[pr.hero], r2(pr.sx), r2(pr.sy), r2(pr.tx), r2(pr.ty), r2(pr.t), r2(pr.T), pr.sup ? 1 : 0, r2(pr.radius), pr.team]),
+    ar: g.areas.map((a) => [a.id, a.kind === 'totem' ? 0 : 1, r2(a.x), r2(a.y), r2(a.r), a.team]),
+    tu: g.turrets.map((t) => [t.id, t.team, r2(t.x), r2(t.y), Math.round(t.hp), Math.round(t.maxHp), r2(t.aim)]),
+    pk: g.pickups.map((k) => [k.id, k.kind === 'shard' ? 0 : 1, r2(k.x), r2(k.y), r2(k.f)]),
+    m: { score: g.score, tl: r2(g.timeLeft || 0), cd: g.countdown ? [g.countdown.team, r2(g.countdown.t)] : null, zs: g.zoneState, zp: g.zoneProg, rw: g.roundWins, rd: g.round, im: r2(g.intermission || 0), ud: [...g.underdog], st: g.storm ? r2(g.storm.r) : null, over: g.over, pl: g.placements },
+    ev: evs.filter((e) => e.e !== 'crateHit' || Math.random() < 0.5),
+  };
+  if (g.grid.version !== g._sentGrid) { s.grid = g.grid.t.join(''); s.gv = g.grid.version; g._sentGrid = g.grid.version; }
+  else if (Math.random() < 0.05) { s.grid = g.grid.t.join(''); s.gv = g.grid.version; }
+  return s;
+}
+
+function applySnapshot(s) {
+  const m = match; if (!m || !m.guest) return;
+  const g = m.g;
+  m.snapTime = 0;
+  for (const a of s.p) {
+    const p = g.byId(a[0]); if (!p) continue;
+    const mine = m.localIds.has(p.id);
+    const f = a[8];
+    p.face = mine && p.alive ? p.face : a[3];
+    p.hp = a[4]; p.maxHp = a[5]; p.ammo = a[6]; p.superCharge = a[7];
+    const wasAlive = p.alive;
+    p.alive = !!(f & 1); p.moving = !!(f & 2); p.inBush = !!(f & 4); p.dodgeT = f & 8 ? 0.1 : 0; p.invulnT = f & 16 ? 0.1 : 0; p.slowT = f & 32 ? 0.1 : 0; p.revealT = f & 64 ? 0.1 : 0;
+    p.leapZ = f & 128 ? 0.8 : 0;
+    p.shards = a[9]; p.cubes = a[10]; p.bounty = a[11]; p.shield = a[13]; p.kills = a[14]; p.deaths = a[15]; p.respawnT = a[16]; p.dodgeCd = a[17]; p.damage = a[18];
+    const seqChanged = p.posSeq !== a[12]; p.posSeq = a[12];
+    if (mine) {
+      if (seqChanged || !wasAlive || !p.alive) { p.x = a[1]; p.y = a[2]; m.followT = 0.35; }
+      if (m.followT > 0) { p.sx = a[1]; p.sy = a[2]; }
+      else if (hypot(p.x - a[1], p.y - a[2]) > 2.5) { p.x = a[1]; p.y = a[2]; }
+    } else {
+      p.sx = a[1]; p.sy = a[2];
+      if (seqChanged && hypot(p.x - a[1], p.y - a[2]) > 2.5 || !wasAlive) { p.x = a[1]; p.y = a[2]; }
+    }
+  }
+  g.projectiles = s.pr.map((a) => a[1] === 0
+    ? { id: a[0], kind: 'bolt', hero: HERO_IDS[a[2]], x: a[3], y: a[4], a: a[5], sup: !!a[6], vx: Math.cos(a[5]) * a[7], vy: Math.sin(a[5]) * a[7], team: a[8] }
+    : { id: a[0], kind: 'lob', hero: HERO_IDS[a[2]], sx: a[3], sy: a[4], tx: a[5], ty: a[6], t: a[7], T: a[8], sup: !!a[9], radius: a[10], team: a[11], x: a[3], y: a[4], z: 0 });
+  g.areas = s.ar.map((a) => ({ id: a[0], kind: a[1] ? 'whirlpool' : 'totem', x: a[2], y: a[3], r: a[4], team: a[5] }));
+  g.turrets = s.tu.map((a) => ({ id: a[0], team: a[1], x: a[2], y: a[3], hp: a[4], maxHp: a[5], aim: a[6] }));
+  g.pickups = s.pk.map((a) => ({ id: a[0], kind: a[1] ? 'cube' : 'shard', x: a[2], y: a[3], f: a[4] }));
+  const M = s.m;
+  g.score = M.score; g.timeLeft = M.tl; g.countdown = M.cd ? { team: M.cd[0], t: M.cd[1] } : null; g.zoneState = M.zs; g.zoneProg = M.zp; g.roundWins = M.rw; g.round = M.rd; g.intermission = M.im;
+  g.underdog = new Set(M.ud); g.placements = M.pl || [];
+  if (M.st != null) { if (!g.storm) g.storm = { r: M.st }; g.storm.r = M.st; } else g.storm = null;
+  if (M.over && !g.over) g.over = M.over;
+  g.time = s.time;
+  if (s.grid && s.gv !== g.grid.version) { g.grid.t = s.grid.split(''); g.grid.version = s.gv; g.grid.crateHp = new Map(g.grid.t.map((c, i) => [c, i]).filter(([c]) => c === 'C').map(([, i]) => [i, 1])); }
+  for (const e of s.ev) handleEvent(e);
+}
+
+function predictGuest(p, inp, dt) {
+  const m = match;
+  if (!p.alive) return;
+  if (m.followT > 0) { m.followT -= dt; if (p.sx != null) { p.x += (p.sx - p.x) * Math.min(1, dt * 20); p.y += (p.sy - p.y) * Math.min(1, dt * 20); } return; }
+  const h = HEROES[p.hero];
+  let mx = inp.mx, my = inp.my; const ml = hypot(mx, my); if (ml > 1) { mx /= ml; my /= ml; }
+  m.dodge = m.dodge || { t: 0, cd: 0, dx: 0, dy: 0 };
+  m.dodge.cd -= dt;
+  if (inp.dodge && m.dodge.cd <= 0 && p.dodgeCd <= 0.05) {
+    let dx = mx, dy = my; if (hypot(dx, dy) < 0.1) { dx = Math.cos(p.face); dy = Math.sin(p.face); }
+    const l = hypot(dx, dy); m.dodge = { t: RULES.dodgeTime, cd: RULES.dodgeCd, dx: dx / l, dy: dy / l };
+  }
+  let vx, vy;
+  if (m.dodge.t > 0) { m.dodge.t -= dt; const s = RULES.dodgeDist / RULES.dodgeTime; vx = m.dodge.dx * s; vy = m.dodge.dy * s; }
+  else { const s = h.speed * (p.slowT > 0 ? 0.6 : 1); vx = mx * s; vy = my * s; }
+  const r = m.g.grid.move(p.x, p.y, vx * dt, vy * dt, RULES.radius);
+  p.vx = (r.x - p.x) / dt; p.vy = (r.y - p.y) / dt; p.x = r.x; p.y = r.y;
+  p.moving = ml > 0.1; p.dodgeT = m.dodge.t;
+  if (inp.tx != null && (inp.fire || inp.sup)) p.face = Math.atan2(inp.ty - p.y, inp.tx - p.x);
+  else if (ml > 0.1) p.face = Math.atan2(my, mx);
+  p.inBush = m.g.grid.at(p.x, p.y) === '*';
+}
+
+function advanceGuestView(dt) {
+  const m = match, g = m.g;
+  for (const p of g.players) {
+    if (m.localIds.has(p.id) || p.sx == null) continue;
+    const d = hypot(p.sx - p.x, p.sy - p.y);
+    if (d > 3) { p.x = p.sx; p.y = p.sy; } else { const k = Math.min(1, dt * 14); p.vx = (p.sx - p.x) * k / dt; p.vy = (p.sy - p.y) * k / dt; p.x += (p.sx - p.x) * k; p.y += (p.sy - p.y) * k; }
+  }
+  for (const pr of g.projectiles) {
+    if (pr.kind === 'bolt') { pr.x += pr.vx * dt; pr.y += pr.vy * dt; }
+    else { pr.t += dt; const f = Math.min(1, pr.t / pr.T); pr.x = pr.sx + (pr.tx - pr.sx) * f; pr.y = pr.sy + (pr.ty - pr.sy) * f; pr.z = Math.sin(f * Math.PI) * (1.2 + hypot(pr.tx - pr.sx, pr.ty - pr.sy) * 0.22); }
+  }
+  if (g.timeLeft) g.timeLeft = Math.max(0, g.timeLeft - dt);
+  if (g.countdown) g.countdown.t -= dt;
+}
+
+// ======================= events -> effects, sounds, HUD =======================
+function handleEvent(e) {
+  if (!match) return;
+  const g = match.g;
+  if (R && R.W) R.fx(e, g);
+  const near = (x, y) => { const f = focusPoints()[0]; return !f || x == null || hypot(f.x - x, f.y - y) < 16; };
+  const mine = (id) => match.localIds.has(id);
+  switch (e.e) {
+    case 'shot': if (near(e.x, e.y)) sfx(e.turret ? 'turret' : 'shot', { hero: e.hero }); break;
+    case 'slash': if (near(e.x, e.y)) sfx('shot', { hero: 'vex' }); break;
+    case 'boom': if (near(e.x, e.y)) sfx(e.sup ? 'bigboom' : e.heal ? 'heal' : 'boom'); break;
+    case 'super': if (near(e.x, e.y)) sfx('super'); break;
+    case 'dmg':
+      if (e.n > 0) {
+        if (mine(e.id)) sfx('hurt', { vol: 0.6 }); else if (mine(e.by)) sfx('hit');
+        if (mine(e.by) || mine(e.id) || e.sup) dmgNumber(e.x, e.y, e.n, mine(e.id) ? 'hurt' : e.sup ? 'sup' : 'deal');
+      } else if (e.miss && mine(e.by)) dmgNumber(e.x, e.y, 0, 'miss');
+      break;
+    case 'heal': if (mine(e.id) || near(e.x, e.y)) dmgNumber(e.x, e.y, e.n, 'heal'); break;
+    case 'ko': {
+      const v = g.byId(e.id), k = e.by != null ? g.byId(e.by) : null;
+      if (mine(e.id)) sfx('myko'); else sfx('ko');
+      killFeed(k, v);
+      if (k && mine(k.id) && k !== v) { const streak = (k._streak = (k._streak || 0) + 1); bigToast(streak >= 3 ? `${streak} IN A ROW!` : 'KNOCKOUT!', '#ffd43b'); }
+      if (v) v._streak = 0;
+      break;
+    }
+    case 'pick': if (mine(e.id) || near(e.x, e.y)) sfx('pickup', { kind: e.kind }); break;
+    case 'dodge': if (near(e.x, e.y)) sfx('dodge'); break;
+    case 'wall': case 'crate': sfx('wall'); break;
+    case 'spawn': if (mine(e.id)) sfx('spawn'); break;
+    case 'countdown': announce(`${TEAM_NAMES[e.team]} team is counting down!`, 'Knock out their shard carriers!', 2.2, TEAM_HEX[e.team]); sfx('beep', { f: 660 }); break;
+    case 'countdownStop': toast('Countdown stopped!'); break;
+    case 'round': announce(e.winner >= 0 ? `${TEAM_NAMES[e.winner]} wins round ${e.round}` : `Round ${e.round}: draw`, '', 2.4, e.winner >= 0 ? TEAM_HEX[e.winner] : '#fff'); break;
+    case 'roundStart': announce(`Round ${e.round}`, e.underdog >= 0 ? `${TEAM_NAMES[e.underdog]} gets a shield and super charge` : '', 2, '#fff'); break;
+    case 'storm': announce('The storm is closing in!', 'Stay inside the circle', 2.2, '#c77dff'); break;
+    case 'underdog': toast(`⚡ Underdog boost: ${e.teams.map((t) => match.g.def.teams ? TEAM_NAMES[t] : (match.g.players.find((p) => p.team === t) || {}).name).join(', ')} hit harder and charge supers faster`); break;
+    case 'bounty': if (mine(e.id)) toast(`+${e.n} ⭐`); break;
+    case 'out': { const lp = localPlayers(); if (lp.some((p) => p.team === e.team)) announce(`You placed #${e.place}`, 'Watching the rest of the match', 2.4); break; }
+    case 'over': onMatchOver(); break;
+  }
+}
+
+// ======================= HUD =======================
+function buildHud() {
+  const hud = $('#hud'); hud.classList.remove('hidden');
+  const g = match.g;
+  $('#hud-top').innerHTML = '';
+  $('#feed').innerHTML = '';
+  const top = $('#hud-top');
+  if (g.def.teams) {
+    top.innerHTML = `<div class="sc sc0"><span class="scn">0</span></div><div class="mid"><div class="mtitle">${MODES[g.mode].icon} ${MODES[g.mode].name}</div><div class="timer"></div><div class="sub"></div></div><div class="sc sc1"><span class="scn">0</span></div>`;
+  } else {
+    top.innerHTML = `<div class="mid solo"><div class="mtitle">☠️ Showdown</div><div class="timer"></div><div class="sub"></div></div>`;
+  }
+  const cards = $('#hud-me'); cards.innerHTML = '';
+  for (const l of match.locals) {
+    const p = g.byId(l.id);
+    const c = el('div', 'mecard', `<img src="${portraits[p.hero]}"><div class="mebody"><div class="mename">${esc(p.name)} · ${HEROES[p.hero].name}</div>
+      <div class="supbar"><i></i><span>SUPER</span></div><div class="dodgebar"><i></i><span>DODGE</span></div></div>`);
+    c.dataset.id = l.id; cards.appendChild(c);
+  }
+  $('#hud-help').textContent = isTouch ? '' : match.locals.map((l) => SCHEMES[l.scheme].help).join('   |   ') + '   ·   Esc menu';
+}
+
+let hudT = 0;
+function updateHud(dt) {
+  const m = match, g = m.g;
+  hudT -= dt; if (hudT > 0) return; hudT = 0.08;
+  const top = $('#hud-top');
+  const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+  const timer = top.querySelector('.timer'), sub = top.querySelector('.sub');
+  if (g.def.teams) {
+    const sc = top.querySelectorAll('.scn');
+    let s0 = g.score[0], s1 = g.score[1];
+    if (g.mode === 'shards') { s0 = `💎 ${g.score[0]}`; s1 = `${g.score[1]} 💎`; }
+    if (g.mode === 'bounty') { s0 = `⭐ ${g.score[0]}`; s1 = `${g.score[1]} ⭐`; }
+    if (g.mode === 'zone') { s0 = `${g.zoneProg ? Math.floor(g.zoneProg[0]) : 0}%`; s1 = `${g.zoneProg ? Math.floor(g.zoneProg[1]) : 0}%`; }
+    if (g.mode === 'knockout') { const rw = g.roundWins || [0, 0]; s0 = '●'.repeat(rw[0]) + '○'.repeat(2 - rw[0]); s1 = '○'.repeat(2 - rw[1]) + '●'.repeat(rw[1]); }
+    sc[0].textContent = s0; sc[1].textContent = s1;
+    top.querySelector('.sc0').classList.toggle('ud', g.underdog.has(0)); top.querySelector('.sc1').classList.toggle('ud', g.underdog.has(1));
+    timer.textContent = g.mode === 'knockout' ? `Round ${g.round || 1}` : fmt(g.timeLeft || 0);
+    let st = '';
+    if (g.countdown) st = `<b style="color:${TEAM_HEX[g.countdown.team]}">${TEAM_NAMES[g.countdown.team]} wins in ${Math.ceil(Math.max(0, g.countdown.t))}</b>`;
+    else if (g.mode === 'zone') st = g.zoneState === 'contested' ? 'Zone contested!' : g.zoneState === 0 ? '<b style="color:#3d8bff">Blue holds the zone</b>' : g.zoneState === 1 ? '<b style="color:#ff4d5e">Red holds the zone</b>' : 'Zone is empty';
+    else if (g.mode === 'knockout' && g.intermission > 0) st = 'Next round…';
+    else if (g.mode === 'shards') st = 'Hold 10 to start the countdown';
+    sub.innerHTML = st;
+  } else {
+    const teams = new Set(g.players.filter((p) => p.alive || p.respawnT > 0).map((p) => p.team));
+    timer.textContent = `${teams.size} left`;
+    sub.textContent = g.storm && g.storm.r < (g.storm.r0 || 99) - 0.5 ? 'Storm closing' : 'Break boxes for power cubes';
+  }
+  // countdown beeps
+  if (g.countdown && g.countdown.t < 5.5) { const s = Math.ceil(g.countdown.t); if (s !== m._beep && s > 0) { m._beep = s; sfx('beep', { f: 990 }); } }
+  // my cards
+  for (const c of $('#hud-me').children) {
+    const p = g.byId(+c.dataset.id); if (!p) continue;
+    c.querySelector('.supbar i').style.width = (p.superCharge * 100) + '%';
+    c.querySelector('.supbar').classList.toggle('ready', p.superCharge >= 1);
+    c.querySelector('.dodgebar i').style.width = ((1 - Math.max(0, p.dodgeCd) / RULES.dodgeCd) * 100) + '%';
+    c.classList.toggle('dead', !p.alive);
+    const was = m.lastSuperReady.get(p.id);
+    if (p.superCharge >= 1 && !was) sfx('superReady');
+    m.lastSuperReady.set(p.id, p.superCharge >= 1);
+    if (isTouch) setTouchSuper(p.superCharge >= 1, p.dodgeCd);
+  }
+  // respawn / dead message
+  const lp = localPlayers();
+  const dead = lp.filter((p) => !p.alive);
+  const msg = $('#hud-dead');
+  if (dead.length && !g.over) {
+    msg.classList.remove('hidden');
+    msg.innerHTML = dead.map((p) => p.respawnT > 0 ? `${esc(p.name)} respawns in <b>${Math.ceil(p.respawnT)}</b>` : `${esc(p.name)} is out. Spectating…`).join('<br>');
+  } else msg.classList.add('hidden');
+  // storm warning
+  $('#vignette').classList.toggle('storm', lp.some((p) => p.alive && g.storm && hypot(p.x - g.center.x, p.y - g.center.y) > g.storm.r));
+  $('#vignette').classList.toggle('low', lp.some((p) => p.alive && p.hp < p.maxHp * 0.3));
+}
+
+function dmgNumber(x, y, n, kind) {
+  const s = R.gameToScreen(x, y, 1.6);
+  const d = el('div', 'dmg ' + kind, kind === 'miss' ? 'DODGED' : (kind === 'heal' ? '+' : '') + n);
+  d.style.left = (s.x + (Math.random() - 0.5) * 30) + 'px'; d.style.top = s.y + 'px';
+  $('#fx').appendChild(d); setTimeout(() => d.remove(), 900);
+}
+function killFeed(k, v) {
+  if (!v) return;
+  const g = match.g;
+  const col = (p) => g.def.teams ? TEAM_HEX[p.team] : (match.localIds.has(p.id) ? '#3ddc84' : '#ff8a8a');
+  const row = el('div', 'kf', k && k !== v
+    ? `<span style="color:${col(k)}">${esc(k.name)}</span> <img src="${portraits[k.hero]}"> 💥 <img src="${portraits[v.hero]}"> <span style="color:${col(v)}">${esc(v.name)}</span>`
+    : `<img src="${portraits[v.hero]}"> <span style="color:${col(v)}">${esc(v.name)}</span> was knocked out`);
+  const f = $('#feed'); f.prepend(row); while (f.children.length > 5) f.lastChild.remove();
+  setTimeout(() => row.classList.add('fade'), 4000); setTimeout(() => row.remove(), 4600);
+}
+function announce(title, sub = '', dur = 2.5, color = '#fff') {
+  const a = $('#announce');
+  a.innerHTML = `<div class="at" style="--c:${color}">${esc(title)}</div>${sub ? `<div class="as">${esc(sub)}</div>` : ''}`;
+  a.classList.remove('show'); void a.offsetWidth; a.classList.add('show');
+  clearTimeout(a._t); a._t = setTimeout(() => a.classList.remove('show'), dur * 1000);
+}
+function bigToast(t, color) { const b = el('div', 'bigtoast', esc(t)); b.style.setProperty('--c', color); $('#fx').appendChild(b); setTimeout(() => b.remove(), 1300); }
+function toast(t) { const b = el('div', 'toast', esc(t)); $('#toasts').appendChild(b); setTimeout(() => b.classList.add('fade'), 2600); setTimeout(() => b.remove(), 3100); }
+
+// ======================= results =======================
+function onMatchOver() {
+  const m = match; if (!m || m.over) return;
+  m.over = true;
+  const g = m.g, w = g.over.winner;
+  const lp = localPlayers();
+  const myTeams = new Set(lp.map((p) => p.team));
+  let title, color, won = null;
+  if (myTeams.size === 1 && !(S.role === 'local' && lp.length > 1 && !g.def.teams && !g.isDuos())) {
+    won = myTeams.has(w);
+    title = w < 0 ? 'DRAW' : won ? 'VICTORY!' : 'DEFEAT';
+    color = w < 0 ? '#ddd' : won ? '#ffd43b' : '#ff6b6b';
+  } else {
+    const wp = g.players.find((p) => p.team === w);
+    title = w < 0 ? 'DRAW' : g.def.teams ? `${TEAM_NAMES[w].toUpperCase()} WINS!` : `${(wp ? wp.name : '?').toUpperCase()} WINS!`;
+    color = w < 0 ? '#ddd' : g.def.teams ? TEAM_HEX[w] : '#ffd43b';
+  }
+  sfx(won === false ? 'lose' : 'win');
+  announce(title, g.over.reason ? `${g.def.teams && w >= 0 ? TEAM_NAMES[w] + ' team ' : ''}${g.over.reason}` : '', 2.6, color);
+  // winners dance
+  setTimeout(() => {
+    for (const p of g.players) { const v = R.heroes.get(p.id); if (v && p.alive) v.model.play(p.team === w ? 'Dance' : 'Idle', 0.3); }
+  }, 600);
+  // series bookkeeping (host/local)
+  if (!m.guest) {
+    const humans = g.players.filter((p) => p.human);
+    const winners = humans.filter((p) => p.team === w).map((p) => p.name), losers = humans.filter((p) => p.team !== w).map((p) => p.name);
+    for (const n of winners) S.series.set(n, (S.series.get(n) || 0) + 1);
+    S.lastResult = { winners, losers };
+  }
+  setTimeout(() => showResults(title, color), 2800);
+}
+
+function mvpScore(p, g) { return p.kills * 300 + p.damage / 10 + (p.healing || 0) / 8 - p.deaths * 80 + (g.mode === 'shards' ? p.shards * 120 : 0); }
+
+function showResults(title, color) {
+  if (!match) return;
+  const g = match.g;
+  const rows = [...g.players].sort((a, b) => mvpScore(b, g) - mvpScore(a, g));
+  const mvp = rows[0];
+  const isLocal = S.role !== 'guest';
+  const series = [...S.series.entries()].filter(([n]) => g.players.some((p) => p.human && p.name === n));
+  const scr = $('#screen'); scr.className = 'show results';
+  scr.innerHTML = `
+    <div class="panel res">
+      <div class="restitle" style="--c:${color}">${esc(title)}</div>
+      <div class="mvp"><img src="${portraits[mvp.hero]}"><div><div class="mvptag">★ MVP</div><div class="mvpname">${esc(mvp.name)}</div><div class="mvphero">${HEROES[mvp.hero].name} · ${mvp.kills} KOs · ${Math.round(mvp.damage).toLocaleString()} damage</div></div></div>
+      <table class="board"><tr><th></th><th>Player</th><th>KOs</th><th>Downs</th><th>Damage</th><th>Healing</th></tr>
+      ${rows.map((p) => `<tr class="${match.localIds.has(p.id) ? 'me' : ''}"><td><img src="${portraits[p.hero]}"></td><td><span class="dot" style="background:${g.def.teams ? TEAM_HEX[p.team] : '#888'}"></span>${esc(p.name)}${p.human ? '' : ' <small>bot</small>'}</td><td>${p.kills}</td><td>${p.deaths}</td><td>${Math.round(p.damage).toLocaleString()}</td><td>${Math.round(p.healing || 0).toLocaleString()}</td></tr>`).join('')}
+      </table>
+      ${series.length > 1 ? `<div class="series">Series: ${series.map(([n, w]) => `<b>${esc(n)}</b> ${w}`).join(' · ')}${S.lastResult && S.lastResult.losers.length ? ' · <span class="udtag">Underdog bonus next match: ' + S.lastResult.losers.map(esc).join(', ') + '</span>' : ''}</div>` : ''}
+      <div class="row">
+        ${isLocal ? '<button class="btn big go" id="again">Play again</button><button class="btn" id="tolobby">Change heroes / mode</button>' : '<div class="wait">Waiting for the host to start the next match…</div>'}
+        <button class="btn ghost" id="tohome">Main menu</button>
+      </div>
+    </div>`;
+  if (isLocal) {
+    $('#again').onclick = () => { sfx('click'); launch(); };
+    $('#tolobby').onclick = () => { sfx('click'); clearMatch(); startAttract(); showLobby(); };
+  }
+  $('#tohome').onclick = () => { sfx('click'); leaveOnline(); clearMatch(); startAttract(); showHome(); };
+}
+
+// ======================= menus =======================
+function hideScreens() { $('#screen').className = ''; $('#screen').innerHTML = ''; $('#pause').classList.add('hidden'); }
+
+function showHome() {
+  const scr = $('#screen'); scr.className = 'show home';
+  scr.innerHTML = `
+    <div class="logo"><div class="crystal"></div><h1>SHARDFALL</h1><div class="tag">Robot arena brawler · 1 to 10 players</div></div>
+    <div class="homebtns">
+      <button class="btn big go" id="h-play">▶ Play</button>
+      <button class="btn big" id="h-host">🌐 Host online</button>
+      <button class="btn big" id="h-join">🔗 Join with code</button>
+      <div class="row">
+        <button class="btn" id="h-heroes">Heroes</button>
+        <button class="btn" id="h-how">How to play</button>
+        <button class="btn" id="h-set">Settings</button>
+      </div>
+    </div>
+    <a class="hub" href="../">← All games</a>`;
+  $('#h-play').onclick = () => { sfx('click'); leaveOnline(); S.role = 'local'; showLobby(); };
+  $('#h-host').onclick = () => { sfx('click'); hostOnline(); };
+  $('#h-join').onclick = () => { sfx('click'); showJoin(); };
+  $('#h-heroes').onclick = () => { sfx('click'); showHeroes(); };
+  $('#h-how').onclick = () => { sfx('click'); showHow(); };
+  $('#h-set').onclick = () => { sfx('click'); showSettings(); };
+}
+
+function heroStats(h) {
+  const A = h.attack;
+  const dps = (A.dmg * (A.count || 1)) / A.reload;
+  const bars = [['Health', h.hp / 5600], ['Damage', Math.min(1, dps / 2400)], ['Range', A.range / 9.5], ['Speed', (h.speed - 2.8) / 1.0]];
+  return bars.map(([n, v]) => `<div class="stat"><span>${n}</span><i><b style="width:${Math.round(Math.max(0.08, Math.min(1, v)) * 100)}%"></b></i></div>`).join('');
+}
+
+function heroPicker(current, onPick, title = 'Pick your hero') {
+  const ov = el('div', 'overlay');
+  ov.innerHTML = `<div class="panel picker"><div class="ptitle">${esc(title)}</div><div class="hgrid">${HERO_IDS.map((id) => {
+    const h = HEROES[id];
+    return `<button class="hcard ${id === current ? 'sel' : ''}" data-id="${id}" style="--hc:${h.color}"><img src="${portraits[id]}"><div class="hname">${h.name}</div><div class="hrole">${h.role}</div></button>`;
+  }).join('')}</div><div class="hdetail"></div><div class="row"><button class="btn go big" id="hp-ok">Choose</button><button class="btn ghost" id="hp-x">Cancel</button></div></div>`;
+  document.body.appendChild(ov);
+  let sel = current;
+  const detail = () => {
+    const h = HEROES[sel];
+    ov.querySelector('.hdetail').innerHTML = `<img src="${portraits[sel]}"><div><div class="dname" style="color:${h.color}">${h.name} <small>${h.role}</small></div><div class="dblurb">${h.blurb}</div>
+      <div class="dab"><b>Attack · ${h.attack.name}</b></div><div class="dab sup"><b>★ Super · ${h.super.name}:</b> ${h.super.desc}</div>${heroStats(h)}</div>`;
+    ov.querySelectorAll('.hcard').forEach((c) => c.classList.toggle('sel', c.dataset.id === sel));
+  };
+  ov.querySelectorAll('.hcard').forEach((c) => { c.onclick = () => { sfx('click'); sel = c.dataset.id; detail(); }; c.ondblclick = () => { onPick(sel); ov.remove(); }; });
+  ov.querySelector('#hp-ok').onclick = () => { sfx('click'); onPick(sel); ov.remove(); };
+  ov.querySelector('#hp-x').onclick = () => ov.remove();
+  detail();
+}
+
+function mapThumb(id) {
+  const m = MAPS[id], th = THEMES[m.theme], c = document.createElement('canvas'), s = 4;
+  c.width = m.w * s; c.height = m.h * s;
+  const x = c.getContext('2d');
+  const col = { '.': th.grassA, '#': th.wall, X: '#8792a2', '*': th.bush, '~': th.water, C: '#a77dff', a: '#3d8bff', b: '#ff4d5e', S: th.grassA, M: '#c77dff' };
+  for (let j = 0; j < m.h; j++) for (let i = 0; i < m.w; i++) { const ch = m.rows[j][i]; x.fillStyle = ch === '.' && (i + j) % 2 ? th.grassB : (col[ch] || th.grassA); x.fillRect(i * s, j * s, s, s); }
+  return c.toDataURL();
+}
+
+function showLobby() {
+  const st = S.settings;
+  if (!mapsForMode(st.mode).includes(st.map)) st.map = mapsForMode(st.mode)[0];
+  const scr = $('#screen'); scr.className = 'show lobby';
+  const online = S.role === 'host';
+  const guestList = [...S.guests.values()];
+  const humanCount = S.locals.length + guestList.length;
+  const maxBots = 10 - humanCount;
+  if (st.bots > maxBots) st.bots = maxBots;
+  scr.innerHTML = `
+    <div class="lobbywrap">
+      <div class="panel players">
+        <div class="ptitle">${online ? `Room code <span class="code">${S.net ? S.net.code : '…'}</span>` : 'Players'}</div>
+        ${online ? `<div class="hint">Friends open this game and tap <b>Join with code</b>, or send them this link:<br><input class="linkbox" readonly value="${location.origin + location.pathname}?room=${S.net ? S.net.code : ''}"></div>` : ''}
+        <div class="plist">
+          ${S.locals.map((l, i) => `
+            <div class="pcard" style="--hc:${HEROES[l.hero].color}">
+              <img src="${portraits[l.hero]}" class="pick" data-i="${i}">
+              <div class="pinfo">
+                <input class="pname-in" data-i="${i}" value="${esc(l.name)}" maxlength="14">
+                <div class="phero">${HEROES[l.hero].name} · <small>${HEROES[l.hero].role}</small></div>
+                <select class="scheme" data-i="${i}">${Object.entries(SCHEMES).filter(([k]) => k !== 'touch' || isTouch).map(([k, v]) => `<option value="${k}" ${k === l.scheme ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
+              </div>
+              <button class="btn small pick" data-i="${i}">Hero</button>
+              ${i > 0 ? `<button class="x" data-i="${i}">✕</button>` : ''}
+            </div>`).join('')}
+          ${guestList.map((g) => `<div class="pcard guest" style="--hc:${HEROES[g.hero || 'tusk'].color}"><img src="${portraits[g.hero || 'tusk']}"><div class="pinfo"><div class="pname-st">${esc(g.name)}</div><div class="phero">${HEROES[g.hero || 'tusk'].name} · online</div></div></div>`).join('')}
+        </div>
+        ${S.locals.length < 2 && humanCount < 10 ? `<button class="btn" id="addp">＋ Add a second player on this device</button>` : ''}
+        <div class="hint small">${S.locals.length > 1 ? 'Two players on one screen: one uses mouse + WASD (or left keys), the other uses the arrow keys or a gamepad.' : 'Gamepads work too. Plug one in and pick it under the controls menu.'}</div>
+      </div>
+      <div class="panel setup">
+        <div class="ptitle">Mode</div>
+        <div class="modes">${MODE_IDS.map((id) => `<button class="mode ${id === st.mode ? 'sel' : ''}" data-id="${id}"><span class="mi">${MODES[id].icon}</span><span class="mn">${MODES[id].name}</span></button>`).join('')}</div>
+        <div class="mdesc">${MODES[st.mode].desc}</div>
+        <div class="ptitle sm">Arena</div>
+        <div class="maps">${mapsForMode(st.mode).map((id) => `<button class="map ${id === st.map ? 'sel' : ''}" data-id="${id}"><img src="${mapThumb(id)}"><span>${MAPS[id].name}</span></button>`).join('')}</div>
+        <div class="opts">
+          <div class="opt"><span>Bots</span><div class="stepper"><button id="bminus">−</button><b>${st.bots}</b><button id="bplus">＋</button></div></div>
+          <div class="opt"><span>Bot skill</span><div class="seg">${['chill', 'normal', 'sharp'].map((l) => `<button class="lv ${l === st.level ? 'sel' : ''}" data-l="${l}">${l[0].toUpperCase() + l.slice(1)}</button>`).join('')}</div></div>
+          ${humanCount > 1 ? `<div class="opt"><span>Humans</span><div class="seg">${[['together', MODES[st.mode].teams ? 'Same team' : 'Duos'], ['rivals', 'Rivals']].map(([k, n]) => `<button class="hm ${k === st.humans ? 'sel' : ''}" data-h="${k}">${n}</button>`).join('')}</div></div>` : ''}
+        </div>
+        <div class="row end"><button class="btn ghost" id="lb-back">Back</button><button class="btn big go" id="lb-start" ${humanCount + st.bots < 2 ? 'disabled' : ''}>Start match ▶</button></div>
+      </div>
+    </div>`;
+  const rerender = () => { saveSettings(); saveLocals(); if (S.role === 'host') sendLobby(); showLobby(); };
+  scr.querySelectorAll('.pick').forEach((b) => b.onclick = () => { sfx('click'); const i = +b.dataset.i; heroPicker(S.locals[i].hero, (h) => { S.locals[i].hero = h; rerender(); }, `${S.locals[i].name}: pick your hero`); });
+  scr.querySelectorAll('.pname-in').forEach((inp) => inp.onchange = () => { S.locals[+inp.dataset.i].name = inp.value.trim().slice(0, 14) || 'Player'; saveLocals(); if (S.role === 'host') sendLobby(); });
+  scr.querySelectorAll('.scheme').forEach((s) => s.onchange = () => { S.locals[+s.dataset.i].scheme = s.value; saveLocals(); });
+  scr.querySelectorAll('.x').forEach((b) => b.onclick = () => { S.locals.splice(+b.dataset.i, 1); rerender(); });
+  const add = $('#addp'); if (add) add.onclick = () => {
+    sfx('click');
+    const used = S.locals[0].scheme;
+    const scheme = padCount() > 0 ? 'pad0' : used === 'keysR' ? 'keysL' : 'keysR';
+    if (scheme === 'keysR' && used === 'mouse') { /* fine: mouse+WASD and arrows */ }
+    S.locals.push({ name: 'Player 2', hero: HERO_IDS.find((h) => h !== S.locals[0].hero) || 'tusk', scheme });
+    rerender();
+  };
+  scr.querySelectorAll('.mode').forEach((b) => b.onclick = () => { sfx('click'); st.mode = b.dataset.id; st.map = mapsForMode(st.mode)[0]; rerender(); });
+  scr.querySelectorAll('.map').forEach((b) => b.onclick = () => { sfx('click'); st.map = b.dataset.id; rerender(); });
+  scr.querySelectorAll('.lv').forEach((b) => b.onclick = () => { sfx('click'); st.level = b.dataset.l; rerender(); });
+  scr.querySelectorAll('.hm').forEach((b) => b.onclick = () => { sfx('click'); st.humans = b.dataset.h; rerender(); });
+  $("#bminus").onclick = () => { st.bots = Math.max(0, st.bots - 1); rerender(); };
+  $("#bplus").onclick = () => { st.bots = Math.min(maxBots, st.bots + 1); rerender(); };
+  $('#lb-back').onclick = () => { sfx('click'); leaveOnline(); showHome(); };
+  $('#lb-start').onclick = () => { sfx('click'); launch(); };
+  const lb = scr.querySelector('.linkbox'); if (lb) lb.onclick = () => { lb.select(); try { navigator.clipboard.writeText(lb.value); toast('Link copied'); } catch (e) { /* ignore */ } };
+}
+
+function launch() {
+  const setup = buildSetup();
+  if (setup.players.length < 2) { toast('Add at least one bot or player'); return; }
+  if (S.role === 'host' && S.net) {
+    for (const c of S.net.clients.values()) {
+      const you = setup.players.filter((p) => p.guest === c.conn.peer).map((p) => p.id);
+      S.net.sendTo(c, { t: 'start', setup: { ...setup, players: setup.players.map(({ local, guest, ...p }) => ({ ...p, human: !!p.human })) }, you });
+    }
+  }
+  startMatch(setup);
+}
+
+function showHeroes() {
+  heroPicker(S.locals[0].hero, (h) => { S.locals[0].hero = h; saveLocals(); }, 'Heroes');
+}
+
+function showHow() {
+  const scr = $('#screen'); scr.className = 'show how';
+  scr.innerHTML = `<div class="panel howp">
+    <div class="ptitle">How to play</div>
+    <div class="howgrid">
+      <div><h3>Fight</h3><p>Move, aim and attack. You have <b>3 ammo bars</b> that refill on their own. Landing hits charges your <b>★ Super</b>, a much stronger move that's different for every hero.</p>
+        <p><b>Dodge roll</b> gives you a quick burst with a moment where nothing can hit you. It has a short cooldown, so time it.</p>
+        <p>Stand still out of combat for 3 seconds and you heal. <b>Bushes</b> hide you from enemies unless they get close or you attack.</p></div>
+      <div><h3>Modes</h3>${MODE_IDS.map((id) => `<p><b>${MODES[id].icon} ${MODES[id].name}:</b> ${MODES[id].desc}</p>`).join('')}</div>
+      <div><h3>Comebacks</h3><p>The team that's behind gets an <b>Underdog</b> boost: harder hits, faster supers and quicker respawns. Whoever lost the last match starts the next one with some super charge. Nobody is ever out of it.</p>
+        <h3>Controls</h3>${Object.values(SCHEMES).map((s) => `<p><b>${s.label}:</b> ${s.help}</p>`).join('')}</div>
+    </div>
+    <div class="row end"><button class="btn go" id="how-ok">Got it</button></div></div>`;
+  $('#how-ok').onclick = () => { sfx('click'); showHome(); };
+}
+
+function showSettings() {
+  const scr = $('#screen'); scr.className = 'show how';
+  scr.innerHTML = `<div class="panel setp"><div class="ptitle">Settings</div>
+    <div class="opt"><span>Graphics</span><div class="seg"><button class="q ${S.quality === 'high' ? 'sel' : ''}" data-q="high">High (glow)</button><button class="q ${S.quality === 'low' ? 'sel' : ''}" data-q="low">Fast</button></div></div>
+    <div class="opt"><span>Sound effects</span><input type="range" min="0" max="1" step="0.05" id="v-sfx" value="${audioSettings.sfx}"></div>
+    <div class="opt"><span>Music</span><input type="range" min="0" max="1" step="0.05" id="v-mus" value="${audioSettings.music}"></div>
+    <div class="hint small">Graphics changes apply after a reload.</div>
+    <div class="row end"><button class="btn go" id="set-ok">Done</button></div></div>`;
+  scr.querySelectorAll('.q').forEach((b) => b.onclick = () => { S.quality = b.dataset.q; store.set('quality', S.quality); showSettings(); });
+  $('#v-sfx').oninput = (e) => { audioSettings.sfx = +e.target.value; saveAudio(); };
+  $('#v-mus').oninput = (e) => { audioSettings.music = +e.target.value; saveAudio(); };
+  $('#set-ok').onclick = () => { sfx('click'); if (S.quality !== R.quality) location.reload(); else showHome(); };
+}
+
+// ======================= online =======================
+function leaveOnline() {
+  if (S.net) { try { S.net.close(); } catch (e) { /* ignore */ } }
+  S.net = null; S.guests.clear(); S.role = 'local';
+}
+
+async function hostOnline() {
+  leaveOnline();
+  S.role = 'host';
+  const host = new Host(hostHandlers);
+  S.net = host;
+  showLobby();
+  try { await host.start(); if (S.net === host) showLobby(); }
+  catch (e) { toast(e.message); leaveOnline(); showHome(); }
+}
+
+const hostHandlers = {
+    onJoin: (c) => {
+      const used = new Set([...S.locals.map((l) => l.name), ...[...S.guests.values()].map((g) => g.name)]);
+      let name = c.name; let k = 2; while (used.has(name)) name = c.name + ' ' + k++;
+      S.guests.set(c.conn.peer, { peer: c.conn.peer, name, hero: HEROES[c.hero] ? c.hero : 'tusk' });
+      toast(`${name} joined!`); sfx('pickup');
+      if (!match) showLobby(); sendLobby();
+    },
+    onLeave: (c) => {
+      const g = S.guests.get(c.conn.peer); S.guests.delete(c.conn.peer);
+      if (g) toast(`${g.name} left`);
+      if (match) { for (const p of match.g.players) if (p.guestPeer === c.conn.peer) { p.human = false; match.brains.push(new BotBrain(match.g, p)); match.guestInputs.delete(p.id); } }
+      else showLobby();
+      sendLobby();
+    },
+    onData: (c, d) => {
+      if (d.t === 'pick' && HEROES[d.hero]) { const g = S.guests.get(c.conn.peer); if (g) { g.hero = d.hero; if (!match) showLobby(); sendLobby(); } }
+      if (d.t === 'in' && match) {
+        const p = match.g.players.find((q) => q.guestPeer === c.conn.peer);
+        if (!p) return;
+        const prev = match.guestInputs.get(p.id) || {};
+        match.guestInputs.set(p.id, { mx: +d.mx || 0, my: +d.my || 0, tx: d.tx, ty: d.ty, auto: !!d.auto, fire: !!d.fire || prev.fire, fireHeld: !!d.fire, sup: !!d.sup || prev.sup, dodge: !!d.dodge || prev.dodge, ext: true, x: +d.x, y: +d.y });
+      }
+    },
+  };
+
+function sendLobby() {
+  if (S.role !== 'host' || !S.net) return;
+  const players = [...S.locals.map((l) => ({ name: l.name, hero: l.hero, host: true })), ...[...S.guests.values()].map((g) => ({ name: g.name, hero: g.hero }))];
+  S.net.send({ t: 'lobby', players, settings: S.settings, code: S.net.code });
+}
+
+
+function showJoin(prefill = '') {
+  const scr = $('#screen'); scr.className = 'show how';
+  scr.innerHTML = `<div class="panel joinp"><div class="ptitle">Join a friend</div>
+    <div class="opt"><span>Your name</span><input id="j-name" maxlength="14" value="${esc(S.locals[0].name)}"></div>
+    <div class="opt"><span>Room code</span><input id="j-code" maxlength="5" placeholder="ABCDE" value="${esc(prefill)}" style="text-transform:uppercase;letter-spacing:4px"></div>
+    <div class="hint small" id="j-msg">Ask the host for the 5-letter code on their screen.</div>
+    <div class="row end"><button class="btn ghost" id="j-back">Back</button><button class="btn go big" id="j-go">Join</button></div></div>`;
+  $('#j-back').onclick = () => { sfx('click'); showHome(); };
+  $('#j-go').onclick = async () => {
+    sfx('click');
+    const name = $('#j-name').value.trim().slice(0, 14) || 'Guest', code = $('#j-code').value.trim();
+    S.locals[0].name = name; saveLocals();
+    $('#j-msg').textContent = 'Connecting…';
+    leaveOnline();
+    const cl = new Client({
+      onMessage: (d) => onGuestMessage(d),
+      onClose: () => { toast('Disconnected from the host'); leaveOnline(); clearMatch(); startAttract(); showHome(); },
+    });
+    try { await cl.join(code, name, S.myGuestHero); S.net = cl; S.role = 'guest'; showGuestLobby(); }
+    catch (e) { $('#j-msg').textContent = e.message; }
+  };
+}
+
+let guestLobby = null;
+function onGuestMessage(d) {
+  if (d.t === 'lobby') { guestLobby = d; if (!match) showGuestLobby(); }
+  if (d.t === 'start') { guestLobby = null; startMatch(d.setup, { guest: true, you: d.you }); }
+  if (d.t === 's') applySnapshot(d);
+}
+
+function showGuestLobby() {
+  const scr = $('#screen'); scr.className = 'show lobby';
+  const L = guestLobby;
+  scr.innerHTML = `<div class="panel joinp wide"><div class="ptitle">Connected${L ? ` · room ${esc(L.code)}` : ''}</div>
+    ${L ? `<div class="mdesc"><b>${MODES[L.settings.mode].icon} ${MODES[L.settings.mode].name}</b> on ${MAPS[L.settings.map].name} · ${L.settings.bots} bots (${L.settings.level})</div>
+    <div class="plist">${L.players.map((p) => `<div class="pcard" style="--hc:${HEROES[p.hero].color}"><img src="${portraits[p.hero]}"><div class="pinfo"><div class="pname-st">${esc(p.name)}${p.host ? ' <small>host</small>' : ''}</div><div class="phero">${HEROES[p.hero].name}</div></div></div>`).join('')}</div>` : '<div class="hint">Waiting for the host…</div>'}
+    <div class="row"><button class="btn big" id="g-hero">Pick hero (${HEROES[S.myGuestHero].name})</button></div>
+    ${isTouch ? '' : `<div class="opt"><span>Controls</span><select id="g-scheme">${['mouse', 'keysL', 'keysR', 'pad0'].map((k) => `<option value="${k}" ${k === (S.guestScheme || 'mouse') ? 'selected' : ''}>${SCHEMES[k].label}</option>`).join('')}</select></div>`}
+    <div class="hint small">The host starts the match.</div>
+    <div class="row end"><button class="btn ghost" id="g-leave">Leave</button></div></div>`;
+  $('#g-hero').onclick = () => heroPicker(S.myGuestHero, (h) => { S.myGuestHero = h; store.set('guestHero', h); if (S.net) S.net.send({ t: 'pick', hero: h }); showGuestLobby(); });
+  const gs = $('#g-scheme'); if (gs) gs.onchange = () => { S.guestScheme = gs.value; };
+  $('#g-leave').onclick = () => { leaveOnline(); showHome(); };
+}
+
+// ======================= attract mode (bots playing behind the menu) =======================
+function startAttract() {
+  if (attract || !R) return;
+  const modes = ['shards', 'zone', 'bounty'];
+  const mode = modes[Math.floor(Math.random() * modes.length)];
+  const maps = mapsForMode(mode), map = maps[Math.floor(Math.random() * maps.length)];
+  const players = [];
+  for (let i = 0; i < 6; i++) players.push({ id: i + 1, name: BOT_NAMES[i], hero: HERO_IDS[(i * 3 + Math.floor(Math.random() * 8)) % 8], team: i % 2, botLevel: 'sharp' });
+  const g = new Game({ mode, map, players });
+  attract = { g, brains: g.players.map((p) => new BotBrain(g, p)), acc: 0, t: 0, focus: 0 };
+  R.buildArena(g);
+}
+function stopAttract() { attract = null; }
+function updateAttract(dt) {
+  const a = attract, g = a.g;
+  a.acc += Math.min(dt, 0.1);
+  while (a.acc >= STEP) {
+    a.acc -= STEP;
+    const inputs = new Map(); for (const b of a.brains) inputs.set(b.p.id, b.update(STEP));
+    g.update(STEP, inputs);
+    for (const e of g.events.splice(0)) R.fx(e, g);
+  }
+  if (g.over && g.time - g.over.t > 4) { attract = null; startAttract(); return; }
+  a.t += dt;
+  if (a.t > 7) { a.t = 0; a.focus = (a.focus + 1) % g.players.length; }
+  const p = g.players[a.focus];
+  R.sync(g, dt, []);
+  R.updateCamera([{ x: p.x, y: p.y }], dt);
+  R.setAimGuides([]);
+}
+
+// ======================= main loop =======================
+let last = performance.now();
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (!R) return;
+  if (match) {
+    updateMatch(dt);
+    const lp = localPlayers();
+    R.sync(match.g, dt, lp);
+    R.updateCamera(focusPoints(), dt);
+    R.updateLabels(match.g, lp, match.localIds);
+    updateHud(dt);
+  } else if (attract) updateAttract(dt);
+  R.render();
+  endFrame();
+}
+
+// pause menu buttons
+$('#p-resume').onclick = () => togglePause();
+$('#p-quit').onclick = () => { $('#pause').classList.add('hidden'); if (S.role === 'guest') leaveOnline(); clearMatch(); startAttract(); if (S.role === 'host') showLobby(); else showHome(); };
+
+// debugging / tests
+window.__sf = {
+  ff(sec) { const m = match; if (!m) return; const g = m.g; const ab = m.locals.map((l) => new BotBrain(g, g.byId(l.id))); for (let t = 0; t < sec && !g.over; t += STEP) { const inp = new Map(); for (const b of [...m.brains, ...ab]) inp.set(b.p.id, b.update(STEP)); g.update(STEP, inp); for (const e of g.events.splice(0)) handleEvent(e); } },
+  S, hostHandlers, guestMsg: (d) => onGuestMessage(d), snapshot: () => snapshot(match.g, []), get match() { return match; }, startMatch: (s) => startMatch(s), buildSetup, launch, get R() { return R; } };
+
+boot();
