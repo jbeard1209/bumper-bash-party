@@ -6,7 +6,7 @@ Play: https://jbeard1209.github.io/bumper-bash-party/bonkfall/
 
 ## What's in it
 - 9 fighters, each with their own moves, 4 specials and a trait (sword and shield, axes, staffs, knives, crossbow, bones, fists).
-- 6 stages: Castle Keep, Windy Isles (wind + moving clouds), Graveyard (grabbing hands), The Forge (lava geysers), Red Planet (low gravity, moving lift), Training Grid.
+- 9 stages: Castle Ramparts, Windmill Isles (wind + moving clouds), Hollow Graves (grabbing hands), Forge Depths (lava geysers), Red Dust Outpost (low gravity, moving lift), Training Grid, plus Drawbridge Keep (pit with a rising bridge), Crypt Lifts (riding coffin lifts) and Magma Steps (raised altar between fire grates).
 - Shields, parries (tap guard right before a hit), rolls, air dodges, grabs and throws, ledges, techs (guard as you hit a wall or floor).
 - Items: melon, pepper, feather, bubble, bomb, blaster, mallet.
 - Modes: Stocks, Time, Hill Zone. Teams. 2 to 10 players, mixing local players, online players and CPUs (Easy, Normal, Hard, Expert).
