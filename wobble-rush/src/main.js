@@ -85,7 +85,20 @@ const logo = `<div class="logo"><span class="w1">WOBBLE</span><span class="w2">R
 
 const GO = {
   title() { app.mode = 'menu'; marks.update([]); leaveNet(); document.body.classList.remove('ingame'); hud.classList.add('hidden'); if (!app.lobby) refreshLobby();
-    show(`<div class="title">${logo}
+    const B = window.BRAND;
+    show(B ? `<div class="fe-title" style="--acc:${B.games['wobble-rush'].accent}">
+      <div class="fe-tl">
+        <div class="fe-kick">Obstacle-course party</div>
+        ${B.logo('wobble-rush')}
+        <div class="fe-tagline">Run, dive and wobble your way to the crown.</div>
+        <div class="fe-menu">
+          <button class="fe-item primary" data-go="local">Play<small>1–10 PLAYERS</small></button>
+          <button class="fe-item" data-go="online">Play online<small>ROOM CODE</small></button>
+          <div class="fe-pair"><button class="fe-item" data-go="howto">How to play</button><button class="fe-item" data-go="settings">Settings</button></div>
+        </div>
+      </div>
+      <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>WASD</kbd> move <kbd>Space</kbd> jump <kbd>Shift</kbd> dive <kbd>Q</kbd><kbd>E</kbd> camera</span></div>
+    </div>` : `<div class="title">${logo}
       <div class="tag">A wobbly obstacle-course party for 1 to 10 players</div>
       <div class="menu">
         <button class="btn big primary" data-go="local">Play</button>

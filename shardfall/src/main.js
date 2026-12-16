@@ -625,7 +625,23 @@ function hideScreens() { $('#screen').className = ''; $('#screen').innerHTML = '
 
 function showHome() {
   const scr = $('#screen'); scr.className = 'show home';
-  scr.innerHTML = `
+  const B = window.BRAND;
+  scr.innerHTML = B ? `
+    <div class="fe-title" style="--acc:${B.games.shardfall.accent}">
+      <div class="fe-tl">
+        <div class="fe-kick">Robot arena brawler</div>
+        ${B.logo('shardfall')}
+        <div class="fe-menu">
+          <button class="fe-item primary" id="h-play">Play<small>1–10 PLAYERS</small></button>
+          <button class="fe-item" id="h-surprise">🎲 Surprise me<small>RANDOM MODE + MAP</small></button>
+          <button class="fe-item" id="h-host">Host online<small>INVITE FRIENDS</small></button>
+          <button class="fe-item" id="h-join">Join with code</button>
+          <button class="fe-item" id="h-heroes">Heroes<small>8 ROBOTS</small></button>
+          <div class="fe-pair"><button class="fe-item" id="h-how">How to play</button><button class="fe-item" id="h-set">Settings</button></div>
+        </div>
+      </div>
+      <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>WASD</kbd> move <kbd>Mouse</kbd> aim <kbd>Click</kbd> attack <kbd>Space</kbd> dodge</span></div>
+    </div>` : `
     <div class="logo"><div class="crystal"></div><h1>SHARDFALL</h1><div class="tag">Robot arena brawler · 1 to 10 players</div></div>
     <div class="homebtns">
       <button class="btn big go" id="h-play">▶ Play</button>
