@@ -11,6 +11,7 @@ import { initAudio, sfx, startMusic, stopMusic, setMuted, isMuted, setMusic, set
 import { makeTension } from '../../shared/tension.js';
 import { Host, Client } from './net.js';
 import { comfortControls, rumble, onLeave, applyHudScale } from '../../shared/feel.js';
+import { makeResGovernor } from '../../shared/perf.js';
 import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
 import { GRAB, ITEM_MOVES } from './sim.js';
 import { syncName, setSharedName } from '../../shared/profile.js';
@@ -721,6 +722,7 @@ let last = performance.now(), acc = 0, time = 0, sendT = 0;
 const evBuf = [];
 function loop(now) {
   requestAnimationFrame(loop);
+  resGov.tick(now);
   let dt = Math.min(0.1, (now - last) / 1000); last = now;
   pollMenuPads();
   if (!game || game.loading) { R.frame({ fighters: [] }, dt, time); endInputFrame(); return; }
@@ -812,3 +814,6 @@ startPadMenu({
 
 // HUD / text size from the shared comfort settings
 applyHudScale('#hud', { skip: '#tags, #offscreen' });
+
+// dynamic resolution: keeps the frame rate smooth on slower devices (shared comfort setting)
+const resGov = makeResGovernor({ renderer: () => R.renderer, composer: () => R.composer });

@@ -5,6 +5,7 @@ import { BotBrain } from './bots.js';
 import { Renderer, loadAssets, heroPortraits, isTouch } from './render.js';
 import { initInput, readScheme, endFrame, buildTouch, setTouchSuper, SCHEMES, keyPressed, padCount, padIndexFor } from './input.js';
 import { comfortControls, rumble, HitStop, onLeave, applyHudScale } from '../../shared/feel.js';
+import { makeResGovernor } from '../../shared/perf.js';
 import { awardsHTML, best, recordResult, rivalryHTML } from '../../shared/awards.js';
 import { initAudio, sfx, startMusic, stopMusic, audioSettings, saveAudio, setMusicRate } from './audio.js';
 import { makeTension } from '../../shared/tension.js';
@@ -967,6 +968,7 @@ function edgeMarks(g, lp) {
 let last = performance.now();
 function loop(now) {
   requestAnimationFrame(loop);
+  resGov.tick(now);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (!R) return;
   if (match) {
@@ -1002,3 +1004,6 @@ startPadMenu({
 
 // HUD / text size from the shared comfort settings
 applyHudScale('#hud');
+
+// dynamic resolution: keeps the frame rate smooth on slower devices (shared comfort setting)
+const resGov = makeResGovernor({ renderer: () => R && R.r, composer: () => R && R.composer });
