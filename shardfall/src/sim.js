@@ -1,0 +1,847 @@
+// Shardfall rules engine. Pure logic, no three.js: the host runs this and sends snapshots to guests.
+import { HEROES, RULES, MODES, MAPS } from './data.js';
+
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const hypot = Math.hypot;
+let NEXT_ID = 1;
+const nid = () => NEXT_ID++;
+
+export const MOVE_BLOCK = new Set(['#', 'X', '~', 'C']);
+export const SHOT_BLOCK = new Set(['#', 'X', 'C']);
+
+export class Grid {
+  constructor(map) {
+    this.w = map.w; this.h = map.h;
+    this.t = map.rows.join('').split('');
+    this.crateHp = new Map();
+    for (let i = 0; i < this.t.length; i++) if (this.t[i] === 'C') this.crateHp.set(i, 3600);
+    this.version = 0;
+  }
+  at(x, y) {
+    const i = Math.floor(x), j = Math.floor(y);
+    if (i < 0 || j < 0 || i >= this.w || j >= this.h) return 'X';
+    return this.t[j * this.w + i];
+  }
+  tile(i, j) { return (i < 0 || j < 0 || i >= this.w || j >= this.h) ? 'X' : this.t[j * this.w + i]; }
+  set(i, j, c) { this.t[j * this.w + i] = c; this.version++; }
+  moveBlocked(i, j) { return MOVE_BLOCK.has(this.tile(i, j)); }
+  shotBlocked(i, j) { return SHOT_BLOCK.has(this.tile(i, j)); }
+  // Line of sight for straight shots (water and bushes don't block).
+  los(x0, y0, x1, y1) {
+    const d = hypot(x1 - x0, y1 - y0), n = Math.ceil(d / 0.25);
+    for (let k = 1; k < n; k++) {
+      const f = k / n;
+      if (SHOT_BLOCK.has(this.at(x0 + (x1 - x0) * f, y0 + (y1 - y0) * f))) return false;
+    }
+    return true;
+  }
+  // Is a straight path walkable for a body of radius r (used by bots to smooth paths)?
+  walkLine(x0, y0, x1, y1, r = 0.38) {
+    const d = hypot(x1 - x0, y1 - y0), n = Math.ceil(d / 0.25);
+    const nx = d ? -(y1 - y0) / d * r : 0, ny = d ? (x1 - x0) / d * r : 0;
+    for (let k = 0; k <= n; k++) {
+      const f = k / Math.max(1, n), x = x0 + (x1 - x0) * f, y = y0 + (y1 - y0) * f;
+      if (MOVE_BLOCK.has(this.at(x + nx, y + ny)) || MOVE_BLOCK.has(this.at(x - nx, y - ny)) || MOVE_BLOCK.has(this.at(x, y))) return false;
+    }
+    return true;
+  }
+  // Move a circle with collision against blocked tiles. Returns {x,y,hit}.
+  move(x, y, dx, dy, r, blockFn) {
+    const blocked = blockFn || ((i, j) => this.moveBlocked(i, j));
+    let hit = false;
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 0.2));
+    for (let s = 0; s < steps; s++) {
+      x += dx / steps; let res = this.resolve(x, y, r, blocked); if (res.hit) hit = true; x = res.x; y = res.y;
+      y += dy / steps; res = this.resolve(x, y, r, blocked); if (res.hit) hit = true; x = res.x; y = res.y;
+    }
+    return { x, y, hit };
+  }
+  resolve(x, y, r, blocked) {
+    let hit = false;
+    const i0 = Math.floor(x - r), i1 = Math.floor(x + r), j0 = Math.floor(y - r), j1 = Math.floor(y + r);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      if (!blocked(i, j)) continue;
+      const cx = clamp(x, i, i + 1), cy = clamp(y, j, j + 1);
+      let ddx = x - cx, ddy = y - cy; const d = hypot(ddx, ddy);
+      if (d < r) {
+        hit = true;
+        if (d > 1e-6) { x = cx + ddx / d * r; y = cy + ddy / d * r; }
+        else { // center inside the tile: push out along the shortest axis
+          const l = x - i, rr = i + 1 - x, t = y - j, b = j + 1 - y, m = Math.min(l, rr, t, b);
+          if (m === l) x = i - r; else if (m === rr) x = i + 1 + r; else if (m === t) y = j - r; else y = j + 1 + r;
+        }
+      }
+    }
+    return { x, y, hit };
+  }
+  nearestFree(x, y) {
+    if (!this.moveBlocked(Math.floor(x), Math.floor(y))) return { x, y };
+    for (let rad = 1; rad < 8; rad++) for (let dj = -rad; dj <= rad; dj++) for (let di = -rad; di <= rad; di++) {
+      const i = Math.floor(x) + di, j = Math.floor(y) + dj;
+      if (!this.moveBlocked(i, j)) return { x: i + 0.5, y: j + 0.5 };
+    }
+    return { x, y };
+  }
+}
+
+function angDiff(a, b) { let d = (a - b) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; }
+
+export class Game {
+  // setup: { mode, map, players: [{id,name,hero,team,human,botLevel,startSuper}], target? }
+  constructor(setup) {
+    this.setup = setup;
+    this.mode = setup.mode;
+    this.def = MODES[setup.mode];
+    this.map = MAPS[setup.map];
+    this.grid = new Grid(this.map);
+    this.time = 0;
+    this.players = [];
+    this.projectiles = [];
+    this.areas = [];
+    this.turrets = [];
+    this.pickups = [];
+    this.events = [];
+    this.over = null;
+    this.score = [0, 0];
+    this.underdog = new Set();
+    this.placements = []; // showdown: knocked-out teams in order
+    this.findMarkers();
+    for (const ps of setup.players) this.addPlayer(ps);
+    this.initMode();
+  }
+
+  findMarkers() {
+    const g = this.grid; this.spawns = { a: [], b: [], S: [] }; this.center = { x: g.w / 2, y: g.h / 2 };
+    for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) {
+      const c = g.t[j * g.w + i];
+      if (c === 'a' || c === 'b' || c === 'S') { this.spawns[c].push({ x: i + 0.5, y: j + 0.5 }); g.t[j * g.w + i] = '.'; }
+      if (c === 'M') { this.center = { x: i + 0.5, y: j + 0.5 }; g.t[j * g.w + i] = '.'; }
+    }
+    // shuffle solo spawns
+    const s = this.spawns.S; for (let i = s.length - 1; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [s[i], s[k]] = [s[k], s[i]]; }
+  }
+
+  addPlayer(ps) {
+    const h = HEROES[ps.hero];
+    const p = {
+      id: ps.id, name: ps.name, hero: ps.hero, team: ps.team, human: !!ps.human, botLevel: ps.botLevel || 'normal',
+      x: 0, y: 0, vx: 0, vy: 0, face: 0, aimA: 0, moving: false,
+      maxHp: h.hp, hp: h.hp, ammo: h.attack.ammo, reloadT: 0, cdT: 0, superCharge: clamp(ps.startSuper || 0, 0, 1),
+      alive: true, respawnT: 0, dodgeCd: 0, dodgeT: 0, ddx: 0, ddy: 0, invulnT: 0, slowT: 0, revealT: 0, combatT: 9,
+      kx: 0, ky: 0, dash: null, leap: null, cubes: 0, shards: 0, bounty: 2, shield: 0,
+      kills: 0, deaths: 0, damage: 0, healing: 0, posSeq: 0, burst: [], attackT: 0, superT: 0, hitT: 0, inBush: false,
+      lastHitBy: null, spawnIdx: 0,
+    };
+    this.players.push(p);
+    return p;
+  }
+
+  hero(p) { return HEROES[p.hero]; }
+  dmgMult(p) { return (1 + p.cubes * RULES.cubeBonus) * (this.underdog.has(p.team) ? 1 + RULES.underdogDmg : 1); }
+
+  initMode() {
+    const m = this.mode;
+    this.timeLeft = this.def.time || 0;
+    if (m === 'shards') { this.mineT = 4; this.countdown = null; }
+    if (m === 'zone') { this.zoneR = 2.7; this.zoneProg = [0, 0]; }
+    if (m === 'knockout') { this.round = 1; this.roundWins = [0, 0]; this.roundT = 0; this.intermission = 0; }
+    if (m === 'showdown') {
+      const R = Math.hypot(this.grid.w, this.grid.h) / 2 + 1;
+      this.storm = { r: R, r0: R, start: 22, end: 150, rEnd: 3.2, final: 200 };
+    }
+    if (m === 'knockout') this.storm = null;
+    this.placeAll();
+  }
+
+  placeAll() {
+    const teamCount = [0, 0];
+    let soloIdx = 0;
+    const duoSpot = new Map();
+    for (const p of this.players) {
+      p.alive = true; p.hp = p.maxHp; p.dash = p.leap = null; p.kx = p.ky = 0; p.respawnT = 0; p.invulnT = 1.0;
+      p.ammo = this.hero(p).attack.ammo; p.burst = [];
+      if (this.def.teams) {
+        const list = p.team === 0 ? this.spawns.a : this.spawns.b;
+        const s = list[teamCount[p.team] % list.length]; teamCount[p.team]++;
+        this.setPos(p, s.x, s.y); p.face = p.team === 0 ? 0 : Math.PI;
+      } else {
+        // duos share a spawn region
+        let s;
+        if (duoSpot.has(p.team)) { const b = duoSpot.get(p.team); s = this.grid.nearestFree(b.x + 1, b.y); }
+        else { s = this.spawns.S[soloIdx++ % this.spawns.S.length]; duoSpot.set(p.team, s); }
+        this.setPos(p, s.x, s.y); p.face = Math.atan2(this.center.y - s.y, this.center.x - s.x);
+      }
+    }
+  }
+  setPos(p, x, y) { p.x = x; p.y = y; p.posSeq++; }
+
+  emit(e) { this.events.push(e); }
+  enemies(a, b) { return a.team !== b.team; }
+
+  // Can members of `team` currently see player p? (bushes hide you)
+  visibleTo(team, p) {
+    if (!p.alive) return false;
+    if (p.team === team) return true;
+    if (p.leap) return true;
+    if (!p.inBush || p.revealT > 0) return true;
+    for (const q of this.players) if (q.alive && q.team === team && hypot(q.x - p.x, q.y - p.y) < RULES.bushReveal) return true;
+    for (const t of this.turrets) if (t.team === team && hypot(t.x - p.x, t.y - p.y) < RULES.bushReveal) return true;
+    return false;
+  }
+
+  get teams() { return this.def.teams; }
+  visibleToAny(p, teamSet) { for (const t of teamSet) if (this.visibleTo(t, p)) return true; return false; }
+
+  // ---------- main tick ----------
+  update(dt, inputs) {
+    if (this.over) { this.time += dt; this.updateProjectiles(dt); return; }
+    this.time += dt;
+    if (this.mode === 'knockout' && this.intermission > 0) {
+      this.intermission -= dt;
+      if (this.intermission <= 0) this.startRound();
+      return;
+    }
+    for (const p of this.players) this.updatePlayer(p, dt, inputs.get(p.id));
+    this.updateProjectiles(dt);
+    this.updateAreas(dt);
+    this.updateTurrets(dt);
+    this.updatePickups(dt);
+    this.updateStorm(dt);
+    this.updateMode(dt);
+  }
+
+  updatePlayer(p, dt, inp) {
+    const h = this.hero(p);
+    if (!p.alive) {
+      if (p.respawnT > 0) { p.respawnT -= dt; if (p.respawnT <= 0) this.respawn(p); }
+      return;
+    }
+    inp = inp || {};
+    p.combatT += dt; p.revealT -= dt; p.invulnT -= dt; p.slowT -= dt; p.dodgeCd -= dt; p.attackT -= dt; p.superT -= dt; p.hitT -= dt;
+    p.cdT -= dt;
+    // reload
+    if (p.ammo < h.attack.ammo) { p.reloadT += dt; const rt = h.attack.reload; if (p.reloadT >= rt) { p.reloadT -= rt; p.ammo = Math.min(h.attack.ammo, p.ammo + 1); } } else p.reloadT = 0;
+    // regen
+    if (p.combatT > RULES.regenDelay && p.hp < p.maxHp && !this.inStorm(p)) p.hp = Math.min(p.maxHp, p.hp + p.maxHp * RULES.regenRate * dt);
+
+    const ox = p.x, oy = p.y;
+    if (p.leap) {
+      const L = p.leap; L.t += dt; const f = clamp(L.t / L.T, 0, 1);
+      p.x = L.sx + (L.tx - L.sx) * f; p.y = L.sy + (L.ty - L.sy) * f; p.invulnT = Math.max(p.invulnT, 0.05);
+      if (f >= 1) { p.leap = null; this.landLeap(p, L); }
+    } else if (p.dash) {
+      const D = p.dash; D.t -= dt;
+      const step = D.speed * dt;
+      // smash breakable walls in front
+      const fx = p.x + D.dx * 0.7, fy = p.y + D.dy * 0.7;
+      for (const [ax, ay] of [[0, 0], [-D.dy * 0.35, D.dx * 0.35], [D.dy * 0.35, -D.dx * 0.35]]) {
+        const ti = Math.floor(fx + ax), tj = Math.floor(fy + ay), c = this.grid.tile(ti, tj);
+        if (c === '#') this.breakTile(ti, tj); if (c === 'C') this.damageCrate(ti, tj, 99999, p);
+      }
+      const r = this.grid.move(p.x, p.y, D.dx * step, D.dy * step, RULES.radius);
+      p.x = r.x; p.y = r.y;
+      for (const q of this.players) {
+        if (!q.alive || !this.enemies(p, q) || D.hit.has(q.id)) continue;
+        if (hypot(q.x - p.x, q.y - p.y) < 0.95) {
+          D.hit.add(q.id); this.damage(p, q, h.super.dmg, { sup: true });
+          q.kx += D.dx * 11 + (q.x - p.x) * 3; q.ky += D.dy * 11 + (q.y - p.y) * 3; this.forced(q);
+        }
+      }
+      this.hitTurretsNear(p, p.x, p.y, 0.95, h.super.dmg, D.hit);
+      if (D.t <= 0 || (r.hit && hypot(p.x - ox, p.y - oy) < step * 0.3)) p.dash = null;
+    } else {
+      let mx = inp.mx || 0, my = inp.my || 0; const ml = hypot(mx, my);
+      if (ml > 1) { mx /= ml; my /= ml; }
+      const sp = h.speed * (p.slowT > 0 ? 0.6 : 1);
+      let dx = 0, dy = 0;
+      if (p.dodgeT > 0) {
+        p.dodgeT -= dt;
+        const ds = RULES.dodgeDist / RULES.dodgeTime; dx = p.ddx * ds * dt; dy = p.ddy * ds * dt;
+      } else { dx = mx * sp * dt; dy = my * sp * dt; }
+      // whirlpool pull (server-driven extra motion)
+      let px = 0, py = 0;
+      for (const a of this.areas) if (a.kind === 'whirlpool' && a.team !== p.team) {
+        const ddx = a.x - p.x, ddy = a.y - p.y, d = hypot(ddx, ddy);
+        if (d < a.r && d > 0.15) { px += ddx / d * a.pull * dt; py += ddy / d * a.pull * dt; }
+      }
+      if (inp.ext && inp.x != null && !(p.kx || p.ky)) {
+        // guest-reported position (the guest moves itself). Accept it if it's plausible.
+        const ex = inp.x - p.x, ey = inp.y - p.y, ed = hypot(ex, ey);
+        const lim = Math.max(sp, RULES.dodgeDist / RULES.dodgeTime) * dt * 2 + 0.3;
+        if (ed <= lim && !this.grid.moveBlocked(Math.floor(inp.x), Math.floor(inp.y))) { p.x = inp.x; p.y = inp.y; }
+        else if (ed < 4) { const k = Math.min(ed, lim) / ed; const r = this.grid.move(p.x, p.y, ex * k, ey * k, RULES.radius); p.x = r.x; p.y = r.y; }
+        else this.forced(p);
+      } else {
+        const r = this.grid.move(p.x, p.y, dx, dy, RULES.radius); p.x = r.x; p.y = r.y;
+      }
+      if (px || py) { const r = this.grid.move(p.x, p.y, px, py, RULES.radius); p.x = r.x; p.y = r.y; if (inp.ext) this.forcedSoft(p); }
+      p.moving = ml > 0.1;
+      if (ml > 0.1 && p.attackT <= 0) p.face = Math.atan2(my, mx);
+      // dodge roll
+      if (inp.dodge && p.dodgeCd <= 0 && p.dodgeT <= 0) {
+        let ddx = mx, ddy = my; if (hypot(ddx, ddy) < 0.1) { ddx = Math.cos(p.face); ddy = Math.sin(p.face); }
+        const l = hypot(ddx, ddy); p.ddx = ddx / l; p.ddy = ddy / l;
+        p.dodgeT = RULES.dodgeTime; p.dodgeCd = RULES.dodgeCd; p.invulnT = Math.max(p.invulnT, RULES.dodgeInvuln);
+        this.emit({ e: 'dodge', id: p.id, x: p.x, y: p.y, dx: p.ddx, dy: p.ddy });
+      }
+    }
+    // knockback impulse
+    if (p.kx || p.ky) {
+      const r = this.grid.move(p.x, p.y, p.kx * dt, p.ky * dt, RULES.radius); p.x = r.x; p.y = r.y;
+      const k = Math.exp(-7 * dt); p.kx *= k; p.ky *= k;
+      if (Math.abs(p.kx) + Math.abs(p.ky) < 0.3) { p.kx = p.ky = 0; }
+      this.forcedSoft(p);
+    }
+    p.vx = (p.x - ox) / dt; p.vy = (p.y - oy) / dt;
+    p.inBush = this.grid.at(p.x, p.y) === '*';
+
+    // queued burst shots
+    for (let i = p.burst.length - 1; i >= 0; i--) {
+      const b = p.burst[i]; b.t -= dt;
+      if (b.t <= 0) { p.burst.splice(i, 1); this.fireBolt(p, h.attack, b.a, false); }
+    }
+
+    // attack / super
+    if (!p.leap && !p.dash) {
+      const aim = this.resolveAim(p, inp, false);
+      if (aim) p.aimA = aim.a;
+      if (inp.sup && p.superCharge >= 1) {
+        const sa = this.resolveAim(p, inp, true);
+        if (sa) this.useSuper(p, sa);
+      } else if (inp.fire && p.ammo >= 1 && p.cdT <= 0 && p.dodgeT <= 0 && aim) {
+        this.attack(p, aim);
+      }
+    }
+  }
+
+  forced(p) { p.posSeq++; }
+  forcedSoft(p) { if (!p._fs || this.time - p._fs > 0.12) { p._fs = this.time; p.posSeq++; } }
+
+  // aim: input gives a target point (tx,ty) or asks for auto-aim. Returns {a, d, x, y}
+  resolveAim(p, inp, sup) {
+    const h = this.hero(p), spec = sup ? h.super : h.attack;
+    const range = spec.range || spec.radius || 3;
+    if (inp.auto || inp.tx == null) {
+      const t = this.autoAim(p, range * 1.08, spec);
+      if (t) return t;
+      if (inp.auto) return { a: p.face, d: range, x: p.x + Math.cos(p.face) * range, y: p.y + Math.sin(p.face) * range };
+      return null;
+    }
+    const dx = inp.tx - p.x, dy = inp.ty - p.y; let d = hypot(dx, dy);
+    const a = d > 0.01 ? Math.atan2(dy, dx) : p.face;
+    d = clamp(d, 0.6, range);
+    return { a, d, x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d };
+  }
+
+  autoAim(p, range, spec) {
+    let best = null, bd = 1e9;
+    const lob = spec.type === 'lob' || spec.type === 'megabomb' || spec.type === 'totem' || spec.type === 'whirlpool' || spec.type === 'leap' || spec.type === 'turret';
+    for (const q of this.players) {
+      if (!q.alive || !this.enemies(p, q) || !this.visibleTo(p.team, q)) continue;
+      const d = hypot(q.x - p.x, q.y - p.y);
+      if (d > range) continue;
+      const score = d - (lob ? 0 : (this.grid.los(p.x, p.y, q.x, q.y) ? 3 : 0)) + q.hp / q.maxHp;
+      if (score < bd) { bd = score; best = q; }
+    }
+    for (const t of this.turrets) {
+      if (t.team === p.team) continue; const d = hypot(t.x - p.x, t.y - p.y);
+      if (d < range && d + 2 < bd) { bd = d + 2; best = t; }
+    }
+    if (!best && this.mode === 'showdown') {
+      // aim at the nearest power box
+      let bc = null, cd = range;
+      for (const [i] of this.grid.crateHp) { const cx = i % this.grid.w + 0.5, cy = Math.floor(i / this.grid.w) + 0.5; const d = hypot(cx - p.x, cy - p.y); if (d < cd) { cd = d; bc = { x: cx, y: cy, vx: 0, vy: 0 }; } }
+      best = bc;
+    }
+    if (!best) return null;
+    let tx = best.x, ty = best.y;
+    const speed = spec.speed || (spec.flight ? hypot(tx - p.x, ty - p.y) / spec.flight : 0);
+    if (speed && best.vx != null) { // lead the target a bit
+      const tt = hypot(tx - p.x, ty - p.y) / speed;
+      tx += (best.vx || 0) * tt * 0.6; ty += (best.vy || 0) * tt * 0.6;
+    }
+    const a = Math.atan2(ty - p.y, tx - p.x), d = clamp(hypot(tx - p.x, ty - p.y), 0.6, spec.range || 3);
+    return { a, d, x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d };
+  }
+
+  attack(p, aim) {
+    const h = this.hero(p), A = h.attack;
+    p.ammo -= 1; p.cdT = A.cd; p.attackT = 0.3; p.face = aim.a; p.revealT = 1.2; p.combatT = Math.min(p.combatT, 0.5);
+    this.emit({ e: 'shot', id: p.id, hero: p.hero, x: p.x, y: p.y, a: aim.a });
+    if (A.type === 'bolt' || A.type === 'cone') {
+      const volley = new Set();
+      const n = A.count || 1;
+      for (let i = 0; i < n; i++) {
+        const off = n > 1 ? (i / (n - 1) - 0.5) * A.spread : 0;
+        if (A.burst && i > 0) p.burst.push({ t: A.burst * i, a: aim.a + off });
+        else this.fireBolt(p, A, aim.a + off + (A.type === 'cone' ? (Math.random() - 0.5) * 0.06 : 0), false, A.type === 'cone' ? volley : null);
+      }
+    } else if (A.type === 'lob') {
+      this.fireLob(p, A, aim, false);
+    } else if (A.type === 'slash') {
+      const dmg = A.dmg;
+      // small lunge
+      const r = this.grid.move(p.x, p.y, Math.cos(aim.a) * 0.45, Math.sin(aim.a) * 0.45, RULES.radius); p.x = r.x; p.y = r.y; this.forcedSoft(p);
+      this.emit({ e: 'slash', id: p.id, x: p.x, y: p.y, a: aim.a, r: A.range, hero: p.hero });
+      for (const q of this.players) {
+        if (!q.alive || !this.enemies(p, q)) continue;
+        const d = hypot(q.x - p.x, q.y - p.y);
+        if (d < A.range + RULES.radius && Math.abs(angDiff(Math.atan2(q.y - p.y, q.x - p.x), aim.a)) < A.arc / 2 + 0.25 && this.grid.los(p.x, p.y, q.x, q.y)) this.damage(p, q, dmg, {});
+      }
+      for (const t of this.turrets) if (t.team !== p.team && hypot(t.x - p.x, t.y - p.y) < A.range + 0.5) this.damageTurret(p, t, dmg);
+      if (this.mode === 'showdown') this.hitCratesArc(p, aim.a, A.range, dmg);
+    }
+  }
+
+  fireBolt(p, spec, a, sup, volley) {
+    const pr = {
+      id: nid(), kind: 'bolt', owner: p.id, team: p.team, hero: p.hero, sup,
+      x: p.x + Math.cos(a) * 0.35, y: p.y + Math.sin(a) * 0.35, vx: Math.cos(a) * spec.speed, vy: Math.sin(a) * spec.speed,
+      dist: 0, max: spec.range, dmg: spec.dmg * this.dmgMult(p), width: spec.width || 0.2, pierce: !!spec.pierce || sup, slow: spec.slow || 0,
+      hit: volley || new Set(), a,
+    };
+    this.projectiles.push(pr);
+    return pr;
+  }
+
+  fireLob(p, spec, aim, sup) {
+    const d = clamp(hypot(aim.x - p.x, aim.y - p.y), 1, spec.range);
+    const tx = p.x + Math.cos(aim.a) * d, ty = p.y + Math.sin(aim.a) * d;
+    const T = spec.flight * (0.55 + 0.45 * d / spec.range);
+    this.projectiles.push({
+      id: nid(), kind: 'lob', owner: p.id, team: p.team, hero: p.hero, sup,
+      sx: p.x, sy: p.y, tx, ty, x: p.x, y: p.y, z: 0, t: 0, T, dmg: spec.dmg * this.dmgMult(p), heal: spec.heal || 0,
+      radius: spec.radius, breakWalls: sup, a: aim.a,
+    });
+  }
+
+  useSuper(p, aim) {
+    const h = this.hero(p), S = h.super;
+    p.superCharge = 0; p.superT = 0.5; p.face = aim.a; p.revealT = 1.5; p.combatT = Math.min(p.combatT, 0.5);
+    this.emit({ e: 'super', id: p.id, hero: p.hero, x: p.x, y: p.y, a: aim.a, tx: aim.x, ty: aim.y });
+    switch (S.type) {
+      case 'lance': this.fireBolt(p, S, aim.a, true); break;
+      case 'megabomb': this.fireLob(p, S, aim, true); break;
+      case 'charge': p.dash = { t: S.range / 15, speed: 15, dx: Math.cos(aim.a), dy: Math.sin(aim.a), hit: new Set() }; this.forced(p); break;
+      case 'ring': {
+        this.emit({ e: 'boom', x: p.x, y: p.y, r: S.radius, hero: p.hero, sup: true });
+        for (const q of this.players) {
+          if (!q.alive || !this.enemies(p, q)) continue;
+          const dx = q.x - p.x, dy = q.y - p.y, d = hypot(dx, dy);
+          if (d < S.radius + RULES.radius) {
+            this.damage(p, q, S.dmg * this.dmgMult(p), { sup: true });
+            const k = 9 * (1 - d / (S.radius + 1)); q.kx += dx / (d || 1) * k; q.ky += dy / (d || 1) * k; this.forced(q);
+          }
+        }
+        this.hitTurretsNear(p, p.x, p.y, S.radius, S.dmg * this.dmgMult(p));
+        if (this.mode === 'showdown') this.hitCratesRadius(p, p.x, p.y, S.radius, S.dmg);
+        break;
+      }
+      case 'totem': {
+        const s = this.grid.nearestFree(aim.x, aim.y);
+        this.areas.push({ id: nid(), kind: 'totem', x: s.x, y: s.y, r: S.radius, t: S.time, T: S.time, owner: p.id, team: p.team, heal: S.heal, dmg: S.dmg * this.dmgMult(p), tick: 0 });
+        break;
+      }
+      case 'whirlpool':
+        this.areas.push({ id: nid(), kind: 'whirlpool', x: aim.x, y: aim.y, r: S.radius, t: S.time, T: S.time, owner: p.id, team: p.team, dmg: S.dmg * this.dmgMult(p), pull: S.pull, tick: 0 });
+        break;
+      case 'leap': {
+        const d = clamp(hypot(aim.x - p.x, aim.y - p.y), 1, S.range);
+        let tx = p.x + Math.cos(aim.a) * d, ty = p.y + Math.sin(aim.a) * d;
+        const s = this.grid.nearestFree(tx, ty); tx = s.x; ty = s.y;
+        p.leap = { t: 0, T: 0.42, sx: p.x, sy: p.y, tx, ty };
+        this.forced(p);
+        break;
+      }
+      case 'turret': {
+        const d = clamp(hypot(aim.x - p.x, aim.y - p.y), 0.8, S.range);
+        const s = this.grid.nearestFree(p.x + Math.cos(aim.a) * d, p.y + Math.sin(aim.a) * d);
+        // one turret per owner
+        this.turrets = this.turrets.filter((t) => { if (t.owner === p.id) { this.emit({ e: 'tdie', id: t.id, x: t.x, y: t.y }); return false; } return true; });
+        this.turrets.push({ id: nid(), owner: p.id, team: p.team, x: s.x, y: s.y, hp: S.hp, maxHp: S.hp, t: S.time, fireT: 0.6, aim: aim.a, dmg: S.dmg * this.dmgMult(p), rate: S.rate, reach: S.reach });
+        break;
+      }
+    }
+  }
+
+  landLeap(p, L) {
+    const S = this.hero(p).super;
+    this.setPos(p, L.tx, L.ty);
+    this.emit({ e: 'boom', x: p.x, y: p.y, r: S.radius, hero: p.hero, sup: true });
+    for (const q of this.players) {
+      if (!q.alive || !this.enemies(p, q)) continue;
+      const dx = q.x - p.x, dy = q.y - p.y, d = hypot(dx, dy);
+      if (d < S.radius + RULES.radius) { this.damage(p, q, S.dmg * this.dmgMult(p), { sup: true }); q.kx += dx / (d || 1) * 4; q.ky += dy / (d || 1) * 4; this.forced(q); }
+    }
+    this.hitTurretsNear(p, p.x, p.y, S.radius, S.dmg);
+    if (this.mode === 'showdown') this.hitCratesRadius(p, p.x, p.y, S.radius, S.dmg);
+  }
+
+  // ---------- projectiles ----------
+  updateProjectiles(dt) {
+    const keep = [];
+    for (const pr of this.projectiles) {
+      if (pr.kind === 'bolt' ? this.stepBolt(pr, dt) : this.stepLob(pr, dt)) keep.push(pr);
+    }
+    this.projectiles = keep;
+  }
+
+  stepBolt(pr, dt) {
+    const owner = this.byId(pr.owner);
+    const sp = hypot(pr.vx, pr.vy), stepLen = sp * dt, n = Math.max(1, Math.ceil(stepLen / 0.2));
+    for (let s = 0; s < n; s++) {
+      pr.x += pr.vx * dt / n; pr.y += pr.vy * dt / n; pr.dist += stepLen / n;
+      const ti = Math.floor(pr.x), tj = Math.floor(pr.y), c = this.grid.tile(ti, tj);
+      if (SHOT_BLOCK.has(c)) {
+        if (c === 'C' && owner) this.damageCrate(ti, tj, pr.dmg, owner);
+        if (pr.sup && pr.hero === 'nova' && c === '#') { this.breakTile(ti, tj); continue; }
+        this.emit({ e: 'phit', x: pr.x - pr.vx / sp * 0.15, y: pr.y - pr.vy / sp * 0.15, hero: pr.hero, wall: true }); return false;
+      }
+      if (this.over) continue;
+      for (const q of this.players) {
+        if (!q.alive || q.team === pr.team || pr.hit.has(q.id) || q.leap) continue;
+        if (hypot(q.x - pr.x, q.y - pr.y) < RULES.radius + pr.width) {
+          pr.hit.add(q.id);
+          if (owner) this.damage(owner, q, pr.dmg, { sup: pr.sup, slow: pr.slow });
+          this.emit({ e: 'phit', x: pr.x, y: pr.y, hero: pr.hero });
+          if (!pr.pierce) return false;
+        }
+      }
+      for (const t of this.turrets) {
+        if (t.team === pr.team || pr.hit.has(t.id)) continue;
+        if (hypot(t.x - pr.x, t.y - pr.y) < 0.45 + pr.width) { pr.hit.add(t.id); if (owner) this.damageTurret(owner, t, pr.dmg); this.emit({ e: 'phit', x: pr.x, y: pr.y, hero: pr.hero }); if (!pr.pierce) return false; }
+      }
+      if (pr.dist >= pr.max) return false;
+    }
+    return true;
+  }
+
+  stepLob(pr, dt) {
+    pr.t += dt; const f = clamp(pr.t / pr.T, 0, 1);
+    pr.x = pr.sx + (pr.tx - pr.sx) * f; pr.y = pr.sy + (pr.ty - pr.sy) * f; pr.z = Math.sin(f * Math.PI) * (1.2 + hypot(pr.tx - pr.sx, pr.ty - pr.sy) * 0.22);
+    if (f < 1) return true;
+    const owner = this.byId(pr.owner);
+    this.emit({ e: 'boom', x: pr.tx, y: pr.ty, r: pr.radius, hero: pr.hero, sup: pr.sup, heal: pr.heal > 0 });
+    if (this.over) return false;
+    for (const q of this.players) {
+      if (!q.alive) continue;
+      const d = hypot(q.x - pr.tx, q.y - pr.ty);
+      if (d > pr.radius + RULES.radius) continue;
+      if (q.team !== pr.team) { if (owner) this.damage(owner, q, pr.dmg, { sup: pr.sup }); }
+      else if (pr.heal && owner && q.hp < q.maxHp) this.heal(owner, q, pr.heal);
+    }
+    if (owner) this.hitTurretsNear(owner, pr.tx, pr.ty, pr.radius, pr.dmg);
+    if (owner && (pr.breakWalls || this.mode === 'showdown')) {
+      const R = pr.radius;
+      for (let j = Math.floor(pr.ty - R); j <= Math.floor(pr.ty + R); j++) for (let i = Math.floor(pr.tx - R); i <= Math.floor(pr.tx + R); i++) {
+        if (hypot(i + 0.5 - pr.tx, j + 0.5 - pr.ty) > R + 0.3) continue;
+        const c = this.grid.tile(i, j);
+        if (c === '#' && pr.breakWalls) this.breakTile(i, j);
+        if (c === 'C') this.damageCrate(i, j, pr.dmg, owner);
+      }
+    }
+    return false;
+  }
+
+  // ---------- damage ----------
+  damage(src, q, amount, opts = {}) {
+    if (!q.alive || q.invulnT > 0) { if (q.alive) this.emit({ e: 'dmg', id: q.id, x: q.x, y: q.y, n: 0, miss: true }); return; }
+    amount = Math.round(amount);
+    let a = amount;
+    if (q.shield > 0) { const s = Math.min(q.shield, a); q.shield -= s; a -= s; }
+    q.hp -= a; q.combatT = 0; q.hitT = 0.15; q.lastHitBy = src.id; q.lastHitT = this.time;
+    if (opts.slow) q.slowT = opts.slow;
+    src.combatT = 0; src.damage += amount;
+    if (!opts.sup && !opts.turret) {
+      const h = this.hero(src);
+      src.superCharge = Math.min(1, src.superCharge + amount / h.superCost * (this.underdog.has(src.team) ? 1 + RULES.underdogCharge : 1));
+    }
+    this.emit({ e: 'dmg', id: q.id, x: q.x, y: q.y, n: amount, by: src.id, sup: !!opts.sup });
+    if (q.hp <= 0) this.knockOut(q, src);
+  }
+
+  heal(src, q, amount) {
+    const before = q.hp; q.hp = Math.min(q.maxHp, q.hp + amount); const got = Math.round(q.hp - before);
+    if (got > 0) {
+      src.healing += got;
+      if (src !== q) { const h = this.hero(src); src.superCharge = Math.min(1, src.superCharge + got / h.superCost * 0.6); }
+      this.emit({ e: 'heal', id: q.id, x: q.x, y: q.y, n: got });
+    }
+  }
+
+  damageTurret(src, t, amount) {
+    t.hp -= amount; this.emit({ e: 'dmg', tid: t.id, x: t.x, y: t.y, n: Math.round(amount), by: src.id });
+    const h = this.hero(src); src.superCharge = Math.min(1, src.superCharge + amount / h.superCost * 0.5);
+    if (t.hp <= 0) { this.turrets = this.turrets.filter((u) => u !== t); this.emit({ e: 'tdie', id: t.id, x: t.x, y: t.y }); }
+  }
+  hitTurretsNear(src, x, y, r, dmg, hitSet) {
+    for (const t of [...this.turrets]) if (t.team !== src.team && hypot(t.x - x, t.y - y) < r + 0.45 && !(hitSet && hitSet.has(t.id))) { if (hitSet) hitSet.add(t.id); this.damageTurret(src, t, dmg); }
+  }
+
+  breakTile(i, j) {
+    const c = this.grid.tile(i, j);
+    if (c !== '#') return;
+    this.grid.set(i, j, '.');
+    this.emit({ e: 'wall', i, j });
+  }
+  damageCrate(i, j, dmg, src) {
+    const idx = j * this.grid.w + i;
+    if (!this.grid.crateHp.has(idx)) return;
+    const hp = this.grid.crateHp.get(idx) - dmg;
+    this.emit({ e: 'crateHit', i, j });
+    if (src) { const h = this.hero(src); src.superCharge = Math.min(1, src.superCharge + Math.min(dmg, 1500) / h.superCost * 0.35); }
+    if (hp <= 0) {
+      this.grid.crateHp.delete(idx); this.grid.set(i, j, '.');
+      this.emit({ e: 'crate', i, j });
+      this.spawnPickup('cube', i + 0.5, j + 0.5, 0);
+    } else this.grid.crateHp.set(idx, hp);
+  }
+  hitCratesRadius(src, x, y, r, dmg) {
+    for (let j = Math.floor(y - r); j <= Math.floor(y + r); j++) for (let i = Math.floor(x - r); i <= Math.floor(x + r); i++)
+      if (this.grid.tile(i, j) === 'C' && hypot(i + 0.5 - x, j + 0.5 - y) < r + 0.6) this.damageCrate(i, j, dmg, src);
+  }
+  hitCratesArc(src, a, r, dmg) {
+    const x = src.x + Math.cos(a) * r * 0.6, y = src.y + Math.sin(a) * r * 0.6;
+    this.hitCratesRadius(src, x, y, r * 0.55, dmg);
+  }
+
+  knockOut(q, src) {
+    q.alive = false; q.hp = 0; q.deaths++; q.dash = q.leap = null; q.burst = []; q.kx = q.ky = 0; q.dodgeT = 0;
+    if (src && src !== q) src.kills++;
+    this.emit({ e: 'ko', id: q.id, by: src ? src.id : null, x: q.x, y: q.y });
+    // drop loot
+    if (q.shards > 0) {
+      for (let k = 0; k < q.shards; k++) this.spawnPickup('shard', q.x, q.y, 1.4);
+      q.shards = 0;
+    }
+    if (this.mode === 'showdown') {
+      const n = q.cubes; q.cubes = 0; q.maxHp = this.hero(q).hp;
+      for (let k = 0; k < Math.max(1, n); k++) this.spawnPickup('cube', q.x, q.y, 1.2);
+    }
+    if (this.mode === 'bounty' && src && src.team !== q.team) {
+      this.score[src.team] += q.bounty;
+      this.emit({ e: 'bounty', id: src.id, n: q.bounty });
+      src.bounty = Math.min(7, src.bounty + 1); q.bounty = 2;
+    }
+    // respawn rules
+    const resp = this.def.respawn;
+    if (resp > 0) {
+      // the losing team comes back faster
+      let t = resp;
+      if (this.underdog.has(q.team)) t -= 1;
+      else if (this.underdog.size && !this.underdog.has(q.team)) t += 1;
+      if (this.mode === 'shards' && this.countdown && this.countdown.team !== q.team) t -= 0.5;
+      q.respawnT = Math.max(1.5, t);
+    } else if (this.mode === 'showdown' && this.isDuos()) {
+      const mate = this.players.find((o) => o !== q && o.team === q.team && o.alive);
+      if (mate && this.time < 110) q.respawnT = 8; else q.respawnT = 0;
+    } else q.respawnT = 0;
+  }
+
+  respawn(p) {
+    const h = this.hero(p);
+    p.alive = true; p.hp = p.maxHp; p.ammo = h.attack.ammo; p.invulnT = 1.6; p.slowT = 0; p.combatT = 9;
+    if (this.def.teams) {
+      const list = p.team === 0 ? this.spawns.a : this.spawns.b;
+      const s = list[Math.floor(Math.random() * list.length)];
+      this.setPos(p, s.x, s.y); p.face = p.team === 0 ? 0 : Math.PI;
+    } else {
+      const mate = this.players.find((o) => o !== p && o.team === p.team && o.alive);
+      const s = mate ? this.grid.nearestFree(mate.x + 0.8, mate.y) : this.center;
+      this.setPos(p, s.x, s.y);
+    }
+    this.emit({ e: 'spawn', id: p.id, x: p.x, y: p.y });
+  }
+
+  // ---------- areas / turrets / pickups ----------
+  updateAreas(dt) {
+    for (const a of this.areas) {
+      a.t -= dt; a.tick -= dt;
+      if (a.tick > 0) continue;
+      a.tick = 0.5;
+      const owner = this.byId(a.owner);
+      for (const q of this.players) {
+        if (!q.alive || hypot(q.x - a.x, q.y - a.y) > a.r + RULES.radius) continue;
+        if (q.team !== a.team) { if (owner && a.dmg) this.damage(owner, q, a.dmg * 0.5, { sup: true }); }
+        else if (a.kind === 'totem' && owner) this.heal(owner, q, a.heal * 0.5);
+      }
+    }
+    this.areas = this.areas.filter((a) => a.t > 0);
+  }
+
+  updateTurrets(dt) {
+    for (const t of this.turrets) {
+      t.t -= dt; t.fireT -= dt;
+      let best = null, bd = t.reach;
+      for (const q of this.players) {
+        if (!q.alive || q.team === t.team || !this.visibleTo(t.team, q)) continue;
+        const d = hypot(q.x - t.x, q.y - t.y);
+        if (d < bd && this.grid.los(t.x, t.y, q.x, q.y)) { bd = d; best = q; }
+      }
+      if (best) {
+        const tt = bd / 16; const a = Math.atan2(best.y + best.vy * tt * 0.5 - t.y, best.x + best.vx * tt * 0.5 - t.x);
+        t.aim = a;
+        if (t.fireT <= 0) {
+          t.fireT = t.rate;
+          const owner = this.byId(t.owner);
+          if (owner) {
+            const pr = this.fireBolt(owner, { speed: 16, range: t.reach + 0.5, dmg: t.dmg / this.dmgMult(owner), width: 0.18 }, a, false);
+            pr.x = t.x + Math.cos(a) * 0.4; pr.y = t.y + Math.sin(a) * 0.4; pr.turret = true; pr.team = t.team;
+            this.emit({ e: 'shot', tid: t.id, hero: 'gizmo', x: t.x, y: t.y, a, turret: true });
+          }
+        }
+      }
+    }
+    this.turrets = this.turrets.filter((t) => { if (t.t <= 0) { this.emit({ e: 'tdie', id: t.id, x: t.x, y: t.y }); return false; } return true; });
+  }
+
+  spawnPickup(kind, x, y, spread) {
+    const a = Math.random() * TAU, d = spread * (0.4 + Math.random() * 0.8);
+    const t = this.grid.nearestFree(x + Math.cos(a) * d, y + Math.sin(a) * d);
+    const pk = { id: nid(), kind, x, y, tx: t.x, ty: t.y, sx: x, sy: y, f: 0, born: this.time };
+    this.pickups.push(pk);
+    return pk;
+  }
+
+  updatePickups(dt) {
+    for (const pk of this.pickups) {
+      if (pk.f < 1) { pk.f = Math.min(1, pk.f + dt * 2.2); pk.x = pk.sx + (pk.tx - pk.sx) * pk.f; pk.y = pk.sy + (pk.ty - pk.sy) * pk.f; continue; }
+      for (const p of this.players) {
+        if (!p.alive || hypot(p.x - pk.x, p.y - pk.y) > 0.7) continue;
+        pk.taken = true;
+        if (pk.kind === 'shard') { p.shards++; }
+        if (pk.kind === 'cube') { p.cubes++; const add = this.hero(p).hp * RULES.cubeBonus; p.maxHp += add; p.hp += add; }
+        this.emit({ e: 'pick', id: p.id, kind: pk.kind, x: pk.x, y: pk.y });
+        break;
+      }
+    }
+    this.pickups = this.pickups.filter((p) => !p.taken);
+  }
+
+  // ---------- storm ----------
+  inStorm(p) { return this.storm && hypot(p.x - this.center.x, p.y - this.center.y) > this.storm.r; }
+  updateStorm(dt) {
+    const S = this.storm; if (!S) return;
+    const t = this.mode === 'knockout' ? this.roundT : this.time;
+    if (t > S.start) {
+      const f = clamp((t - S.start) / (S.end - S.start), 0, 1);
+      const e = f * f * (3 - 2 * f);
+      S.r = S.r0 + (S.rEnd - S.r0) * e;
+      if (t > S.end) S.r = Math.max(0, S.rEnd * (1 - clamp((t - S.end) / (S.final - S.end), 0, 1)));
+    }
+    S.tick = (S.tick || 0) - dt;
+    if (S.tick > 0) return;
+    S.tick = 0.5;
+    const dmg = 450 + Math.max(0, t - S.start) * 6;
+    for (const p of this.players) if (p.alive && this.inStorm(p)) {
+      p.hp -= dmg; p.combatT = 0; this.emit({ e: 'dmg', id: p.id, x: p.x, y: p.y, n: dmg, storm: true });
+      if (p.hp <= 0) this.knockOut(p, p.lastHitBy && this.time - (p.lastHitT || 0) < 4 ? this.byId(p.lastHitBy) : null);
+    }
+  }
+
+  // ---------- modes ----------
+  isDuos() { return this.mode === 'showdown' && this.players.some((p, i) => this.players.some((o, k) => k !== i && o.team === p.team)); }
+  teamAlive(team) { return this.players.some((p) => p.team === team && (p.alive || p.respawnT > 0)); }
+
+  updateMode(dt) {
+    const m = this.mode;
+    if (this.def.time) { this.timeLeft = Math.max(0, this.timeLeft - dt); }
+    this.udT = (this.udT || 0) - dt;
+    if (this.udT <= 0) { this.udT = 1; this.computeUnderdog(); }
+
+    if (m === 'shards') {
+      this.mineT -= dt;
+      if (this.mineT <= 0) {
+        this.mineT = 7;
+        this.spawnPickup('shard', this.center.x, this.center.y, 1.8);
+        this.emit({ e: 'mine', x: this.center.x, y: this.center.y });
+      }
+      const held = [0, 1].map((t) => this.players.reduce((s, p) => s + (p.team === t && p.alive ? p.shards : 0), 0));
+      this.score = held;
+      const lead = held[0] > held[1] ? 0 : held[1] > held[0] ? 1 : -1;
+      if (lead >= 0 && held[lead] >= 10) {
+        if (!this.countdown || this.countdown.team !== lead) { this.countdown = { team: lead, t: 15 }; this.emit({ e: 'countdown', team: lead }); }
+        this.countdown.t -= dt;
+        if (this.countdown.t <= 0) this.finish(lead, 'held the shards');
+      } else if (this.countdown) { this.countdown = null; this.emit({ e: 'countdownStop' }); }
+      if (this.timeLeft <= 0 && !this.over) this.finish(lead, 'had more shards at the buzzer');
+    }
+    if (m === 'bounty') {
+      if (this.timeLeft <= 0) this.finish(this.score[0] > this.score[1] ? 0 : this.score[1] > this.score[0] ? 1 : -1, 'collected more stars');
+    }
+    if (m === 'zone') {
+      const inZ = [0, 0];
+      for (const p of this.players) if (p.alive && hypot(p.x - this.center.x, p.y - this.center.y) < this.zoneR) inZ[p.team]++;
+      this.zoneState = inZ[0] && inZ[1] ? 'contested' : inZ[0] ? 0 : inZ[1] ? 1 : null;
+      for (const t of [0, 1]) if (inZ[t] && !inZ[1 - t]) this.zoneProg[t] = Math.min(100, this.zoneProg[t] + dt * (0.9 + 0.35 * Math.min(3, inZ[t])) * (this.underdog.has(t) ? 1.3 : 1));
+      this.score = this.zoneProg.map(Math.floor);
+      if (this.zoneProg[0] >= 100) this.finish(0, 'took the zone');
+      else if (this.zoneProg[1] >= 100) this.finish(1, 'took the zone');
+      else if (this.timeLeft <= 0) this.finish(this.zoneProg[0] > this.zoneProg[1] ? 0 : this.zoneProg[1] > this.zoneProg[0] ? 1 : -1, 'held the zone longer');
+    }
+    if (m === 'knockout') {
+      this.roundT += dt;
+      if (this.roundT > 40 && !this.storm) {
+        const R = Math.hypot(this.grid.w, this.grid.h) / 2;
+        this.storm = { r: R, r0: R, start: 40, end: 75, rEnd: 2.5, final: 95 };
+        this.emit({ e: 'storm' });
+      }
+      const alive = [0, 1].map((t) => this.players.some((p) => p.team === t && p.alive));
+      if (!alive[0] || !alive[1]) {
+        const w = alive[0] ? 0 : alive[1] ? 1 : -1;
+        if (w >= 0) this.roundWins[w]++;
+        this.score = this.roundWins.slice();
+        this.emit({ e: 'round', winner: w, round: this.round });
+        if (this.roundWins[0] >= 2 || this.roundWins[1] >= 2) this.finish(this.roundWins[0] >= 2 ? 0 : 1, 'won the knockout');
+        else { this.intermission = 3; this.lastRoundLoser = w >= 0 ? 1 - w : -1; }
+      }
+    }
+    if (m === 'showdown') {
+      const teams = new Set(this.players.filter((p) => p.alive || p.respawnT > 0).map((p) => p.team));
+      for (const p of this.players) {
+        if (!this.placements.includes(p.team) && !teams.has(p.team)) { this.placements.push(p.team); this.emit({ e: 'out', team: p.team, place: teams.size + 1 }); }
+      }
+      if (teams.size <= 1) {
+        const w = teams.size ? [...teams][0] : -1;
+        if (w >= 0) this.placements.push(w);
+        this.finish(w, 'last one standing');
+      }
+    }
+  }
+
+  startRound() {
+    this.round++; this.roundT = 0; this.storm = null;
+    this.projectiles = []; this.areas = []; this.turrets = [];
+    for (const p of this.players) { p.superCharge = Math.max(p.superCharge, 0.25); p.shield = 0; }
+    this.placeAll();
+    if (this.lastRoundLoser >= 0) for (const p of this.players) if (p.team === this.lastRoundLoser) { p.shield = 900; p.superCharge = Math.max(p.superCharge, 0.6); }
+    this.emit({ e: 'roundStart', round: this.round, underdog: this.lastRoundLoser });
+  }
+
+  computeUnderdog() {
+    const u = new Set(), m = this.mode, s = this.score;
+    if (m === 'shards' && Math.abs(s[0] - s[1]) >= 3) u.add(s[0] < s[1] ? 0 : 1);
+    if (m === 'bounty' && Math.abs(s[0] - s[1]) >= 4) u.add(s[0] < s[1] ? 0 : 1);
+    if (m === 'zone' && Math.abs(this.zoneProg[0] - this.zoneProg[1]) >= 18) u.add(this.zoneProg[0] < this.zoneProg[1] ? 0 : 1);
+    if (m === 'knockout' && this.lastRoundLoser >= 0) u.add(this.lastRoundLoser);
+    if (m === 'showdown') {
+      const alive = this.players.filter((p) => p.alive);
+      if (alive.length > 1) {
+        const max = Math.max(...alive.map((p) => p.cubes));
+        for (const p of alive) if (max - p.cubes >= 3) u.add(p.team);
+      }
+    }
+    const before = [...this.underdog].join(), after = [...u].join();
+    this.underdog = u;
+    if (before !== after && u.size) this.emit({ e: 'underdog', teams: [...u] });
+  }
+
+  finish(winner, reason) {
+    if (this.over) return;
+    this.over = { winner, reason, t: this.time };
+    this.emit({ e: 'over', winner });
+  }
+
+  byId(id) { for (const p of this.players) if (p.id === id) return p; return null; }
+}
