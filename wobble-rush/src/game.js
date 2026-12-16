@@ -1,0 +1,271 @@
+// The show: picks rounds, spawns players, runs the rules (finish, eliminations,
+// respawns, points), and the catch-up. Runs on the host; guests mirror it.
+import { World, mkPlayer, rng } from './sim.js';
+import { buildRound, ROUNDS, POOL } from './rounds.js';
+import { makeBot, thinkBot } from './bots.js';
+
+export const PHASE_T = { intro: 5, count: 3, over: 3.4, results: 8 };
+const STATES = ['run', 'dive', 'prone', 'stumble'];
+
+export class Show {
+  constructor({ roster, mode = 'party', seed = 1, authority = true, me = 'host' }) {
+    this.roster = roster.map((r) => Object.assign({ score: 0, alive: true, wins: 0, crown: false, last: 0 }, r));
+    this.mode = mode; this.seed = seed; this.authority = authority; this.me = me;
+    this.roundNo = 0; this.used = []; this.world = new World();
+    this.phase = 'idle'; this.phaseT = 0; this.R = null; this.results = null; this.champion = null;
+    this.r = rng(seed * 31 + 5);
+    this.plan = mode === 'party' ? this.partyPlan() : null;
+    this.netEvents = [];
+  }
+  partyPlan() {
+    const pick = (arr) => { const a = arr.filter((x) => !this.used.includes(x)); const v = (a.length ? a : arr)[Math.floor(this.r() * (a.length || arr.length))]; this.used.push(v); return v; };
+    const plan = [pick(POOL.race), pick([...POOL.race, ...POOL.tag]), pick(POOL.survival), pick(POOL.race), pick([...POOL.survival, ...POOL.tag]), 'summit'];
+    this.used = [];
+    return plan;
+  }
+  alive() { return this.roster.filter((r) => this.mode === 'party' || r.alive); }
+  nextRoundId() {
+    if (this.plan) return this.plan[this.roundNo];
+    const n = this.alive().length;
+    if (n <= 4 || this.roundNo >= 5) return 'summit';
+    const types = [['race'], ['race', 'tag'], ['survival'], ['race', 'survival'], ['survival', 'tag']][this.roundNo] || ['race'];
+    let pool = types.flatMap((t) => POOL[t]).filter((id) => !this.used.includes(id));
+    if (!pool.length) pool = types.flatMap((t) => POOL[t]);
+    const id = pool[Math.floor(this.r() * pool.length)]; this.used.push(id); return id;
+  }
+  get totalRounds() { return this.plan ? this.plan.length : null; }
+
+  // ---- host: set up the next round ----
+  startRound() {
+    const id = this.nextRoundId();
+    const seed = (this.seed * 1013 + this.roundNo * 7919) >>> 0;
+    const parts = this.alive();
+    const n = parts.length;
+    const Q = this.mode === 'knockout' ? (id === 'summit' ? 1 : Math.max(1, n - Math.max(1, Math.round(n * 0.3)))) : n;
+    // catch-up: speed boosts for whoever is behind, a small handicap for the leader
+    const mul = {};
+    if (this.mode === 'party') {
+      const sorted = [...parts].sort((a, b) => b.score - a.score);
+      const top = sorted[0].score, second = sorted[1] ? sorted[1].score : top;
+      for (const r of parts) {
+        const gap = (top - r.score) / Math.max(1, n);
+        mul[r.id] = r.score === top && top > second ? 0.955 : 1 + Math.min(0.11, gap * 0.035);
+        r.crown = r.score === top && top > 0;
+      }
+    } else for (const r of parts) mul[r.id] = r.crown ? 0.965 : r.last >= n - 1 && this.roundNo > 0 ? 1.05 : 1;
+    // spawn order: underdogs get the front row in races
+    const order = [...parts].sort((a, b) => (mul[b.id] - mul[a.id]) + (this.r() - 0.5) * 0.02);
+    let tails = [];
+    if (ROUNDS[id].type === 'tag') {
+      const k = this.mode === 'knockout' ? Q : Math.ceil(n / 2);
+      const byNeed = [...parts].sort((a, b) => (a.score - b.score) + (this.r() - 0.5) * (this.mode === 'party' ? 1 : 1e6));
+      tails = byNeed.slice(0, k).map((r) => r.id);
+    }
+    const msg = { t: 'round', id, seed, no: this.roundNo, Q, mode: this.mode,
+      players: order.map((r, i) => ({ id: r.id, name: r.name, human: r.human, bot: r.bot, color: r.color, hat: r.hat, owner: r.owner, slot: r.slot, spawn: i, mul: +mul[r.id].toFixed(3), tail: tails.includes(r.id), crown: r.crown })),
+      scores: this.roster.map((r) => [r.id, r.score, r.alive ? 1 : 0, r.wins]) };
+    this.applyRound(msg);
+    return msg;
+  }
+
+  // ---- everyone: build the round from a setup message ----
+  applyRound(msg) {
+    this.roundNo = msg.no; this.Q = msg.Q; this.mode = msg.mode;
+    if (msg.scores) for (const [id, s, a, w] of msg.scores) { const r = this.roster.find((x) => x.id === id); if (r) { r.score = s; r.alive = !!a; r.wins = w; } }
+    const W = this.world = new World();
+    const R = this.R = buildRound(msg.id, msg.seed, W);
+    R.authority = this.authority;
+    R.remoteDyn = !this.authority;
+    W.players = msg.players.map((d) => {
+      const s = R.spawns[d.spawn % R.spawns.length];
+      const p = mkPlayer({ id: d.id, name: d.name, human: d.human, color: d.color, hat: d.hat, owner: d.owner, slot: d.slot,
+        local: d.owner === this.me, x: s.x, y: s.y, z: s.z, yaw: s.yaw, speedMul: d.mul, tail: d.tail, crown: d.crown });
+      p.tx = p.x; p.ty = p.y; p.tz = p.z; p.tyaw = p.yaw;
+      if (d.bot && d.owner === this.me) p.brain = makeBot(p, d.bot, msg.seed);
+      return p;
+    });
+    this.finishCount = 0; this.outOrder = []; this.winner = null; this.endTimer = null; this.results = null;
+    this.setPhase('intro');
+  }
+  setPhase(ph) { this.phase = ph; this.phaseT = 0; }
+
+  get timeLeft() { return this.R ? Math.max(0, (this.endTimer !== null ? this.endTimer : this.R.timeLimit) - this.world.t) : 0; }
+
+  // ---- per-frame ----
+  tick(dt) {
+    this.phaseT += dt;
+    const W = this.world, R = this.R;
+    if (this.phase === 'intro' && this.authority && this.phaseT >= PHASE_T.intro) this.setPhase('count');
+    else if (this.phase === 'count' && this.authority && this.phaseT >= PHASE_T.count) this.setPhase('play');
+    if (!R) return;
+    if (this.phase === 'play' || this.phase === 'over') {
+      for (const p of W.players) if (p.brain) thinkBot(p, W, R, dt, W.players);
+      if (this.phase === 'over') for (const p of W.players) if (p.local && !p.brain && !p.done) { p.input.mx = p.input.mz = 0; }
+      W.step(dt);
+      this.localRules(dt);
+      if (this.authority) { this.remoteTriggers(); if (this.phase === 'play') this.hostRules(); }
+    } else {
+      W.updateColliders(0); // keep things posed during intro
+      for (const p of W.players) { p.vx = p.vy = p.vz = 0; }
+    }
+    if (this.authority && this.phase === 'over' && this.phaseT >= PHASE_T.over) this.setPhase('results');
+    // remote players glide toward their latest reported spot
+    for (const p of W.players) {
+      if (p.local) continue;
+      const k = Math.min(1, dt * 14);
+      const ex = p.tx + (p.rvx || 0) * 0.05, ey = p.ty, ez = p.tz + (p.rvz || 0) * 0.05;
+      if (Math.hypot(ex - p.x, ey - p.y, ez - p.z) > 6) { p.x = ex; p.y = ey; p.z = ez; }
+      p.x += (ex - p.x) * k; p.y += (ey - p.y) * k; p.z += (ez - p.z) * k;
+      let d = p.tyaw - p.yaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; p.yaw += d * k;
+    }
+  }
+
+  // owner-side: respawns and checkpoints for my own players
+  localRules(dt) {
+    const W = this.world, R = this.R;
+    for (const p of W.players) {
+      if (!p.local || p.out) continue;
+      if (R.cpFor) p.cp = Math.max(p.cp, R.cpFor(p));
+      if (p.respawnT > 0) {
+        p.respawnT -= dt;
+        if (p.respawnT <= 0) {
+          const s = R.respawnAt(p, this.r);
+          Object.assign(p, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, vx: 0, vy: 0, vz: 0, state: 'run', ground: null, hidden: false });
+          W.ev('respawn', p);
+        }
+        continue;
+      }
+      if (p.y < R.killY) {
+        if (R.type === 'survival') {
+          if (!this.authority) { p.vy = 0; p.y = R.killY - 1; p.hidden = true; }
+        } else if (R.respawnAt) { p.respawnT = 1.0; p.hidden = true; W.ev('splash', p); }
+      }
+    }
+  }
+
+  remoteTriggers() {
+    const W = this.world, R = this.R;
+    for (const p of W.players) {
+      if (p.local || p.out) continue;
+      const g = p.groundId >= 0 ? W.cols[p.groundId] : null;
+      p.ground = g || null;
+      if (g && R.onTouch) R.onTouch(p, g, true, W);
+      if (R.doors) for (const c of R.doors) if (c.active && Math.abs(c.z - p.z) < 1.2 && Math.abs(c.x - p.x) < 2.4 && p.y < 3) R.onTouch(p, c, false, W);
+    }
+  }
+
+  hostRules() {
+    const W = this.world, R = this.R, P = W.players;
+    const active = P.filter((p) => !p.out);
+    if (R.type === 'race') {
+      for (const p of P) if (!p.done && !p.out && p.z > R.finishZ && p.y > R.finishMinY && p.respawnT <= 0) {
+        p.done = true; p.rank = ++this.finishCount; p.finishT = W.t; W.ev('finish', p, { rank: p.rank });
+      }
+      if (this.mode === 'knockout' && this.finishCount >= this.Q) return this.endRound();
+      if (this.finishCount >= active.length) return this.endRound();
+      if (this.mode === 'party' && this.endTimer === null && this.finishCount >= Math.ceil(active.length * 0.6)) this.endTimer = Math.min(R.timeLimit, W.t + 12);
+      const hum = P.filter((p) => p.human && !p.out);
+      if (this.endTimer === null && hum.length && hum.every((p) => p.done)) this.endTimer = Math.min(R.timeLimit, W.t + 8);
+    }
+    if (R.type === 'survival') {
+      for (const p of P) if (!p.out && p.y < R.killY) { p.out = true; p.hidden = true; this.outOrder.push(p.id); W.ev('out', p); }
+      const left = P.filter((p) => !p.out).length;
+      if (this.mode === 'knockout' ? left <= this.Q : left <= 1) return this.endRound();
+    }
+    if (R.type === 'final' && R.crown) {
+      for (const p of P) if (!p.out && Math.hypot(p.x - R.crown.x, p.y + 0.9 - R.crown.y, p.z - R.crown.z) < 1.5) {
+        this.winner = p.id; p.done = true; W.ev('crown', p); return this.endRound();
+      }
+    }
+    if (W.t >= (this.endTimer !== null ? this.endTimer : R.timeLimit)) this.endRound();
+  }
+
+  progress(p) {
+    const R = this.R;
+    if (R.type === 'final') return p.y + (p.out ? -100 : 0);
+    if (R.type === 'race') return p.done ? 1000 - p.rank : p.z;
+    return 0;
+  }
+
+  endRound() {
+    const W = this.world, R = this.R, P = W.players, n = P.length;
+    let order;
+    if (R.type === 'race' || R.type === 'final') order = [...P].sort((a, b) => (b.id === this.winner) - (a.id === this.winner) || this.progress(b) - this.progress(a));
+    else if (R.type === 'survival') {
+      const alive = P.filter((p) => !p.out);
+      const outs = [...this.outOrder].reverse().map((id) => P.find((p) => p.id === id));
+      order = [...alive, ...outs];
+    } else order = [...P].sort((a, b) => (b.tail - a.tail) || ((b.tailTime || 0) - (a.tailTime || 0)));
+    const res = order.map((p, i) => {
+      let q;
+      if (R.type === 'race') q = p.done;
+      else if (R.type === 'survival') q = !p.out;
+      else if (R.type === 'tag') q = p.tail;
+      else q = p.id === this.winner;
+      if (this.mode === 'party') q = R.type === 'final' ? i === 0 : q || i < Math.ceil(n / 2);
+      const mult = R.type === 'final' ? 2 : 1;
+      const pts = this.mode === 'party' ? Math.max(1, n - i) * mult + (q ? 2 : 0) : 0;
+      return { id: p.id, place: i, q, pts };
+    });
+    for (const x of res) {
+      const r = this.roster.find((rr) => rr.id === x.id); if (!r) continue;
+      r.score += x.pts; r.last = x.place; r.crown = x.place === 0;
+      if (x.place === 0) r.wins++;
+      if (this.mode === 'knockout' && !x.q) r.alive = false;
+    }
+    let champ = null;
+    const last = this.plan ? this.roundNo >= this.plan.length - 1 : R.type === 'final';
+    if (last) {
+      if (this.mode === 'knockout') champ = this.winner !== null ? this.winner : res[0].id;
+      else champ = [...this.roster].sort((a, b) => b.score - a.score || b.wins - a.wins)[0].id;
+    }
+    this.results = { round: R.id, res, champ, last, scores: this.roster.map((r) => [r.id, r.score, r.alive ? 1 : 0, r.wins]) };
+    for (const p of P) { const x = res.find((y) => y.id === p.id); p.qualified = x.q; }
+    W.ev('roundover', null);
+    this.setPhase('over');
+  }
+  applyResults(r) {
+    this.results = r;
+    for (const [id, s, a, w] of r.scores) { const x = this.roster.find((y) => y.id === id); if (x) { x.score = s; x.alive = !!a; x.wins = w; } }
+    for (const p of this.world.players) { const x = r.res.find((y) => y.id === p.id); if (x) p.qualified = x.q; }
+  }
+  next() { this.roundNo++; return this.startRound(); }
+
+  // ---- network ----
+  snapshot() {
+    const W = this.world;
+    return { t: 's', ph: this.phase, pt: +this.phaseT.toFixed(2), rt: +W.t.toFixed(3), et: this.endTimer,
+      P: W.players.map((p) => [p.id, +p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), +p.yaw.toFixed(2), STATES.indexOf(p.state),
+        (p.out ? 1 : 0) | (p.done ? 2 : 0) | (p.tail ? 4 : 0) | (p.hidden ? 8 : 0) | (p.ground ? 16 : 0), +p.vx.toFixed(1), +p.vz.toFixed(1), p.rank, p.tailCd > 0 ? 1 : 0]),
+      D: this.R && this.R.getDyn ? this.R.getDyn() : null,
+      E: this.netEvents.splice(0) };
+  }
+  applySnapshot(s, lag = 0.06) {
+    const W = this.world;
+    if (s.ph !== this.phase) this.setPhase(s.ph);
+    this.phaseT = s.pt; this.endTimer = s.et;
+    const target = s.rt + lag;
+    if (Math.abs(W.t - target) > 0.3) W.t = target; else W.t += (target - W.t) * 0.1;
+    for (const a of s.P) {
+      const p = W.players.find((q) => q.id === a[0]); if (!p) continue;
+      const f = a[6];
+      p.out = !!(f & 1); p.done = !!(f & 2); p.tail = !!(f & 4); p.rank = a[9]; p.tailCd = a[10] ? 1 : 0;
+      if (p.local) continue;
+      p.tx = a[1]; p.ty = a[2]; p.tz = a[3]; p.tyaw = a[4]; p.state = STATES[a[5]] || 'run'; p.hidden = !!(f & 8);
+      p.rvx = a[7]; p.rvz = a[8]; p.vx = a[7]; p.vz = a[8]; p.remoteGround = !!(f & 16);
+    }
+    if (s.D && this.R && this.R.setDyn) this.R.setDyn(s.D, W);
+  }
+  // guest -> host: my players' state
+  ownState() {
+    return this.world.players.filter((p) => p.local).map((p) => [p.id, +p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), +p.yaw.toFixed(2), STATES.indexOf(p.state),
+      p.ground ? p.ground.id : -1, +p.vx.toFixed(1), +p.vz.toFixed(1), p.hidden ? 1 : 0]);
+  }
+  applyGuestState(owner, arr) {
+    for (const a of arr) {
+      const p = this.world.players.find((q) => q.id === a[0] && q.owner === owner); if (!p) continue;
+      p.tx = a[1]; p.ty = a[2]; p.tz = a[3]; p.tyaw = a[4]; p.state = STATES[a[5]] || 'run'; p.groundId = a[6]; p.rvx = a[7]; p.rvz = a[8]; p.vx = a[7]; p.vz = a[8];
+      if (!p.out) p.hidden = !!a[9];
+    }
+  }
+}

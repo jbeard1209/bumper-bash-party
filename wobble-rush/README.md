@@ -1,0 +1,28 @@
+# Wobble Rush
+
+A colorful 3D obstacle-course party game for 1 to 10 players: squishy gumdrop "Wobblers" run, jump and dive through rotating rounds until one grabs the crown.
+
+**Play:** https://jbeard1209.github.io/bumper-bash-party/wobble-rush/
+
+## Rounds
+- **Races:** Spinner Sprint (spinning bars, bumpers, rolling balls), Door Dash (fake vs solid doors), Tilt Trek (seesaws, sliding platforms, belts), Hammer Hall (swinging hammers, punching walls)
+- **Survival:** Hex Drop (three floors of vanishing tiles), Spin Cycle (jump the low bar, dive under the high bar)
+- **Hunt:** Tail Tag (hold a tail when time runs out)
+- **Final:** Summit Scramble (climb the spiral tower, grab the crown)
+
+## Shows
+- **Party Points:** everyone plays 6 rounds and scores points. The final is worth double.
+- **Knockout:** miss the cut and you're out.
+
+Catch-up: players who are behind get a speed boost and start at the front; the leader wears a crown that slows them slightly.
+
+## Controls
+WASD/arrows move · Space jump · Shift or F dive · mouse or Q/E camera. Two players on one keyboard: P1 WASD/Space/Shift, P2 Arrows/Enter/Period (split screen). Gamepads and touch work too.
+
+## Online
+Play online → Host a room → share the 5-letter code. Peer-to-peer over WebRTC (PeerJS); the host's browser runs the match.
+
+## Tech
+Plain JavaScript modules, three.js and PeerJS from the shared `../vendor/` folder, no build step.
+- `src/sim.js` physics (no three.js, runs in node), `src/rounds.js` courses, `src/bots.js` CPU players that predict moving obstacles, `src/game.js` show rules and netcode state
+- `src/render.js`, `src/character.js`, `src/textures.js` graphics; `src/main.js` menus, HUD and loop; `src/audio.js` synthesized sound and music
