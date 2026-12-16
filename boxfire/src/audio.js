@@ -1,5 +1,7 @@
 // Sound: Kenney sample sounds (CC0) layered with small synthesized hits. Distant sounds are quieter.
 import { A } from './assets.js';
+import { createMusic } from '../../shared/music.js';
+import { SOUNDTRACKS } from '../../shared/soundtracks.js';
 let ctx = null, master = null, noiseBuf = null;
 const buffers = {};
 function decodeSamples() {
@@ -17,6 +19,8 @@ function sample(name, { vol = 0.5, rate = 1, delay = 0 } = {}) {
   return true;
 }
 let vol = +(localStorage.getItem('bf_vol') ?? 0.6);
+let musicVol = +(localStorage.getItem('bf_music') ?? 0.5);
+let musicBus = null, music = null, matchNo = 0, lastMatch = null;
 
 export function initAudio() {
   if (ctx) { if (ctx.state === 'suspended') ctx.resume(); decodeSamples(); return; }
@@ -25,6 +29,7 @@ export function initAudio() {
     master = ctx.createGain(); master.gain.value = vol;
     const comp = ctx.createDynamicsCompressor();
     master.connect(comp); comp.connect(ctx.destination);
+    musicBus = ctx.createGain(); musicBus.gain.value = musicVol * 0.5; musicBus.connect(master);
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
@@ -33,6 +38,21 @@ export function initAudio() {
 }
 export function setVolume(v) { vol = v; localStorage.setItem('bf_vol', v); if (master) master.gain.value = v; }
 export function getVolume() { return vol; }
+export function setMusicVolume(v) { musicVol = v; localStorage.setItem('bf_music', v); if (musicBus) musicBus.gain.value = v * 0.5; }
+export function getMusicVolume() { return musicVol; }
+
+// ---- music: original drum & bass soundtrack (shared/music.js + soundtracks.js)
+// musicFor('menu') in menus; musicFor('match', game) during a match (tracks alternate per match)
+export function musicFor(kind, game) {
+  if (!ctx) return;
+  if (!music) music = createMusic(ctx, musicBus);
+  const T = SOUNDTRACKS.boxfire;
+  if (kind !== 'match') return music.play(T.menu);
+  if (game !== lastMatch) { lastMatch = game; matchNo++; }
+  music.play(T.play[(matchNo - 1) % T.play.length]);
+}
+export function setMusicRate(r) { music?.setRate(r); }
+export function musicState() { return music ? { song: music.song?.id || null, rate: music.rate, boost: music.boost } : null; }
 
 function noise(dur, { vol = 0.3, freq = 2000, q = 1, type = 'lowpass', delay = 0, sweep = 0 } = {}) {
   if (!ctx) return;

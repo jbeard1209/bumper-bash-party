@@ -1,3 +1,5 @@
+import { createMusic } from '../../shared/music.js';
+import { SOUNDTRACKS } from '../../shared/soundtracks.js';
 // All sound is synthesized: boings, whooshes, splats and a bouncy little music loop.
 let ctx = null, master = null, sfxBus = null, musicBus = null, noiseBuf = null;
 export const vol = { music: +(localStorage.getItem('wr_music') ?? 0.5), sfx: +(localStorage.getItem('wr_sfx') ?? 0.8) };
@@ -63,41 +65,16 @@ export function sfx(name, near = 1) {
   }
 }
 
-// ---- music: a tiny step sequencer ----
-let musicOn = false, nextT = 0, step = 0, timer = null, song = 0;
-const SONGS = [
-  { bpm: 132, root: 60, prog: [0, 5, 3, 4], scale: [0, 2, 4, 7, 9] },
-  { bpm: 140, root: 62, prog: [0, 3, 5, 4], scale: [0, 2, 4, 7, 9] },
-  { bpm: 118, root: 57, prog: [0, 5, 3, 4], scale: [0, 3, 5, 7, 10] },
-  { bpm: 150, root: 64, prog: [0, 4, 5, 3], scale: [0, 2, 4, 7, 9] },
-];
-const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
-const triad = (r) => [r, r + 4, r + 7];
-let rate = 1;
-export function setMusicRate(r) { rate = r; }
-export function playMusic(i = 0) {
-  if (!ctx) return; song = i % SONGS.length; step = 0;
-  if (musicOn) return; musicOn = true; nextT = ctx.currentTime + 0.1;
-  timer = setInterval(schedule, 40);
+// ---- music: original party soundtrack (shared/music.js + soundtracks.js) ----
+let music = null;
+export function setMusicRate(r) { music?.setRate(r); }
+// playMusic('menu') or playMusic(roundType, roundNo): races alternate two bouncy tracks,
+// survival/tag rounds get the march, the final gets the fanfare.
+export function playMusic(type = 'menu', n = 0) {
+  if (!ctx) return;
+  if (!music) music = createMusic(ctx, musicBus);
+  const T = SOUNDTRACKS['wobble-rush'], [gallop, hop, tumble, summit] = T.play;
+  music.play(type === 'menu' ? T.menu : type === 'final' ? summit : type === 'survival' || type === 'tag' ? tumble : n % 2 ? hop : gallop);
 }
-export function stopMusic() { musicOn = false; clearInterval(timer); rate = 1; }
-function schedule() {
-  if (!musicOn || !ctx) return;
-  const S = SONGS[song], spb = 60 / (S.bpm * rate) / 2; // eighth notes
-  while (nextT < ctx.currentTime + 0.15) {
-    const bar = Math.floor(step / 8) % 4, beat = step % 8, w = nextT - ctx.currentTime;
-    const deg = [0, 5, 7, 9, 2, 4, 5, 7][S.prog[bar] % 8];
-    const root = S.root + deg - (deg > 7 ? 12 : 0);
-    // bass
-    if (beat % 2 === 0) tone('triangle', mtof(root - 24 + (beat === 4 ? 7 : 0)), mtof(root - 24 + (beat === 4 ? 7 : 0)), spb * 1.6, 0.32, w, musicBus);
-    // chords on off-beats
-    if (beat % 2 === 1) for (const n of triad(root)) tone('square', mtof(n), mtof(n), spb * 0.5, 0.035, w, musicBus);
-    // bouncy lead
-    if ((step * 7 + bar * 3) % 5 < 3) { const sc = S.scale; const n = S.root + 12 + sc[(step * 3 + bar) % sc.length]; tone('sine', mtof(n), mtof(n), spb * 0.9, 0.08, w, musicBus); }
-    // drums
-    if (beat % 4 === 0) { const t = nextT; const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.12); g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.15); o.connect(g); g.connect(musicBus); o.start(t); o.stop(t + 0.16); }
-    if (beat % 4 === 2) { const t = nextT, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = noiseBuf; f.type = 'bandpass'; f.frequency.value = 1800; g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.12); s.connect(f); f.connect(g); g.connect(musicBus); s.start(t); s.stop(t + 0.13); }
-    { const t = nextT, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = noiseBuf; f.type = 'highpass'; f.frequency.value = 7000; g.gain.setValueAtTime(0.06, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.04); s.connect(f); f.connect(g); g.connect(musicBus); s.start(t); s.stop(t + 0.05); }
-    nextT += spb; step++;
-  }
-}
+export function stopMusic() { music?.stop(); }
+export function musicState() { return music ? { song: music.song?.id || null, rate: music.rate, boost: music.boost } : null; }

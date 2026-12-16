@@ -1,3 +1,5 @@
+import { createMusic } from '../../shared/music.js';
+import { SOUNDTRACKS } from '../../shared/soundtracks.js';
 // Sound: Kenney CC0 samples + small synthesized effects and a light background groove.
 let ctx = null, master = null, sfxGain = null, musicGain = null;
 const buffers = {};
@@ -77,34 +79,15 @@ export function sfx(name, opts = {}) {
   }
 }
 
-// ---------- music: a small upbeat loop built from synth voices ----------
-let musicTimer = null, step = 0, nextT = 0, rate = 1;
-export function setMusicRate(r) { rate = r; }
-const BPM = 112, STEP = 60 / BPM / 4;
-const CHORDS = [[57, 60, 64], [53, 57, 60], [55, 59, 62], [52, 55, 59]];
-const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
-function mnote(freq, t, dur, type, vol) {
-  const o = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter();
-  o.type = type; o.frequency.value = freq; f.type = 'lowpass'; f.frequency.value = 1800;
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(f); f.connect(g); g.connect(musicGain); o.start(t); o.stop(t + dur + 0.05);
+// ---------- music: original electro-funk soundtrack (shared/music.js + soundtracks.js) ----------
+let music = null, matchNo = 0;
+export function setMusicRate(r) { music?.setRate(r); }
+// startMusic() = menu groove; startMusic('match') = a gameplay track (alternates each match)
+export function startMusic(kind = 'menu') {
+  if (!ctx) return;
+  if (!music) music = createMusic(ctx, musicGain);
+  const T = SOUNDTRACKS.shardfall;
+  music.play(kind === 'match' ? T.play[matchNo++ % T.play.length] : T.menu);
 }
-function kick(t) { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.15); g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2); o.connect(g); g.connect(musicGain); o.start(t); o.stop(t + 0.22); }
-function schedule() {
-  while (nextT < ctx.currentTime + 0.15) {
-    const bar = Math.floor(step / 16) % 4, s = step % 16, ch = CHORDS[bar];
-    if (s % 4 === 0) kick(nextT);
-    if (s % 8 === 4) noise(0.12, 0.18, 2500, 0.7, nextT - ctx.currentTime, musicGain);
-    if (s % 2 === 1) noise(0.04, 0.06, 8000, 1, nextT - ctx.currentTime, musicGain);
-    if (s % 4 === 0 || s === 6 || s === 14) mnote(mtof(ch[0] - 24), nextT, STEP * 1.8, 'triangle', 0.22);
-    if ([0, 3, 6, 10, 12].includes(s)) mnote(mtof(ch[(s / 3 | 0) % 3] + 12), nextT, STEP * 1.2, 'square', 0.035);
-    if (s === 0) for (const n of ch) mnote(mtof(n), nextT, STEP * 14, 'sawtooth', 0.018);
-    nextT += STEP / rate; step++;
-  }
-}
-export function startMusic() {
-  if (!ctx || musicTimer) return;
-  nextT = ctx.currentTime + 0.05; step = 0;
-  musicTimer = setInterval(schedule, 50);
-}
-export function stopMusic() { clearInterval(musicTimer); musicTimer = null; rate = 1; }
+export function stopMusic() { music?.stop(); }
+export function musicState() { return music ? { song: music.song?.id || null, rate: music.rate, boost: music.boost } : null; }

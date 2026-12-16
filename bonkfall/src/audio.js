@@ -1,7 +1,8 @@
 // Synthesized sound effects and music (Web Audio). No audio files needed.
+import { createMusic } from '../../shared/music.js';
+import { SOUNDTRACKS } from '../../shared/soundtracks.js';
 let ctx = null, master = null, sfxBus = null, musicBus = null, verb = null;
 let muted = false, musicOn = true;
-let musicTimer = null, step = 0, nextT = 0, song = null;
 
 export function initAudio() {
   if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
@@ -93,56 +94,13 @@ export const sfx = {
   charge() { osc('sawtooth', 200, 700, 0.6, 0.06); },
 };
 
-// ---------- music ----------
-const SONGS = {
-  castle: { bpm: 132, root: 50, prog: [0, 5, 3, 4], scale: [0, 2, 4, 5, 7, 9, 11], lead: 'square' },
-  isles: { bpm: 120, root: 53, prog: [0, 3, 4, 3], scale: [0, 2, 4, 5, 7, 9, 11], lead: 'triangle' },
-  graves: { bpm: 116, root: 45, prog: [0, 5, 3, 4], scale: [0, 2, 3, 5, 7, 8, 10], lead: 'sawtooth' },
-  forge: { bpm: 142, root: 40, prog: [0, 0, 5, 6], scale: [0, 1, 3, 5, 7, 8, 10], lead: 'sawtooth' },
-  mars: { bpm: 124, root: 47, prog: [0, 5, 2, 6], scale: [0, 2, 3, 5, 7, 8, 10], lead: 'square' },
-  grid: { bpm: 128, root: 48, prog: [0, 4, 5, 3], scale: [0, 2, 4, 5, 7, 9, 11], lead: 'square' },
-  menu: { bpm: 104, root: 50, prog: [0, 4, 5, 3], scale: [0, 2, 4, 5, 7, 9, 11], lead: 'triangle', calm: true },
-};
-const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
-let rate = 1;
-export function setMusicRate(r) { rate = r; }
-
+// ---------- music: original per-stage soundtrack (shared/music.js + soundtracks.js) ----------
+let music = null;
+export function setMusicRate(r) { music?.setRate(r); }
 export function startMusic(name) {
   if (!ctx) return;
-  stopMusic();
-  song = SONGS[name] || SONGS.castle;
-  step = 0; nextT = ctx.currentTime + 0.1;
-  musicTimer = setInterval(tick, 40);
+  if (!music) music = createMusic(ctx, musicBus);
+  music.play(name === 'menu' ? SOUNDTRACKS.bonkfall.menu : (SOUNDTRACKS.bonkfall.stages[name] || SOUNDTRACKS.bonkfall.stages.castle));
 }
-export function stopMusic() { if (musicTimer) clearInterval(musicTimer); musicTimer = null; rate = 1; }
-
-function note(type, f, t, dur, vol, cutoff = 3000) {
-  const o = ctx.createOscillator(), g = ctx.createGain(), fl = ctx.createBiquadFilter();
-  o.type = type; o.frequency.value = f; fl.type = 'lowpass'; fl.frequency.value = cutoff;
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(fl); fl.connect(g); g.connect(musicBus); o.start(t); o.stop(t + dur + 0.05);
-}
-function drum(kind, t) {
-  if (kind === 'k') { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.15); g.gain.setValueAtTime(0.9, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2); o.connect(g); g.connect(musicBus); o.start(t); o.stop(t + 0.25); }
-  else { const s = noise(), f = ctx.createBiquadFilter(), g = ctx.createGain(); f.type = kind === 'h' ? 'highpass' : 'bandpass'; f.frequency.value = kind === 'h' ? 7000 : 1800; const d = kind === 'h' ? 0.04 : 0.15; g.gain.setValueAtTime(kind === 'h' ? 0.15 : 0.5, t); g.gain.exponentialRampToValueAtTime(0.001, t + d); s.connect(f); f.connect(g); g.connect(musicBus); s.start(t); s.stop(t + d + 0.02); }
-}
-function tick() {
-  if (!ctx || !song) return;
-  const spb = 60 / (song.bpm * rate) / 4; // 16th notes
-  while (nextT < ctx.currentTime + 0.15) {
-    const bar = Math.floor(step / 16) % song.prog.length, s = step % 16;
-    const deg = song.prog[bar];
-    const chord = [0, 2, 4].map((k) => song.root + song.scale[(deg + k) % 7] + 12 * Math.floor((deg + k) / 7));
-    if (!song.calm) {
-      if (s % 4 === 0) drum('k', nextT);
-      if (s === 4 || s === 12) drum('s', nextT);
-      if (s % 2 === 0) drum('h', nextT);
-    } else if (s === 0) drum('k', nextT);
-    if (s % 2 === 0) note('triangle', mtof(chord[0] - 12), nextT, spb * 1.8, 0.28, 900);
-    if (s % 4 === 2) for (const n of chord) note('sawtooth', mtof(n), nextT, spb * 2, 0.025, 1800);
-    const arp = [0, 1, 2, 1, 2, 0, 1, 2];
-    if (s % 2 === 0 && (step >> 6) % 2 === 1) note(song.lead, mtof(chord[arp[(s / 2) % 8]] + 12), nextT, spb * 1.5, 0.045, 3500);
-    if (s % 8 === 0 && (step >> 6) % 2 === 0) note(song.lead, mtof(chord[(s / 8 + bar) % 3] + 24), nextT, spb * 6, 0.04, 2500);
-    step++; nextT += spb;
-  }
-}
+export function stopMusic() { music?.stop(); }
+export function musicState() { return music ? { song: music.song?.id || null, rate: music.rate, boost: music.boost } : null; }

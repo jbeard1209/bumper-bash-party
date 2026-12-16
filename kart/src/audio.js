@@ -1,9 +1,10 @@
+import { createMusic } from '../../shared/music.js';
+import { SOUNDTRACKS } from '../../shared/soundtracks.js';
 // Sound: Kenney CC0 samples (engine, impacts, jumps) layered over a tiny synth and a looping tune.
 // If a sample can't load or decode (old Safari can't play .ogg), the synth sounds still play.
 let ctx = null;
 let master = null;
 let musicGain = null;
-let musicTimer = null;
 let muted = false;
 
 export function initAudio() {
@@ -11,7 +12,7 @@ export function initAudio() {
   try {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
     master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination);
-    musicGain = ctx.createGain(); musicGain.gain.value = 0.12; musicGain.connect(master);
+    musicGain = ctx.createGain(); musicGain.gain.value = 0.45; musicGain.connect(master);
     loadSamples();
   } catch (e) { ctx = null; }
 }
@@ -99,24 +100,21 @@ export const sfx = {
   bad: () => tone(200, 0.3, { type: 'square', vol: 0.15, slide: -100 }),
 };
 
-// A bouncy little loop. Each theme picks a root note so levels feel different.
-export function startMusic(root = 220, tempo = 0.16) {
-  stopMusic();
+// Original disco-funk soundtrack (shared/music.js + soundtracks.js). Each theme passes a root
+// pitch, which picks the track and transposes it, so every level sounds a little different.
+let music = null;
+const variants = {};
+export function startMusic(root = 220) {
   if (!ctx) return;
-  const scale = [0, 2, 4, 7, 9, 12, 14, 16];
-  const bass = [0, 0, 7, 7, 5, 5, 4, 7];
-  let step = 0;
-  const f = (semi) => root * Math.pow(2, semi / 12);
-  musicTimer = setInterval(() => {
-    const bar = Math.floor(step / 8) % bass.length;
-    if (step % 2 === 0) tone(f(bass[bar] - 12), tempo * 1.8, { type: 'triangle', vol: 0.5, dest: musicGain });
-    if ((step * 5) % 3 !== 1) {
-      const n = scale[(step * 3 + bar * 2) % scale.length];
-      tone(f(n + bass[bar]), tempo * 0.9, { type: 'square', vol: 0.18, dest: musicGain });
-    }
-    if (step % 4 === 2) noise(0.04, 0.05);
-    step++;
-  }, tempo * 1000);
+  if (!music) music = createMusic(ctx, musicGain);
+  const T = SOUNDTRACKS.kart;
+  if (root === 'menu') return music.play(T.menu);
+  const midi = Math.round(69 + 12 * Math.log2(root / 440));
+  const base = T.play[Math.abs(midi) % T.play.length];
+  const key = 48 + (((midi % 12) + 12) % 12);
+  const id = base.id + ':' + key;
+  music.play(variants[id] ||= { ...base, id, key });
 }
-
-export function stopMusic() { if (musicTimer) clearInterval(musicTimer); musicTimer = null; }
+export function stopMusic() { music?.stop(); }
+export function setMusicRate(r) { music?.setRate(r); }
+export function musicState() { return music ? { song: music.song?.id || null, rate: music.rate, boost: music.boost } : null; }

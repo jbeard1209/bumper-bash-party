@@ -381,9 +381,9 @@ function showMenu() {
       <button class="alt" id="b-how">How to play</button>
       <div class="tip" style="margin-top:10px">Go, change lanes, jump, and one ⚡ Action button · <kbd>M</kbd> mute · <kbd>Esc</kbd> pause</div>
     </div>`;
-  $('b-play').onclick = () => { initAudio(); showSetup(); };
-  $('b-how').onclick = () => { initAudio(); showHowTo(); };
-  $('b-online').onclick = () => { initAudio(); showOnline(); };
+  $('b-play').onclick = () => { initAudio(); startMusic('menu'); showSetup(); };
+  $('b-how').onclick = () => { initAudio(); startMusic('menu'); showHowTo(); };
+  $('b-online').onclick = () => { initAudio(); startMusic('menu'); showOnline(); };
   endOnline();
   startAttract();
 }
@@ -549,7 +549,7 @@ function showResults(res) {
     </div>`;
   celebrate(res.rows[0].k);
   $('b-next').onclick = () => { if (game.state === 'results') nextRound(); };
-  $('b-quit').onclick = () => { stopMusic(); showMenu(); };
+  $('b-quit').onclick = () => { startMusic('menu'); showMenu(); };
 }
 
 function showWinner(k) {
@@ -568,7 +568,7 @@ function showWinner(k) {
     </div>`;
   celebrate(k);
   $('b-again').onclick = () => startMatch();
-  $('b-menu').onclick = () => { stopMusic(); showMenu(); };
+  $('b-menu').onclick = () => { startMusic('menu'); showMenu(); };
 }
 
 // the winner's recorded dance on a golden podium, and their voice taunt
@@ -584,7 +584,7 @@ function showPause() {
   screenEl.className = 'clear';
   screenEl.innerHTML = '<div class="panel"><h2>Paused</h2><button id="b-resume">Resume</button><button class="alt" id="b-quit">Quit match</button></div>';
   $('b-resume').onclick = resume;
-  $('b-quit').onclick = () => { stopMusic(); showMenu(); };
+  $('b-quit').onclick = () => { startMusic('menu'); showMenu(); };
 }
 function resume() { screenEl.innerHTML = ''; game.state = game.pausedFrom; }
 
@@ -1025,7 +1025,7 @@ function tick(dt) {
 }
 
 game.tick = tick; // lets automated tests step the game without a real clock
-window.addEventListener('pointerdown', () => { initAudio(); window.focus(); });
+window.addEventListener('pointerdown', () => { initAudio(); window.focus(); if (game.state === 'menu') startMusic('menu'); });
 setupTouch();
 if (touch.enabled) document.body.classList.add('touch');
 const joinMatch = location.hash.match(/^#join-([A-Za-z0-9]{5})$/);

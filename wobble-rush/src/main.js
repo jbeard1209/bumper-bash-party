@@ -74,7 +74,7 @@ function show(html) {
 }
 function hideScreen() { screen.innerHTML = ''; screen.classList.add('hidden'); screen.classList.remove('overlay'); }
 function bindButtons() {
-  screen.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { initAudio(); sfx('click'); GO[b.dataset.go](b); }));
+  screen.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => { initAudio(); sfx('click'); GO[b.dataset.go](b); if (app.mode === 'menu') playMusic('menu'); }));
 }
 const logo = `<div class="logo"><span class="w1">WOBBLE</span><span class="w2">RUSH</span></div>`;
 
@@ -167,7 +167,7 @@ const GO = {
     screen.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => { cfg.quality = b.dataset.q; saveAll(); screen.querySelectorAll('[data-q]').forEach((x) => x.classList.toggle('on', x === b)); });
   },
   resume() { app.paused = false; hideScreen(); },
-  leave() { app.paused = false; stopMusic(); if (app.net && app.net.kind === 'host') app.net.host.send({ t: 'menu' }); app.show = null; GO.title(); refreshLobby(); },
+  leave() { app.paused = false; playMusic('menu'); if (app.net && app.net.kind === 'host') app.net.host.send({ t: 'menu' }); app.show = null; GO.title(); refreshLobby(); },
   rematch() { if (app.net && app.net.kind === 'client') return; startShow(); },
   next() { if (app.show && app.show.authority) advance(); },
 };
@@ -270,7 +270,7 @@ function onRoundStart(msg) {
   for (let i = 0; i < nViews; i++) app.views.push({ x: 0, y: 0, z: 0, yaw: 0, pitch: S.R.cam.pitch, dist: S.R.cam.dist, fov: 62, shake: 0, user: 0, target: app.locals[i] || null });
   app.lastPhase = null; app.spect = [0, 0];
   showIntro();
-  playMusic(S.roundNo);
+  playMusic(S.R.type, S.roundNo);
   renderHudFrame();
 }
 
@@ -291,7 +291,7 @@ function onNet(d) {
   }
   if (d.t === 'res') { app.show.applyResults(d.r); return; }
   if (d.t === 'champ') { app.show.phase = 'champion'; showChampion(); return; }
-  if (d.t === 'menu') { app.show = null; stopMusic(); GO.title(); }
+  if (d.t === 'menu') { app.show = null; playMusic('menu'); GO.title(); }
 }
 
 // ---------------- the loop ----------------
@@ -629,4 +629,6 @@ window.__wrStep = (sec, drawDt = 1 / 60) => {
 window.__wrStart = (opts = {}) => { Object.assign(cfg, opts); if (opts.plan) { startShow(); } else startShow(); };
 
 GO.title();
+// first tap or key anywhere starts the menu music (browsers need a gesture before audio)
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { initAudio(); if (app.mode === 'menu') playMusic('menu'); }, { once: true });
 requestAnimationFrame(frame);

@@ -132,6 +132,7 @@ function startMatch(setup, opts = {}) {
   };
   if (guest) { match.snapTime = 0; match.predict = new Map(); }
   R.buildArena(g);
+  startMusic('match');
   R.updateCamera(focusPoints(), 0, true);
   document.body.classList.add('playing');
   hideScreens();
@@ -893,6 +894,7 @@ function showGuestLobby() {
 
 // ======================= attract mode (bots playing behind the menu) =======================
 function startAttract() {
+  startMusic();
   if (attract || !R) return;
   const modes = ['shards', 'zone', 'bounty'];
   const mode = modes[Math.floor(Math.random() * modes.length)];
