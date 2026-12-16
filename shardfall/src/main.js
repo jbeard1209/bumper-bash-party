@@ -278,6 +278,7 @@ function togglePause() {
   match.paused = S.role === 'local';
   p.classList.remove('hidden');
   p.querySelector('.ptitle').textContent = S.role === 'local' ? 'Paused' : 'Menu (the match keeps running)';
+  $('#p-restart').style.display = S.role === 'local' ? '' : 'none';
 }
 
 // ======================= networking: snapshots =======================
@@ -1004,6 +1005,7 @@ function loop(now) {
 
 // pause menu buttons
 $('#p-resume').onclick = () => togglePause();
+$('#p-restart').onclick = () => { if (S.role !== 'local') return; $('#pause').classList.add('hidden'); clearMatch(); launch(); };
 $('#p-quit').onclick = () => { $('#pause').classList.add('hidden'); if (S.role === 'guest') leaveOnline(); clearMatch(); startAttract(); if (S.role === 'host') showLobby(); else showHome(); };
 
 // debugging / tests

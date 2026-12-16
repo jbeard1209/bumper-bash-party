@@ -187,6 +187,7 @@ const GO = {
     screen.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => { cfg.quality = b.dataset.q; saveAll(); screen.querySelectorAll('[data-q]').forEach((x) => x.classList.toggle('on', x === b)); });
   },
   resume() { app.paused = false; hideScreen(); },
+  restart() { if (app.net) return; app.paused = false; hideScreen(); startShow(); },
   leave() { app.paused = false; playMusic('menu'); if (app.net && app.net.kind === 'host') app.net.host.send({ t: 'menu' }); app.show = null; GO.title(); refreshLobby(); },
   rematch() { if (app.net && app.net.kind === 'client') return; startShow(); },
   next() { if (app.show && app.show.authority) advance(); },
@@ -656,7 +657,7 @@ function togglePause() {
   if (app.paused) {
     releasePointer();
     show(`<div class="panel narrow"><h2>Paused</h2>${app.net ? '<p class="muted small">Online games keep running.</p>' : ''}
-      <button class="btn primary big" data-go="resume">Resume</button><button class="btn" data-go="settings">Settings</button><button class="btn ghost" data-go="leave">Leave show</button></div>`);
+      <button class="btn primary big" data-go="resume">Resume</button>${app.net ? '' : '<button class="btn" data-go="restart">Restart show</button>'}<button class="btn" data-go="settings">Settings</button><button class="btn ghost" data-go="leave">Leave show</button></div>`);
   } else hideScreen();
 }
 $('#hud-pause').addEventListener('click', () => togglePause());
