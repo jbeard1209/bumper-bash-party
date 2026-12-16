@@ -15,12 +15,18 @@ export function saveSettings() {
 }
 
 let canvas = null;
-export function locked() { return document.pointerLockElement === canvas || !!window.__bfTest; }
+let noLock = false;
+export function locked() { return document.pointerLockElement === canvas || !!window.__bfTest || (noLock && lockWanted); }
+let lockWanted = false;
+document.addEventListener('pointerlockerror', () => { noLock = true; lockWanted = true; });
 export function requestLock() {
   if (isTouch || !canvas) return;
+  lockWanted = true;
+  if (noLock) return;
   try { const r = canvas.requestPointerLock({ unadjustedMovement: true }); if (r && r.catch) r.catch(() => canvas.requestPointerLock()); } catch (e) { canvas.requestPointerLock(); }
 }
-export function releaseLock() { if (document.pointerLockElement) document.exitPointerLock(); }
+export function releaseLock() { lockWanted = false; if (document.pointerLockElement) document.exitPointerLock(); }
+let lastMX = null, lastMY = null;
 
 export function initInput(cv) {
   canvas = cv;
@@ -32,7 +38,14 @@ export function initInput(cv) {
   });
   addEventListener('keyup', (e) => down.delete(e.code));
   addEventListener('blur', () => { down.clear(); fireDown = false; scopeDown = false; });
+  addEventListener('keydown', (e) => { if (e.code === 'Escape') lockWanted = false; });
   addEventListener('mousemove', (e) => {
+    if (noLock && lockWanted) {
+      // no pointer lock available: steer by mouse movement over the window
+      if (lastMX !== null) { mouseDX += (e.clientX - lastMX) * 1.5; mouseDY += (e.clientY - lastMY) * 1.5; }
+      lastMX = e.clientX; lastMY = e.clientY;
+      return;
+    }
     if (!locked()) return;
     // ignore the odd giant spike some browsers send right after locking
     if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
@@ -61,6 +74,9 @@ export function readInput() {
     crouch: k('ShiftLeft') || k('ControlLeft') || k('KeyC'),
     fire: fireDown, scope: scopeDown,
     reload: pressed.has('KeyR'),
+    swap: pressed.has('Digit1') ? 0 : pressed.has('Digit2') ? 1 : (pressed.has('KeyQ') || pressed.has('WheelDown') || pressed.has('WheelUp')) ? 'toggle' : null,
+    nade: pressed.has('KeyG'),
+    dash: pressed.has('KeyE') || pressed.has('KeyF'),
     tab: k('Tab'),
     dYaw: -mouseDX * 0.0022 * settings.sens, dPitch: -mouseDY * 0.0022 * settings.sens,
   };
@@ -71,6 +87,9 @@ export function readInput() {
     inp.fire = inp.fire || touch.fire;
     inp.scope = inp.scope || touch.scope;
     inp.reload = inp.reload || touch.reloadP;
+    if (touch.swapP) inp.swap = 'toggle';
+    inp.nade = inp.nade || touch.nadeP; inp.dash = inp.dash || touch.dashP;
+    touch.swapP = touch.nadeP = touch.dashP = false;
     inp.dYaw += -touch.lookDX * 0.005 * settings.sens; inp.dPitch += -touch.lookDY * 0.005 * settings.sens;
     touch.lookDX = touch.lookDY = 0; touch.reloadP = false;
     // aim assist on touch is done in main.js
@@ -94,7 +113,10 @@ function buildTouch() {
     <button id="t-jump" class="tbtn">JUMP</button>
     <button id="t-crouch" class="tbtn">SLIDE</button>
     <button id="t-scope" class="tbtn">AIM</button>
-    <button id="t-reload" class="tbtn sm">R</button>`;
+    <button id="t-reload" class="tbtn sm">R</button>
+    <button id="t-swap" class="tbtn sm">⇄</button>
+    <button id="t-nade" class="tbtn sm">💣</button>
+    <button id="t-dash" class="tbtn sm">»</button>`;
   document.body.appendChild(root);
   const joy = root.querySelector('#t-joy'), knob = root.querySelector('#t-knob');
   let joyId = null, jx = 0, jy = 0;
@@ -132,6 +154,7 @@ function buildTouch() {
     el.addEventListener('touchcancel', () => { touch[key] = false; });
   };
   hold('#t-fire', 'fire', true); hold('#t-jump', 'jump'); hold('#t-crouch', 'crouch'); hold('#t-scope', 'scope', true);
-  root.querySelector('#t-reload').addEventListener('touchstart', (e) => { touch.reloadP = true; e.preventDefault(); }, { passive: false });
+  const tap = (id, key) => root.querySelector(id).addEventListener('touchstart', (e) => { touch[key] = true; e.preventDefault(); }, { passive: false });
+  tap('#t-reload', 'reloadP'); tap('#t-swap', 'swapP'); tap('#t-nade', 'nadeP'); tap('#t-dash', 'dashP');
 }
 export function showTouch(v) { const el = document.getElementById('touch'); if (el) el.style.display = v ? 'block' : 'none'; }

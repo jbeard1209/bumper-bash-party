@@ -55,7 +55,7 @@ export class Host {
     conn.on('data', (d) => {
       const c = this.clients.get(conn.peer);
       if (!c || !d) return;
-      if (d.t === 'hello') { c.name = String(d.name || 'Guest').replace(/[<>&]/g, '').slice(0, 14) || 'Guest'; c.loadout = d.loadout; this.onJoin(c); return; }
+      if (d.t === 'hello') { c.name = String(d.name || 'Guest').replace(/[<>&]/g, '').slice(0, 14) || 'Guest'; c.loadout = d.loadout; c.level = Math.max(1, Math.min(999, d.level | 0)); this.onJoin(c); return; }
       this.onData(c, d);
     });
     conn.on('close', () => {
@@ -71,7 +71,7 @@ export class Host {
 
 export class Client {
   constructor({ onMessage, onClose }) { Object.assign(this, { onMessage, onClose }); }
-  async join(code, name, loadout) {
+  async join(code, name, loadout, level) {
     const Peer = await loadPeerJS();
     code = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
     return new Promise((resolve, reject) => {
@@ -82,7 +82,7 @@ export class Client {
       this.peer.on('error', (e) => fail(e.type === 'peer-unavailable' ? `No room found with code ${code}.` : 'Connection problem: ' + (e.type || e.message)));
       this.peer.on('open', () => {
         this.conn = this.peer.connect(PREFIX + code, { serialization: 'json', reliable: true });
-        this.conn.on('open', () => { done = true; this.conn.send({ t: 'hello', name, loadout }); resolve(); });
+        this.conn.on('open', () => { done = true; this.conn.send({ t: 'hello', name, loadout, level }); resolve(); });
         this.conn.on('data', (d) => { if (d && d.t === 'full') fail('That room is full (10 players max).'); else this.onMessage(d); });
         this.conn.on('close', () => this.onClose());
       });

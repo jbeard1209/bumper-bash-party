@@ -1,8 +1,11 @@
 // Boxfire: menus, the game loop, your camera and gun, the HUD and online glue.
-import { Renderer, isTouch } from './render.js';
+import { Renderer, isTouch, QUALITY } from './render.js';
+import { loadAll } from './assets.js';
 import { loadMap, MAP_LIST, CELL } from './maps.js';
 import { Game, MODES, TEAM_COLORS, TEAM_NAMES } from './game.js';
-import { WEAPONS, LOADOUTS, LADDER } from './weapons.js';
+import { WEAPONS, LOADOUTS, LADDER, NADE, DASH } from './weapons.js';
+import { knockback } from './game.js';
+import { canSee } from './maps.js';
 import { eyeHeight, newBody } from './physics.js';
 import { initInput, readInput, endFrame, keyPressed, locked, requestLock, releaseLock, settings, saveSettings, showTouch } from './input.js';
 import { initAudio, sfx, setVolume, getVolume } from './audio.js';
@@ -31,6 +34,17 @@ const S = {
 if (!S.setup.goalScale) S.setup.goalScale = 1;
 const saveSetup = () => localStorage.setItem('bf_setup', JSON.stringify(S.setup));
 
+// ------------------------------------------------------------------ XP and levels (saved in this browser)
+const profile = (() => { try { return JSON.parse(localStorage.getItem('bf_profile')) || { xp: 0 }; } catch (e) { return { xp: 0 }; } })();
+function levelInfo(xp) {
+  let lv = 1, need = 600, left = xp;
+  while (left >= need) { left -= need; lv++; need = 600 + (lv - 1) * 250; }
+  return { lv, into: left, need };
+}
+function saveProfile() { try { localStorage.setItem('bf_profile', JSON.stringify(profile)); } catch (e) { /* private mode */ } }
+const myLevel = () => levelInfo(profile.xp).lv;
+S.stats = { kills: 0, heads: 0, streaks: 0, nadeKills: 0 };
+
 // ------------------------------------------------------------------ attract mode: bots fighting behind the menu
 function startDemo() {
   const ids = ['sunbaked', 'frost', 'neon', 'canopy'];
@@ -55,9 +69,11 @@ function beginPlay(g) {
   S.demo = null;
   S.game = g;
   R.buildWorld(g.map);
-  S.view = 'play'; S.paused = false;
-  S.killer = null; S.endInfo = null;
+  S.view = 'play'; S.paused = false; S.playStart = performance.now();
+  S.killer = null; S.endInfo = null; S.xpAwarded = false;
+  S.stats = { kills: 0, heads: 0, streaks: 0, nadeKills: 0 };
   const me = g.byId(S.myId);
+  if (me) me.level = myLevel();
   if (me) { S.cam.yaw = me.yaw; S.cam.pitch = 0; }
   renderScreen();
   hud.classList.remove('hidden');
@@ -78,7 +94,7 @@ function startHosted() {
   const seed = (Math.random() * 1e9) | 0;
   const g = makeGame(S.setup, seed, true);
   g.addPlayer({ id: 1, name: settings.name || 'Host', kind: 'local', loadout: S.loadout });
-  for (const c of S.host.clients.values()) if (c.id) g.addPlayer({ id: c.id, name: c.name, kind: 'remote', loadout: c.loadout || 'rifle' });
+  for (const c of S.host.clients.values()) if (c.id) { const p = g.addPlayer({ id: c.id, name: c.name, kind: 'remote', loadout: c.loadout || 'rifle' }); p.level = c.level || 1; }
   g.fillBots(g.players.length + S.setup.bots);
   S.seed = seed;
   beginPlay(g);
@@ -110,7 +126,7 @@ async function hostRoom() {
       host.sendTo(c, { t: 'welcome', id: c.id });
       toast(`${c.name} joined`);
       if (S.game) { // drop-in mid-match
-        S.game.addPlayer({ id: c.id, name: c.name, kind: 'remote', loadout: c.loadout || 'rifle' });
+        const np = S.game.addPlayer({ id: c.id, name: c.name, kind: 'remote', loadout: c.loadout || 'rifle' }); np.level = c.level || 1;
         trimBots();
         S.game.balanceTeams();
         host.send(startMsg());
@@ -148,7 +164,8 @@ function onHostData(c, d) {
   if (!g) return;
   const p = g.byId(c.id);
   if (!p) return;
-  if (d.t === 'st' && p.alive) {
+  if (d.t === 'st' && p.alive && (d.li === undefined || d.li === p.life)) {
+    if (d.w && p.slots.includes(d.w) && p.weapon !== d.w) { p.weapon = d.w; p.slot = p.slots.indexOf(d.w); }
     p.tx = d.x; p.ty = d.y; p.tz = d.z; p.vx = d.vx; p.vz = d.vz; p.yaw = d.yw; p.pitch = d.pt; p.crouch = !!d.cr;
     if (p.x === 0 && p.z === 0) { p.x = d.x; p.y = d.y; p.z = d.z; }
     if (d.y < -20) g.killed(p, null, false);
@@ -156,8 +173,10 @@ function onHostData(c, d) {
     const w = WEAPONS[d.w];
     const shot = { from: d.from, to: (d.to || []).slice(0, w.pellets), hits: (d.hits || []).slice(0, w.pellets), w: d.w };
     g.applyShot(p, shot);
-  } else if (d.t === 'pad') {
-    // nothing for now
+  } else if (d.t === 'nade' && p.alive && p.nades > 0 && Array.isArray(d.pos) && Array.isArray(d.vel)) {
+    p.nades--;
+    const v = d.vel.map((x) => Math.max(-30, Math.min(30, +x || 0)));
+    g.spawnNade(p, d.pos.map((x) => +x || 0), v);
   }
 }
 
@@ -171,7 +190,7 @@ async function joinRoom(code) {
     onClose: () => { if (S.client === client) { S.client = null; leaveMatch(); alertBox('The host closed the room.'); } },
   });
   S.client = client;
-  try { await client.join(code, settings.name || 'Guest', S.loadout); }
+  try { await client.join(code, settings.name || 'Guest', S.loadout, myLevel()); }
   catch (e) { S.client = null; S.role = 'solo'; S.view = 'menu'; renderScreen(); alertBox(e.message); }
 }
 
@@ -222,6 +241,7 @@ function applySnap(d) {
     p.name = s.n; p.color = s.c; p.team = s.tm;
     p.score = s.s; p.kills = s.ki; p.deaths = s.de; p.tier = s.ti; p.leader = !!s.l; p.overdriveT = s.od ? 1 : 0;
     p.respawnT = s.rs; p.rung = s.rg; p.rungKills = s.rk;
+    p.shield = s.sh || 0; p.streak = s.sk || 0; p.nades = s.nd ?? p.nades; p.radarT = s.rd ? 1 : 0; p.pingT = s.pg ? 1 : 0; p.level = s.lv || 1;
     if (p.id === S.myId) {
       p.hp = s.hp;
       if (!s.a && p.alive) p.alive = false;
@@ -233,8 +253,16 @@ function applySnap(d) {
       p.tx = s.x; p.ty = s.y; p.tz = s.z; p.vx = s.vx; p.vz = s.vz; p.yaw = s.yw; p.pitch = s.pt; p.crouch = !!s.cr; p.weapon = s.w;
     }
   }
+  sweepAvatars(g);
   for (const p of [...g.players]) if (!seen.has(p.id)) { g.removePlayer(p.id); R.removeAvatar(p.id); }
 }
+
+function sweepAvatars(g) {
+  for (const id of [...R.avatars.keys()]) if (!g.byId(id)) R.removeAvatar(id);
+}
+
+const FEED_W = { nade: 'Grenade' };
+const STREAK_TEXT = { radar: ['RADAR ONLINE', 'enemies show on your map for 12s'], shield: ['OVERSHIELD', '+50 shield'], hyper: ['HYPER MODE', 'faster and harder hits for 12s'] };
 
 // ------------------------------------------------------------------ events (visual + sound)
 const feed = $('#feed');
@@ -269,12 +297,14 @@ function handleEvent(e, demo) {
       const v = g.byId(e.vic);
       if (v) { v.alive = false; R.shatter(v); }
       if (demo) break;
+      if (v && v.id !== S.myId) sfx.shatter(Math.hypot(v.x - meX, v.z - meZ));
       const a = e.att != null ? g.byId(e.att) : null;
       addFeed(a, v, e);
       if (e.att === S.myId && e.vic !== S.myId) {
+        S.stats.kills++; if (e.head) S.stats.heads++; if (e.w === 'nade') S.stats.nadeKills++;
         hitMarker(e.head, true);
         e.bounty ? sfx.bounty() : sfx.kill();
-        const words = e.bounty ? 'BOUNTY CLAIMED +2' : e.streak >= 5 ? 'UNSTOPPABLE' : e.streak === 3 ? 'TRIPLE' : e.head ? 'HEADSHOT' : 'ELIMINATED';
+        const words = e.bounty ? 'BOUNTY CLAIMED +2' : e.w === 'nade' ? 'BOOM' : e.head ? 'HEADSHOT' : 'ELIMINATED';
         centerPop(`${words}<small>${esc(v ? v.name : '')}</small>`, e.bounty ? 'gold' : '');
       }
       if (e.vic === S.myId) { S.killer = a && a !== v ? a.name : null; sfx.death(); if (me) me.alive = false; }
@@ -287,6 +317,8 @@ function handleEvent(e, demo) {
         p.alive = true; p.hp = 100;
         p.body = newBody(e.x, e.y, e.z); p.x = e.x; p.y = e.y; p.z = e.z;
         p.weapon = e.w; p.ammo = WEAPONS[e.w].mag; p.reloadT = 0; p.fireCd = 0.2;
+        p.slots = g.s.mode === 'ladder' ? [e.w] : [e.w, 'pistol']; p.slot = 0; p.mags = {};
+        p.nades = NADE.count; p.dashCd = 0; if (e.life) p.life = e.life;
         S.cam.yaw = e.yaw; S.cam.pitch = 0; S.killer = null;
       } else if (S.client || (p.kind === 'remote')) {
         p.x = p.tx = e.x; p.y = p.ty = e.y; p.z = p.tz = e.z; p.alive = true;
@@ -301,6 +333,33 @@ function handleEvent(e, demo) {
     }
     case 'rung': if (!demo && e.id === S.myId) { const p = g.byId(S.myId); if (p) { p.weapon = e.w; p.ammo = WEAPONS[e.w].mag; p.reloadT = 0; } sfx.rung(); centerPop(`NEW GUN<small>${WEAPONS[e.w].name}</small>`, 'teal'); } break;
     case 'msg': if (!demo) toast(e.text); break;
+    case 'nade': {
+      let n = g.nadeList.find((q) => q.id === e.id);
+      if (!n) { const o = g.byId(e.owner); if (o) n = g.spawnNade(o, e.pos, e.vel, e.id); }
+      if (n) R.addNade(n);
+      if (!demo && e.owner !== S.myId) sfx.throwNade();
+      break;
+    }
+    case 'boom': {
+      const n = g.nadeList.find((q) => q.id === e.id); if (n) n.done = true;
+      R.explosion(e.x, e.y, e.z);
+      if (demo) break;
+      sfx.boom(Math.hypot(e.x - meX, e.z - meZ));
+      // guests move themselves, so they apply their own blast push
+      if (S.client && me && me.alive) {
+        const d = Math.hypot(me.x - e.x, me.y + 0.9 - e.y, me.z - e.z);
+        if (d < NADE.radius && canSee(g.map, { x: e.x, y: e.y + 0.3, z: e.z }, { x: me.x, y: me.y + 1, z: me.z })) knockback(me.body, e, 1 - d / NADE.radius);
+      }
+      break;
+    }
+    case 'streak': {
+      if (demo) break;
+      const p = g.byId(e.id);
+      if (e.id === S.myId) { S.stats.streaks++; sfx.streak(); const [a, b] = STREAK_TEXT[e.kind]; centerPop(`${e.n} STREAK · ${a}<small>${b}</small>`, 'teal'); if (e.kind === 'shield' && me) me.shield = 50; if (e.kind === 'radar' && me) me.radarT = 12; }
+      else if (p) toast(`${p.name} is on a ${e.n} streak!`);
+      break;
+    }
+    case 'dash': if (!demo && e.id !== S.myId) { const p = g.byId(e.id); if (p) R.burst(p.x, p.y + 0.3, p.z, '#ffffff', 6, { speed: 2, size: 0.12, life: 0.4, up: 0.5, grav: 0 }); } break;
     case 'end': if (!demo) endMatch(e); break;
   }
 }
@@ -334,7 +393,7 @@ function runDemo(dt, t) {
   const cx = g.map.width / 2, cz = g.map.depth / 2, rad = Math.max(g.map.width, g.map.depth) * 0.55;
   const x = cx + Math.cos(S.demoT) * rad, z = cz + Math.sin(S.demoT) * rad, y = 22;
   const yaw = Math.atan2(-(cx - x), -(cz - z));
-  R.render({ x, y, z, yaw, pitch: -0.42, fov: 60, showGun: false });
+  R.render({ x, y, z, yaw, pitch: -0.42, fov: 60, showGun: false, menu: true });
 }
 
 function runGame(dt, t) {
@@ -343,7 +402,8 @@ function runGame(dt, t) {
   const inp = readInput();
   const active = S.view === 'play' && !S.paused && (locked() || isTouch);
   const solo = S.role === 'solo';
-  if (S.view === 'play' && !isTouch && !locked() && !S.paused && !g.over) setPaused(true);
+  // give the browser a moment to grab the mouse before treating "not locked" as a pause
+  if (S.view === 'play' && !isTouch && !locked() && !S.paused && !g.over && performance.now() - (S.playStart || 0) > 900) setPaused(true);
   const frozen = solo && S.paused;
 
   if (!frozen) {
@@ -370,12 +430,13 @@ function runGame(dt, t) {
     if (S.sendT <= 0) {
       S.sendT = 1 / 30;
       const r = (v) => Math.round(v * 100) / 100;
-      S.client.send({ t: 'st', x: r(me.x), y: r(me.y), z: r(me.z), vx: r(me.body.vx), vz: r(me.body.vz), yw: r(me.yaw), pt: r(me.pitch), cr: me.crouch ? 1 : 0 });
+      S.client.send({ t: 'st', x: r(me.x), y: r(me.y), z: r(me.z), vx: r(me.body.vx), vz: r(me.body.vz), yw: r(me.yaw), pt: r(me.pitch), cr: me.crouch ? 1 : 0, w: me.weapon, li: me.life });
     }
   }
 
   // draw
   for (const p of g.players) { p.isMe = p.id === S.myId; R.updateAvatar(p, dt, t, true); }
+  if (S.host || S.role === 'solo') sweepAvatars(g);
   R.setHill(g.currentHill(), hillColor(g));
   const view = cameraView(g, me, dt, inp);
   R.render(view);
@@ -415,6 +476,20 @@ function controlMe(g, me, inp, dt) {
     if (e === 'pad') sfx.pad();
   }
   if (!inp) return;
+  if (inp.swap !== null && inp.swap !== undefined && g.countdown <= 0) {
+    const to = inp.swap === 'toggle' ? 1 - me.slot : inp.swap;
+    if (g.swapWeapon(me, to)) { sfx.swap(); R.vmSwitch = 1; }
+  }
+  if (inp.dash && g.countdown <= 0) {
+    const s = Math.sin(C.yaw), c = Math.cos(C.yaw);
+    const wx = -s * move.fwd + c * move.side, wz = -c * move.fwd - s * move.side;
+    if (g.tryDash(me, wx, wz)) { sfx.dash(); C.dashFx = 1; }
+  }
+  if (inp.nade && g.countdown <= 0 && me.nades > 0) {
+    const r = g.throwNade(me);
+    sfx.throwNade(); C.gunKick = 1.5;
+    if (S.client && r) { S.client.send({ t: 'nade', pos: r.pos.map(round2), vel: r.vel.map(round2) }); }
+  }
   if (inp.reload && g.startReload(me)) sfx.reload();
   // fire
   const wasAmmo = me.ammo, wasReload = me.reloadT;
@@ -424,6 +499,7 @@ function controlMe(g, me, inp, dt) {
     sfx.shot(me.weapon, 0);
     C.kick += w.recoil * (scoped ? 0.6 : 1); C.kickYaw += (Math.random() - 0.5) * w.recoil * 0.6;
     C.flash = 0.05; C.gunKick = 1;
+    R.flashMuzzle(me.x - Math.sin(me.yaw) * 0.8, me.y + eyeHeight(me.body), me.z - Math.cos(me.yaw) * 0.8, w.color);
     // tracer from the gun barrel (roughly lower right of the screen)
     const s = Math.sin(me.yaw), c = Math.cos(me.yaw);
     const ey = me.y + eyeHeight(me.body);
@@ -473,19 +549,23 @@ function cameraView(g, me, dt, inp) {
   C.deadT = 0;
   const sp = Math.hypot(me.body.vx, me.body.vz);
   C.moveAmt += ((me.body.grounded ? Math.min(1, sp / 7) : 0) - C.moveAmt) * Math.min(1, dt * 8);
+  const prevBob = C.bob;
   C.bob += dt * (6 + sp * 0.9) * (me.body.grounded ? 1 : 0.2);
+  if (me.body.grounded && sp > 2.5 && Math.floor(prevBob / Math.PI) !== Math.floor(C.bob / Math.PI) && !me.crouch) sfx.step(Math.min(1, sp / 7));
+  C.dashFx = Math.max(0, (C.dashFx || 0) - dt * 3);
   const targetEye = eyeHeight(me.body);
   C.eyeY += (targetEye - C.eyeY) * Math.min(1, dt * 14);
   const side = inp ? inp.side : 0;
   C.roll += ((me.body.slide > 0 ? 0.05 : 0) - side * 0.012 - C.roll) * Math.min(1, dt * 8);
   const w = WEAPONS[me.weapon];
   const scoped = me.scoped;
-  const fovTarget = scoped ? 32 : settings.fov + Math.min(10, Math.max(0, sp - 7.5) * 1.6) + (me.body.slide > 0 ? 4 : 0);
+  const fovTarget = scoped ? 32 : settings.fov + Math.min(10, Math.max(0, sp - 7.5) * 1.6) + (me.body.slide > 0 ? 4 : 0) + C.dashFx * 8;
+  S.speed = sp;
   C.fov += (fovTarget - C.fov) * Math.min(1, dt * (scoped ? 18 : 8));
   R.setViewWeapon(me.weapon);
   R.animateGun({ bob: C.bob, moveAmt: C.moveAmt, kick: C.gunKick, flash: C.flash, reload: me.reloadT > 0 ? 1 - me.reloadT / w.reload : 0, scoped, swayX: C.swayX * 0.5, swayY: C.swayY * 0.5, land: C.land }, dt);
   const bobY = Math.sin(C.bob * 2) * 0.035 * C.moveAmt - C.land * 0.18;
-  return { x: me.x, y: me.y + C.eyeY + bobY, z: me.z, yaw: C.yaw + C.kickYaw, pitch: C.pitch + C.kick, roll: C.roll, fov: C.fov, showGun: true };
+  return { x: me.x, y: me.y + C.eyeY + bobY, z: me.z, yaw: C.yaw + C.kickYaw, pitch: C.pitch + C.kick, roll: C.roll, fov: C.fov, showGun: true, hurt: Math.min(0.8, S.hurt) };
 }
 
 // ------------------------------------------------------------------ HUD
@@ -542,7 +622,8 @@ function updateHUD(g, me, dt, inp) {
     const steps = LADDER.map((k, i) => `<i class="${i < me.rung ? 'done' : i === me.rung ? 'cur' : ''}">${WEAPONS[k].short}</i>`).join('');
     extra = `<div class="sub ladder">${steps}</div>`;
   }
-  topbar.innerHTML = `<div class="row"><span class="mode">${g.mode.name}</span>${mid}<span class="time">${mm}:${ss}</span></div>${extra}`;
+  const tb = `<div class="row"><span class="mode">${g.mode.name}</span>${mid}<span class="time">${mm}:${ss}</span></div>${extra}`;
+  if (tb !== S.lastTop) { S.lastTop = tb; topbar.innerHTML = tb; }
 
   // catch-up badges
   let b = '';
@@ -564,6 +645,75 @@ function updateHUD(g, me, dt, inp) {
   board.classList.toggle('hidden', !showBoard || g.over);
   if (showBoard && !g.over) board.innerHTML = scoreboardHTML(g);
   updateDmgNumbers(dt);
+  updateKitHUD(g, me);
+  drawMinimap(g, me);
+  speedEl.style.opacity = me.alive ? Math.max(0, Math.min(0.9, ((S.speed || 0) - 9.5) / 6)) : 0;
+}
+
+// ------------------------------------------------------------------ gear, streaks, minimap
+const speedEl = $('#speedlines'), kitEl = $('#kit'), slotsEl = $('#slots'), shieldEl = $('#shield i'), streakEl = $('#streakbar');
+let kitKey = '';
+function updateKitHUD(g, me) {
+  shieldEl.parentElement.style.display = me.shield > 0 ? 'block' : 'none';
+  shieldEl.style.width = Math.min(100, me.shield * 2) + '%';
+  const dashPct = me.dashCd > 0 ? (1 - me.dashCd / DASH.cd) * 100 : 100;
+  const key = `${me.slots.join()}|${me.slot}|${me.nades}|${Math.round(dashPct / 5)}|${me.streak}`;
+  if (key === kitKey) return;
+  kitKey = key;
+  slotsEl.innerHTML = me.slots.map((w, i) => `<div class="s ${i === me.slot ? 'on' : ''}">${i + 1} · ${WEAPONS[w].short}</div>`).join('');
+  kitEl.innerHTML = `<div class="k ${me.nades ? '' : 'cool'}"><kbd>G</kbd>Grenade ×${me.nades}</div>
+    <div class="k ${dashPct < 100 ? 'cool' : ''}"><kbd>E</kbd>Dash<div class="cd" style="width:${dashPct}%"></div></div>`;
+  const st = me.streak || 0;
+  streakEl.innerHTML = 'STREAK ' + [1, 2, 3, 4, 5, 6, 7].map((n) => `<i class="${st >= n ? 'on' : ''}" title="${n === 3 ? 'Radar' : n === 5 ? 'Overshield' : n === 7 ? 'Hyper' : ''}"></i>`).join('') + ` <span>${st < 3 ? '3: radar' : st < 5 ? '5: shield' : st < 7 ? '7: hyper' : 'max'}</span>`;
+}
+
+const mm = $('#minimap'), mmx = mm.getContext('2d');
+let mmBase = null, mmMap = null;
+function minimapBase(map) {
+  const c = document.createElement('canvas'); c.width = map.W; c.height = map.D;
+  const g = c.getContext('2d');
+  const img = g.createImageData(map.W, map.D);
+  const cols = map.pal.colors.map((h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]);
+  for (let i = 0; i < map.W * map.D; i++) {
+    const h = map.h[i]; let ci = map.c[i]; if (h === 0 && ci <= 1) ci = 0;
+    const k = 0.8 + Math.min(1, h / 6) * 0.4;
+    const [r, gg, b] = cols[ci];
+    img.data[i * 4] = r * k; img.data[i * 4 + 1] = gg * k; img.data[i * 4 + 2] = b * k; img.data[i * 4 + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return c;
+}
+function drawMinimap(g, me) {
+  if (mmMap !== g.map) { mmMap = g.map; mmBase = minimapBase(g.map); }
+  const W = mm.width, H = mm.height, map = g.map;
+  const sc = Math.min(W / map.width, H / map.depth);
+  const ox = (W - map.width * sc) / 2, oy = (H - map.depth * sc) / 2;
+  mmx.clearRect(0, 0, W, H);
+  mmx.imageSmoothingEnabled = false;
+  mmx.globalAlpha = 0.9;
+  mmx.drawImage(mmBase, ox, oy, map.width * sc, map.depth * sc);
+  mmx.globalAlpha = 1;
+  const P = (x, z) => [ox + x * sc, oy + z * sc];
+  const hill = g.currentHill();
+  if (hill) { const [x, y] = P(hill.x, hill.z); mmx.strokeStyle = '#fff'; mmx.lineWidth = 3; mmx.beginPath(); mmx.arc(x, y, hill.r * sc, 0, 7); mmx.stroke(); }
+  g.pickups.forEach((pk) => { if (!pk.up) return; const [x, y] = P(pk.x, pk.z); mmx.fillStyle = pk.type === 'health' ? '#4dff88' : '#ffd23d'; mmx.fillRect(x - 4, y - 4, 8, 8); });
+  const radar = me.radarT > 0;
+  for (const p of g.players) {
+    if (!p.alive || p === me) continue;
+    const friend = !g.enemies(me, p);
+    if (!friend && !radar && !(p.pingT > 0)) continue;
+    const [x, y] = P(p.x, p.z);
+    mmx.fillStyle = friend ? '#3d8bff' : '#ff4d5e';
+    mmx.beginPath(); mmx.arc(x, y, 7, 0, 7); mmx.fill();
+    mmx.strokeStyle = '#000'; mmx.lineWidth = 2; mmx.stroke();
+  }
+  if (me.alive) {
+    const [x, y] = P(me.x, me.z);
+    mmx.save(); mmx.translate(x, y); mmx.rotate(-S.cam.yaw);
+    mmx.fillStyle = '#ffcc33'; mmx.strokeStyle = '#000'; mmx.lineWidth = 2;
+    mmx.beginPath(); mmx.moveTo(0, -12); mmx.lineTo(8, 9); mmx.lineTo(0, 4); mmx.lineTo(-8, 9); mmx.closePath(); mmx.fill(); mmx.stroke();
+    mmx.restore();
+  }
 }
 
 function hillColor(g) {
@@ -577,7 +727,7 @@ function hillColor(g) {
 function scoreboardHTML(g) {
   const rows = [...g.players].sort((a, b) => b.score - a.score || b.kills - a.kills);
   const scoreName = g.s.mode === 'hill' ? 'Points' : g.s.mode === 'ladder' ? 'Progress' : 'Score';
-  const row = (p) => `<tr class="${p.id === S.myId ? 'me' : ''}"><td><i style="background:${p.color}"></i>${p.leader ? '♛ ' : ''}${esc(p.name)}${p.kind === 'bot' || p.kind === 'remoteBot' ? ' <em>bot</em>' : ''}</td><td>${p.score}</td><td>${p.kills}</td><td>${p.deaths}</td></tr>`;
+  const row = (p) => `<tr class="${p.id === S.myId ? 'me' : ''}"><td><i style="background:${p.color}"></i>${p.kind === 'bot' || p.kind === 'remoteBot' ? '' : `<span class="lvl">${p.level || 1}</span>`}${p.leader ? '♛ ' : ''}${esc(p.name)}${p.kind === 'bot' || p.kind === 'remoteBot' ? ' <em>bot</em>' : ''}</td><td>${p.score}</td><td>${p.kills}</td><td>${p.deaths}</td></tr>`;
   let body = '';
   if (g.mode.teams) {
     for (const t of [0, 1]) body += `<tr class="th"><td colspan="4" style="color:${TEAM_COLORS[t]}">${TEAM_NAMES[t]} · ${g.teamScore[t]}</td></tr>` + rows.filter((p) => p.team === t).map(row).join('');
@@ -588,10 +738,10 @@ function scoreboardHTML(g) {
 function addFeed(a, v, e) {
   const el = document.createElement('div');
   el.className = 'kf' + (e.att === S.myId || e.vic === S.myId ? ' mine' : '');
-  const wn = e.w ? WEAPONS[e.w].short : '';
+  const wn = e.w ? (FEED_W[e.w] || WEAPONS[e.w]?.short || '') : '';
   el.innerHTML = a && a !== v
     ? `<b style="color:${a.color}">${esc(a.name)}</b><span class="w">${wn}${e.head ? ' ◎' : ''}</span><b style="color:${v ? v.color : '#fff'}">${esc(v ? v.name : '?')}</b>${e.bounty ? '<span class="bounty">BOUNTY</span>' : ''}`
-    : `<b style="color:${v ? v.color : '#fff'}">${esc(v ? v.name : '?')}</b><span class="w">fell off</span>`;
+    : `<b style="color:${v ? v.color : '#fff'}">${esc(v ? v.name : '?')}</b><span class="w">${e.self ? 'own grenade' : 'fell off'}</span>`;
   feed.prepend(el);
   while (feed.children.length > 5) feed.lastChild.remove();
   setTimeout(() => el.classList.add('fade'), 4500);
@@ -653,7 +803,7 @@ function endMatch(e) {
     if (S.game !== g) return;
     S.view = 'end'; releaseLock(); showTouch(false); renderScreen();
   }, 2200);
-  const title = e.team !== undefined ? `${TEAM_NAMES[e.team]} team wins!` : `${esc(g.byId(e.id)?.name || '?')} wins!`;
+  const title = e.team !== undefined ? `${TEAM_NAMES[e.team]} team wins!` : (e.id === S.myId ? 'You win!' : `${esc(g.byId(e.id)?.name || '?')} wins!`);
   centerPop(title, 'gold big');
 }
 
@@ -675,6 +825,7 @@ const logo = `<div class="logo"><span class="b1">BOX</span><span class="b2">FIRE
 function menuHTML() {
   return `<div class="panel menu">
     ${logo}
+    ${profileHTML()}
     <label class="field">Your name<input id="name" maxlength="14" placeholder="Player" value="${esc(settings.name)}"></label>
     <button class="btn primary" data-act="solo">Play vs bots</button>
     <button class="btn" data-act="host">Host online room</button>
@@ -682,6 +833,25 @@ function menuHTML() {
     <div class="row2"><button class="btn ghost" data-act="settings">Settings</button><button class="btn ghost" data-act="help">How to play</button></div>
   </div>
   <div class="foot">An original game · move fast, aim true</div>`;
+}
+
+function profileHTML() {
+  const L = levelInfo(profile.xp);
+  return `<div class="profile"><div class="lvbig">Lv ${L.lv}</div><div class="xp"><small>${L.into.toLocaleString()} / ${L.need.toLocaleString()} XP to level ${L.lv + 1}</small><div class="bar"><i style="width:${(100 * L.into / L.need).toFixed(1)}%"></i></div></div></div>`;
+}
+
+function awardXP(won) {
+  if (S.xpAwarded) return S.xpGain;
+  S.xpAwarded = true;
+  const st = S.stats;
+  const rows = [['Match played', 150], [`${st.kills} kills`, st.kills * 100], [`${st.heads} headshots`, st.heads * 30], [`${st.streaks} streak rewards`, st.streaks * 75], [`${st.nadeKills} grenade kills`, st.nadeKills * 40]];
+  if (won) rows.push(['Victory', 500]);
+  const total = rows.reduce((a, r) => a + r[1], 0);
+  const before = levelInfo(profile.xp).lv;
+  profile.xp += total; saveProfile();
+  const after = levelInfo(profile.xp).lv;
+  S.xpGain = { rows: rows.filter((r) => r[1] > 0), total, levelUp: after > before ? after : 0 };
+  return S.xpGain;
 }
 
 function optionRow(label, key, opts) {
@@ -737,10 +907,12 @@ function lobbyHTML(busy) {
 
 function endHTML() {
   const g = S.game, e = S.endInfo || {};
-  const title = !g ? 'Match over' : e.team !== undefined ? `${TEAM_NAMES[e.team]} team wins!` : `${esc(g.byId(e.id)?.name || '?')} wins!`;
+  const title = !g ? 'Match over' : e.team !== undefined ? `${TEAM_NAMES[e.team]} team wins!` : (e.id === S.myId ? 'You win!' : `${esc(g.byId(e.id)?.name || '?')} wins!`);
   const mine = e.team !== undefined ? g?.byId(S.myId)?.team === e.team : e.id === S.myId;
+  const xp = g ? awardXP(mine) : null;
   return `<div class="panel wide">
     <h2 class="win ${mine ? 'me' : ''}">${mine ? '🏆 ' : ''}${title}</h2>
+    ${xp ? `<div class="xpgain"><b class="total">+${xp.total.toLocaleString()} XP</b>${xp.levelUp ? `<b>LEVEL UP! You're now level ${xp.levelUp}</b>` : ''}<div class="rows">${xp.rows.map((r) => `<span>${r[0]} +${r[1]}</span>`).join('')}</div>${profileHTML()}</div>` : ''}
     ${g ? `<div class="board-end">${scoreboardHTML(g)}</div>` : ''}
     <div class="row2">
       ${S.role === 'guest' ? '<div class="note">Waiting for the host…</div>' : '<button class="btn primary" data-act="again">Play again</button>'}
@@ -800,12 +972,15 @@ function openSettings() {
   d.innerHTML = `<div class="panel"><h2>Settings</h2>
     <label class="slider">Mouse sensitivity <b id="sv">${settings.sens.toFixed(2)}</b><input type="range" id="sens" min="0.2" max="3" step="0.05" value="${settings.sens}"></label>
     <label class="slider">Field of view <b id="fv">${settings.fov}</b><input type="range" id="fov" min="70" max="110" step="1" value="${settings.fov}"></label>
+    <div class="opt"><span>Graphics</span><div class="seg" id="qual">${QUALITY.map((q) => `<button class="${R.quality === q ? 'on' : ''}" data-q="${q}">${q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div></div>
+    <p class="note">High adds soft ambient shadows and sharper edges. Pick Low if the game stutters.</p>
     <label class="slider">Volume <b id="vv">${Math.round(getVolume() * 100)}</b><input type="range" id="vol" min="0" max="1" step="0.05" value="${getVolume()}"></label>
     <button class="btn primary">Done</button></div>`;
   d.querySelector('#sens').oninput = (e) => { settings.sens = +e.target.value; d.querySelector('#sv').textContent = settings.sens.toFixed(2); saveSettings(); };
   d.querySelector('#fov').oninput = (e) => { settings.fov = +e.target.value; d.querySelector('#fv').textContent = settings.fov; saveSettings(); };
   d.querySelector('#vol').oninput = (e) => { setVolume(+e.target.value); d.querySelector('#vv').textContent = Math.round(+e.target.value * 100); };
-  d.querySelector('button').onclick = () => d.remove();
+  d.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => { R.setQuality(b.dataset.q); d.querySelectorAll('[data-q]').forEach((x) => x.classList.toggle('on', x === b)); }));
+  d.querySelector('.btn.primary').onclick = () => d.remove();
   document.body.appendChild(d);
 }
 
@@ -819,10 +994,14 @@ function openHelp() {
       <div><kbd>Right-click</kbd> scope (Longshot Rail)</div>
       <div><kbd>Space</kbd> jump (hold to keep hopping)</div>
       <div><kbd>Shift</kbd> or <kbd>C</kbd> crouch · while running = <b>slide</b></div>
+      <div><kbd>Q</kbd> / <kbd>1</kbd> <kbd>2</kbd> / scroll: swap to your pistol</div>
+      <div><kbd>G</kbd> grenade · <kbd>E</kbd> dash</div>
       <div><kbd>R</kbd> reload · <kbd>Tab</kbd> scores · <kbd>Esc</kbd> menu</div>
     </div>
     <h3>Go fast</h3>
     <p>Slide for a burst of speed, then jump out of it. In the air, hold <kbd>A</kbd> or <kbd>D</kbd> and turn the mouse the same way to curve and gain speed. Hold jump to hop as you land. Glowing pads launch you up high.</p>
+    <h3>Grenades and streaks</h3>
+    <p>You get 2 grenades per life. Jump on your own grenade to rocket-jump. Kill streaks give rewards: 3 kills shows enemies on your map, 5 gives an overshield, 7 gives Hyper mode. Enemies also show on the map for a moment when they shoot.</p>
     <h3>Catch-up</h3>
     <p>If you fall behind you become an <b>Underdog</b>: up to +30% damage and faster respawns. The leader wears a gold crown that shows through walls, and in Frenzy they're worth 2 points.</p>
     <h3>Pickups</h3>
@@ -861,11 +1040,14 @@ document.addEventListener('pointerlockchange', () => { if (locked()) setPaused(f
 function esc(s) { return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
 // ------------------------------------------------------------------ boot
-startDemo();
-renderScreen();
-const hashCode = location.hash.replace('#', '').trim();
-if (/^[A-Za-z0-9]{5}$/.test(hashCode)) {
-  setTimeout(() => { const c = $('#code'); if (c) c.value = hashCode.toUpperCase(); }, 0);
-}
-window.__bf = S; // handy for debugging
+const loadEl = $('#loading');
+loadAll((f) => { loadEl.querySelector('i').style.width = (f * 100).toFixed(0) + '%'; }).finally(() => {
+  startDemo();
+  renderScreen();
+  loadEl.classList.add('done');
+  const hashCode = location.hash.replace('#', '').trim();
+  if (/^[A-Za-z0-9]{5}$/.test(hashCode)) { const c = $('#code'); if (c) c.value = hashCode.toUpperCase(); }
+  setTimeout(() => loadEl.remove(), 600);
+});
+window.__bf = S; window.__bfR = R; // handy for debugging
 void CELL; void fpsAcc;

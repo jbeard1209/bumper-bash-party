@@ -19,14 +19,14 @@ export function newBrain(level) {
     L, target: null, seen: new Map(), reactT: 0, trackT: 0, errX: 0, errY: 0,
     path: null, pathI: 0, pathGoal: null, repathT: 0, goalKind: null,
     strafe: 1, strafeT: 0, jumpT: 0, slideT: 0, thinkT: 0, stuckT: 0, lastX: 0, lastZ: 0,
-    roam: null, reset: true, aimYaw: 0, aimPitch: 0,
+    roam: null, reset: true, aimYaw: 0, aimPitch: 0, nadeT: 3, hurtAt: -9,
     heard(src, time) {
       // gunfire within earshot tells the bot roughly where you are
       if (!this.self) return;
       const d = Math.hypot(src.x - this.self.x, src.z - this.self.z);
       if (d < 38) this.seen.set(src.id, { x: src.x, y: src.y, z: src.z, t: time, heard: true });
     },
-    hurtBy(src, time) { this.seen.set(src.id, { x: src.x, y: src.y, z: src.z, t: time, hurt: true }); },
+    hurtBy(src, time) { this.seen.set(src.id, { x: src.x, y: src.y, z: src.z, t: time, hurt: true }); this.hurtAt = time; },
   };
   return b;
 }
@@ -77,6 +77,8 @@ export function thinkBot(game, p, dt) {
   }
 
   let wishX = 0, wishZ = 0, jump = false, crouch = false, fire = false, reload = false;
+  let swap, nadeVel = null, dash = false;
+  B.nadeT -= dt;
   let lookYaw = B.aimYaw, lookPitch = B.aimPitch;
   const T = B.target && B.target.alive ? B.target : null;
   const lowHp = p.hp < 40;
@@ -184,7 +186,16 @@ export function thinkBot(game, p, dt) {
     if (w.scope && dist > 20 && Math.random() < 0.5) { wishX *= 0.3; wishZ *= 0.3; crouch = off < size * 3; }
     B.jumpT -= dt;
     if (B.jumpT <= 0) { B.jumpT = 0.6 + Math.random() * 2.2; if (Math.random() < L.jumpy * 0.6) jump = true; }
-    if (p.ammo === 0 || (p.ammo < w.mag * 0.25 && dist > 25)) reload = true;
+    if (p.ammo === 0) {
+      // out of ammo up close: pull the pistol instead of reloading
+      if (p.slot === 0 && p.slots[1] && dist < 22) swap = 1; else reload = true;
+    } else if (p.ammo < w.mag * 0.25 && dist > 25) reload = true;
+    // grenade into a group or at someone camping mid-range
+    if (p.nades > 0 && B.nadeT <= 0 && dist > 7 && dist < 22 && Math.random() < dt * 0.5 * L.jumpy) {
+      nadeVel = lob(eye, T); B.nadeT = 6 + Math.random() * 6;
+    }
+    // dodge with a dash when getting hit
+    if (p.dashCd <= 0 && game.time - B.hurtAt < 0.3 && Math.random() < L.jumpy * 0.5) { dash = true; B.hurtAt = -9; }
   } else {
     wishX = moveX; wishZ = moveZ;
     // look where we're going, or toward the last place we heard something
@@ -196,7 +207,21 @@ export function thinkBot(game, p, dt) {
     B.aimYaw += d * Math.min(1, dt * 6);
     B.aimPitch *= Math.max(0, 1 - dt * 4);
     lookYaw = B.aimYaw; lookPitch = B.aimPitch;
-    if (p.ammo < w.mag * 0.6 && p.reloadT <= 0) reload = true;
+    if (p.slot === 1) swap = 0;
+    else if (p.ammo < w.mag * 0.6 && p.reloadT <= 0) reload = true;
+    // flush out someone we just lost sight of
+    if (p.nades > 0 && B.nadeT <= 0) {
+      for (const [id, sn] of B.seen) {
+        const age = game.time - sn.t, d = Math.hypot(sn.x - p.x, sn.z - p.z);
+        const o = game.byId(id);
+        if (o && o.alive && age > 0.4 && age < 2.5 && !sn.heard && d > 6 && d < 20 && Math.random() < L.jumpy * 0.6) {
+          nadeVel = lob(eye, sn); B.nadeT = 8 + Math.random() * 6; break;
+        }
+      }
+      if (!nadeVel) B.nadeT = 0.5;
+    }
+    // sharp bots dash to cover ground
+    if (p.dashCd <= 0 && L.jumpy > 0.5 && B.path && B.path.length - B.pathI > 8 && Math.random() < dt * 0.4) dash = true;
     // travel fast: hop and slide on long straight runs
     if (L.jumpy > 0.3 && B.path && B.path.length - B.pathI > 5) {
       B.slideT -= dt;
@@ -215,5 +240,15 @@ export function thinkBot(game, p, dt) {
 
   const wl = Math.hypot(wishX, wishZ);
   if (wl > 1) { wishX /= wl; wishZ /= wl; }
-  return { wishX, wishZ, jump, crouch, fire, reload, yaw: lookYaw, pitch: lookPitch, aimErr: 0 };
+  if (p.slot === 1 && swap === undefined && p.ammo === 0) swap = 0;
+  return { wishX, wishZ, jump, crouch, fire, reload, swap, nadeVel, dash, yaw: lookYaw, pitch: lookPitch, aimErr: 0 };
+}
+
+// throw velocity that lands near the target (grenades bounce a little after)
+function lob(from, to) {
+  const dx = to.x - from.x, dz = to.z - from.z, dy = (to.y || 0) + 0.3 - from.y;
+  const d = Math.hypot(dx, dz);
+  const t = Math.max(0.55, Math.min(1.25, d / 15));
+  const sp = (d * 0.92) / t;
+  return [dx / (d || 1) * sp, (dy + 0.5 * 20 * t * t) / t, dz / (d || 1) * sp];
 }

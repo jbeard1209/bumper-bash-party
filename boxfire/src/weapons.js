@@ -28,7 +28,18 @@ export const WEAPONS = {
   },
 };
 
+// everyone also carries this sidearm (press 2, Q or scroll to swap)
+WEAPONS.pistol = {
+  name: 'Snap Pistol', short: 'Pistol', desc: 'Quick backup sidearm.',
+  auto: false, rate: 5.5, dmg: 24, head: 1.6, pellets: 1, spread: 0.006, moveSpread: 0.02,
+  mag: 12, reload: 1.1, range: 90, recoil: 0.025, speed: 1.06, color: '#e9ecf2', falloff: [18, 50, 0.6],
+};
+
 export const LOADOUTS = ['rifle', 'smg', 'scatter', 'rail', 'cannon'];
+export const SWAP_TIME = 0.32;
+export const NADE = { count: 2, fuse: 1.6, radius: 6, dmg: 95, selfMul: 0.4, push: 15, grav: 20 };
+export const DASH = { cd: 4, speed: 13.5, up: 2.5 };
+export const STREAKS = { 3: 'radar', 5: 'shield', 7: 'hyper' };
 // Weapon Ladder: two kills on each rung, last kill wins
 export const LADDER = ['smg', 'rifle', 'scatter', 'cannon', 'rail'];
 

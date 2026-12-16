@@ -2,7 +2,7 @@
 // The host's copy of the game is the "real" one; guests mirror it.
 import { CELL, rayMap, canSee, groundAt } from './maps.js';
 import { newBody, stepBody, eyeHeight, R } from './physics.js';
-import { WEAPONS, LADDER, falloff } from './weapons.js';
+import { WEAPONS, LADDER, falloff, SWAP_TIME, NADE, DASH, STREAKS } from './weapons.js';
 import { thinkBot, newBrain } from './bots.js';
 
 export const MODES = {
@@ -38,6 +38,8 @@ export class Game {
     this.events = [];
     this.nextId = 1;
     this.countdown = 3;
+    this.nadeList = [];
+    this.nadeId = 1;
   }
 
   emit(e) { this.events.push(e); this.onEvent(e); }
@@ -50,6 +52,8 @@ export class Game {
       score: 0, kills: 0, deaths: 0, streak: 0, rung: 0, rungKills: 0, hillPts: 0,
       respawnT: 0.5, overdriveT: 0, lastHurtT: -99, tier: 0, leader: false,
       color: '#fff', team: team ?? -1, lastAttacker: null, spawnShield: 0,
+      slots: [loadout || 'rifle', 'pistol'], slot: 0, mags: {}, nades: NADE.count, dashCd: 0, shield: 0,
+      radarT: 0, pingT: 0, life: 0, level: 1,
     };
     if (typeof p.id === 'number' && p.id >= this.nextId) this.nextId = p.id + 1;
     if (kind === 'bot') p.brain = newBrain(this.s.difficulty);
@@ -125,9 +129,14 @@ export class Game {
     p.pitch = 0;
     p.alive = true; p.hp = 100; p.spawnShield = 1.2;
     p.weapon = this.s.mode === 'ladder' ? LADDER[Math.min(p.rung, LADDER.length - 1)] : p.loadout;
+    p.slots = this.s.mode === 'ladder' ? [p.weapon] : [p.weapon, 'pistol'];
+    p.slot = 0; p.mags = {};
     p.ammo = WEAPONS[p.weapon].mag; p.reloadT = 0; p.fireCd = 0.2;
+    p.nades = NADE.count; p.dashCd = 0; p.shield = 0; p.radarT = 0;
+    p.life = (p.life || 0) + 1;
+    if (p.tx !== undefined) { p.tx = p.x; p.ty = p.y; p.tz = p.z; }
     if (p.brain) p.brain.reset = true;
-    this.emit({ e: 'spawn', id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, w: p.weapon });
+    this.emit({ e: 'spawn', id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, w: p.weapon, life: p.life });
   }
 
   // --------------------------------------------------------------- per frame (host)
@@ -139,6 +148,9 @@ export class Game {
       p.fireCd = Math.max(0, p.fireCd - dt);
       p.spawnShield = Math.max(0, p.spawnShield - dt);
       p.overdriveT = Math.max(0, p.overdriveT - dt);
+      p.dashCd = Math.max(0, p.dashCd - dt);
+      p.radarT = Math.max(0, p.radarT - dt);
+      p.pingT = Math.max(0, p.pingT - dt);
       if (!p.alive) {
         if (this.authority && !this.over) {
           p.respawnT -= dt;
@@ -151,15 +163,117 @@ export class Game {
       if (p.kind === 'bot' && this.authority) {
         const inp = this.countdown > 0 || this.over ? { wishX: 0, wishZ: 0 } : thinkBot(this, p, dt);
         this.movePlayer(p, inp, dt);
-        if (inp.fire && this.countdown <= 0) this.tryFire(p, true, inp.aimErr || 0);
+        if (inp.swap !== undefined && inp.swap !== p.slot) this.swapWeapon(p, inp.swap);
+        if (inp.fire && this.countdown <= 0) this.tryFire(p, true, inp.aimErr || 0, !!WEAPONS[p.weapon].scope);
         if (inp.reload) this.startReload(p);
+        if (inp.nadeVel && this.countdown <= 0) this.throwNade(p, inp.nadeVel);
+        if (inp.dash && this.countdown <= 0) this.tryDash(p, inp.wishX, inp.wishZ);
       } else if (p.kind === 'local' && localInputs) {
         // local human is moved by main.js (so the camera is perfectly smooth)
       }
     }
+    this.updateNades(dt);
     if (this.authority) {
       this.updatePickups(dt);
       this.updateMode(dt);
+    }
+  }
+
+  // --------------------------------------------------------------- sidearm, dash, grenades
+  swapWeapon(p, slot) {
+    if (!p.alive || slot === p.slot || !p.slots[slot]) return false;
+    p.mags[p.weapon] = p.reloadT > 0 ? p.ammo : p.ammo;
+    p.slot = slot; p.weapon = p.slots[slot];
+    const m = p.mags[p.weapon];
+    p.ammo = m === undefined ? WEAPONS[p.weapon].mag : m;
+    p.reloadT = 0; p.fireCd = SWAP_TIME;
+    if (p.ammo <= 0) this.startReload(p);
+    return true;
+  }
+
+  tryDash(p, dx, dz) {
+    if (!p.alive || p.dashCd > 0) return false;
+    let l = Math.hypot(dx, dz);
+    if (l < 0.1) { dx = -Math.sin(p.yaw); dz = -Math.cos(p.yaw); l = 1; }
+    dx /= l; dz /= l;
+    const b = p.body;
+    const along = b.vx * dx + b.vz * dz;
+    const add = Math.max(0, DASH.speed - Math.max(0, along));
+    b.vx += dx * add; b.vz += dz * add;
+    if (b.grounded) { b.vy = DASH.up; b.grounded = false; }
+    p.dashCd = DASH.cd;
+    this.emit({ e: 'dash', id: p.id });
+    return true;
+  }
+
+  // throw from the eyes along the view (players) or with a given velocity (bots, guests)
+  throwNade(p, vel, from) {
+    if (!p.alive || p.nades <= 0) return null;
+    p.nades--;
+    const ey = p.y + eyeHeight(p.body);
+    if (!vel) {
+      const cy = Math.cos(p.pitch);
+      const fx = -Math.sin(p.yaw) * cy, fy = Math.sin(p.pitch), fz = -Math.cos(p.yaw) * cy;
+      vel = [fx * 17 + p.body.vx * 0.4, fy * 17 + 3.5, fz * 17 + p.body.vz * 0.4];
+    }
+    const pos = from || [p.x - Math.sin(p.yaw) * 0.4, ey - 0.1, p.z - Math.cos(p.yaw) * 0.4];
+    if (!this.authority) return { pos, vel }; // the host spawns the real one
+    return this.spawnNade(p, pos, vel);
+  }
+
+  spawnNade(p, pos, vel, id) {
+    const n = { id: id ?? this.nadeId++, owner: p.id, x: pos[0], y: pos[1], z: pos[2], vx: vel[0], vy: vel[1], vz: vel[2], t: 0 };
+    this.nadeList.push(n);
+    if (this.authority) this.emit({ e: 'nade', id: n.id, owner: p.id, pos: pos.map(r2), vel: vel.map(r2) });
+    return n;
+  }
+
+  updateNades(dt) {
+    const map = this.map;
+    for (const n of this.nadeList) {
+      n.t += dt;
+      // a few small steps so fast grenades don't pass through thin walls
+      for (let k = 0; k < 3; k++) {
+        const h = dt / 3;
+        n.vy -= NADE.grav * h;
+        const nx = n.x + n.vx * h, ny = n.y + n.vy * h, nz = n.z + n.vz * h;
+        const g = groundAt(map, nx, nz, 0.12);
+        if (ny - 0.12 < g) {
+          const before = groundAt(map, n.x, n.z, 0.12);
+          if (n.y - 0.12 >= before - 0.01 && g - (n.y - 0.12) < 0.6) {
+            // landed on top: bounce up
+            n.y = g + 0.12; n.vy = Math.abs(n.vy) * 0.38; n.vx *= 0.72; n.vz *= 0.72;
+            if (n.vy < 1) n.vy = 0;
+            n.x = nx; n.z = nz;
+          } else {
+            // hit a wall side: work out which axis
+            if (groundAt(map, nx, n.z, 0.12) > n.y - 0.12) n.vx = -n.vx * 0.5;
+            if (groundAt(map, n.x, nz, 0.12) > n.y - 0.12) n.vz = -n.vz * 0.5;
+            n.y = ny;
+          }
+        } else { n.x = nx; n.y = ny; n.z = nz; }
+      }
+      if (n.t >= NADE.fuse && this.authority && !n.done) { n.done = true; this.explode(n); }
+      if (n.t >= NADE.fuse + 1) n.done = true;
+    }
+    this.nadeList = this.nadeList.filter((n) => !n.done);
+  }
+
+  explode(n) {
+    const att = this.byId(n.owner);
+    this.emit({ e: 'boom', id: n.id, owner: n.owner, x: r2(n.x), y: r2(n.y), z: r2(n.z) });
+    for (const p of this.players) {
+      if (!p.alive) continue;
+      const cx = p.x, cy = p.y + 0.9, cz = p.z;
+      const d = Math.hypot(cx - n.x, cy - n.y, cz - n.z);
+      if (d > NADE.radius) continue;
+      if (!canSee(this.map, { x: n.x, y: n.y + 0.3, z: n.z }, { x: cx, y: cy, z: cz }) && !canSee(this.map, { x: n.x, y: n.y + 0.3, z: n.z }, { x: cx, y: p.y + 1.6, z: cz })) continue;
+      const k = 1 - d / NADE.radius;
+      if (p.kind === 'bot' || p.kind === 'local') knockback(p.body, n, k);
+      if (!att) continue;
+      if (p === att) { this.damage(att, p, NADE.dmg * k * NADE.selfMul, false, true); continue; }
+      if (!this.enemies(att, p)) continue;
+      this.damage(att, p, NADE.dmg * (0.25 + 0.75 * k), false, true);
     }
   }
 
@@ -259,6 +373,7 @@ export class Game {
   applyShot(p, shot) {
     const w = WEAPONS[shot.w] || WEAPONS[p.weapon];
     this.emit({ e: 'shot', id: p.id, from: shot.from, to: shot.to, w: shot.w });
+    p.pingT = 1.6;
     // sound of gunfire lets bots know where you are
     for (const o of this.players) if (o.brain && o !== p) o.brain.heard(p, this.time);
     const per = new Map();
@@ -273,25 +388,38 @@ export class Game {
     for (const [v, { dmg, head }] of per) this.damage(p, v, dmg, head);
   }
 
-  damage(att, vic, dmg, head) {
+  damage(att, vic, dmg, head, nade = false) {
     if (!vic.alive || this.over || this.countdown > 0) return;
     if (vic.spawnShield > 0) dmg *= 0.25;
-    dmg *= 1 + 0.15 * att.tier;                // underdogs hit harder
-    if (att.overdriveT > 0) dmg *= 1.25;
+    if (att !== vic) {
+      dmg *= 1 + 0.15 * att.tier;                // underdogs hit harder
+      if (att.overdriveT > 0) dmg *= 1.25;
+    }
     dmg = Math.round(dmg);
-    vic.hp -= dmg; vic.lastHurtT = this.time; vic.lastAttacker = att.id;
+    if (dmg <= 0) return;
+    let rest = dmg;
+    if (vic.shield > 0) { const a = Math.min(vic.shield, rest); vic.shield -= a; rest -= a; }
+    vic.hp -= rest; vic.lastHurtT = this.time; vic.lastAttacker = att.id;
+    if (nade && att === vic) { if (vic.hp <= 0) this.killed(vic, null, false, true); return; }
     if (vic.brain) vic.brain.hurtBy(att, this.time);
-    this.emit({ e: 'hit', att: att.id, vic: vic.id, dmg, head, x: vic.x, y: vic.y + 1.2, z: vic.z });
-    if (vic.hp <= 0) this.killed(vic, att, head);
+    this.emit({ e: 'hit', att: att.id, vic: vic.id, dmg, head, nade, x: vic.x, y: vic.y + 1.2, z: vic.z });
+    if (vic.hp <= 0) this.killed(vic, att, head, false, nade);
   }
 
-  killed(vic, att, head) {
+  killed(vic, att, head, selfNade = false, nade = false) {
     if (!vic.alive) return;
     vic.alive = false; vic.hp = 0; vic.deaths++; vic.streak = 0;
     vic.respawnT = Math.max(1.4, RESPAWN - 0.6 * vic.tier);
     let bounty = false;
     if (att && att !== vic) {
       att.kills++; att.streak++;
+      const reward = STREAKS[att.streak];
+      if (reward) {
+        if (reward === 'radar') att.radarT = 12;
+        if (reward === 'shield') att.shield = 50;
+        if (reward === 'hyper') att.overdriveT = 12;
+        this.emit({ e: 'streak', id: att.id, kind: reward, n: att.streak });
+      }
       bounty = vic.leader && this.s.mode === 'frenzy';
       if (this.s.mode === 'frenzy') att.score += bounty ? 2 : 1;
       if (this.s.mode === 'squad') { att.score++; if (att.team >= 0) this.teamScore[att.team]++; }
@@ -305,7 +433,7 @@ export class Game {
       }
       if (this.s.mode === 'hill') att.score = Math.floor(att.hillPts);
     }
-    this.emit({ e: 'kill', att: att ? att.id : null, vic: vic.id, head, w: att ? att.weapon : null, bounty, streak: att ? att.streak : 0, x: vic.x, y: vic.y, z: vic.z });
+    this.emit({ e: 'kill', att: att ? att.id : null, vic: vic.id, head, w: att ? (nade ? 'nade' : att.weapon) : null, self: selfNade, bounty, streak: att ? att.streak : 0, x: vic.x, y: vic.y, z: vic.z });
   }
 
   // catch-up: work out who's behind and by how much
@@ -392,9 +520,22 @@ export class Game {
         a: p.alive ? 1 : 0, cr: p.crouch ? 1 : 0, hp: Math.ceil(p.hp), w: p.weapon, am: p.ammo,
         s: p.score, ki: p.kills, de: p.deaths, ti: p.tier, l: p.leader ? 1 : 0, od: p.overdriveT > 0 ? 1 : 0,
         rs: r(p.respawnT), rg: p.rung, rk: p.rungKills,
+        sh: Math.ceil(p.shield), sk: p.streak, nd: p.nades, rd: p.radarT > 0 ? 1 : 0, pg: p.pingT > 0 ? 1 : 0, li: p.life, lv: p.level, dc: r(p.dashCd),
       })),
     };
   }
+}
+
+const r2 = (v) => Math.round(v * 100) / 100;
+
+// explosions shove you: stand on one to rocket-jump
+export function knockback(b, n, k) {
+  const dx = b.x - n.x, dz = b.z - n.z, dy = b.y + 0.9 - n.y;
+  const l = Math.hypot(dx, dy, dz) || 1;
+  const f = NADE.push * Math.max(0.25, k);
+  b.vx += (dx / l) * f; b.vz += (dz / l) * f;
+  b.vy = Math.max(b.vy, 0) + Math.max(0.35, (dy / l)) * f * 0.85;
+  b.grounded = false;
 }
 
 // slab test: distance along the ray to the box, or null
