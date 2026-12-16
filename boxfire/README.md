@@ -7,7 +7,7 @@ A fast, blocky first-person arena shooter that runs in any modern browser. Origi
 ## What's in it
 - **Movement:** slide (crouch while running), hold jump to bunny-hop, air-strafe to gain speed, glowing launch pads.
 - **5 guns:** Pulse Rifle, Buzz SMG, Scatter Cannon, Longshot Rail (scope), Hand Cannon.
-- **4 modes:** Frenzy (free-for-all), Weapon Ladder (gun swaps every 2 kills), Hill Hold (king of the hill that moves), Squad Clash (teams; humans team up by default).
+- **5 modes:** Frenzy (free-for-all), Weapon Ladder (gun swaps every 2 kills), Hill Hold (king of the hill that moves), Squad Clash (teams; humans team up by default), Bot Siege (co-op: survive 10 waves of bots with shared lives).
 - **5 arenas:** Sunbaked Plaza, Frostline Depot, Neon Heights, Canopy Ruins, and Random Remix (a new fair arena every match).
 - **Bots (0-9):** Chill / Normal / Sharp. They use real line of sight, hear gunfire, path-find, strafe, grab health and play the objective.
 - **Catch-up:** players behind become Underdogs (up to +30% damage, faster respawn). The leader wears a crown visible through walls and is worth 2 points in Frenzy.

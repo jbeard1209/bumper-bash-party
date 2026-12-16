@@ -239,6 +239,7 @@ function applySnap(d) {
   if (!g) return;
   g.time = d.time; g.countdown = d.cd; g.over = d.over;
   g.hillIdx = d.hill; g.hillT = d.hillT; g.hillOwner = d.owner; g.teamScore = d.ts;
+  if (d.wv !== undefined) { g.wave = d.wv; g.waveLeft = d.wl; g.waveT = d.wt; g.lives = d.lv; }
   d.pk.forEach((u, i) => { if (g.pickups[i]) { g.pickups[i].up = !!u; R.setPickupVisible(i, !!u); } });
   const seen = new Set();
   for (const s of d.p) {
@@ -345,6 +346,7 @@ function handleEvent(e, demo) {
     }
     case 'rung': if (!demo && e.id === S.myId) { const p = g.byId(S.myId); if (p) { p.weapon = e.w; p.ammo = WEAPONS[e.w].mag; p.reloadT = 0; } sfx.rung(); centerPop(`NEW GUN<small>${WEAPONS[e.w].name}</small>`, 'teal'); } break;
     case 'msg': if (!demo) toast(e.text); break;
+    case 'wave': if (!demo) { centerPop(`WAVE ${e.n}<small>${e.count} bots · ${e.level === 'sharp' ? 'sharp shooters' : e.level === 'normal' ? 'getting smarter' : 'warming up'}</small>`, e.n >= 8 ? 'gold big' : 'teal'); sfx.countdown(true); } break;
     case 'nade': {
       let n = g.nadeList.find((q) => q.id === e.id);
       if (!n) { const o = g.byId(e.owner); if (o) n = g.spawnNade(o, e.pos, e.vel, e.id); }
@@ -604,6 +606,7 @@ function objectiveText(g) {
     case 'ladder': return `Every 2 eliminations swaps you to the next gun. Get a kill with all ${goal / 2} guns first to win.`;
     case 'hill': return `Stand inside the glowing zone with no enemies in it to score points. First to ${goal} wins. The zone moves every 40 seconds.`;
     case 'squad': return `Two teams. Every elimination scores for your team. First team to ${goal} wins.`;
+    case 'siege': return `Co-op! Survive ${goal} waves of bots together. Your team shares ❤ lives: each knockout costs one, each cleared wave gives one back. Run out with everyone down and the siege is lost.`;
     default: return `Everyone for themselves. First to ${goal} eliminations wins. The leader wears a crown and is worth 2 points.`;
   }
 }
@@ -683,7 +686,10 @@ function updateHUD(g, me, dt, inp) {
   const left = Math.max(0, g.timeLimit - g.time);
   const mm = Math.floor(left / 60), ss = String(Math.floor(left % 60)).padStart(2, '0');
   let mid = '';
-  if (g.mode.teams) {
+  if (g.mode.coop) {
+    const status = g.waveT > 0 ? (g.wave ? `next wave in ${Math.ceil(g.waveT)}s` : `first wave in ${Math.ceil(g.waveT)}s`) : `${g.waveLeft} bot${g.waveLeft === 1 ? '' : 's'} left`;
+    mid = `<span class="team" style="--c:${TEAM_COLORS[0]}">Wave ${Math.max(1, g.wave)}/${g.goal}</span><span class="goal">${status}</span><span class="lives">❤ ${Math.max(0, g.lives)}</span>`;
+  } else if (g.mode.teams) {
     mid = `<span class="team" style="--c:${TEAM_COLORS[0]}">${g.teamScore[0]}</span><span class="goal">first to ${g.goal}</span><span class="team" style="--c:${TEAM_COLORS[1]}">${g.teamScore[1]}</span>`;
   } else {
     const sorted = [...g.players].sort((a, b) => b.score - a.score);
@@ -702,9 +708,9 @@ function updateHUD(g, me, dt, inp) {
     const steps = LADDER.map((k, i) => `<i class="${i < me.rung ? 'done' : i === me.rung ? 'cur' : ''}">${WEAPONS[k].short}</i>`).join('');
     extra = `<div class="sub ladder">${steps}</div>`;
   }
-  tension.update(left, !g.over && g.countdown <= 0);
+  tension.update(g.mode.coop ? 999 : left, !g.over && g.countdown <= 0);
   const tcls = left <= 10 ? ' tn-30 tn-10 tn-beat' : left <= 30 ? ' tn-30' : '';
-  const tb = `<div class="row"><span class="mode">${g.mode.name}</span>${mid}<span class="time${tcls}">${mm}:${ss}</span></div>${extra}`;
+  const tb = `<div class="row"><span class="mode">${g.mode.name}</span>${mid}${g.mode.coop ? '' : `<span class="time${tcls}">${mm}:${ss}</span>`}</div>${extra}`;
   if (tb !== S.lastTop) { S.lastTop = tb; topbar.innerHTML = tb; }
 
   // catch-up badges
@@ -889,7 +895,7 @@ function endMatch(e) {
     S.view = 'end'; releaseLock(); showTouch(false); renderScreen();
   }, 3400);
   releaseLock(); showTouch(false);
-  const title = e.team !== undefined ? `${TEAM_NAMES[e.team]} team wins!` : (e.id === S.myId ? 'You win!' : `${esc(g.byId(e.id)?.name || '?')} wins!`);
+  const title = g.mode.coop ? (e.team === 0 ? 'SIEGE SURVIVED!' : `Overrun on wave ${g.wave}`) : e.team !== undefined ? `${TEAM_NAMES[e.team]} team wins!` : (e.id === S.myId ? 'You win!' : `${esc(g.byId(e.id)?.name || '?')} wins!`);
   centerPop(title, 'gold big');
 }
 
@@ -936,6 +942,7 @@ function awardXP(won) {
   const st = S.stats;
   const rows = [['Match played', 150], [`${st.kills} kills`, st.kills * 100], [`${st.heads} headshots`, st.heads * 30], [`${st.streaks} streak rewards`, st.streaks * 75], [`${st.nadeKills} grenade kills`, st.nadeKills * 40]];
   if (won) rows.push(['Victory', 500]);
+  if (S.game && S.game.mode.coop) rows.push([`${S.game.teamScore[0]} waves survived`, S.game.teamScore[0] * 120]);
   const total = rows.reduce((a, r) => a + r[1], 0);
   const before = levelInfo(profile.xp).lv;
   profile.xp += total; saveProfile();
@@ -969,8 +976,8 @@ function setupHTML(busy) {
       </div>
       <div>
         <h3>Match</h3>
-        <div class="opt"><span>Bots</span><div class="stepper"><button data-act="bots-">−</button><b>${S.setup.bots}</b><button data-act="bots+">+</button></div></div>
-        ${optionRow('Bot skill', 'difficulty', [['chill', 'Chill'], ['normal', 'Normal'], ['sharp', 'Sharp']])}
+        ${S.setup.mode === 'siege' ? '<p class="note">Bots come in waves: a few easy ones first, then bigger, smarter, tougher groups. Invite a friend with Host online room to play together.</p>' : `<div class="opt"><span>Bots</span><div class="stepper"><button data-act="bots-">−</button><b>${S.setup.bots}</b><button data-act="bots+">+</button></div></div>
+        ${optionRow('Bot skill', 'difficulty', [['chill', 'Chill'], ['normal', 'Normal'], ['sharp', 'Sharp']])}`}
         ${optionRow('Length', 'goalScale', [[0.5, 'Short'], [1, 'Normal'], [1.6, 'Long']])}
         ${S.setup.mode === 'squad' ? optionRow('Humans', 'sameTeam', [[true, 'Same team'], [false, 'Split up']]) : ''}
         <h3>Your gun</h3>
@@ -997,7 +1004,7 @@ function lobbyHTML(busy) {
 
 function endHTML() {
   const g = S.game, e = S.endInfo || {};
-  const title = !g ? 'Match over' : e.team !== undefined ? `${TEAM_NAMES[e.team]} team wins!` : (e.id === S.myId ? 'You win!' : `${esc(g.byId(e.id)?.name || '?')} wins!`);
+  const title = !g ? 'Match over' : g.mode.coop ? (e.team === 0 ? `You survived all ${g.goal} waves!` : `Overrun on wave ${g.wave} of ${g.goal}`) : e.team !== undefined ? `${TEAM_NAMES[e.team]} team wins!` : (e.id === S.myId ? 'You win!' : `${esc(g.byId(e.id)?.name || '?')} wins!`);
   const mine = e.team !== undefined ? g?.byId(S.myId)?.team === e.team : e.id === S.myId;
   const xp = g ? awardXP(mine) : null;
   return `<div class="panel wide">

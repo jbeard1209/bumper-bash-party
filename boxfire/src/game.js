@@ -10,6 +10,7 @@ export const MODES = {
   ladder: { name: 'Weapon Ladder', blurb: 'Every 2 kills swaps your gun. First through all 5 wins.', goal: LADDER.length * 2 },
   hill: { name: 'Hill Hold', blurb: 'Stand in the zone alone to score. It moves every 40s.', goal: 75 },
   squad: { name: 'Squad Clash', blurb: 'Two teams. Humans team up by default.', goal: 30, teams: true },
+  siege: { name: 'Bot Siege', blurb: 'Co-op: survive 10 waves of bots together. They get bigger and smarter.', goal: 10, teams: true, coop: true },
 };
 
 export const PLAYER_COLORS = ['#ffcc33', '#33d1ff', '#ff5d8f', '#7dff6a', '#b28dff', '#ff8a3d', '#4df0d0', '#ff4d5e', '#f6f6f6', '#3d8bff'];
@@ -40,6 +41,9 @@ export class Game {
     this.countdown = 3;
     this.nadeList = [];
     this.nadeId = 1;
+    // Bot Siege (co-op waves)
+    this.wave = 0; this.waveT = 5; this.waveLeft = 0; this.lostT = 0; this.lives = 5;
+    if (this.mode.coop) this.timeLimit = 1e9;
   }
 
   emit(e) { this.events.push(e); this.onEvent(e); }
@@ -68,6 +72,7 @@ export class Game {
   }
 
   fillBots(total) {
+    if (this.mode.coop) { this.balanceTeams(); return; } // Bot Siege spawns its own waves
     const humans = this.players.filter((p) => p.kind !== 'bot').length;
     let want = Math.max(0, Math.min(10, total) - humans);
     const bots = this.players.filter((p) => p.kind === 'bot');
@@ -88,7 +93,8 @@ export class Game {
     const humans = this.players.filter((p) => p.kind !== 'bot');
     const bots = this.players.filter((p) => p.kind === 'bot');
     const count = [0, 0];
-    humans.forEach((p, i) => { p.team = this.s.sameTeam ? 0 : i % 2; count[p.team]++; });
+    humans.forEach((p, i) => { p.team = this.s.sameTeam || this.mode.coop ? 0 : i % 2; count[p.team]++; });
+    if (this.mode.coop) { bots.forEach((p) => { p.team = 1; }); this.assignColors(); return; }
     bots.forEach((p) => { p.team = count[0] <= count[1] ? 0 : 1; count[p.team]++; });
     this.assignColors();
   }
@@ -152,7 +158,7 @@ export class Game {
       p.radarT = Math.max(0, p.radarT - dt);
       p.pingT = Math.max(0, p.pingT - dt);
       if (!p.alive) {
-        if (this.authority && !this.over) {
+        if (this.authority && !this.over && !(this.mode.coop && p.kind === 'bot')) {
           p.respawnT -= dt;
           if (p.respawnT <= 0) this.respawn(p);
         }
@@ -393,6 +399,7 @@ export class Game {
     if (vic.spawnShield > 0) dmg *= 0.25;
     if (att !== vic) {
       dmg *= 1 + 0.15 * att.tier;                // underdogs hit harder
+      if (this.mode.coop && att.kind === 'bot') dmg *= Math.min(1, 0.55 + 0.05 * this.wave); // early waves hit softer
       if (att.overdriveT > 0) dmg *= 1.25;
     }
     dmg = Math.round(dmg);
@@ -410,6 +417,7 @@ export class Game {
     if (!vic.alive) return;
     vic.alive = false; vic.hp = 0; vic.deaths++; vic.streak = 0;
     vic.respawnT = Math.max(1.4, RESPAWN - 0.6 * vic.tier);
+    if (this.mode.coop && vic.kind !== 'bot') { this.lives--; vic.respawnT = this.lives >= 0 ? 4 : 1e9; } // shared team lives
     let bounty = false;
     if (att && att !== vic) {
       att.kills++; att.streak++;
@@ -423,6 +431,7 @@ export class Game {
       bounty = vic.leader && this.s.mode === 'frenzy';
       if (this.s.mode === 'frenzy') att.score += bounty ? 2 : 1;
       if (this.s.mode === 'squad') { att.score++; if (att.team >= 0) this.teamScore[att.team]++; }
+      if (this.s.mode === 'siege' && att.kind !== 'bot') att.score++;
       if (this.s.mode === 'ladder') {
         att.rungKills++;
         if (att.rungKills >= 2) {
@@ -487,6 +496,7 @@ export class Game {
         p.score = Math.floor(p.hillPts);
       }
     }
+    if (this.mode.coop) { this.updateSiege(dt); return; }
     // winner?
     let winner = null;
     if (this.mode.teams) {
@@ -506,13 +516,64 @@ export class Game {
     }
   }
 
+  // Bot Siege: humans together against waves of bots. Waves grow, bots get smarter and tougher.
+  siegeWave(n) {
+    const humans = this.players.filter((p) => p.kind !== 'bot').length || 1;
+    const count = Math.min(10 - humans, Math.ceil(n * 0.7) + humans);
+    const level = n <= 3 ? 'chill' : n <= 7 ? 'normal' : 'sharp';
+    const hp = 100 + Math.max(0, n - 5) * 15;
+    const LO = n < 3 ? ['smg', 'rifle', 'scatter'] : ['rifle', 'smg', 'scatter', 'cannon', 'rail', 'rifle'];
+    return { count, level, hp, LO };
+  }
+  updateSiege(dt) {
+    if (!this.authority) return;
+    const humans = this.players.filter((p) => p.kind !== 'bot');
+    const bots = this.players.filter((p) => p.kind === 'bot');
+    if (this.waveT > 0) {
+      this.waveT -= dt;
+      if (this.waveT <= 0) {
+        // clear out last wave's bodies and send the next wave
+        for (const b of bots) this.removePlayer(b.id);
+        this.wave++;
+        const W = this.siegeWave(this.wave);
+        for (let i = 0; i < W.count; i++) {
+          const used = new Set(this.players.map((p) => p.name));
+          const name = BOT_NAMES.find((x) => !used.has(x)) || 'Bot' + i;
+          const p = this.addPlayer({ name, kind: 'bot', loadout: W.LO[i % W.LO.length], team: 1 });
+          p.brain = newBrain(W.level); p.team = 1;
+          this.respawn(p); p.hp = W.hp; p.spawnShield = 2;
+        }
+        this.assignColors();
+        this.waveLeft = W.count;
+        this.emit({ e: 'wave', n: this.wave, count: W.count, level: W.level });
+      }
+      return;
+    }
+    this.waveLeft = bots.filter((p) => p.alive).length;
+    if (this.wave > 0 && this.waveLeft === 0) {
+      this.teamScore[0] = this.wave;
+      if (this.wave >= this.goal) { this.over = true; this.emit({ e: 'end', team: 0 }); return; }
+      // wave cleared: everyone back up, full health, a breather
+      for (const h of humans) { if (!h.alive) this.respawn(h); else { h.hp = 100; h.nades = NADE.count; } }
+      this.lives = Math.max(0, this.lives) + 1;
+      this.waveT = 6;
+      this.emit({ e: 'msg', text: `Wave ${this.wave} cleared! +1 life · next wave in 6 seconds` });
+      return;
+    }
+    // everyone down at once = the siege is lost
+    if (humans.length && this.lives < 0 && humans.every((h) => !h.alive)) {
+      this.lostT += dt;
+      if (this.lostT > 1.2) { this.over = true; this.teamScore[0] = this.wave - 1; this.emit({ e: 'end', team: 1 }); }
+    } else this.lostT = 0;
+  }
+
   // --------------------------------------------------------------- network
   snapshot() {
     const r = (v) => Math.round(v * 100) / 100;
     return {
       t: 'snap',
       time: r(this.time), cd: r(this.countdown), over: this.over,
-      hill: this.hillIdx, hillT: r(this.hillT), owner: this.hillOwner, ts: this.teamScore,
+      hill: this.hillIdx, hillT: r(this.hillT), owner: this.hillOwner, ts: this.teamScore, wv: this.wave, wl: this.waveLeft, wt: r(this.waveT), lv: this.lives,
       pk: this.pickups.map((p) => (p.up ? 1 : 0)),
       p: this.players.map((p) => ({
         id: p.id, n: p.name, k: p.kind === 'bot' ? 'b' : 'h', c: p.color, tm: p.team,
