@@ -114,6 +114,7 @@ async function prepMatch(game, players) {
   closeScreen();
   audio.initAudio();
   audio.setCrowd(0.6);
+  audio.music('match');
   buildScoreboard();
   startIntro(game.arena, game.mode);
   S.tips = makeTips();
@@ -479,7 +480,7 @@ function toast(text, i = 0) {
 }
 const fmtTime = (t, ot) => { const s = Math.max(0, Math.ceil(t)); return (ot ? '+' : '') + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 let lastScreenKey = '';
-const tension = makeTension({ el: () => $('#clock'), tick: (n) => audio.sfx('count', n <= 3 ? 0.8 : 0.45), announce: (t) => document.querySelectorAll('.pview .ptoast').forEach((_, i) => toast(t, i)) });
+const tension = makeTension({ el: () => $('#clock'), setRate: audio.setMusicRate, tick: (n) => audio.sfx('count', n <= 3 ? 0.8 : 0.45), announce: (t) => document.querySelectorAll('.pview .ptoast').forEach((_, i) => toast(t, i)) });
 function updateHud(src, f, sess) {
   const score = src.score, time = src.overtime ? src.otTime : src.time;
   const s0 = $('#s0'), s1 = $('#s1');
@@ -577,7 +578,7 @@ function quitToMenu() {
   if (S && S.host) S.host.close();
   if (S && S.client) S.client.close();
   S = null;
-  audio.stopEngines();
+  audio.stopEngines(); audio.music('menu');
   showHud(false); showTouch(false);
   hud.classList.remove('replaying');
   titleScreen();
@@ -632,7 +633,7 @@ function openScreen(html, actions = {}) {
   screen.innerHTML = html;
   screen.classList.add('show');
   screen.querySelectorAll('[data-a]').forEach((b) => {
-    b.addEventListener('click', (e) => { audio.initAudio(); audio.sfx('click'); const f = actions[b.dataset.a]; if (f) f(b, e); });
+    b.addEventListener('click', (e) => { audio.initAudio(); audio.sfx('click'); const f = actions[b.dataset.a]; if (f) f(b, e); if (!S) audio.music('menu'); });
   });
   return screen;
 }
@@ -784,6 +785,8 @@ function settingsScreen() {
       <div class="row">${opt('ballCam', 'true', 'Ball cam', cfg.ballCam)}${opt('ballCam', 'false', 'Car cam', cfg.ballCam)}</div>
       <div class="sec">Sound</div>
       <div class="row"><button class="chip ${audio.isMuted() ? '' : 'on'}" data-a="mute">${audio.isMuted() ? 'Off' : 'On'}</button></div>
+      <div class="sec">Music</div>
+      <div class="row"><button class="chip ${audio.isMusicOn() ? 'on' : ''}" data-a="musicToggle">${audio.isMusicOn() ? 'On' : 'Off'}</button></div>
       <div id="comfort"></div>
       <div class="row center"><button class="btn primary" data-a="back">Done</button></div>
     </div>`, {
@@ -795,6 +798,7 @@ function settingsScreen() {
       if (reload) location.reload(); else settingsScreen();
     },
     mute: () => { audio.toggleMute(); cfg.name = $('#nm').value.trim() || 'Player'; saveCfg(); settingsScreen(); },
+    musicToggle: () => { audio.toggleMusic(); cfg.name = $('#nm').value.trim() || 'Player'; saveCfg(); settingsScreen(); },
     back: () => { cfg.name = $('#nm').value.trim() || 'Player'; saveCfg(); titleScreen(); },
   });
   $('#comfort').replaceWith(comfortControls());
@@ -916,7 +920,7 @@ async function clientMsg(d) {
     view.hidePodium(); hud.classList.remove('ended');
     startIntro(S.arena, d.mode);
     S.tips = makeTips();
-    audio.initAudio(); audio.setCrowd(0.6);
+    audio.initAudio(); audio.setCrowd(0.6); audio.music('match');
     S.replay = { frames: [], playing: false };
   }
   if (d.t === 'you') { S.myId = d.id; views[0].carIndex = d.id; rigs[0].ballCam = cfg.ballCam; S.myTeam = S.roster ? S.roster[d.id].team : 0; }
@@ -1064,7 +1068,7 @@ const pad = () => navigator.getGamepads && [...navigator.getGamepads()].some((p)
 window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyN' && e.target.tagName !== 'INPUT') { const m = audio.toggleMute(); toast(m ? 'Sound off' : 'Sound on'); }
 });
-document.addEventListener('pointerdown', () => audio.initAudio(), { once: true });
+document.addEventListener('pointerdown', () => { audio.initAudio(); if (!S) audio.music('menu'); }, { once: true });
 if (location.hash.startsWith('#join-')) { startAttract(); onlineScreen(); } else titleScreen();
 requestAnimationFrame(frame);
 void anyMenuPress;

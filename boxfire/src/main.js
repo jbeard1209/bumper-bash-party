@@ -8,7 +8,7 @@ import { knockback } from './game.js';
 import { canSee } from './maps.js';
 import { eyeHeight, newBody } from './physics.js';
 import { initInput, readInput, endFrame, keyPressed, locked, requestLock, releaseLock, settings, saveSettings, showTouch, pad, padActive } from './input.js';
-import { initAudio, sfx, setVolume, getVolume } from './audio.js';
+import { initAudio, sfx, setVolume, getVolume, setMusicVolume, getMusicVolume, musicFor, setMusicRate } from './audio.js';
 import { Host, Client } from './net.js';
 import { comfortControls, rumble, HitStop, onLeave } from '../../shared/feel.js';
 import { startPadMenu } from '../../shared/padmenu.js';
@@ -838,7 +838,7 @@ function hitMarker(head, kill) {
   hm.className = 'show' + (kill ? ' kill' : head ? ' head' : '');
 }
 const pop = $('#pop');
-const tension = makeTension({ tick: () => sfx.countdown(false), announce: (t) => centerPop(t, 'gold') });
+const tension = makeTension({ setRate: setMusicRate, tick: () => sfx.countdown(false), announce: (t) => centerPop(t, 'gold') });
 function centerPop(html, cls = '') {
   pop.innerHTML = html; pop.className = ''; void pop.offsetWidth; pop.className = 'show ' + cls;
 }
@@ -899,6 +899,8 @@ function renderScreen(busy) {
   screen.className = S.view + (S.view !== shownView ? ' enter' : '');
   shownView = S.view;
   $('#pause').classList.add('hidden');
+  if (S.view === 'play') musicFor('match', S.game);
+  else if (S.view !== 'end') musicFor('menu');
   if (S.view === 'play') { screen.innerHTML = ''; return; }
   hud.classList.add('hidden');
   if (S.view === 'menu') screen.innerHTML = menuHTML();
@@ -1054,6 +1056,7 @@ function setLoadout(k) {
 
 function act(a) {
   initAudio(); sfx.ui();
+  if (S.view !== 'play') musicFor('menu');
   if (a === 'solo') { S.role = 'solo'; S.view = 'setup'; renderScreen(); }
   if (a === 'host') hostRoom();
   if (a === 'join') { const c = ($('#code').value || '').trim(); if (c.length >= 4) joinRoom(c); else alertBox('Type the 5-letter room code first.'); }
@@ -1086,12 +1089,14 @@ function openSettings() {
     <div class="opt"><span>Graphics</span><div class="seg" id="qual">${QUALITY.map((q) => `<button class="${R.quality === q ? 'on' : ''}" data-q="${q}">${q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div></div>
     <p class="note">High adds soft ambient shadows and sharper edges. Pick Low if the game stutters.</p>
     <label class="slider">Volume <b id="vv">${Math.round(getVolume() * 100)}</b><input type="range" id="vol" min="0" max="1" step="0.05" value="${getVolume()}"></label>
+    <label class="slider">Music <b id="mv">${Math.round(getMusicVolume() * 100)}</b><input type="range" id="mvol" min="0" max="1" step="0.05" value="${getMusicVolume()}"></label>
     <div id="comfort"></div>
     <button class="btn primary">Done</button></div>`;
   d.querySelector('#comfort').replaceWith(comfortControls());
   d.querySelector('#sens').oninput = (e) => { settings.sens = +e.target.value; d.querySelector('#sv').textContent = settings.sens.toFixed(2); saveSettings(); };
   d.querySelector('#fov').oninput = (e) => { settings.fov = +e.target.value; d.querySelector('#fv').textContent = settings.fov; saveSettings(); };
   d.querySelector('#vol').oninput = (e) => { setVolume(+e.target.value); d.querySelector('#vv').textContent = Math.round(+e.target.value * 100); };
+  d.querySelector('#mvol').oninput = (e) => { initAudio(); setMusicVolume(+e.target.value); d.querySelector('#mv').textContent = Math.round(+e.target.value * 100); };
   d.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => { R.setQuality(b.dataset.q); d.querySelectorAll('[data-q]').forEach((x) => x.classList.toggle('on', x === b)); }));
   d.querySelector('.btn.primary').onclick = () => d.remove();
   document.body.appendChild(d);
@@ -1173,5 +1178,7 @@ loadAll((f) => { loadEl.querySelector('i').style.width = (f * 100).toFixed(0) + 
   if (/^[A-Za-z0-9]{5}$/.test(hashCode)) { const c = $('#code'); if (c) c.value = hashCode.toUpperCase(); }
   setTimeout(() => loadEl.remove(), 600);
 });
+// first tap or key anywhere starts the menu music (browsers need a gesture before audio)
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { initAudio(); if (S.view !== 'play') musicFor('menu'); }, { once: true });
 window.__bf = S; window.__bfR = R; // handy for debugging
 void CELL; void fpsAcc;

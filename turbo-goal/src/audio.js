@@ -1,6 +1,9 @@
+import { createMusic } from '../../shared/music.js';
+import { SOUNDTRACKS } from '../../shared/soundtracks.js';
 // All sound is synthesized with Web Audio (no files): engines, boost, hits, crowd, goal horn.
 let ctx = null, master = null, crowd = null, crowdGain = null, noiseBuf = null;
 let muted = false;
+let musicOn = localStorage.getItem('tg-music') !== 'off', musicBus = null, matchNo = 0;
 const engines = [];
 
 export function initAudio() {
@@ -13,6 +16,7 @@ export function initAudio() {
   noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
   const d = noiseBuf.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  musicBus = ctx.createGain(); musicBus.gain.value = musicOn ? 0.32 : 0; musicBus.connect(master);
   // crowd bed: filtered noise
   crowd = ctx.createBufferSource(); crowd.buffer = noiseBuf; crowd.loop = true;
   const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 700; bp.Q.value = 0.6;
@@ -22,6 +26,18 @@ export function initAudio() {
 }
 export function toggleMute() { muted = !muted; if (master) master.gain.value = muted ? 0 : 0.7; return muted; }
 export function isMuted() { return muted; }
+
+// ---- music: original stadium-rock soundtrack (shared/music.js + soundtracks.js), sits under the crowd
+export function music(kind) {
+  if (!ctx) return;
+  if (!music.m) music.m = createMusic(ctx, musicBus);
+  const T = SOUNDTRACKS['turbo-goal'];
+  music.m.play(kind === 'match' ? T.play[matchNo++ % T.play.length] : T.menu);
+}
+export function setMusicRate(r) { music.m?.setRate(r); }
+export function isMusicOn() { return musicOn; }
+export function toggleMusic() { musicOn = !musicOn; localStorage.setItem('tg-music', musicOn ? 'on' : 'off'); if (musicBus) musicBus.gain.setTargetAtTime(musicOn ? 0.32 : 0, ctx.currentTime, 0.1); return musicOn; }
+export function musicState() { const m = music.m; return m ? { song: m.song?.id || null, rate: m.rate, boost: m.boost } : null; }
 export function setCrowd(level) { if (crowdGain) crowdGain.gain.setTargetAtTime(level * 0.06, ctx.currentTime, 0.3); }
 export function crowdRoar(amount = 1, dur = 3) {
   if (!ctx) return;

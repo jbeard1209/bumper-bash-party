@@ -85,7 +85,9 @@ function show(html) {
   shownKind = kind;
   screenEl.appendChild(node);
 }
-function bindClicks(map) { for (const [sel, fn] of Object.entries(map)) for (const b of screenEl.querySelectorAll(sel)) b.addEventListener('click', (e) => { initAudio(); sfx.ui(); fn(e, b); }); }
+function bindClicks(map) { for (const [sel, fn] of Object.entries(map)) for (const b of screenEl.querySelectorAll(sel)) b.addEventListener('click', (e) => { initAudio(); sfx.ui(); fn(e, b); menuMusic(); }); }
+// menus (and the attract demo behind them) get the tavern theme; matches switch to the stage's track
+function menuMusic() { if (!game || game.kind === 'demo') startMusic('menu'); }
 
 function titleScreen() {
   setHUD(false);
@@ -677,8 +679,8 @@ $('#pausebtn').addEventListener('click', togglePause);
 // switching tabs or apps pauses a local match
 onLeave(() => { if (game && game.kind === 'local' && !game.loading && !overT && !paused) togglePause(); });
 window.addEventListener('keydown', (e) => { if (e.code === 'Escape' || e.code === 'KeyP') togglePause(); if (e.code === 'KeyM') { setMuted(!isMuted()); toast(isMuted() ? 'Sound off' : 'Sound on', 1000); } });
-window.addEventListener('pointerdown', () => initAudio(), { once: true });
-window.addEventListener('keydown', () => initAudio(), { once: true });
+window.addEventListener('pointerdown', () => { initAudio(); menuMusic(); }, { once: true });
+window.addEventListener('keydown', () => { initAudio(); menuMusic(); }, { once: true });
 
 // gamepad "press A to join" on character select
 let padSeen = {};
