@@ -1,5 +1,6 @@
 // Draws a match: fighters (skinned KayKit models), stage, projectiles, items, effects, camera.
 import * as THREE from 'three';
+import { shakeScale } from '../../shared/feel.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -394,7 +395,7 @@ export class Renderer {
     this.camLook.x += (tx - this.camLook.x) * k; this.camLook.y += (ty - this.camLook.y) * k;
     this.camera.position.copy(this.camPos);
     if (this.shake > 0) {
-      const s = this.shake;
+      const s = this.shake * shakeScale();
       this.camera.position.x += (Math.random() - 0.5) * s; this.camera.position.y += (Math.random() - 0.5) * s;
       this.shake = Math.max(0, this.shake - dt * 3.2);
     }

@@ -9,6 +9,7 @@ import { loadGLB, loadClips, Rig } from './assets.js';
 import { Controller, endInputFrame, padsConnected, setupTouch, isTouchDevice, KEY_HELP, menuKey } from './input.js';
 import { initAudio, sfx, startMusic, stopMusic, setMuted, isMuted, setMusic } from './audio.js';
 import { Host, Client } from './net.js';
+import { comfortControls, rumble, onLeave } from '../../shared/feel.js';
 import { GRAB, ITEM_MOVES } from './sim.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -150,7 +151,8 @@ function settingsScreen() {
       <label>Graphics quality<select id="q"><option value="2">High</option><option value="1">Medium</option><option value="0">Low (fastest)</option></select></label>
       <label>Sound effects<select id="snd"><option value="1">On</option><option value="0">Off</option></select></label>
       <label>Music<select id="mus"><option value="1">On</option><option value="0">Off</option></select></label>
-    </div></div></div>`);
+    </div><div id="comfort"></div></div></div>`);
+  $('#comfort').replaceWith(comfortControls());
   $('#q').value = settings.quality; $('#snd').value = settings.sound ? 1 : 0; $('#mus').value = settings.music ? 1 : 0;
   const save = () => { settings.quality = +$('#q').value; settings.sound = $('#snd').value === '1'; settings.music = $('#mus').value === '1'; settings.name = $('#nm').value.trim().slice(0, 14) || 'Player'; store.set('settings', settings); R.setQuality(settings.quality); setMuted(!settings.sound); setMusic(settings.music); };
   for (const s of screenEl.querySelectorAll('select,input')) s.addEventListener('change', save);
@@ -454,13 +456,14 @@ function handleEvent(e) {
   if (game && game.kind === 'demo') return;
   const F = view ? view.fighters : [];
   switch (e.e) {
-    case 'hit': sfx.hit(Math.max(e.kb || 0, (e.d || 0) * 3)); if (F[e.vic]) shakeCard(e.vic); break;
+    case 'hit': sfx.hit(Math.max(e.kb || 0, (e.d || 0) * 3)); if (F[e.vic]) shakeCard(e.vic);
+      buzz(e.vic, Math.min(1, 0.25 + (e.kb || 0) / 14 + (e.d || 0) / 40), 60 + Math.min(140, (e.kb || 0) * 6)); buzz(e.att, 0.18, 35); break;
     case 'swing': sfx.swing(e.heavy); break;
     case 'jump': sfx.jump(); break;
     case 'djump': sfx.djump(); break;
     case 'land': sfx.land(); break;
     case 'shieldhit': sfx.shield(); break;
-    case 'parry': sfx.parry(); announceSmall('PARRY!', '#7df9ff'); break;
+    case 'parry': buzz(e.id, 0.5, 70); sfx.parry(); announceSmall('PARRY!', '#7df9ff'); break;
     case 'counterflash': sfx.counter(); break;
     case 'break': sfx.break(); announceSmall('SHIELD BREAK!', '#ff6b6b'); break;
     case 'dodge': sfx.dodge(); break;
@@ -480,7 +483,7 @@ function handleEvent(e) {
     case 'geywarn': sfx.warn(); break;
     case 'surge': if (F[e.id]) feed(`<span style="color:${F[e.id].color}">${esc(F[e.id].name)}</span> gets a comeback Surge!`); break;
     case 'ko': {
-      sfx.ko();
+      sfx.ko(); buzz(e.id, 1, 320);
       const v = F[e.id];
       if (v) {
         const k = v.lastHit !== undefined && v.lastHit !== null && F[v.lastHit] && F[v.lastHit] !== v ? F[v.lastHit] : null;
@@ -544,6 +547,13 @@ function pctColor(p) {
   const c = new THREE.Color('#ffffff').lerp(new THREE.Color('#ffd23f'), Math.min(1, k * 2)).lerp(new THREE.Color('#ff3b3b'), Math.max(0, k * 2 - 1) * 0.9);
   if (p > 160) c.lerp(new THREE.Color('#8a0f1e'), Math.min(1, (p - 160) / 100));
   return '#' + c.getHexString();
+}
+// rumble the controller (or phone) of the human playing fighter `id`, if any
+function buzz(id, strength, ms) {
+  if (id === undefined || id === null || !game || game.kind === 'demo' || game.kind === 'guest') return;
+  const c = controllers[id];
+  if (c && c.type === 'pad') rumble(strength, ms, c.index);
+  else if (c && c.type === 'touch') rumble(strength, ms, 'touch');
 }
 function shakeCard(i) { const p = hudCards[i] && hudCards[i].querySelector('.pct'); if (!p) return; p.classList.remove('shake'); void p.offsetWidth; p.classList.add('shake'); }
 function feed(html) { const f = $('#feed'); const d = el(`<div>${html}</div>`); f.prepend(d); while (f.children.length > 4) f.lastChild.remove(); setTimeout(() => d.remove(), 4500); }
@@ -646,6 +656,8 @@ function togglePause() {
   } else show('');
 }
 $('#pausebtn').addEventListener('click', togglePause);
+// switching tabs or apps pauses a local match
+onLeave(() => { if (game && game.kind === 'local' && !game.loading && !overT && !paused) togglePause(); });
 window.addEventListener('keydown', (e) => { if (e.code === 'Escape' || e.code === 'KeyP') togglePause(); if (e.code === 'KeyM') { setMuted(!isMuted()); toast(isMuted() ? 'Sound off' : 'Sound on', 1000); } });
 window.addEventListener('pointerdown', () => initAudio(), { once: true });
 window.addEventListener('keydown', () => initAudio(), { once: true });

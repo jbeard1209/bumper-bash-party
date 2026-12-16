@@ -38,6 +38,12 @@ export function padPressed(btn) {
 }
 
 // slot 0/1; total local players n. Returns raw stick + buttons + look deltas.
+// the Gamepad.index that drives local slot `slot` of `n` (same mapping as readPlayer), or null
+export function padIndexFor(slot, n) {
+  const P = pads();
+  const pad = n === 1 ? P[0] : P.length >= 2 ? P[slot] : P.length === 1 && slot === 1 ? P[0] : null;
+  return pad ? pad.index : null;
+}
 export function readPlayer(slot, n) {
   const k = (c) => down.has(c);
   let x = 0, y = 0, jump = false, dive = false, lx = 0, ly = 0;
@@ -52,7 +58,9 @@ export function readPlayer(slot, n) {
   else if (P.length === 1 && slot === 1) pad = P[0];
   if (pad) {
     const dz = (v) => (Math.abs(v) < 0.18 ? 0 : v);
-    const ax = dz(pad.axes[0] || 0), ay = dz(pad.axes[1] || 0);
+    // scaled radial dead zone for movement: smooth from the edge of the zone, no snapping to axes
+    let ax = pad.axes[0] || 0, ay = pad.axes[1] || 0; const am = Math.hypot(ax, ay);
+    if (am < 0.18) { ax = 0; ay = 0; } else { const k = Math.min(1, (am - 0.18) / 0.82) / am; ax *= k; ay *= k; }
     if (ax || ay) { x += ax; y -= ay; lastDevice = 'pad'; }
     lx += dz(pad.axes[2] || 0) * 3.2; ly += dz(pad.axes[3] || 0) * 2;
     const b = (i) => pad.buttons[i] && pad.buttons[i].pressed;

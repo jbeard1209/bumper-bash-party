@@ -1,6 +1,7 @@
 // Everything you see: sky, goo sea, the course built from the physics colliders,
 // characters, particles, cameras (incl. split screen) and post effects.
 import * as THREE from 'three';
+import { shakeScale } from '../../shared/feel.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
@@ -334,7 +335,8 @@ function mkView() { return { x: 0, y: 0, z: 0, yaw: 0, pitch: 0.3, dist: 9, fov:
 function placeCam(cam, v, aspect) {
   cam.aspect = aspect; cam.fov = aspect < 0.9 ? v.fov + 12 : v.fov; cam.updateProjectionMatrix();
   const cp = Math.cos(v.pitch), sp = Math.sin(v.pitch);
-  const sx = v.shake ? (Math.random() - 0.5) * v.shake : 0, sy = v.shake ? (Math.random() - 0.5) * v.shake : 0;
+  const sk = (v.shake || 0) * shakeScale();
+  const sx = sk ? (Math.random() - 0.5) * sk : 0, sy = sk ? (Math.random() - 0.5) * sk : 0;
   cam.position.set(v.x - Math.sin(v.yaw) * v.dist * cp + sx, v.y + v.dist * sp + 1.2 + sy, v.z - Math.cos(v.yaw) * v.dist * cp);
   cam.lookAt(v.x, v.y + 1.3, v.z);
 }

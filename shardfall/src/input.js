@@ -63,7 +63,10 @@ export function readScheme(scheme, screenToGame) {
     const pads = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(Boolean);
     const gp = pads[scheme === 'pad0' ? 0 : 1];
     if (gp) {
-      o.mx = dz(gp.axes[0] || 0); o.my = dz(gp.axes[1] || 0);
+      { // scaled radial dead zone (no snapping to the axes)
+        const x = gp.axes[0] || 0, y = gp.axes[1] || 0, m = Math.hypot(x, y), d = 0.18;
+        const k = m < d ? 0 : Math.min(1, (m - d) / (1 - d)) / m; o.mx = x * k; o.my = y * k;
+      }
       const ax = gp.axes[2] || 0, ay = gp.axes[3] || 0, l = Math.hypot(ax, ay);
       const b = (i) => gp.buttons[i] && (gp.buttons[i].pressed || gp.buttons[i].value > 0.4);
       const st = padState[scheme] || (padState[scheme] = { a: false });
@@ -144,4 +147,12 @@ export function buildTouch(root) {
 export function setTouchSuper(ready, cd) {
   const el = document.getElementById('tj-sup'); if (el) el.classList.toggle('ready', ready);
   const d = document.getElementById('tb-dodge'); if (d) d.classList.toggle('cool', cd > 0);
+}
+
+// the real Gamepad.index behind a 'pad0' / 'pad1' scheme (for rumble), or null
+export function padIndexFor(scheme) {
+  if (scheme !== 'pad0' && scheme !== 'pad1') return null;
+  const pads = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter(Boolean);
+  const gp = pads[scheme === 'pad0' ? 0 : 1];
+  return gp ? gp.index : null;
 }

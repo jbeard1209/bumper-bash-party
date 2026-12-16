@@ -1,5 +1,6 @@
 // Scene, lighting, post-processing, split-screen cameras, ball, particles and trails.
 import * as THREE from 'three';
+import { shakeScale, flashScale } from '../../shared/feel.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
@@ -602,6 +603,7 @@ export class View {
     });
   }
   flash(x, y, z, col, power, dur) {
+    power *= flashScale();
     const L = new THREE.PointLight(col, power, 50, 2);
     L.position.set(x, y, z);
     this.scene.add(L);
@@ -785,7 +787,7 @@ export class CamRig {
     if (this.ballCam && ball) lookAt.addScaledVector(up, Math.min(4, Math.max(0, _p.copy(ball.pos).sub(car.pos).dot(up)) * 0.18));
     this.look.lerp(lookAt, 1 - Math.exp(-dt * 14));
     this.camera.position.copy(this.pos);
-    if (shake > 0) this.camera.position.add(new THREE.Vector3(rand(shake), rand(shake), rand(shake)).multiplyScalar(0.5));
+    if (shake > 0) this.camera.position.add(new THREE.Vector3(rand(shake), rand(shake), rand(shake)).multiplyScalar(0.5 * shakeScale()));
     this.camera.up.copy(_wu).lerp(up, 0.65).normalize();
     this.camera.lookAt(this.look);
     const sp = car.vel.length();

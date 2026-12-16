@@ -6,7 +6,8 @@ import { BotBrain, assignRoles, predictBall, SKILLS } from './bots.js';
 import { View, CamRig } from './render.js';
 import { BODIES, PAINTS } from './cars.js';
 import { TEAM_HEX } from './arenaview.js';
-import { readInput, endFrame, setupTouch, showTouch, HELP, PAD_HELP, bindMouse, anyMenuPress } from './input.js';
+import { readInput, endFrame, setupTouch, showTouch, HELP, PAD_HELP, bindMouse, anyMenuPress, padIndexFor } from './input.js';
+import { comfortControls, rumble, HitStop, onLeave } from '../../shared/feel.js';
 import * as audio from './audio.js';
 import { Host, Client } from './net.js';
 
@@ -246,7 +247,7 @@ function step(dt) {
   sess.roles = assignRoles(game);
   const pending = new Map();
   for (const c of game.cars) if (ins[c.id]) pending.set(c, ins[c.id].jumpPressed);
-  game.update(dt, (st) => {
+  game.update(sess.kind === 'local' ? stop.step(dt) : dt, (st) => {
     for (const c of game.cars) {
       if (c.bot) { sess.brains[c.id] && sess.brains[c.id].update(st, sess.preds, sess.roles); continue; }
       const inp = ins[c.id] || (sess.host ? sess.host.controlsFor(c) : null);
@@ -349,7 +350,7 @@ function handleEvents(events, game, sess) {
         { const cp = view.carViews[e[1]] ? view.carViews[e[1]].view.group.position : null;
           const n = cp ? new THREE.Vector3(e[3] - cp.x, e[4] - cp.y, e[5] - cp.z).normalize() : new THREE.Vector3(0, 1, 0);
           view.hitFx(e[3], e[4], e[5], e[6], teamOf(e[1]), n.x, n.y, n.z); }
-        if (!quiet) audio.sfx('hit', e[6]);
+        if (!quiet) { audio.sfx('hit', e[6]); if (localIds.has(e[1])) buzz(e[1], sess, Math.min(1, 0.15 + e[6] / 45), 70); }
         break;
       case 'bounce': if (!quiet) audio.sfx('bounce', e[4]); break;
       case 'jump': if (!quiet && localIds.has(e[1])) audio.sfx('jump'); break;
@@ -363,7 +364,7 @@ function handleEvents(events, game, sess) {
       case 'bump': if (!quiet) audio.sfx('bump'); view.hitFx(e[3], e[4], e[5], e[6] * 0.5, -1); break;
       case 'demo':
         view.demoFx(e[3], e[4], e[5], teamOf(e[2]));
-        if (!quiet) { audio.sfx('demo'); feed(`💥 <b class="t${teamOf(e[1])}">${esc(names[e[1]])}</b> demolished <b class="t${teamOf(e[2])}">${esc(names[e[2]])}</b>`); }
+        if (!quiet) { buzz(e[2], sess, 1, 320); buzz(e[1], sess, 0.6, 120); if (sess.kind === 'local' && (localIds.has(e[1]) || localIds.has(e[2]))) stop.trigger(0.07, 0.15); audio.sfx('demo'); feed(`💥 <b class="t${teamOf(e[1])}">${esc(names[e[1]])}</b> demolished <b class="t${teamOf(e[2])}">${esc(names[e[2]])}</b>`); }
         break;
       case 'goal': {
         const g = e[2];
@@ -372,6 +373,8 @@ function handleEvents(events, game, sess) {
         view.cheer(e[1] === 0 ? 1 : -1, 1.2);
         if (!quiet) {
           audio.sfx('goal');
+          for (const id of localIds) { const mineScored = teamOf(id) === e[1]; buzz(id, sess, mineScored ? 0.9 : 0.5, mineScored ? 450 : 250); }
+          if (sess.kind === 'local') stop.trigger(0.13, 0.08); // a beat of freeze as the ball explodes
           const kmh = Math.round(g.speed * 3.6);
           big(`<div class="goaltxt t${e[1]}">GOAL!</div><div class="goalsub">${scorer ? esc(scorer) : g.own >= 0 ? 'Own goal by ' + esc(names[g.own]) : (e[1] ? 'Orange' : 'Blue')}${g.assist >= 0 ? ` <span>· assist ${esc(names[g.assist])}</span>` : ''} <span>· ${kmh} km/h</span></div>`, 2.6);
           feed(`⚽ <b class="t${e[1]}">${esc(scorer || (e[1] ? 'Orange' : 'Blue'))}</b> scored${g.assist >= 0 ? ` (assist ${esc(names[g.assist])})` : ''} · ${kmh} km/h`);
@@ -379,7 +382,7 @@ function handleEvents(events, game, sess) {
         break;
       }
       case 'save':
-        if (!quiet) { audio.sfx('save'); feed(`🧤 <b class="t${teamOf(e[1])}">${esc(names[e[1]])}</b> ${e[2] ? 'EPIC SAVE!' : 'save'}`); if (localIds.has(e[1])) toast(e[2] ? 'EPIC SAVE!' : 'SAVE!', localIndex(e[1], sess)); }
+        if (!quiet) { audio.sfx('save'); feed(`🧤 <b class="t${teamOf(e[1])}">${esc(names[e[1]])}</b> ${e[2] ? 'EPIC SAVE!' : 'save'}`); if (localIds.has(e[1])) { toast(e[2] ? 'EPIC SAVE!' : 'SAVE!', localIndex(e[1], sess)); buzz(e[1], sess, 0.5, 120); } }
         break;
       case 'aerial': if (!quiet && localIds.has(e[1])) toast('AERIAL HIT!', localIndex(e[1], sess)); break;
       case 'count': if (!quiet) { audio.sfx('count'); big(`<div class="count">${e[1]}</div>`, 0.9); } break;
@@ -391,6 +394,17 @@ function handleEvents(events, game, sess) {
       default: break;
     }
   }
+}
+const stop = new HitStop(0.14);
+// rumble the controller (or phone) of the local player driving car `id`
+function buzz(id, sess, strength, ms) {
+  if (!sess || sess.kind === 'attract') return;
+  const n = sess.localCars ? sess.localCars.length : 1;
+  const slot = sess.localCars ? sess.localCars.findIndex((c) => c.id === id) : (id === sess.myId ? 0 : -1);
+  if (slot < 0) return;
+  const pi = padIndexFor(slot, n);
+  if (pi != null) rumble(strength, ms, pi);
+  if (slot === 0) rumble(strength, ms, 'touch');
 }
 function localIndex(id, sess) {
   if (sess.localCars) return Math.max(0, sess.localCars.findIndex((c) => c.id === id));
@@ -521,6 +535,8 @@ function padStart() {
 }
 import { keyPressed as pressedCode } from './input.js';
 
+// switching tabs or apps pauses a local match
+onLeave(() => { if (S && S.kind === 'local' && !S.paused && S.game && S.game.phase !== 'ended') togglePause(); });
 function togglePause() {
   if (!S || S.kind === 'attract') return;
   if (S.game && S.game.phase === 'ended') return;
@@ -750,6 +766,7 @@ function settingsScreen() {
       <div class="row">${opt('ballCam', 'true', 'Ball cam', cfg.ballCam)}${opt('ballCam', 'false', 'Car cam', cfg.ballCam)}</div>
       <div class="sec">Sound</div>
       <div class="row"><button class="chip ${audio.isMuted() ? '' : 'on'}" data-a="mute">${audio.isMuted() ? 'Off' : 'On'}</button></div>
+      <div id="comfort"></div>
       <div class="row center"><button class="btn primary" data-a="back">Done</button></div>
     </div>`, {
     set: (b) => {
@@ -762,6 +779,7 @@ function settingsScreen() {
     mute: () => { audio.toggleMute(); cfg.name = $('#nm').value.trim() || 'Player'; saveCfg(); settingsScreen(); },
     back: () => { cfg.name = $('#nm').value.trim() || 'Player'; saveCfg(); titleScreen(); },
   });
+  $('#comfort').replaceWith(comfortControls());
 }
 
 // ------------------------------------------------------------------ online

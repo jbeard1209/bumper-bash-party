@@ -1,6 +1,7 @@
 // Wobble Rush: menus, the game loop, the HUD and online glue.
 import { Renderer, isTouch } from './render.js';
-import { initInput, readPlayer, keyPressed, endFrame, padPressed, releasePointer, lastDevice, padCount } from './input.js';
+import { initInput, readPlayer, keyPressed, endFrame, padPressed, releasePointer, lastDevice, padCount, padIndexFor } from './input.js';
+import { comfortControls, rumble, onLeave } from '../../shared/feel.js';
 import { Show, PHASE_T } from './game.js';
 import { World, mkPlayer } from './sim.js';
 import { buildRound, ROUNDS } from './rounds.js';
@@ -156,7 +157,9 @@ const GO = {
       <label class="slider">Sound effects <input type="range" id="s-sfx" min="0" max="1" step="0.05" value="${vol.sfx}"></label>
       <div class="seg" id="s-q"><span>Graphics</span>${['low', 'high'].map((q) => `<button class="${cfg.quality === q ? 'on' : ''}" data-q="${q}">${q === 'low' ? 'Fast' : 'Pretty'}</button>`).join('')}</div>
       <p class="muted small">Graphics changes apply after reloading the page.</p>
+      <div id="comfort"></div>
       <button class="btn primary" data-go="${app.mode === 'game' ? 'resume' : 'title'}">Done</button></div>`);
+    $('#comfort').replaceWith(comfortControls());
     $('#s-music').oninput = (e) => { vol.music = +e.target.value; setVolumes(); };
     $('#s-sfx').oninput = (e) => { vol.sfx = +e.target.value; setVolumes(); sfx('jump'); };
     screen.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => { cfg.quality = b.dataset.q; saveAll(); screen.querySelectorAll('[data-q]').forEach((x) => x.classList.toggle('on', x === b)); });
@@ -380,6 +383,12 @@ function nearness(e) {
   for (const v of app.views) { const d = Math.hypot(e.x - v.x, e.y - v.y, e.z - v.z); best = Math.max(best, Math.max(0, 1 - d / 40)); }
   return best;
 }
+// rumble the controller (or phone) of local player number `i`
+function buzz(i, strength, ms) {
+  const n = app.locals.length;
+  if (i === 0 && isTouch && lastDevice === 'touch') rumble(strength, ms, 'touch');
+  const pi = padIndexFor(i, n); if (pi != null) rumble(strength, ms, pi);
+}
 function handleEvent(e, remote) {
   const S = app.show; if (!S) return;
   const near = nearness(e);
@@ -391,24 +400,24 @@ function handleEvent(e, remote) {
     case 'dive': sfx('dive', mine >= 0 ? 1 : near * 0.5); break;
     case 'flop': sfx('flop', near); R.fx.puff(e.x, e.y + 0.1, e.z, 10, 0xffffff, 3, 0.5, 0.4); break;
     case 'boing': sfx('boing', near); R.fx.puff(e.x, e.y + 0.6, e.z, 8, 0xfff2a8, 4, 0.35, 1); break;
-    case 'whack': sfx('whack', near); R.fx.puff(e.x, e.y + 0.8, e.z, 12, 0xffffff, 5, 0.5, 1.2); if (mine >= 0) app.views[mine].shake = 0.35; break;
-    case 'bonk': sfx('bonk', near); break;
+    case 'whack': sfx('whack', near); R.fx.puff(e.x, e.y + 0.8, e.z, 12, 0xffffff, 5, 0.5, 1.2); if (mine >= 0) { app.views[mine].shake = 0.35; buzz(mine, 0.6, 140); } break;
+    case 'bonk': sfx('bonk', near); if (mine >= 0) buzz(mine, 0.3, 60); break;
     case 'smash': sfx('smash', near); R.fx.confetti(e.x, e.y + 1.5, e.z + 0.5, 30, 0.6); R.fx.puff(e.x, e.y + 1, e.z, 14, 0xffffff, 5, 0.7, 1); break;
     case 'thud': sfx('thud', near); break;
-    case 'splash': { sfx('splash', mine >= 0 ? 1 : near); const gy = S.R.id === 'hex' ? -27 : -7; R.fx.puff(e.x, gy + 0.3, e.z, 22, S.R.theme.goo, 5, 0.9, 3); if (mine >= 0) viewMsg(mine, 'SPLAT!', 'bad', 0.9); break; }
+    case 'splash': { sfx('splash', mine >= 0 ? 1 : near); const gy = S.R.id === 'hex' ? -27 : -7; R.fx.puff(e.x, gy + 0.3, e.z, 22, S.R.theme.goo, 5, 0.9, 3); if (mine >= 0) { viewMsg(mine, 'SPLAT!', 'bad', 0.9); buzz(mine, 0.8, 220); } break; }
     case 'tile': sfx('tile', near * 0.6); break;
     case 'respawn': if (mine >= 0) sfx('respawn'); R.fx.puff(e.x, e.y + 0.5, e.z, 12, 0xffffff, 2, 0.6, 1); break;
     case 'finish':
       R.fx.confetti(e.x, e.y + 1, e.z, mine >= 0 ? 160 : 50);
-      if (mine >= 0) { sfx('qualify'); viewMsg(mine, `${ordinal(e.rank)}!`, 'good'); } else sfx('boing', near * 0.5);
+      if (mine >= 0) { sfx('qualify'); viewMsg(mine, `${ordinal(e.rank)}!`, 'good'); buzz(mine, 0.45, 120); } else sfx('boing', near * 0.5);
       feed(`${p ? p.name : '?'} finished ${ordinal(e.rank)}`);
       break;
-    case 'out': sfx('out', mine >= 0 ? 1 : 0.25); feed(`${p ? p.name : '?'} is out`); if (mine >= 0) viewMsg(mine, 'OUT!', 'bad'); break;
+    case 'out': sfx('out', mine >= 0 ? 1 : 0.25); feed(`${p ? p.name : '?'} is out`); if (mine >= 0) { viewMsg(mine, 'OUT!', 'bad'); buzz(mine, 1, 300); } break;
     case 'steal': {
       sfx('steal', Math.max(0.3, near)); R.fx.puff(e.x, e.y + 1, e.z, 14, 0xff8a3d, 4, 0.5, 1.5);
       const from = S.world.players.find((q) => q.id === e.from);
-      if (mine >= 0) viewMsg(mine, 'GOT A TAIL!', 'good', 1.2);
-      const vi = app.locals.findIndex((q) => q.id === e.from); if (vi >= 0) { viewMsg(vi, 'TAIL STOLEN!', 'bad', 1.2); sfx('lost'); }
+      if (mine >= 0) { viewMsg(mine, 'GOT A TAIL!', 'good', 1.2); buzz(mine, 0.5, 90); }
+      const vi = app.locals.findIndex((q) => q.id === e.from); if (vi >= 0) { viewMsg(vi, 'TAIL STOLEN!', 'bad', 1.2); sfx('lost'); buzz(vi, 0.8, 180); }
       feed(`${p ? p.name : '?'} stole ${from ? from.name : 'a'}'s tail`);
       break;
     }
@@ -593,6 +602,8 @@ function togglePause() {
   } else hideScreen();
 }
 $('#hud-pause').addEventListener('click', () => togglePause());
+// switching tabs or apps pauses a local show
+onLeave(() => { if (app.mode === 'game' && !app.net && !app.paused) togglePause(); });
 
 // test hooks: advance the game by N seconds without real time, then draw one frame
 window.__wrStep = (sec, drawDt = 1 / 60) => {

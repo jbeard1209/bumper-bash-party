@@ -3,7 +3,8 @@ import { HEROES, HERO_IDS, MODES, MODE_IDS, MAPS, mapsForMode, RULES, THEMES } f
 import { Game } from './sim.js';
 import { BotBrain } from './bots.js';
 import { Renderer, loadAssets, heroPortraits, isTouch } from './render.js';
-import { initInput, readScheme, endFrame, buildTouch, setTouchSuper, SCHEMES, keyPressed, padCount } from './input.js';
+import { initInput, readScheme, endFrame, buildTouch, setTouchSuper, SCHEMES, keyPressed, padCount, padIndexFor } from './input.js';
+import { comfortControls, rumble, HitStop, onLeave } from '../../shared/feel.js';
 import { initAudio, sfx, startMusic, stopMusic, audioSettings, saveAudio } from './audio.js';
 import { Host, Client } from './net.js';
 
@@ -250,6 +251,17 @@ function updateMatch(dt) {
   }
 }
 
+const stop = new HitStop(0.12);
+// rumble the controller or phone of a local player
+function buzz(id, strength, ms) {
+  if (id == null || !match || !match.localIds.has(id)) return;
+  const l = match.locals.find((q) => q.id === id); if (!l) return;
+  if (l.scheme === 'touch') rumble(strength, ms, 'touch');
+  else { const i = padIndexFor(l.scheme); if (i != null) rumble(strength, ms, i); }
+}
+// switching tabs or apps pauses a local match
+onLeave(() => { if (match && S.role === 'local' && !match.paused && !match.g.over) togglePause(); });
+
 function togglePause() {
   if (!match) return;
   const p = $('#pause');
@@ -372,7 +384,7 @@ function handleEvent(e) {
     case 'boom': if (near(e.x, e.y)) sfx(e.sup ? 'bigboom' : e.heal ? 'heal' : 'boom'); break;
     case 'super': if (near(e.x, e.y)) sfx('super'); break;
     case 'dmg':
-      if (e.n > 0) {
+      if (e.n > 0) { buzz(e.id, Math.min(1, 0.2 + e.n / 2500), 70); buzz(e.by, e.sup ? 0.4 : 0.15, 35);
         if (mine(e.id)) sfx('hurt', { vol: 0.6 }); else if (mine(e.by)) sfx('hit');
         if (mine(e.by) || mine(e.id) || e.sup) dmgNumber(e.x, e.y, e.n, mine(e.id) ? 'hurt' : e.sup ? 'sup' : 'deal');
       } else if (e.miss && mine(e.by)) dmgNumber(e.x, e.y, 0, 'miss');
@@ -381,6 +393,8 @@ function handleEvent(e) {
     case 'ko': {
       const v = g.byId(e.id), k = e.by != null ? g.byId(e.by) : null;
       if (mine(e.id)) sfx('myko'); else sfx('ko');
+      buzz(e.id, 1, 300); buzz(e.by, 0.6, 120);
+      if (S.role === 'local' && (mine(e.id) || mine(e.by))) stop.trigger(0.09, 0.15); // hit-stop on knockouts
       killFeed(k, v);
       if (k && mine(k.id) && k !== v) { const streak = (k._streak = (k._streak || 0) + 1); bigToast(streak >= 3 ? `${streak} IN A ROW!` : 'KNOCKOUT!', '#ffd43b'); }
       if (v) v._streak = 0;
@@ -758,8 +772,10 @@ function showSettings() {
     <div class="opt"><span>Sound effects</span><input type="range" min="0" max="1" step="0.05" id="v-sfx" value="${audioSettings.sfx}"></div>
     <div class="opt"><span>Music</span><input type="range" min="0" max="1" step="0.05" id="v-mus" value="${audioSettings.music}"></div>
     <div class="hint small">Graphics changes apply after a reload.</div>
+    <div id="comfort"></div>
     <div class="row end"><button class="btn go" id="set-ok">Done</button></div></div>`;
   scr.querySelectorAll('.q').forEach((b) => b.onclick = () => { S.quality = b.dataset.q; store.set('quality', S.quality); showSettings(); });
+  $('#comfort').replaceWith(comfortControls());
   $('#v-sfx').oninput = (e) => { audioSettings.sfx = +e.target.value; saveAudio(); };
   $('#v-mus').oninput = (e) => { audioSettings.music = +e.target.value; saveAudio(); };
   $('#set-ok').onclick = () => { sfx('click'); if (S.quality !== R.quality) location.reload(); else showHome(); };
@@ -897,7 +913,7 @@ function loop(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (!R) return;
   if (match) {
-    updateMatch(dt);
+    updateMatch(S.role === 'local' ? stop.step(dt) : dt);
     const lp = localPlayers();
     R.sync(match.g, dt, lp);
     R.updateCamera(focusPoints(), dt);
