@@ -95,7 +95,21 @@ function menuMusic() { if (!game || game.kind === 'demo') startMusic('menu'); }
 
 function titleScreen() {
   setHUD(false);
-  show(`<div class="scr title-scr">
+  const B = window.BRAND;
+  show(B ? `<div class="fe-title" style="--acc:${B.games.bonkfall.accent}">
+    <div class="fe-tl">
+      <div class="fe-kick">Platform fighter</div>
+      ${B.logo('bonkfall')}
+      <div class="fe-tagline">Rack up damage. Launch your friends off the map.</div>
+      <div class="fe-menu">
+        <button class="fe-item primary" id="play">Play<small>VS CPU OR FRIENDS</small></button>
+        <button class="fe-item" id="surprise">🎲 Surprise me<small>RANDOM MODE + STAGE</small></button>
+        <button class="fe-item" id="online">Play online<small>ROOM CODE</small></button>
+        <div class="fe-pair"><button class="fe-item" id="howto">How to play</button><button class="fe-item" id="settings">Settings</button></div>
+      </div>
+    </div>
+    <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>WASD</kbd> move <kbd>Space</kbd> jump <kbd>J</kbd> attack <kbd>K</kbd> heavy <kbd>L</kbd> special</span><span class="fe-credit">3D art: KayKit by Kay Lousberg (CC0)</span></div>
+  </div>` : `<div class="scr title-scr">
     <div class="logo">BONK<span>FALL</span></div>
     <div class="tagline">Rack up damage. Launch your friends off the map.</div>
     <div class="menu">

@@ -921,6 +921,32 @@ function renderScreen(busy) {
 const logo = `<div class="logo"><span class="b1">BOX</span><span class="b2">FIRE</span><div class="tag">fast blocky arena shooter</div></div>`;
 
 function menuHTML() {
+  const B = window.BRAND, L = levelInfo(profile.xp);
+  if (!B) return oldMenuHTML();
+  const nm = settings.name || 'Player';
+  return `<div class="fe-title" style="--acc:${B.games.boxfire.accent}">
+    <div class="fe-tl">
+      <div class="fe-kick">Arena shooter</div>
+      ${B.logo('boxfire')}
+      <div class="fe-menu">
+        <button class="fe-item primary" data-act="solo">Play<small>VS BOTS</small></button>
+        <button class="fe-item" data-act="surprise">🎲 Surprise me<small>RANDOM MODE + MAP</small></button>
+        <button class="fe-item" data-act="host">Host online<small>INVITE FRIENDS</small></button>
+        <div class="fe-join"><input id="code" maxlength="5" placeholder="Room code" autocomplete="off" aria-label="Room code"><button class="fe-item" data-act="join">Join</button></div>
+        <div class="fe-pair"><button class="fe-item" data-act="settings">Settings</button><button class="fe-item" data-act="help">How to play</button></div>
+      </div>
+    </div>
+    <div class="fe-tr"><div class="fe-card">
+      <span class="fe-av">${esc((nm.trim()[0] || 'P').toUpperCase())}</span>
+      <input id="name" maxlength="14" placeholder="Your name" value="${esc(settings.name)}" aria-label="Your name">
+      <span class="fe-lv">Lv ${L.lv}</span>
+      <div class="fe-xp"><small>${L.into.toLocaleString()} / ${L.need.toLocaleString()} XP</small><i><b style="width:${(100 * L.into / L.need).toFixed(1)}%"></b></i></div>
+    </div></div>
+    <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>WASD</kbd> move <kbd>Mouse</kbd> aim <kbd>Space</kbd> jump <kbd>Shift</kbd> slide</span></div>
+  </div>`;
+}
+
+function oldMenuHTML() {
   return `<div class="panel menu">
     ${logo}
     ${profileHTML()}

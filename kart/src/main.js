@@ -372,7 +372,21 @@ function showMenu() {
   game.state = 'menu';
   hudEl.classList.add('hidden');
   screenEl.className = 'clear';
-  screenEl.innerHTML = `
+  const B = window.BRAND;
+  screenEl.innerHTML = B ? `
+    <div class="fe-title enter" style="--acc:${B.games.kart.accent}">
+      <div class="fe-tl">
+        <div class="fe-kick">Kart party</div>
+        ${B.logo('kart')}
+        <div class="fe-tagline">Grab the star. Hold the star. Don’t lose the star.</div>
+        <div class="fe-menu">
+          <button class="fe-item primary" id="b-play">Play<small>1–10 RACERS</small></button>
+          <button class="fe-item" id="b-online">Play online<small>ROOM CODE</small></button>
+          <button class="fe-item" id="b-how">How to play</button>
+        </div>
+      </div>
+      <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>W</kbd> go <kbd>A</kbd><kbd>D</kbd> lanes <kbd>Space</kbd> jump <kbd>E</kbd> action <kbd>M</kbd> mute <kbd>Esc</kbd> pause</span></div>
+    </div>` : `
     <div class="panel">
       <h1 class="logo">BUMPER BASH<br>PARTY</h1>
       <div class="sub">Grab the star, hold the star, don't lose the star. A kart party for up to 10 racers: friends, online players and CPU karts. Whoever holds the star scores. Everyone else is hunting them.</div>
