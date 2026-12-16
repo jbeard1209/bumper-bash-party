@@ -1,0 +1,219 @@
+// Computer players. They see with real line-of-sight, hear gunfire, remember where
+// they last saw you, path-find around the arena, strafe while shooting, grab health
+// when they're hurt, play the objective, and aim like a person (reaction time,
+// a bit of shake that settles the longer they track you).
+import { findPath, canSee } from './maps.js';
+import { eyeHeight } from './physics.js';
+import { WEAPONS } from './weapons.js';
+
+const LEVELS = {
+  chill:  { react: 0.5,  turn: 4,  err: 0.12, settle: 1.2, resid: 0.03,  fov: 1.9, headChance: 0.05, jumpy: 0.1, retreat: 0.3 },
+  normal: { react: 0.3,  turn: 7,  err: 0.085, settle: 2.2, resid: 0.018, fov: 2.2, headChance: 0.15, jumpy: 0.35, retreat: 0.6 },
+  sharp:  { react: 0.17, turn: 11, err: 0.06, settle: 3.5, resid: 0.009, fov: 2.6, headChance: 0.35, jumpy: 0.7, retreat: 0.9 },
+};
+const RANGE = { scatter: 7, smg: 11, rifle: 18, cannon: 16, rail: 32 };
+
+export function newBrain(level) {
+  const L = LEVELS[level] || LEVELS.normal;
+  const b = {
+    L, target: null, seen: new Map(), reactT: 0, trackT: 0, errX: 0, errY: 0,
+    path: null, pathI: 0, pathGoal: null, repathT: 0, goalKind: null,
+    strafe: 1, strafeT: 0, jumpT: 0, slideT: 0, thinkT: 0, stuckT: 0, lastX: 0, lastZ: 0,
+    roam: null, reset: true, aimYaw: 0, aimPitch: 0,
+    heard(src, time) {
+      // gunfire within earshot tells the bot roughly where you are
+      if (!this.self) return;
+      const d = Math.hypot(src.x - this.self.x, src.z - this.self.z);
+      if (d < 38) this.seen.set(src.id, { x: src.x, y: src.y, z: src.z, t: time, heard: true });
+    },
+    hurtBy(src, time) { this.seen.set(src.id, { x: src.x, y: src.y, z: src.z, t: time, hurt: true }); },
+  };
+  return b;
+}
+
+const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
+const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
+
+export function thinkBot(game, p, dt) {
+  const B = p.brain, L = B.L, map = game.map;
+  B.self = p;
+  if (B.reset) {
+    B.reset = false; B.target = null; B.path = null; B.aimYaw = p.yaw; B.aimPitch = 0; B.roam = null;
+    B.lastX = p.x; B.lastZ = p.z;
+  }
+  const eye = { x: p.x, y: p.y + eyeHeight(p.body), z: p.z };
+  const w = WEAPONS[p.weapon];
+
+  // ---------------------------------------------------------- perception (a few times a second)
+  B.thinkT -= dt;
+  if (B.thinkT <= 0) {
+    B.thinkT = 0.12 + Math.random() * 0.05;
+    let best = null, bestScore = Infinity;
+    for (const o of game.players) {
+      if (!o.alive || !game.enemies(p, o)) continue;
+      const dx = o.x - p.x, dz = o.z - p.z, d = Math.hypot(dx, dz);
+      if (d > 90) continue;
+      // field of view (but anything very close is noticed)
+      const ang = Math.atan2(-dx, -dz);
+      const inFov = Math.abs(angDiff(ang, p.yaw)) < L.fov / 1.2 || d < 6;
+      const recent = B.seen.get(o.id);
+      const alert = recent && game.time - recent.t < 2;
+      if (!inFov && !alert) continue;
+      const vis = canSee(map, eye, { x: o.x, y: o.y + (o.crouch ? 0.9 : 1.4), z: o.z });
+      if (!vis) continue;
+      B.seen.set(o.id, { x: o.x, y: o.y, z: o.z, t: game.time });
+      // prefer close, weak, and the leader (helps whoever is behind)
+      let s = d - (100 - o.hp) * 0.12 - (o.leader ? 10 : 0) - (o.id === B.target?.id ? 8 : 0);
+      if (s < bestScore) { bestScore = s; best = o; }
+    }
+    if (best && best !== B.target) {
+      B.target = best;
+      B.reactT = L.react * (0.8 + Math.random() * 0.5);
+      B.trackT = 0;
+      B.errX = gauss() * L.err * 1.4 + Math.sign(gauss()) * L.err * 0.5; B.errY = gauss() * L.err * 0.7;
+      B.aimHead = Math.random() < L.headChance;
+    }
+    if (!best) B.target = null;
+  }
+
+  let wishX = 0, wishZ = 0, jump = false, crouch = false, fire = false, reload = false;
+  let lookYaw = B.aimYaw, lookPitch = B.aimPitch;
+  const T = B.target && B.target.alive ? B.target : null;
+  const lowHp = p.hp < 40;
+
+  // ---------------------------------------------------------- choose where to go
+  let goal = null, kind = 'roam';
+  const hill = game.currentHill();
+  if (lowHp && Math.random() < L.retreat * dt * 8) B.wantHealth = true;
+  if (p.hp > 75) B.wantHealth = false;
+  if (B.wantHealth) {
+    let bd = 1e9;
+    for (const pk of game.pickups) if (pk.up && pk.type === 'health') { const d = Math.hypot(pk.x - p.x, pk.z - p.z); if (d < bd) { bd = d; goal = pk; kind = 'health'; } }
+  }
+  const hill0 = game.currentHill();
+  if (!goal && hill0 && Math.hypot(hill0.x - p.x, hill0.z - p.z) > hill0.r * 0.7) { goal = hill0; kind = 'hill'; }
+  if (!goal && T) {
+    const d = Math.hypot(T.x - p.x, T.z - p.z);
+    const pref = RANGE[p.weapon] || 15;
+    if (d > pref * 1.4) { goal = T; kind = 'chase'; }
+  }
+  if (!goal && !T) {
+    // go where we last saw or heard someone
+    let recent = null;
+    for (const [id, s] of B.seen) if (game.time - s.t < 6 && (!recent || s.t > recent.t)) { const o = game.byId(id); if (o && o.alive) recent = s; }
+    if (recent && Math.hypot(recent.x - p.x, recent.z - p.z) > 3) { goal = recent; kind = 'hunt'; }
+  }
+  if (hill && (!goal || kind === 'hunt' || kind === 'roam')) {
+    const inHill = Math.hypot(hill.x - p.x, hill.z - p.z) < hill.r * 0.7;
+    if (!inHill) { goal = hill; kind = 'hill'; }
+    else if (!T) { goal = null; kind = 'hold'; }
+  }
+  if (!goal && !T && kind !== 'hold') {
+    if (!B.roam || Math.hypot(B.roam.x - p.x, B.roam.z - p.z) < 3) {
+      // roam toward pickups, other spawns, or high ground
+      const opts = [...game.pickups.filter((q) => q.up), ...map.spawns.filter(() => Math.random() < 0.05)];
+      B.roam = opts[(Math.random() * opts.length) | 0] || map.spawns[0];
+    }
+    goal = B.roam; kind = 'roam';
+  }
+
+  // ---------------------------------------------------------- follow path
+  B.repathT -= dt;
+  if (goal && (!B.path || B.repathT <= 0 || !B.pathGoal || Math.hypot(B.pathGoal.x - goal.x, B.pathGoal.z - goal.z) > 4)) {
+    B.path = findPath(map, p.x, p.z, goal.x, goal.z) || [];
+    B.pathI = 0; B.pathGoal = { x: goal.x, z: goal.z }; B.repathT = 1.2 + Math.random() * 0.6;
+  }
+  if (!goal) B.path = null;
+  let moveX = 0, moveZ = 0;
+  if (B.path && B.path.length) {
+    while (B.pathI < B.path.length - 1 && Math.hypot(B.path[B.pathI].x - p.x, B.path[B.pathI].z - p.z) < 0.9) B.pathI++;
+    // skip ahead when the next-next node is in sight on flat ground
+    const n = B.path[B.pathI];
+    if (n) {
+      moveX = n.x - p.x; moveZ = n.z - p.z;
+      const d = Math.hypot(moveX, moveZ);
+      if (d > 0.01) { moveX /= d; moveZ /= d; }
+      if (n.jump && d < 2.4 && p.body.grounded) jump = true;
+      if (B.pathI === B.path.length - 1 && d < 0.8) B.path = null;
+    }
+  } else if (goal) {
+    moveX = goal.x - p.x; moveZ = goal.z - p.z;
+    const d = Math.hypot(moveX, moveZ);
+    if (d > 0.5) { moveX /= d; moveZ /= d; } else { moveX = moveZ = 0; }
+  }
+
+  // ---------------------------------------------------------- combat
+  if (T) {
+    B.trackT += dt;
+    B.reactT -= dt;
+    const tx = T.x + (T.vx || 0) * 0.08, tz = T.z + (T.vz || 0) * 0.08;
+    const k = T.crouch ? 0.62 : 1;
+    const ty = T.y + (B.aimHead ? 1.42 * k + 0.24 : 1.0 * k);
+    const dx = tx - eye.x, dy = ty - eye.y, dz = tz - eye.z;
+    const dist = Math.hypot(dx, dz);
+    // aim error settles while tracking, and grows if the target moves fast sideways
+    const sideSpeed = Math.abs(((T.vx || 0) * dz - (T.vz || 0) * dx) / Math.max(1, dist));
+    const decay = Math.exp(-L.settle * B.trackT);
+    const errScale = decay + L.resid / L.err + sideSpeed * 0.02;
+    const wantYaw = Math.atan2(-dx, -dz) + B.errX * errScale * Math.min(1.2, 8 / Math.max(4, dist) + 0.3);
+    const wantPitch = Math.atan2(dy, dist) + B.errY * errScale;
+    const turn = L.turn * dt;
+    const dyaw = angDiff(wantYaw, B.aimYaw);
+    B.aimYaw += Math.sign(dyaw) * Math.min(Math.abs(dyaw), turn * (0.5 + Math.min(1.5, Math.abs(dyaw))));
+    B.aimPitch += (wantPitch - B.aimPitch) * Math.min(1, dt * L.turn * 1.2);
+    lookYaw = B.aimYaw; lookPitch = B.aimPitch;
+    // how far off are we, compared to how big the target looks?
+    const off = Math.abs(angDiff(Math.atan2(-dx, -dz), B.aimYaw));
+    const size = Math.atan2(0.45, dist);
+    const tol = w.pellets > 1 ? size * 3 : w.scope ? size * 0.9 : size * 1.6;
+    if (B.reactT <= 0 && off < tol && dist < w.range * 0.9) fire = true;
+    if (w.scope && Math.hypot(p.body.vx, p.body.vz) > 3 && dist > 15) { fire = fire && off < size * 0.5; }
+    // strafe dance
+    B.strafeT -= dt;
+    if (B.strafeT <= 0) { B.strafe = Math.random() < 0.5 ? -1 : 1; B.strafeT = 0.35 + Math.random() * 0.9; }
+    const px = -dz / (dist || 1), pz = dx / (dist || 1);
+    const pref = RANGE[p.weapon] || 15;
+    let fwd = dist > pref * 1.15 ? 1 : dist < pref * 0.6 ? -0.8 : 0;
+    if (kind === 'health' || kind === 'hill') { // keep moving toward the goal while shooting
+      wishX = moveX + px * B.strafe * 0.7; wishZ = moveZ + pz * B.strafe * 0.7;
+    } else if (kind === 'chase' && B.path && B.path.length) {
+      wishX = moveX * 0.8 + px * B.strafe * 0.6; wishZ = moveZ * 0.8 + pz * B.strafe * 0.6;
+    } else {
+      wishX = px * B.strafe + (dx / (dist || 1)) * fwd; wishZ = pz * B.strafe + (dz / (dist || 1)) * fwd;
+    }
+    if (w.scope && dist > 20 && Math.random() < 0.5) { wishX *= 0.3; wishZ *= 0.3; crouch = off < size * 3; }
+    B.jumpT -= dt;
+    if (B.jumpT <= 0) { B.jumpT = 0.6 + Math.random() * 2.2; if (Math.random() < L.jumpy * 0.6) jump = true; }
+    if (p.ammo === 0 || (p.ammo < w.mag * 0.25 && dist > 25)) reload = true;
+  } else {
+    wishX = moveX; wishZ = moveZ;
+    // look where we're going, or toward the last place we heard something
+    let lyaw = moveX || moveZ ? Math.atan2(-moveX, -moveZ) : B.aimYaw;
+    let recent = null;
+    for (const s of B.seen.values()) if (game.time - s.t < 3 && (!recent || s.t > recent.t)) recent = s;
+    if (recent) lyaw = Math.atan2(-(recent.x - p.x), -(recent.z - p.z));
+    const d = angDiff(lyaw, B.aimYaw);
+    B.aimYaw += d * Math.min(1, dt * 6);
+    B.aimPitch *= Math.max(0, 1 - dt * 4);
+    lookYaw = B.aimYaw; lookPitch = B.aimPitch;
+    if (p.ammo < w.mag * 0.6 && p.reloadT <= 0) reload = true;
+    // travel fast: hop and slide on long straight runs
+    if (L.jumpy > 0.3 && B.path && B.path.length - B.pathI > 5) {
+      B.slideT -= dt;
+      if (B.slideT <= 0 && Math.random() < L.jumpy * 0.02) { crouch = true; B.slideT = 0.4; }
+      if (Math.random() < L.jumpy * 0.03) jump = true;
+    }
+  }
+
+  // ---------------------------------------------------------- unstick
+  B.stuckT += dt;
+  if (B.stuckT > 0.8) {
+    const moved = Math.hypot(p.x - B.lastX, p.z - B.lastZ);
+    if ((wishX || wishZ) && moved < 0.5) { jump = true; B.repathT = 0; B.roam = null; B.strafe *= -1; }
+    B.stuckT = 0; B.lastX = p.x; B.lastZ = p.z;
+  }
+
+  const wl = Math.hypot(wishX, wishZ);
+  if (wl > 1) { wishX /= wl; wishZ /= wl; }
+  return { wishX, wishZ, jump, crouch, fire, reload, yaw: lookYaw, pitch: lookPitch, aimErr: 0 };
+}

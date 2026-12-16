@@ -1,0 +1,871 @@
+// Boxfire: menus, the game loop, your camera and gun, the HUD and online glue.
+import { Renderer, isTouch } from './render.js';
+import { loadMap, MAP_LIST, CELL } from './maps.js';
+import { Game, MODES, TEAM_COLORS, TEAM_NAMES } from './game.js';
+import { WEAPONS, LOADOUTS, LADDER } from './weapons.js';
+import { eyeHeight, newBody } from './physics.js';
+import { initInput, readInput, endFrame, keyPressed, locked, requestLock, releaseLock, settings, saveSettings, showTouch } from './input.js';
+import { initAudio, sfx, setVolume, getVolume } from './audio.js';
+import { Host, Client } from './net.js';
+
+const $ = (s) => document.querySelector(s);
+const screen = $('#screen');
+const hud = $('#hud');
+const R = new Renderer($('#game'));
+initInput(R.canvas);
+
+// ------------------------------------------------------------------ state
+const S = {
+  view: 'menu',           // menu | setup | lobby | play | end
+  role: 'solo',           // solo | host | guest
+  game: null, demo: null, myId: 1,
+  host: null, client: null,
+  setup: JSON.parse(localStorage.getItem('bf_setup') || 'null') || { mode: 'frenzy', map: 'sunbaked', bots: 5, difficulty: 'normal', sameTeam: true, goalScale: 1 },
+  loadout: localStorage.getItem('bf_loadout') || 'rifle',
+  lobbyPlayers: [], nextHumanId: 2,
+  paused: false,
+  cam: { yaw: 0, pitch: 0, kick: 0, kickYaw: 0, eyeY: 1.6, bob: 0, moveAmt: 0, land: 0, roll: 0, flash: 0, swayX: 0, swayY: 0, fov: 85 },
+  hurt: 0, sendT: 0, snapT: 0, outbox: [],
+  killer: null, endInfo: null,
+};
+if (!S.setup.goalScale) S.setup.goalScale = 1;
+const saveSetup = () => localStorage.setItem('bf_setup', JSON.stringify(S.setup));
+
+// ------------------------------------------------------------------ attract mode: bots fighting behind the menu
+function startDemo() {
+  const ids = ['sunbaked', 'frost', 'neon', 'canopy'];
+  const map = loadMap(ids[(Math.random() * ids.length) | 0]);
+  const g = new Game(map, { mode: 'frenzy', bots: 6, difficulty: 'sharp', goalScale: 50 }, { onEvent: (e) => handleEvent(e, true) });
+  g.countdown = 0; g.timeLimit = 1e9;
+  g.fillBots(6);
+  R.buildWorld(map);
+  S.demo = g; S.game = null;
+  S.demoT = Math.random() * 10;
+}
+
+// ------------------------------------------------------------------ starting a match
+function makeGame(setup, seed, authority) {
+  const map = loadMap(setup.map, seed);
+  const g = new Game(map, { ...setup }, { authority, onEvent: (e) => handleEvent(e, false) });
+  g.nextId = 100;
+  return g;
+}
+
+function beginPlay(g) {
+  S.demo = null;
+  S.game = g;
+  R.buildWorld(g.map);
+  S.view = 'play'; S.paused = false;
+  S.killer = null; S.endInfo = null;
+  const me = g.byId(S.myId);
+  if (me) { S.cam.yaw = me.yaw; S.cam.pitch = 0; }
+  renderScreen();
+  hud.classList.remove('hidden');
+  showTouch(true);
+  requestLock();
+  feed.innerHTML = '';
+}
+
+function startSolo() {
+  S.role = 'solo'; S.myId = 1;
+  const g = makeGame(S.setup, (Math.random() * 1e9) | 0, true);
+  g.addPlayer({ id: 1, name: settings.name || 'You', kind: 'local', loadout: S.loadout });
+  g.fillBots(1 + S.setup.bots);
+  beginPlay(g);
+}
+
+function startHosted() {
+  const seed = (Math.random() * 1e9) | 0;
+  const g = makeGame(S.setup, seed, true);
+  g.addPlayer({ id: 1, name: settings.name || 'Host', kind: 'local', loadout: S.loadout });
+  for (const c of S.host.clients.values()) if (c.id) g.addPlayer({ id: c.id, name: c.name, kind: 'remote', loadout: c.loadout || 'rifle' });
+  g.fillBots(g.players.length + S.setup.bots);
+  S.seed = seed;
+  beginPlay(g);
+  S.host.send(startMsg());
+}
+function startMsg() {
+  const g = S.game;
+  return { t: 'start', setup: g.s, seed: S.seed, roster: g.players.map((p) => ({ id: p.id, name: p.name, kind: p.kind === 'bot' ? 'bot' : 'human', loadout: p.loadout, team: p.team })) };
+}
+
+function leaveMatch() {
+  if (S.host) { S.host.close(); S.host = null; }
+  if (S.client) { S.client.close(); S.client = null; }
+  S.role = 'solo'; S.game = null;
+  releaseLock();
+  hud.classList.add('hidden'); showTouch(false);
+  S.view = 'menu';
+  startDemo();
+  renderScreen();
+}
+
+// ------------------------------------------------------------------ hosting
+async function hostRoom() {
+  S.role = 'host'; S.myId = 1; S.nextHumanId = 2;
+  S.view = 'setup'; renderScreen('Opening a room…');
+  const host = new Host({
+    onJoin: (c) => {
+      c.id = S.nextHumanId++;
+      host.sendTo(c, { t: 'welcome', id: c.id });
+      toast(`${c.name} joined`);
+      if (S.game) { // drop-in mid-match
+        S.game.addPlayer({ id: c.id, name: c.name, kind: 'remote', loadout: c.loadout || 'rifle' });
+        trimBots();
+        S.game.balanceTeams();
+        host.send(startMsg());
+      }
+      sendLobby(); renderScreen();
+    },
+    onLeave: (c) => {
+      toast(`${c.name} left`);
+      if (S.game && c.id) { S.game.removePlayer(c.id); S.game.fillBots(S.game.players.filter((p) => p.kind !== 'bot').length + S.setup.bots); S.game.balanceTeams(); }
+      sendLobby(); renderScreen();
+    },
+    onData: (c, d) => onHostData(c, d),
+  });
+  S.host = host;
+  try { await host.start(); } catch (e) { S.host = null; S.role = 'solo'; S.view = 'menu'; renderScreen(); alertBox(e.message); return; }
+  renderScreen();
+}
+function trimBots() {
+  const g = S.game; const humans = g.players.filter((p) => p.kind !== 'bot').length;
+  g.fillBots(humans + S.setup.bots);
+}
+function sendLobby() {
+  if (!S.host) return;
+  S.host.send({ t: 'lobby', setup: S.setup, players: lobbyNames(), inGame: !!S.game });
+}
+function lobbyNames() {
+  const out = [{ name: settings.name || 'Host', host: true }];
+  for (const c of S.host.clients.values()) if (c.id) out.push({ name: c.name });
+  return out;
+}
+
+function onHostData(c, d) {
+  const g = S.game;
+  if (d.t === 'loadout') { c.loadout = d.w; if (g) { const p = g.byId(c.id); if (p) p.loadout = WEAPONS[d.w] ? d.w : 'rifle'; } return; }
+  if (!g) return;
+  const p = g.byId(c.id);
+  if (!p) return;
+  if (d.t === 'st' && p.alive) {
+    p.tx = d.x; p.ty = d.y; p.tz = d.z; p.vx = d.vx; p.vz = d.vz; p.yaw = d.yw; p.pitch = d.pt; p.crouch = !!d.cr;
+    if (p.x === 0 && p.z === 0) { p.x = d.x; p.y = d.y; p.z = d.z; }
+    if (d.y < -20) g.killed(p, null, false);
+  } else if (d.t === 'shot' && p.alive && WEAPONS[d.w]) {
+    const w = WEAPONS[d.w];
+    const shot = { from: d.from, to: (d.to || []).slice(0, w.pellets), hits: (d.hits || []).slice(0, w.pellets), w: d.w };
+    g.applyShot(p, shot);
+  } else if (d.t === 'pad') {
+    // nothing for now
+  }
+}
+
+// ------------------------------------------------------------------ joining
+async function joinRoom(code) {
+  initAudio();
+  S.role = 'guest';
+  S.view = 'lobby'; S.lobby = null; renderScreen('Connecting…');
+  const client = new Client({
+    onMessage: (d) => onGuestData(d),
+    onClose: () => { if (S.client === client) { S.client = null; leaveMatch(); alertBox('The host closed the room.'); } },
+  });
+  S.client = client;
+  try { await client.join(code, settings.name || 'Guest', S.loadout); }
+  catch (e) { S.client = null; S.role = 'solo'; S.view = 'menu'; renderScreen(); alertBox(e.message); }
+}
+
+function onGuestData(d) {
+  if (d.t === 'welcome') { S.myId = d.id; return; }
+  if (d.t === 'lobby') {
+    S.lobby = d;
+    if (S.view === 'end' || (S.view === 'play' && !d.inGame)) {
+      S.game = null; hud.classList.add('hidden'); showTouch(false); releaseLock();
+      startDemo();
+    }
+    if (S.view !== 'play') { S.view = 'lobby'; renderScreen(); }
+    return;
+  }
+  if (d.t === 'start') {
+    const g = makeGame(d.setup, d.seed, false);
+    for (const r of d.roster) {
+      const p = g.addPlayer({ id: r.id, name: r.name, kind: r.id === S.myId ? 'local' : r.kind === 'bot' ? 'remoteBot' : 'remote', loadout: r.loadout, team: r.team });
+      p.team = r.team;
+    }
+    g.countdown = 0;
+    if (S.game && S.view === 'play') { // roster changed mid-match: keep our current world
+      const old = S.game;
+      for (const p of g.players) { const o = old.byId(p.id); if (o) Object.assign(p, { ...o, team: p.team }); }
+      g.time = old.time; g.over = old.over; g.teamScore = old.teamScore; g.hillIdx = old.hillIdx;
+      g.map = old.map; g.pickups = old.pickups;
+      S.game = g;
+      return;
+    }
+    beginPlay(g);
+    return;
+  }
+  if (d.t === 'snap') { applySnap(d); return; }
+  if (d.t === 'ev') { for (const e of d.e) handleEvent(e, false); return; }
+}
+
+function applySnap(d) {
+  const g = S.game;
+  if (!g) return;
+  g.time = d.time; g.countdown = d.cd; g.over = d.over;
+  g.hillIdx = d.hill; g.hillT = d.hillT; g.hillOwner = d.owner; g.teamScore = d.ts;
+  d.pk.forEach((u, i) => { if (g.pickups[i]) { g.pickups[i].up = !!u; R.setPickupVisible(i, !!u); } });
+  const seen = new Set();
+  for (const s of d.p) {
+    seen.add(s.id);
+    let p = g.byId(s.id);
+    if (!p) p = g.addPlayer({ id: s.id, name: s.n, kind: s.id === S.myId ? 'local' : s.k === 'b' ? 'remoteBot' : 'remote' });
+    p.name = s.n; p.color = s.c; p.team = s.tm;
+    p.score = s.s; p.kills = s.ki; p.deaths = s.de; p.tier = s.ti; p.leader = !!s.l; p.overdriveT = s.od ? 1 : 0;
+    p.respawnT = s.rs; p.rung = s.rg; p.rungKills = s.rk;
+    if (p.id === S.myId) {
+      p.hp = s.hp;
+      if (!s.a && p.alive) p.alive = false;
+      if (g.s.mode === 'ladder' && p.weapon !== s.w && s.a) { p.weapon = s.w; p.ammo = WEAPONS[s.w].mag; }
+    } else {
+      p.hp = s.hp;
+      if (s.a && !p.alive) { p.x = s.x; p.y = s.y; p.z = s.z; }
+      p.alive = !!s.a;
+      p.tx = s.x; p.ty = s.y; p.tz = s.z; p.vx = s.vx; p.vz = s.vz; p.yaw = s.yw; p.pitch = s.pt; p.crouch = !!s.cr; p.weapon = s.w;
+    }
+  }
+  for (const p of [...g.players]) if (!seen.has(p.id)) { g.removePlayer(p.id); R.removeAvatar(p.id); }
+}
+
+// ------------------------------------------------------------------ events (visual + sound)
+const feed = $('#feed');
+function handleEvent(e, demo) {
+  const g = demo ? S.demo : S.game;
+  if (!g) return;
+  if (!demo && S.host && e.e !== 'move' && e.e !== 'reload') S.outbox.push(e);
+  const me = demo ? null : g.byId(S.myId);
+  const meX = me ? me.x : 0, meZ = me ? me.z : 0;
+  switch (e.e) {
+    case 'shot': {
+      if (!demo && e.id === S.myId) break; // our own shots are drawn instantly when fired
+      const p = g.byId(e.id);
+      const col = WEAPONS[e.w]?.color || '#fff';
+      const from = p ? gunPoint(p) : { x: e.from[0], y: e.from[1] - 0.25, z: e.from[2] };
+      for (const t of e.to) { R.tracer(from, { x: t[0], y: t[1], z: t[2] }, col); if (t[3] === 2) R.burst(t[0], t[1], t[2], '#ffffff', 3, { speed: 2, size: 0.05, life: 0.3, up: 1 }); }
+      if (!demo) sfx.shot(e.w, Math.hypot(e.from[0] - meX, e.from[2] - meZ));
+      break;
+    }
+    case 'hit': {
+      R.hitFlash(e.vic);
+      if (!demo && e.vic === S.myId) { /* no blood cubes in your own face */ } else R.burst(e.x, e.y, e.z, e.head ? ['#ffe14d', '#ffffff'] : ['#ff5d6c', '#ffffff'], e.head ? 7 : 4, { speed: 2.5, size: 0.07, life: 0.35 });
+      if (demo) break;
+      if (e.att === S.myId) { hitMarker(e.head, false); dmgNumber(e); sfx.hit(e.head); }
+      if (e.vic === S.myId) {
+        S.hurt = Math.min(1, S.hurt + e.dmg / 50); sfx.hurt();
+        const a = g.byId(e.att); if (a && me) showHurtDir(a, me);
+      }
+      break;
+    }
+    case 'kill': {
+      const v = g.byId(e.vic);
+      if (v) { v.alive = false; R.shatter(v); }
+      if (demo) break;
+      const a = e.att != null ? g.byId(e.att) : null;
+      addFeed(a, v, e);
+      if (e.att === S.myId && e.vic !== S.myId) {
+        hitMarker(e.head, true);
+        e.bounty ? sfx.bounty() : sfx.kill();
+        const words = e.bounty ? 'BOUNTY CLAIMED +2' : e.streak >= 5 ? 'UNSTOPPABLE' : e.streak === 3 ? 'TRIPLE' : e.head ? 'HEADSHOT' : 'ELIMINATED';
+        centerPop(`${words}<small>${esc(v ? v.name : '')}</small>`, e.bounty ? 'gold' : '');
+      }
+      if (e.vic === S.myId) { S.killer = a && a !== v ? a.name : null; sfx.death(); if (me) me.alive = false; }
+      break;
+    }
+    case 'spawn': {
+      const p = g.byId(e.id);
+      if (!p) break;
+      if (e.id === S.myId && !demo) {
+        p.alive = true; p.hp = 100;
+        p.body = newBody(e.x, e.y, e.z); p.x = e.x; p.y = e.y; p.z = e.z;
+        p.weapon = e.w; p.ammo = WEAPONS[e.w].mag; p.reloadT = 0; p.fireCd = 0.2;
+        S.cam.yaw = e.yaw; S.cam.pitch = 0; S.killer = null;
+      } else if (S.client || (p.kind === 'remote')) {
+        p.x = p.tx = e.x; p.y = p.ty = e.y; p.z = p.tz = e.z; p.alive = true;
+        if (p.kind === 'remote' && S.host) { /* the guest moves itself from here */ }
+      }
+      break;
+    }
+    case 'pick': {
+      R.setPickupVisible(e.i, e.up);
+      if (!demo && e.id === S.myId) { sfx.pickup(e.type); centerPop(e.type === 'health' ? '+60 HEALTH' : 'OVERDRIVE<small>faster + harder hits for 12s</small>', e.type === 'health' ? 'green' : 'gold'); }
+      break;
+    }
+    case 'rung': if (!demo && e.id === S.myId) { const p = g.byId(S.myId); if (p) { p.weapon = e.w; p.ammo = WEAPONS[e.w].mag; p.reloadT = 0; } sfx.rung(); centerPop(`NEW GUN<small>${WEAPONS[e.w].name}</small>`, 'teal'); } break;
+    case 'msg': if (!demo) toast(e.text); break;
+    case 'end': if (!demo) endMatch(e); break;
+  }
+}
+
+function gunPoint(p) {
+  const s = Math.sin(p.yaw), c = Math.cos(p.yaw);
+  return { x: p.x - s * 0.7 + c * 0.25, y: p.y + (p.crouch ? 0.9 : 1.3), z: p.z - c * 0.7 - s * 0.25 };
+}
+
+// ------------------------------------------------------------------ main loop
+let last = performance.now();
+let fpsAcc = 0, fpsN = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  let dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  const t = now / 1000;
+  fpsAcc += dt; fpsN++;
+  if (S.demo) runDemo(dt, t);
+  else if (S.game) runGame(dt, t);
+  R.updateEffects(dt, t);
+  endFrame();
+}
+requestAnimationFrame(frame);
+
+function runDemo(dt, t) {
+  const g = S.demo;
+  g.update(dt);
+  for (const p of g.players) R.updateAvatar(p, dt, t, false);
+  S.demoT += dt * 0.06;
+  const cx = g.map.width / 2, cz = g.map.depth / 2, rad = Math.max(g.map.width, g.map.depth) * 0.55;
+  const x = cx + Math.cos(S.demoT) * rad, z = cz + Math.sin(S.demoT) * rad, y = 22;
+  const yaw = Math.atan2(-(cx - x), -(cz - z));
+  R.render({ x, y, z, yaw, pitch: -0.42, fov: 60, showGun: false });
+}
+
+function runGame(dt, t) {
+  const g = S.game;
+  const me = g.byId(S.myId);
+  const inp = readInput();
+  const active = S.view === 'play' && !S.paused && (locked() || isTouch);
+  const solo = S.role === 'solo';
+  if (S.view === 'play' && !isTouch && !locked() && !S.paused && !g.over) setPaused(true);
+  const frozen = solo && S.paused;
+
+  if (!frozen) {
+    if (me && me.alive) controlMe(g, me, active ? inp : null, dt);
+    g.update(dt);
+    // smooth other players toward their latest network position
+    for (const p of g.players) {
+      if (p.tx === undefined || p.id === S.myId) continue;
+      if (S.host && p.kind === 'bot') continue;
+      const k = Math.min(1, dt * 14);
+      p.tx += (p.vx || 0) * dt; p.tz += (p.vz || 0) * dt;
+      p.x += (p.tx - p.x) * k; p.y += (p.ty - p.y) * k; p.z += (p.tz - p.z) * k;
+    }
+  }
+
+  // network
+  if (S.host) {
+    if (S.outbox.length) { S.host.send({ t: 'ev', e: S.outbox }); S.outbox = []; }
+    S.snapT -= dt;
+    if (S.snapT <= 0) { S.snapT = 1 / 20; S.host.send(g.snapshot()); }
+  }
+  if (S.client && me) {
+    S.sendT -= dt;
+    if (S.sendT <= 0) {
+      S.sendT = 1 / 30;
+      const r = (v) => Math.round(v * 100) / 100;
+      S.client.send({ t: 'st', x: r(me.x), y: r(me.y), z: r(me.z), vx: r(me.body.vx), vz: r(me.body.vz), yw: r(me.yaw), pt: r(me.pitch), cr: me.crouch ? 1 : 0 });
+    }
+  }
+
+  // draw
+  for (const p of g.players) { p.isMe = p.id === S.myId; R.updateAvatar(p, dt, t, true); }
+  R.setHill(g.currentHill(), hillColor(g));
+  const view = cameraView(g, me, dt, inp);
+  R.render(view);
+  updateHUD(g, me, dt, inp);
+}
+
+function setPaused(v) {
+  if (S.paused === v) return;
+  S.paused = v;
+  $('#pause').classList.toggle('hidden', !v);
+  if (v) releaseLock();
+}
+
+function controlMe(g, me, inp, dt) {
+  const C = S.cam;
+  const w = WEAPONS[me.weapon];
+  const scoped = !!(inp && inp.scope && w.scope && me.reloadT <= 0);
+  me.scoped = scoped;
+  if (inp) {
+    const zoom = scoped ? 0.35 : 1;
+    C.yaw += inp.dYaw * zoom; C.pitch += inp.dPitch * zoom;
+    if (isTouch && inp.fire !== undefined) aimAssist(g, me, dt);
+    C.pitch = Math.max(-1.5, Math.min(1.5, C.pitch));
+    C.swayX += (-inp.dYaw * 0.4 - C.swayX) * Math.min(1, dt * 10);
+    C.swayY += (inp.dPitch * 0.4 - C.swayY) * Math.min(1, dt * 10);
+  }
+  const move = inp ? { fwd: Math.max(-1, Math.min(1, inp.fwd)), side: Math.max(-1, Math.min(1, inp.side)), jump: inp.jump, crouch: inp.crouch } : { fwd: 0, side: 0, jump: false, crouch: false };
+  move.yaw = C.yaw; move.pitch = C.pitch + C.kick;
+  const before = me.body.grounded;
+  const ev = g.movePlayer(me, move, dt);
+  if (!g.authority && me.y < -20) me.alive = false;
+  me.yaw = C.yaw; me.pitch = C.pitch + C.kick;
+  for (const e of ev) {
+    if (e === 'jump') sfx.jump();
+    if (e === 'land') { sfx.land(me.body.landT); C.land = me.body.landT; }
+    if (e === 'slide') sfx.slide();
+    if (e === 'pad') sfx.pad();
+  }
+  if (!inp) return;
+  if (inp.reload && g.startReload(me)) sfx.reload();
+  // fire
+  const wasAmmo = me.ammo, wasReload = me.reloadT;
+  const shot = g.countdown > 0 ? null : g.tryFire(me, inp.fire, 0, scoped);
+  if (me.reloadT > 0 && wasReload <= 0) sfx.reload();
+  if (shot) {
+    sfx.shot(me.weapon, 0);
+    C.kick += w.recoil * (scoped ? 0.6 : 1); C.kickYaw += (Math.random() - 0.5) * w.recoil * 0.6;
+    C.flash = 0.05; C.gunKick = 1;
+    // tracer from the gun barrel (roughly lower right of the screen)
+    const s = Math.sin(me.yaw), c = Math.cos(me.yaw);
+    const ey = me.y + eyeHeight(me.body);
+    const from = scoped ? { x: me.x, y: ey - 0.15, z: me.z } : { x: me.x - s * 0.6 + c * 0.18, y: ey - 0.17 + Math.sin(me.pitch) * 0.5, z: me.z - c * 0.6 - s * 0.18 };
+    for (const tt of shot.to) {
+      R.tracer(from, { x: tt[0], y: tt[1], z: tt[2] }, w.color);
+      if (tt[3] === 2) R.burst(tt[0], tt[1], tt[2], ['#ffffff', w.color], 4, { speed: 2, size: 0.05, life: 0.3, up: 1 });
+    }
+    if (S.client) S.client.send({ t: 'shot', w: shot.w, from: shot.from.map(round2), to: shot.to.map((a) => a.map(round2)), hits: shot.hits.map((h) => ({ id: h.id, head: h.head, dist: round2(h.dist) })) });
+    if (S.client) for (const h of shot.hits) { hitMarker(h.head, false); } // instant feedback; damage numbers come from the host
+  } else if (inp.fire && me.ammo === 0 && wasAmmo === 0 && me.reloadT <= 0) {
+    if (keyPressed('Mouse0')) sfx.empty();
+  }
+  void before;
+}
+const round2 = (v) => Math.round(v * 100) / 100;
+
+// gentle aim help on touch screens: drift the view toward an enemy near the crosshair
+function aimAssist(g, me, dt) {
+  const C = S.cam;
+  let best = null, bestA = 0.09;
+  const ey = me.y + eyeHeight(me.body);
+  for (const o of g.players) {
+    if (o === me || !o.alive || !g.enemies(me, o)) continue;
+    const dx = o.x - me.x, dy = o.y + 1.1 - ey, dz = o.z - me.z;
+    const yaw = Math.atan2(-dx, -dz), pitch = Math.atan2(dy, Math.hypot(dx, dz));
+    let dyaw = yaw - C.yaw; while (dyaw > Math.PI) dyaw -= 2 * Math.PI; while (dyaw < -Math.PI) dyaw += 2 * Math.PI;
+    const a = Math.hypot(dyaw, pitch - C.pitch);
+    if (a < bestA) { bestA = a; best = { dyaw, dp: pitch - C.pitch }; }
+  }
+  if (best) { C.yaw += best.dyaw * Math.min(1, dt * 3); C.pitch += best.dp * Math.min(1, dt * 3); }
+}
+
+function cameraView(g, me, dt, inp) {
+  const C = S.cam;
+  C.kick *= Math.max(0, 1 - dt * 9); C.kickYaw *= Math.max(0, 1 - dt * 9);
+  C.flash = Math.max(0, C.flash - dt);
+  C.gunKick = Math.max(0, (C.gunKick || 0) - dt * 9);
+  C.land = Math.max(0, C.land - dt * 4);
+  if (!me) return { x: g.map.width / 2, y: 30, z: g.map.depth / 2, yaw: 0, pitch: -1.2, showGun: false };
+  if (!me.alive) {
+    // look down at where we fell, slowly rising
+    C.deadT = (C.deadT || 0) + dt;
+    const k = Math.min(1, C.deadT * 0.8);
+    return { x: me.x, y: me.y + 1.6 + k * 5, z: me.z + k * 3, yaw: 0, pitch: -0.6 - k * 0.5, showGun: false, fov: settings.fov };
+  }
+  C.deadT = 0;
+  const sp = Math.hypot(me.body.vx, me.body.vz);
+  C.moveAmt += ((me.body.grounded ? Math.min(1, sp / 7) : 0) - C.moveAmt) * Math.min(1, dt * 8);
+  C.bob += dt * (6 + sp * 0.9) * (me.body.grounded ? 1 : 0.2);
+  const targetEye = eyeHeight(me.body);
+  C.eyeY += (targetEye - C.eyeY) * Math.min(1, dt * 14);
+  const side = inp ? inp.side : 0;
+  C.roll += ((me.body.slide > 0 ? 0.05 : 0) - side * 0.012 - C.roll) * Math.min(1, dt * 8);
+  const w = WEAPONS[me.weapon];
+  const scoped = me.scoped;
+  const fovTarget = scoped ? 32 : settings.fov + Math.min(10, Math.max(0, sp - 7.5) * 1.6) + (me.body.slide > 0 ? 4 : 0);
+  C.fov += (fovTarget - C.fov) * Math.min(1, dt * (scoped ? 18 : 8));
+  R.setViewWeapon(me.weapon);
+  R.animateGun({ bob: C.bob, moveAmt: C.moveAmt, kick: C.gunKick, flash: C.flash, reload: me.reloadT > 0 ? 1 - me.reloadT / w.reload : 0, scoped, swayX: C.swayX * 0.5, swayY: C.swayY * 0.5, land: C.land }, dt);
+  const bobY = Math.sin(C.bob * 2) * 0.035 * C.moveAmt - C.land * 0.18;
+  return { x: me.x, y: me.y + C.eyeY + bobY, z: me.z, yaw: C.yaw + C.kickYaw, pitch: C.pitch + C.kick, roll: C.roll, fov: C.fov, showGun: true };
+}
+
+// ------------------------------------------------------------------ HUD
+const hpFill = $('#hp-fill'), hpNum = $('#hp-num'), ammoNum = $('#ammo-num'), ammoMag = $('#ammo-mag'), wName = $('#w-name');
+const xh = $('#crosshair'), scope = $('#scope'), topbar = $('#topbar'), badges = $('#badges'), board = $('#board'), death = $('#death');
+const vign = $('#vignette'), reloadBar = $('#reload-bar'), countdownEl = $('#countdown');
+let lastCount = -1;
+
+function updateHUD(g, me, dt, inp) {
+  if (!me) return;
+  S.hurt = Math.max(0, S.hurt - dt * 1.2);
+  vign.style.opacity = Math.max(S.hurt, me.alive && me.hp < 35 ? 0.35 + Math.sin(performance.now() / 200) * 0.1 : 0);
+  const w = WEAPONS[me.weapon];
+  hpFill.style.width = Math.max(0, me.hp) + '%';
+  hpFill.style.background = me.hp > 60 ? 'var(--green)' : me.hp > 30 ? 'var(--yellow)' : 'var(--red)';
+  hpNum.textContent = Math.max(0, Math.ceil(me.hp));
+  ammoNum.textContent = me.reloadT > 0 ? '··' : me.ammo;
+  ammoMag.textContent = '/ ' + w.mag;
+  wName.textContent = w.name;
+  reloadBar.style.width = me.reloadT > 0 ? (100 * (1 - me.reloadT / w.reload)) + '%' : '0%';
+  ammoNum.classList.toggle('low', me.ammo <= Math.ceil(w.mag * 0.2) && me.reloadT <= 0);
+  // crosshair grows with spread
+  const spread = g.spreadOf(me, me.scoped);
+  const gap = 6 + spread * 520;
+  xh.style.setProperty('--gap', Math.min(60, gap) + 'px');
+  xh.classList.toggle('hidden', !!me.scoped || !me.alive);
+  scope.classList.toggle('hidden', !me.scoped || !me.alive);
+
+  // countdown
+  const cd = Math.ceil(g.countdown);
+  if (g.countdown > 0) { countdownEl.textContent = cd; countdownEl.classList.remove('hidden'); if (cd !== lastCount) { sfx.countdown(false); lastCount = cd; } }
+  else if (lastCount > 0) { countdownEl.textContent = 'GO!'; sfx.countdown(true); lastCount = 0; setTimeout(() => countdownEl.classList.add('hidden'), 700); }
+
+  // top bar
+  const left = Math.max(0, g.timeLimit - g.time);
+  const mm = Math.floor(left / 60), ss = String(Math.floor(left % 60)).padStart(2, '0');
+  let mid = '';
+  if (g.mode.teams) {
+    mid = `<span class="team" style="--c:${TEAM_COLORS[0]}">${g.teamScore[0]}</span><span class="goal">first to ${g.goal}</span><span class="team" style="--c:${TEAM_COLORS[1]}">${g.teamScore[1]}</span>`;
+  } else {
+    const sorted = [...g.players].sort((a, b) => b.score - a.score);
+    const top = sorted[0];
+    const myRank = sorted.indexOf(me) + 1;
+    const unit = g.s.mode === 'ladder' ? '' : '';
+    mid = `<span class="me">#${myRank} <b>${me.score}</b>${unit}</span><span class="goal">${g.s.mode === 'ladder' ? 'finish the ladder' : 'first to ' + g.goal}</span><span class="lead" style="--c:${top.color}">${top === me ? 'You lead' : esc(top.name)} <b>${top.score}</b></span>`;
+  }
+  let extra = '';
+  if (g.s.mode === 'hill') {
+    const o = g.hillOwner;
+    const who = o === null || o === undefined ? 'Empty' : o === -1 ? 'Contested!' : o === S.myId ? 'You hold it!' : esc(g.byId(o)?.name || '?') + ' holds it';
+    extra = `<div class="sub">Hill: ${who} · moves in ${Math.ceil(g.hillT)}s</div>`;
+  }
+  if (g.s.mode === 'ladder') {
+    const steps = LADDER.map((k, i) => `<i class="${i < me.rung ? 'done' : i === me.rung ? 'cur' : ''}">${WEAPONS[k].short}</i>`).join('');
+    extra = `<div class="sub ladder">${steps}</div>`;
+  }
+  topbar.innerHTML = `<div class="row"><span class="mode">${g.mode.name}</span>${mid}<span class="time">${mm}:${ss}</span></div>${extra}`;
+
+  // catch-up badges
+  let b = '';
+  if (me.tier > 0) b += `<div class="badge under">UNDERDOG ${'▲'.repeat(me.tier)}<small>+${me.tier * 15}% damage · faster respawn</small></div>`;
+  if (me.leader) b += `<div class="badge leader">♛ YOU'RE THE LEADER<small>everyone can see your crown${g.s.mode === 'frenzy' ? ' · you\'re worth 2' : ''}</small></div>`;
+  if (me.overdriveT > 0) b += `<div class="badge od">OVERDRIVE</div>`;
+  if (badges.innerHTML !== b) badges.innerHTML = b;
+
+  // death screen
+  if (!me.alive && !g.over) {
+    death.classList.remove('hidden');
+    $('#death-title').textContent = S.killer ? `Taken out by ${S.killer}` : 'You fell!';
+    $('#death-timer').textContent = me.respawnT > 0 ? `Back in ${Math.max(0, me.respawnT).toFixed(1)}s` : 'Respawning…';
+    renderLoadoutPicker($('#death-loadout'), g);
+  } else death.classList.add('hidden');
+
+  // scoreboard
+  const showBoard = (inp && inp.tab) || g.over;
+  board.classList.toggle('hidden', !showBoard || g.over);
+  if (showBoard && !g.over) board.innerHTML = scoreboardHTML(g);
+  updateDmgNumbers(dt);
+}
+
+function hillColor(g) {
+  const o = g.hillOwner;
+  if (o === S.myId) return '#7dff6a';
+  if (o === -1) return '#ffcc33';
+  if (o !== null && o !== undefined) return '#ff4d5e';
+  return '#ffffff';
+}
+
+function scoreboardHTML(g) {
+  const rows = [...g.players].sort((a, b) => b.score - a.score || b.kills - a.kills);
+  const scoreName = g.s.mode === 'hill' ? 'Points' : g.s.mode === 'ladder' ? 'Progress' : 'Score';
+  const row = (p) => `<tr class="${p.id === S.myId ? 'me' : ''}"><td><i style="background:${p.color}"></i>${p.leader ? '♛ ' : ''}${esc(p.name)}${p.kind === 'bot' || p.kind === 'remoteBot' ? ' <em>bot</em>' : ''}</td><td>${p.score}</td><td>${p.kills}</td><td>${p.deaths}</td></tr>`;
+  let body = '';
+  if (g.mode.teams) {
+    for (const t of [0, 1]) body += `<tr class="th"><td colspan="4" style="color:${TEAM_COLORS[t]}">${TEAM_NAMES[t]} · ${g.teamScore[t]}</td></tr>` + rows.filter((p) => p.team === t).map(row).join('');
+  } else body = rows.map(row).join('');
+  return `<table><thead><tr><th>Player</th><th>${scoreName}</th><th>Kills</th><th>Deaths</th></tr></thead><tbody>${body}</tbody></table>`;
+}
+
+function addFeed(a, v, e) {
+  const el = document.createElement('div');
+  el.className = 'kf' + (e.att === S.myId || e.vic === S.myId ? ' mine' : '');
+  const wn = e.w ? WEAPONS[e.w].short : '';
+  el.innerHTML = a && a !== v
+    ? `<b style="color:${a.color}">${esc(a.name)}</b><span class="w">${wn}${e.head ? ' ◎' : ''}</span><b style="color:${v ? v.color : '#fff'}">${esc(v ? v.name : '?')}</b>${e.bounty ? '<span class="bounty">BOUNTY</span>' : ''}`
+    : `<b style="color:${v ? v.color : '#fff'}">${esc(v ? v.name : '?')}</b><span class="w">fell off</span>`;
+  feed.prepend(el);
+  while (feed.children.length > 5) feed.lastChild.remove();
+  setTimeout(() => el.classList.add('fade'), 4500);
+  setTimeout(() => el.remove(), 5200);
+}
+
+const hm = $('#hitmarker');
+function hitMarker(head, kill) {
+  hm.className = ''; void hm.offsetWidth;
+  hm.className = 'show' + (kill ? ' kill' : head ? ' head' : '');
+}
+const pop = $('#pop');
+function centerPop(html, cls = '') {
+  pop.innerHTML = html; pop.className = ''; void pop.offsetWidth; pop.className = 'show ' + cls;
+}
+const toastEl = $('#toast');
+let toastTimer = null;
+function toast(text) {
+  toastEl.textContent = text; toastEl.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+}
+
+// floating damage numbers
+const dmgLayer = $('#dmg');
+const dmgs = [];
+function dmgNumber(e) {
+  const el = document.createElement('div');
+  el.className = 'dn' + (e.head ? ' head' : '');
+  el.textContent = e.dmg;
+  dmgLayer.appendChild(el);
+  dmgs.push({ el, x: e.x + (Math.random() - 0.5) * 0.4, y: e.y + 0.5, z: e.z, t: 0 });
+}
+const _v = { x: 0, y: 0, z: 0 };
+function updateDmgNumbers(dt) {
+  const cam = R.camera;
+  for (let i = dmgs.length - 1; i >= 0; i--) {
+    const d = dmgs[i]; d.t += dt; d.y += dt * 0.8;
+    if (d.t > 0.8) { d.el.remove(); dmgs.splice(i, 1); continue; }
+    const v = cam.position.clone().set(d.x, d.y, d.z).project(cam);
+    if (v.z > 1) { d.el.style.opacity = 0; continue; }
+    d.el.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px)`;
+    d.el.style.opacity = 1 - d.t / 0.8;
+  }
+  void _v;
+}
+
+const hurtDir = $('#hurtdir');
+function showHurtDir(a, me) {
+  const ang = Math.atan2(-(a.x - me.x), -(a.z - me.z)) - S.cam.yaw;
+  hurtDir.style.transform = `rotate(${-ang}rad)`;
+  hurtDir.className = ''; void hurtDir.offsetWidth; hurtDir.className = 'show';
+}
+
+function endMatch(e) {
+  const g = S.game;
+  S.endInfo = e;
+  sfx.win();
+  setTimeout(() => {
+    if (S.game !== g) return;
+    S.view = 'end'; releaseLock(); showTouch(false); renderScreen();
+  }, 2200);
+  const title = e.team !== undefined ? `${TEAM_NAMES[e.team]} team wins!` : `${esc(g.byId(e.id)?.name || '?')} wins!`;
+  centerPop(title, 'gold big');
+}
+
+// ------------------------------------------------------------------ menus
+function renderScreen(busy) {
+  screen.className = S.view;
+  $('#pause').classList.add('hidden');
+  if (S.view === 'play') { screen.innerHTML = ''; return; }
+  hud.classList.add('hidden');
+  if (S.view === 'menu') screen.innerHTML = menuHTML();
+  if (S.view === 'setup') screen.innerHTML = setupHTML(busy);
+  if (S.view === 'lobby') screen.innerHTML = lobbyHTML(busy);
+  if (S.view === 'end') screen.innerHTML = endHTML();
+  bindScreen();
+}
+
+const logo = `<div class="logo"><span class="b1">BOX</span><span class="b2">FIRE</span><div class="tag">fast blocky arena shooter</div></div>`;
+
+function menuHTML() {
+  return `<div class="panel menu">
+    ${logo}
+    <label class="field">Your name<input id="name" maxlength="14" placeholder="Player" value="${esc(settings.name)}"></label>
+    <button class="btn primary" data-act="solo">Play vs bots</button>
+    <button class="btn" data-act="host">Host online room</button>
+    <div class="join"><input id="code" maxlength="5" placeholder="ROOM CODE" autocomplete="off"><button class="btn" data-act="join">Join</button></div>
+    <div class="row2"><button class="btn ghost" data-act="settings">Settings</button><button class="btn ghost" data-act="help">How to play</button></div>
+  </div>
+  <div class="foot">An original game · move fast, aim true</div>`;
+}
+
+function optionRow(label, key, opts) {
+  return `<div class="opt"><span>${label}</span><div class="seg">${opts.map(([v, t]) => `<button class="${S.setup[key] === v ? 'on' : ''}" data-set="${key}" data-val="${v}">${t}</button>`).join('')}</div></div>`;
+}
+
+function loadoutCards(cur, attr = 'data-load') {
+  return `<div class="loadouts">${LOADOUTS.map((k) => { const w = WEAPONS[k]; return `<button class="lo ${cur === k ? 'on' : ''}" ${attr}="${k}" style="--c:${w.color}"><b>${w.short}</b><small>${w.desc}</small></button>`; }).join('')}</div>`;
+}
+
+function setupHTML(busy) {
+  const host = S.role === 'host';
+  const code = host && S.host && S.host.open ? S.host.code : null;
+  const link = code ? `${location.origin}${location.pathname}#${code}` : '';
+  return `<div class="panel wide">
+    <div class="head"><button class="back" data-act="back">←</button><h2>${host ? 'Online room' : 'Play vs bots'}</h2></div>
+    ${host ? `<div class="room">${busy || !code ? `<div class="busy">${busy || 'Opening a room…'}</div>` : `<div class="code-label">Room code</div><div class="code">${code}</div><div class="share">Friends type this code on the home screen, or open <a href="${link}" target="_blank">this link</a> <button class="mini" data-act="copy">Copy link</button></div>`}
+      <div class="plist">${S.host ? lobbyNames().map((p) => `<span class="pl">${esc(p.name)}${p.host ? ' <em>host</em>' : ''}</span>`).join('') : ''}</div></div>` : ''}
+    <div class="cols">
+      <div>
+        <h3>Mode</h3>
+        <div class="modes">${Object.entries(MODES).map(([k, m]) => `<button class="card ${S.setup.mode === k ? 'on' : ''}" data-set="mode" data-val="${k}"><b>${m.name}</b><small>${m.blurb}</small></button>`).join('')}</div>
+        <h3>Arena</h3>
+        <div class="maps">${MAP_LIST.map((m) => `<button class="card map-${m.id} ${S.setup.map === m.id ? 'on' : ''}" data-set="map" data-val="${m.id}"><b>${m.name}</b><small>${m.blurb}</small></button>`).join('')}</div>
+      </div>
+      <div>
+        <h3>Match</h3>
+        <div class="opt"><span>Bots</span><div class="stepper"><button data-act="bots-">−</button><b>${S.setup.bots}</b><button data-act="bots+">+</button></div></div>
+        ${optionRow('Bot skill', 'difficulty', [['chill', 'Chill'], ['normal', 'Normal'], ['sharp', 'Sharp']])}
+        ${optionRow('Length', 'goalScale', [[0.5, 'Short'], [1, 'Normal'], [1.6, 'Long']])}
+        ${S.setup.mode === 'squad' ? optionRow('Humans', 'sameTeam', [[true, 'Same team'], [false, 'Split up']]) : ''}
+        <h3>Your gun</h3>
+        ${S.setup.mode === 'ladder' ? '<p class="note">Weapon Ladder picks your guns for you.</p>' : loadoutCards(S.loadout)}
+        <p class="note">Catch-up is always on: whoever is behind hits harder and respawns faster, and the leader wears a crown everyone can see.</p>
+      </div>
+    </div>
+    <button class="btn primary big" data-act="start" ${host && !code ? 'disabled' : ''}>Start match</button>
+  </div>`;
+}
+
+function lobbyHTML(busy) {
+  const L = S.lobby;
+  if (!L) return `<div class="panel"><div class="head"><button class="back" data-act="leave">←</button><h2>Joining</h2></div><div class="busy">${busy || 'Connecting…'}</div></div>`;
+  const m = MODES[L.setup.mode], map = MAP_LIST.find((x) => x.id === L.setup.map);
+  return `<div class="panel wide">
+    <div class="head"><button class="back" data-act="leave">←</button><h2>In the room</h2></div>
+    <div class="room"><div class="busy">${L.inGame ? 'A match is running. You\'ll drop in shortly…' : 'Waiting for the host to start…'}</div>
+    <div class="plist">${L.players.map((p) => `<span class="pl">${esc(p.name)}${p.host ? ' <em>host</em>' : ''}</span>`).join('')}</div></div>
+    <p class="note center"><b>${m.name}</b> on <b>${map ? map.name : ''}</b> · ${L.setup.bots} bots (${L.setup.difficulty})</p>
+    <h3>Your gun</h3>${L.setup.mode === 'ladder' ? '<p class="note">Weapon Ladder picks your guns for you.</p>' : loadoutCards(S.loadout)}
+  </div>`;
+}
+
+function endHTML() {
+  const g = S.game, e = S.endInfo || {};
+  const title = !g ? 'Match over' : e.team !== undefined ? `${TEAM_NAMES[e.team]} team wins!` : `${esc(g.byId(e.id)?.name || '?')} wins!`;
+  const mine = e.team !== undefined ? g?.byId(S.myId)?.team === e.team : e.id === S.myId;
+  return `<div class="panel wide">
+    <h2 class="win ${mine ? 'me' : ''}">${mine ? '🏆 ' : ''}${title}</h2>
+    ${g ? `<div class="board-end">${scoreboardHTML(g)}</div>` : ''}
+    <div class="row2">
+      ${S.role === 'guest' ? '<div class="note">Waiting for the host…</div>' : '<button class="btn primary" data-act="again">Play again</button>'}
+      <button class="btn ghost" data-act="${S.role === 'solo' ? 'tomenu' : S.role === 'host' ? 'tolobby' : 'leave'}">${S.role === 'host' ? 'Change settings' : S.role === 'guest' ? 'Leave room' : 'Main menu'}</button>
+    </div></div>`;
+}
+
+function bindScreen() {
+  screen.querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => act(b.dataset.act)));
+  screen.querySelectorAll('[data-set]').forEach((b) => b.addEventListener('click', () => {
+    sfx.ui();
+    let v = b.dataset.val;
+    if (v === 'true') v = true; else if (v === 'false') v = false; else if (!isNaN(+v)) v = +v;
+    S.setup[b.dataset.set] = v; saveSetup(); renderScreen(); sendLobby();
+  }));
+  screen.querySelectorAll('[data-load]').forEach((b) => b.addEventListener('click', () => { sfx.ui(); setLoadout(b.dataset.load); renderScreen(); }));
+  const name = $('#name');
+  if (name) name.addEventListener('input', () => { settings.name = name.value.trim().slice(0, 14); saveSettings(); });
+  const code = $('#code');
+  if (code) code.addEventListener('keydown', (e) => { if (e.key === 'Enter') act('join'); });
+}
+
+function setLoadout(k) {
+  S.loadout = k; localStorage.setItem('bf_loadout', k);
+  if (S.client) S.client.send({ t: 'loadout', w: k });
+  if (S.game) { const me = S.game.byId(S.myId); if (me) me.loadout = k; }
+}
+
+function act(a) {
+  initAudio(); sfx.ui();
+  if (a === 'solo') { S.role = 'solo'; S.view = 'setup'; renderScreen(); }
+  if (a === 'host') hostRoom();
+  if (a === 'join') { const c = ($('#code').value || '').trim(); if (c.length >= 4) joinRoom(c); else alertBox('Type the 5-letter room code first.'); }
+  if (a === 'back') { if (S.host) { S.host.close(); S.host = null; } S.role = 'solo'; S.view = 'menu'; renderScreen(); }
+  if (a === 'leave' || a === 'tomenu') leaveMatch();
+  if (a === 'bots-') { S.setup.bots = Math.max(0, S.setup.bots - 1); saveSetup(); renderScreen(); sendLobby(); }
+  if (a === 'bots+') { S.setup.bots = Math.min(9, S.setup.bots + 1); saveSetup(); renderScreen(); sendLobby(); }
+  if (a === 'start') { if (S.role === 'host') startHosted(); else startSolo(); }
+  if (a === 'again') { if (S.role === 'host') startHosted(); else startSolo(); }
+  if (a === 'tolobby') { S.game = null; S.view = 'setup'; startDemo(); renderScreen(); sendLobby(); }
+  if (a === 'copy') { navigator.clipboard?.writeText(`${location.origin}${location.pathname}#${S.host.code}`); toast('Link copied'); }
+  if (a === 'settings') openSettings();
+  if (a === 'help') openHelp();
+}
+
+function alertBox(msg) {
+  const d = document.createElement('div');
+  d.className = 'modal';
+  d.innerHTML = `<div class="panel"><p>${esc(msg)}</p><button class="btn primary">OK</button></div>`;
+  d.querySelector('button').onclick = () => d.remove();
+  document.body.appendChild(d);
+}
+
+function openSettings() {
+  const d = document.createElement('div');
+  d.className = 'modal';
+  d.innerHTML = `<div class="panel"><h2>Settings</h2>
+    <label class="slider">Mouse sensitivity <b id="sv">${settings.sens.toFixed(2)}</b><input type="range" id="sens" min="0.2" max="3" step="0.05" value="${settings.sens}"></label>
+    <label class="slider">Field of view <b id="fv">${settings.fov}</b><input type="range" id="fov" min="70" max="110" step="1" value="${settings.fov}"></label>
+    <label class="slider">Volume <b id="vv">${Math.round(getVolume() * 100)}</b><input type="range" id="vol" min="0" max="1" step="0.05" value="${getVolume()}"></label>
+    <button class="btn primary">Done</button></div>`;
+  d.querySelector('#sens').oninput = (e) => { settings.sens = +e.target.value; d.querySelector('#sv').textContent = settings.sens.toFixed(2); saveSettings(); };
+  d.querySelector('#fov').oninput = (e) => { settings.fov = +e.target.value; d.querySelector('#fv').textContent = settings.fov; saveSettings(); };
+  d.querySelector('#vol').oninput = (e) => { setVolume(+e.target.value); d.querySelector('#vv').textContent = Math.round(+e.target.value * 100); };
+  d.querySelector('button').onclick = () => d.remove();
+  document.body.appendChild(d);
+}
+
+function openHelp() {
+  const d = document.createElement('div');
+  d.className = 'modal';
+  d.innerHTML = `<div class="panel help"><h2>How to play</h2>
+    <div class="keys">
+      <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</div>
+      <div><kbd>Mouse</kbd> aim · <kbd>Click</kbd> shoot</div>
+      <div><kbd>Right-click</kbd> scope (Longshot Rail)</div>
+      <div><kbd>Space</kbd> jump (hold to keep hopping)</div>
+      <div><kbd>Shift</kbd> or <kbd>C</kbd> crouch · while running = <b>slide</b></div>
+      <div><kbd>R</kbd> reload · <kbd>Tab</kbd> scores · <kbd>Esc</kbd> menu</div>
+    </div>
+    <h3>Go fast</h3>
+    <p>Slide for a burst of speed, then jump out of it. In the air, hold <kbd>A</kbd> or <kbd>D</kbd> and turn the mouse the same way to curve and gain speed. Hold jump to hop as you land. Glowing pads launch you up high.</p>
+    <h3>Catch-up</h3>
+    <p>If you fall behind you become an <b>Underdog</b>: up to +30% damage and faster respawns. The leader wears a gold crown that shows through walls, and in Frenzy they're worth 2 points.</p>
+    <h3>Pickups</h3>
+    <p>Green crosses heal. The gold gem gives <b>Overdrive</b>: faster and harder-hitting for 12 seconds.</p>
+    <p class="note">On a phone or tablet: left thumb moves, drag on the right to look, big button fires.</p>
+    <button class="btn primary">Got it</button></div>`;
+  d.querySelector('button').onclick = () => d.remove();
+  document.body.appendChild(d);
+}
+
+function renderLoadoutPicker(el, g) {
+  if (g.s.mode === 'ladder') { el.innerHTML = ''; return; }
+  const key = S.loadout + '|' + g.s.mode;
+  if (el.dataset.k === key) return;
+  el.dataset.k = key;
+  el.innerHTML = `<div class="note">Next life:</div>` + loadoutCards(S.loadout, 'data-dl');
+  el.querySelectorAll('[data-dl]').forEach((b) => b.addEventListener('click', () => { setLoadout(b.dataset.dl); el.dataset.k = ''; }));
+}
+
+// keyboard shortcuts while dead: 1-5 pick a gun
+addEventListener('keydown', (e) => {
+  if (S.view !== 'play' || !S.game) return;
+  const me = S.game.byId(S.myId);
+  const n = +e.key;
+  if (n >= 1 && n <= LOADOUTS.length && me && !me.alive) { setLoadout(LOADOUTS[n - 1]); $('#death-loadout').dataset.k = ''; }
+  if (e.code === 'Escape' && S.paused) { /* browser already released the mouse */ }
+});
+
+// pause menu
+$('#pause-resume').onclick = () => { setPaused(false); requestLock(); };
+$('#pause-settings').onclick = () => openSettings();
+$('#pause-leave').onclick = () => { setPaused(false); leaveMatch(); };
+R.canvas.addEventListener('click', () => { if (S.view === 'play' && !locked()) { setPaused(false); requestLock(); } });
+document.addEventListener('pointerlockchange', () => { if (locked()) setPaused(false); });
+
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+// ------------------------------------------------------------------ boot
+startDemo();
+renderScreen();
+const hashCode = location.hash.replace('#', '').trim();
+if (/^[A-Za-z0-9]{5}$/.test(hashCode)) {
+  setTimeout(() => { const c = $('#code'); if (c) c.value = hashCode.toUpperCase(); }, 0);
+}
+window.__bf = S; // handy for debugging
+void CELL; void fpsAcc;
