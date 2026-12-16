@@ -168,3 +168,10 @@ export function showTouch(on) {
   const el = document.getElementById('touch');
   if (el) el.classList.toggle('hidden', !on);
 }
+
+// the Gamepad.index that drives local player `slot` of `nLocal` (same mapping as readInput), or null
+export function padIndexFor(slot, nLocal) {
+  const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter((p) => p && p.connected) : [];
+  const pad = nLocal === 1 ? pads[0] : pads[slot];
+  return pad ? pad.index : null;
+}
