@@ -52,7 +52,7 @@ export class Renderer {
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.fx = new FX(this.scene);
-    this.shake = 0; this.camT = 0; this.zoom = 0; this.focus = new THREE.Vector3(0, 1.1, 0); this.camMode = 'fight';
+    this.shake = 0; this.jolt = 0; this.joltV = 0; this.camT = 0; this.zoom = 0; this.focus = new THREE.Vector3(0, 1.1, 0); this.camMode = 'fight';
     this.resize(); addEventListener('resize', () => this.resize());
   }
   resize() {
@@ -182,10 +182,14 @@ export class Renderer {
   }
 
   // camera: side-on, framing both fighters
+  punch(dir, power) { this.joltV += dir * power * 18; }
   updateCamera(fs, dt, mode = 'fight') {
     this.camT += dt;
     const [a, b] = fs;
-    const mid = (a.x + b.x) / 2, gap = Math.abs(a.x - b.x);
+    // a fighter lying on the mat reaches back past their feet position: keep their head in frame too
+    let lo = Math.min(a.x, b.x), hi = Math.max(a.x, b.x);
+    if (mode === 'fight') for (const f of fs) if (f.st === 'bottom' || f.st === 'knockdown') { const hx = f.x - (f.face || 1) * 1.3; lo = Math.min(lo, hx); hi = Math.max(hi, hx); }
+    const mid = (lo + hi) / 2, gap = hi - lo;
     let dist = Math.max(3.6, Math.min(6.4, 2.9 + gap * 1.05)) / Math.min(1, this.cam.aspect / 1.55) - this.zoom * 0.8;
     let tx = mid, ty = 1.02, yaw = 0.16 + Math.sin(this.camT * 0.15) * 0.04, h = 1.36;
     if (mode === 'intro') { yaw = 0.55 - Math.min(1, this.camT / 2.5) * 0.4; dist += 1.0 - Math.min(1, this.camT / 2.5); }
@@ -201,6 +205,12 @@ export class Renderer {
       const s = this.shake * this.shake * 0.06;
       this.cam.position.x += (Math.random() - 0.5) * s; this.cam.position.y += (Math.random() - 0.5) * s;
       this.shake = Math.max(0, this.shake - dt * 3);
+    }
+    // directional jolt: the camera is knocked the way the strike travels, then springs back with a little roll
+    if (this.jolt || this.joltV) {
+      const sd = Math.min(dt, 1 / 30); this.joltV += (-this.jolt * 900 - this.joltV * 38) * sd; this.jolt += this.joltV * sd;
+      if (Math.abs(this.jolt) < 1e-4 && Math.abs(this.joltV) < 1e-3) { this.jolt = 0; this.joltV = 0; }
+      this.cam.position.x += this.jolt; this.cam.rotateZ(-this.jolt * 0.35);
     }
     this.zoom = Math.max(0, this.zoom - dt * 1.5);
     this.sun.target.position.set(this.focus.x, 0, 0); this.sun.position.set(this.focus.x + 2.5, 7, 4);

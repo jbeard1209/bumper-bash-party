@@ -272,7 +272,10 @@ export class FighterView {
   // drive the pose from the simulation state
   update(f, dt, fightPhase) {
     if (!this.ready) return;
-    this.root.position.set(f.x, 0, 0);
+    // on top, kneel a hand's width further back so the bottom fighter's raised knee doesn't pass through the hips (view only)
+    const gWant = f.st === 'top' && f.sf >= 27 ? -0.15 : 0; this.gOff = this.gOff || 0;
+    this.gOff += (gWant - this.gOff) * Math.min(1, dt * 6);
+    this.root.position.set(f.x + f.face * this.gOff, 0, 0);
     // turn to face the opponent (+X world when face = 1); models face +Z
     const want = f.face > 0 ? Math.PI / 2 : -Math.PI / 2;
     let d = want - this.root.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));

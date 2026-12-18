@@ -47,8 +47,8 @@ export function sfx(name, power = 1) {
   if (!ctx) return; const t = ctx.currentTime;
   switch (name) {
     case 'swing': noise(t, 0.16, 1400 + power * 600, 0.8, 0.12 * power); break;
-    case 'hit': tone(t, 0.12, 150 + Math.random() * 30, 55, 0.7 * power); noise(t, 0.09, 2200, 0.6, 0.45 * power); noise(t, 0.22, 400, 1, 0.25 * power, 'lowpass'); break;
-    case 'heavy': tone(t, 0.2, 120, 40, 0.9); noise(t, 0.12, 1800, 0.5, 0.6); noise(t, 0.35, 300, 1, 0.4, 'lowpass'); break;
+    case 'hit': tone(t, 0.12, 150 + Math.random() * 30, 55, 0.7 * power); noise(t, 0.09, 2200, 0.6, 0.45 * power); noise(t, 0.22, 400, 1, 0.25 * power, 'lowpass'); tone(t + 0.005, 0.16, 75, 38, 0.55 * power); break;
+    case 'heavy': tone(t, 0.2, 120, 40, 0.9); noise(t, 0.12, 1800, 0.5, 0.6); noise(t, 0.35, 300, 1, 0.4, 'lowpass'); tone(t + 0.008, 0.28, 62, 30, 0.8); noise(t + 0.01, 0.05, 5200, 1.4, 0.25); break;
     case 'block': tone(t, 0.06, 420, 200, 0.25, 'triangle'); noise(t, 0.07, 3200, 1.2, 0.3); break;
     case 'dodge': noise(t, 0.2, 900, 0.7, 0.12); break;
     case 'counter': tone(t, 0.25, 880, 1320, 0.15, 'square'); break;
