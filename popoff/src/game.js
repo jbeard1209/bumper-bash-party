@@ -48,7 +48,7 @@ export function topicPool(groups) {
 
 export class Game {
   // players: [{ id, name, color, face, cpu }]  (cpu = null or a level id)
-  constructor({ players, pace = 'normal', hearts = 3, groups = null, seed = Date.now() & 0xffffffff, now = 0 }) {
+  constructor({ players, pace = 'normal', hearts = 3, groups = null, seed = Date.now() & 0xffffffff, now = 0, avoid = [] }) {
     this.rand = rng(seed);
     this.pace = PACES[pace] ? pace : 'normal';
     this.startHearts = hearts;
@@ -58,6 +58,7 @@ export class Game {
       stats: { answers: 0, bonus: 0, rarest: null, fastest: null, typos: 0, pops: 0 },
     }));
     this.deck = []; this.groups = groups; this.lastBase = null;
+    this.avoid = new Set(avoid); // prompts played in recent matches: drawn only once a group has nothing fresher
     this.round = null; this.turn = null; this.phase = 'idle'; this.phaseEnd = 0;
     this.events = []; this.n = 0; this.winner = null; this.outCount = 0; this.streak = 0;
     this.startRound(now, this.players[0].id);
@@ -100,8 +101,10 @@ export class Game {
       const g = this.deck.pop();
       // letter twists ("Animals starting with B") are spice: about one pick in five
       const wantLetter = this.rand() < 0.2;
-      let opts = pool.filter((t) => t.group === g && !this.used.has(t.id) && !!t.letter === wantLetter && t.answers.length >= 8);
-      if (!opts.length) opts = pool.filter((t) => t.group === g && !this.used.has(t.id) && t.answers.length >= 8);
+      const ok = (t) => t.group === g && !this.used.has(t.id) && t.answers.length >= 8;
+      let opts = pool.filter((t) => ok(t) && !this.avoid.has(t.id) && !!t.letter === wantLetter);
+      if (!opts.length) opts = pool.filter((t) => ok(t) && !this.avoid.has(t.id));
+      if (!opts.length) opts = pool.filter(ok);
       if (!opts.length) { for (const t of pool) if (t.group === g) this.used.delete(t.id); continue; }
       const t = opts[Math.floor(this.rand() * opts.length)];
       const base = t.base || t.id.split('-')[0];
@@ -151,7 +154,7 @@ export class Game {
   pop(now) {
     const p = this.player(this.turn.pid);
     p.hearts--; p.stats.pops++;
-    const ev = { t: 'pop', pid: p.id, hearts: p.hearts };
+    const ev = { t: 'pop', pid: p.id, hearts: p.hearts, ideas: this.ideas() };
     this.streak = 0; // the pace starts over
     for (const q of this.players) q.bank = 0;
     if (p.hearts <= 0) {
@@ -161,6 +164,25 @@ export class Game {
     this.round.next = p.out ? this.nextAlive(p.id)?.id : p.id;
     this.phase = 'pop'; this.phaseEnd = now + T_POP; this.turn = { ...this.turn, popped: true };
     this.emit(ev);
+  }
+
+  // three answers nobody said, shown when the balloon pops: an easy one, a middling one and a deep cut
+  ideas() {
+    const t = this.topic; if (!t) return [];
+    const used = new Set(this.round.used.map((u) => u.i));
+    const free = t.answers.filter((e, i) => !used.has(i));
+    if (!free.length) return [];
+    const pick = (a, b) => { const part = free.filter((e) => e.rank >= a && e.rank < b); return part.length ? part[Math.floor(this.rand() * part.length)] : null; };
+    const out = [free[0], pick(0.3, 0.7), pick(0.7, 1.01)].filter(Boolean).map((e) => e.names[0]);
+    return [...new Set(out)];
+  }
+
+  // every human is out of a local match: rank whoever is left by hearts (then answers) and end it now
+  endEarly(now) {
+    if (this.phase === 'over') return;
+    const left = this.alive.sort((a, b) => b.hearts - a.hearts || b.stats.answers - a.stats.answers);
+    for (let i = left.length - 1; i >= 1; i--) { const q = left[i]; q.out = true; this.outCount++; q.place = this.players.length - this.outCount + 1; }
+    this.finish(now);
   }
 
   finish(now) {
