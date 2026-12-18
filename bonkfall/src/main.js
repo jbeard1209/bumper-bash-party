@@ -845,4 +845,4 @@ startPadMenu({
 applyHudScale('#hud', { skip: '#tags, #offscreen' });
 
 // dynamic resolution: keeps the frame rate smooth on slower devices (shared comfort setting)
-const resGov = makeResGovernor({ renderer: () => R.renderer, composer: () => R.composer });
+const resGov = makeResGovernor({ renderer: () => R.renderer, composer: () => R.composer, bloom: () => R.bloom, shadows: true });
