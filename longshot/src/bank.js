@@ -12,4 +12,7 @@ import b10 from './bank10.js';
 import b11 from './bank11.js';
 import AL, { WRONG } from './alias.js';
 export const BANK = [...b1, ...b2, ...b3, ...b4, ...b5, ...b6, ...b7, ...b8, ...b9, ...b10, ...b11];
-for (const P of BANK) { if (AL[P.id]) P.al = AL[P.id]; if (WRONG[P.id]) P.w = (P.w || '') + '\n' + WRONG[P.id]; }
+const NAMES = new Set('hp starwars simpsons mario president painter scientist composer author philosopher explorer romanemp monarch ukpm'.split(' '));
+for (const P of BANK) {
+  if (NAMES.has(P.id)) P.names = true;
+  if (P.id === 'groupname') P.ofHead = true; if (AL[P.id]) P.al = AL[P.id]; if (WRONG[P.id]) P.w = (P.w || '') + '\n' + WRONG[P.id]; }

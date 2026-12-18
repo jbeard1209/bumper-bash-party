@@ -196,7 +196,7 @@ A controller or accessory = joycon, joy con, dualshock, kinect, wii remote, eyet
 t: `Instagram/insta/ig, TikTok/tik tok, Facebook/fb, Snapchat/snap, Twitter/x, YouTube, WhatsApp
 | BeReal, Threads, Bluesky
 | Reddit, Pinterest, LinkedIn, Tumblr, Discord, Telegram, WeChat, Twitch, Messenger/facebook messenger, Vine, Myspace, Signal, Line, Kakao Talk/kakaotalk, Weibo, Douyin, Quora, Clubhouse, Mastodon, Truth Social, Parler, Gab, VK/vkontakte, Nextdoor, Flickr, Vimeo, Viber, Skype, Lemon8, Xiaohongshu/rednote/little red book, Kick, Rumble, Bilibili, Strava, Goodreads, Letterboxd, Yik Yak, Periscope, Google+/google plus, Friendster, Bebo, Orkut, Hi5, Ask.fm/ask fm, Whisper, Kik, Houseparty, Musical.ly/musically, Dubsmash, Path, Ello, Peach, Poparazzi, Dispo, Lapse, Locket, Retro, Substack Notes, Medium, Steemit, Minds, MeWe, Gettr, Spill, Hive, Post, Cohost, Pillowfort, Tribel, Diaspora
-| QQ, Qzone, Mixi, Odnoklassniki, Xing, Plurk, Cyworld, StudiVZ, Hyves, Nasza Klasa, Draugiem, Tuenti, Skyrock, Taringa, Sina Weibo
+| QQ, Qzone, Mixi, Odnoklassniki, Xing, Plurk, Cyworld, StudiVZ, Hyves, Nasza Klasa, Draugiem, Tuenti, Skyrock, Taringa, Sina Weibo, VSCO, iMessage
 | LiveJournal/live journal, Xanga`,
 w: `A website or service, not a social media app = google, amazon, netflix, spotify, wikipedia, gmail, uber, airbnb, ebay, chatgpt
 A dating app, not social media = tinder, bumble, hinge, grindr
