@@ -90,9 +90,9 @@ export const TRAITS = {
   p1: { name: 'High guard', blurb: 'Tight high guard: blocks wear it down slowly, and the hands come straight back', guardDrain: 0.85, punch: { speed: 0, dmg: 1.05 }, kick: { speed: 1, dmg: 0.95 }, headTaken: 0.95 },
   p2: { name: 'Low hands, live legs', blurb: 'Hands sit low (open to head shots) but the kicks come quick and sharp', guardDrain: 1.05, punch: { speed: 0, dmg: 0.95 }, kick: { speed: -2, dmg: 1.12 }, headTaken: 1.12 },
 };
-// Win-rate balance per fighter (moves:style), tuned with CPU-vs-CPU round robins: tests/balance.mjs.
+// Win-rate balance per fighter (moves:style), tuned with CPU-vs-CPU round robins at Normal, Hard and Pro: tests/balance.mjs.
 // pow scales all damage dealt so every fighter wins about as often as every other.
-export const BALANCE = {"p1:balanced":1.168,"p2:balanced":0.768,"standin:wrestler":1.13,"standin:muaythai":0.696,"standin-sp:boxer":1.158,"standin:balanced":1.082};
+export const BALANCE = {"p1:balanced":1.14,"p2:balanced":0.945,"standin:wrestler":0.824,"standin:muaythai":0.83,"standin-sp:boxer":1.12,"standin:balanced":1.145};
 const styleCache = {};
 export function movesFor(style = 'balanced', moves = '') {
   const key = style + '|' + moves;
