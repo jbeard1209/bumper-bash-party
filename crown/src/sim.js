@@ -98,6 +98,9 @@ export function makeBoard(n) {
       shrines.push(snap(sa, R * (n === 4 ? 0.62 : 0.55)));
       for (const s of [-1, 1]) { const p = snap(a + s * Math.PI / n * 0.5, R * 0.5); const k = p.x + ',' + p.y; if (!pts.has(k)) { pts.add(k); rocks.push(p); } }
     }
+    // 6 seats: keep the 8 straight lines out of the centre clear, so a seat whose lane to the
+    // centre runs diagonally is not blocked while a seat facing straight up or down walks right in
+    if (n === 6) rocks = rocks.filter((p) => { const dx = p.x - c, dy = p.y - c; return !(dx === 0 || dy === 0 || Math.abs(dx) === Math.abs(dy)); });
   }
   for (const r of rocks) kind[r.y * W + r.x] = 2;
   for (const s of shrines) kind[s.y * W + s.x] = 1;
@@ -349,7 +352,9 @@ export class Match {
       // a rock ahead: slide round it by a side step (keeps its facing)
       const a = N8[(u.f + 1) % 8], b = N8[(u.f + 7) % 8];
       const ok = (e) => this.floor(u.x + e[0], u.y + e[1]) && this.occ[this.idx(u.x + e[0], u.y + e[1])] === 0;
-      const first = u.id % 2 ? [a, b] : [b, a];
+      // prefer the side step that ends nearer the middle of the board (the same rule for every seat)
+      const dc = (e) => Math.hypot(u.x + e[0] - this.b.cx, u.y + e[1] - this.b.cy);
+      const first = dc(a) <= dc(b) ? [a, b] : [b, a];
       const e = ok(first[0]) ? first[0] : ok(first[1]) ? first[1] : null;
       if (e) d = e;
     }

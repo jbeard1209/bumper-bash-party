@@ -75,9 +75,10 @@ function enemyNear(m, side, x, y, r) {
 function facings(m, side, x, y, c) {
   if (zoneIgnoresFacing(c)) return [m.b.face[side]];
   const fs = new Set([m.b.face[side]]);
-  let bd = 99, bs = null;
-  m.b.shrines.forEach((s, k) => { const d = cheb(x, y, s.x, s.y) + Math.hypot(x - s.x, y - s.y) * 0.02 + (1 - shrineHeat(m, k)) * 8; if ((s.x !== x || s.y !== y) && m.shrineOwn[k] !== side && d < bd) { bd = d; bs = s; } });
-  if (bs) fs.add(dirTo(bs.x - x, bs.y - y));
+  // the nearest wanted shrine(s); all of them when tied, so no seat gets a different tie-break
+  const sd = m.b.shrines.map((s, k) => ((s.x !== x || s.y !== y) && m.shrineOwn[k] !== side ? cheb(x, y, s.x, s.y) + Math.hypot(x - s.x, y - s.y) * 0.02 + (1 - shrineHeat(m, k)) * 8 : 99));
+  const bd = Math.min(...sd);
+  if (bd < 99) m.b.shrines.forEach((s, k) => { if (sd[k] <= bd + 1e-6) fs.add(dirTo(s.x - x, s.y - y)); });
   let ud = 99, us = null;
   for (const u of m.units) if (u.side !== side) { const d = cheb(x, y, u.x, u.y); if (d < ud) { ud = d; us = u; } }
   if (us && ud <= 5) fs.add(dirTo(us.x - x, us.y - y));
