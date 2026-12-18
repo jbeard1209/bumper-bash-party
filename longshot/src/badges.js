@@ -19,6 +19,7 @@ export const BADGES = [
   { id: 's7', icon: '📅', name: 'Week of launches', how: 'A 7-day launch streak.', test: (g, st) => st.streak >= 7 },
   { id: 's30', icon: '🏆', name: 'Mission control', how: 'A 30-day launch streak.', test: (g, st) => st.streak >= 30 },
   { id: 'appeal', icon: '⚖️', name: 'Objection!', how: 'Win an appeal.', test: (g, st) => (st.appeals || []).length > 0 },
+  { id: 'sunday', icon: '☀️', name: 'Sunday best', how: 'Score 300+ in a Sunday special.', test: (g) => g.sunday && g.pts >= 300 },
   { id: 'tour', icon: '🗺️', name: 'World tour', how: 'Play a Quick launch in every topic.', test: (g, st) => Object.keys(st.topicsPlayed || {}).length >= 8 },
 ];
 // returns the badges newly earned by this game (and marks them in stats.badges)

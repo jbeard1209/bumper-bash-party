@@ -42,7 +42,11 @@ function singulars(k) {
 
 function stripped(k, strip) {
   const out = [];
-  for (const sw of strip) if (k.endsWith(' ' + sw) && k.length > sw.length + 2) out.push(k.slice(0, -sw.length - 1));
+  for (const sw of strip) {
+    // '^word' strips a leading word ("lake superior" -> "superior"), plain 'word' a trailing one
+    if (sw[0] === '^') { const p = sw.slice(1) + ' '; if (k.startsWith(p) && k.length > p.length + 2) out.push(k.slice(p.length)); }
+    else if (k.endsWith(' ' + sw) && k.length > sw.length + 2) out.push(k.slice(0, -sw.length - 1));
+  }
   return out;
 }
 
@@ -126,6 +130,7 @@ function parseTiers(t) {
   return t.split('|').map((part) => part.split(',').map((x) => x.trim()).filter(Boolean).map((x) => x.split('/').map((y) => y.trim()).filter(Boolean)));
 }
 
+const NAME_STOP = new Set('the and king queen saint lord lady professor aunt uncle captain doctor general emperor prince princess great elder younger senior junior from with first second third fourth fifth sixth seventh eighth ninth tenth darth master mister miss madam baron count duke'.split(' '));
 // Build the lookup tables for one prompt (done once, on first use).
 export function compile(P) {
   if (P._c) return P._c;
@@ -167,6 +172,13 @@ export function compile(P) {
       wrong.push(w);
     }
   }
+  // people prompts: a first name or surname alone counts when only one listed person has it
+  // ("Petunia" = Petunia Dursley, "Coolidge" = Calvin Coolidge); shared ones ("Weasley") don't
+  if (P.names) {
+    const uses = new Map();
+    for (const an of answers) for (const t of new Set(norm(an.name).split(' '))) if (t.length >= 4 && !NAME_STOP.has(t) && !(DICT && DICT.has(t))) uses.set(t, (uses.get(t) || []).concat(an));
+    for (const [t, list] of uses) if (list.length === 1 && !map.has(t) && !wmap.has(t)) { map.set(t, list[0]); list[0].keys.push(t); }
+  }
   P._c = { strip, answers, map, wrong, wmap, dupes, tiers: tiers.map((l) => l.map((a) => a[0])) };
   return P._c;
 }
@@ -185,6 +197,8 @@ export function check(P, raw) {
   for (const f of fs) { const a = C.map.get(f); if (a) return { kind: 'hit', answer: a, tier: a.tier }; }
   // 2. known wrong answer
   for (const f of fs) { const w = C.wmap.get(f); if (w) return wrongRes(w, raw); }
+  // "a pride of lions" style prompts: the word before "of" is the answer
+  if (P.ofHead) { const n = norm(raw), i = n.indexOf(' of '); if (i > 0) { const r = check(P, n.slice(0, i)); if (r.kind === 'hit' || r.kind === 'wrong') return r; } }
   // 3/4. a slip of a listed (or known wrong) answer. Strict, so junk never turns into an answer:
   //   - 0 edits up to 3 letters, 1 edit for 4-7, 2 for 8+ (and never more than a quarter of the word)
   //   - the first letter must match (or the first two letters are swapped)

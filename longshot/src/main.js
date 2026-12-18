@@ -47,8 +47,18 @@ function dailyFor(date) {
   for (const [d, size] of DAILY_POOL) if (date >= d) n = Math.min(size, BANK.length);
   const rnd = seeded('longshot-' + date), a = BANK.slice(0, n);
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
-  return a.slice(0, PROMPTS);
+  const T = sundayTopic(date);
+  return (T ? a.filter((P) => T.ids.has(P.id)) : a).slice(0, PROMPTS);
 }
+// Sunday special: from 2026-12-20, every Sunday's launch is seven prompts from one topic, taking
+// the topics in turn (TOPICS order). Keep that order fixed so past Sundays never change.
+const SUNDAY_FROM = '2026-12-20';
+function sundayTopic(date) {
+  if (date < SUNDAY_FROM) return null;
+  const d = new Date(date + 'T12:00:00'); if (d.getDay() !== 0) return null;
+  return TOPICS[Math.round((d - new Date(SUNDAY_FROM + 'T12:00:00')) / (7 * 864e5)) % TOPICS.length];
+}
+const nextSunday = () => { const d = new Date(); d.setDate(d.getDate() + ((7 - d.getDay()) % 7 || 7)); return dkey(d); };
 // Quick, Endless and Pass & play: never today's daily prompts, and the ones you saw longest ago first
 function pickFresh(n, topic) {
   const todays = new Set(dailyFor(dkey()).map((P) => P.id));
@@ -137,6 +147,7 @@ function title() {
   const today = dkey(), no = dailyNo();
   const done = stats.daily && stats.daily.date === today;
   const streak = stats.lastDaily === today || stats.lastDaily === yesterday() ? stats.streak : 0;
+  const sun = sundayTopic(today), nextSun = sundayTopic(nextSunday());
   render(`
   <div class="title">
     <div class="tophead">
@@ -151,9 +162,10 @@ function title() {
       <p class="lede">Name something that fits the prompt. <b>Obvious answers</b> barely leave the pad. <b>Rare ones</b> send you into orbit.</p>
     </div>
     <div class="modes">
-      <button class="mode daily ${done ? 'done' : ''}" data-mode="daily">
-        <span class="mi">📅</span><span class="mt">Today’s launch <small>#${no}</small></span>
-        <span class="md">${done ? `Done: <b>${fmt(stats.daily.points)} pts</b>. Tap to see it. Next launch in ${nextLaunchIn()}.` : 'Seven prompts, the same for everyone all day.'}</span>
+      <button class="mode daily ${done ? 'done' : ''} ${sun ? 'sunday' : ''}" data-mode="daily">
+        <span class="mi">${sun ? '☀️' : '📅'}</span><span class="mt">${sun ? 'Sunday special' : 'Today’s launch'} <small>#${no}</small></span>
+        <span class="md">${done ? `Done: <b>${fmt(stats.daily.points)} pts</b>. Tap to see it. Next launch in ${nextLaunchIn()}.` : sun ? `All seven prompts from one topic: <b>${sun.icon} ${esc(sun.name)}</b>. Same for everyone today.` : 'Seven prompts, the same for everyone all day.'}</span>
+        ${!sun && nextSun ? `<span class="soon">☀️ Sunday special: ${nextSun.icon} ${esc(nextSun.name)}</span>` : ''}
       </button>
       <button class="mode" data-mode="quick"><span class="mi">⚡</span><span class="mt">Quick launch</span><span class="md">Seven prompts, any time. Topic: <b>${esc(topicName(topicPref))}</b></span></button>
       <button class="mode" data-mode="endless"><span class="mi">♾️</span><span class="mt">Endless climb</span><span class="md">Three fuel cells. A miss costs one, a Moonshot gives one back.</span></button>
@@ -228,7 +240,7 @@ function begin({ mode, prompts, players, rerun, archive, opts = {} }) {
   const ad = archive ? new Date(archive + 'T12:00:00') : null;
   S = { mode, prompts, i: 0, turn: 0, order: [], rerun: !!rerun, archive: archive || null, date: archive || dkey(), no: dailyNo(ad || new Date()),
     players: players.map((p, k) => ({ name: p.name, color: PCOL[k % PCOL.length], pts: 0, rounds: [] })), fuel: FUEL,
-    hard: !!opts.hard && mode !== 'daily', steal: !!opts.steal, duel: !!opts.duel, topic: opts.topic || '' };
+    hard: !!opts.hard && mode !== 'daily', sunday: mode === 'daily' ? sundayTopic(archive || dkey()) : (opts.duel ? sundayTopic(dkey()) : null), steal: !!opts.steal, duel: !!opts.duel, topic: opts.topic || '' };
   S.order = S.players.map((_, k) => k);
   setAlt(0, true);
   sfx.launch();
@@ -542,7 +554,7 @@ function playRound(P) {
   S.round = R;
   const head = S.mode === 'endless'
     ? `<span class="prog">Prompt ${S.i + 1}</span><span class="fuel" aria-label="${S.fuel} fuel cells">${'<i class="on"></i>'.repeat(S.fuel)}${'<i></i>'.repeat(FUEL - S.fuel)}</span>`
-    : `<span class="prog">${S.mode === 'daily' ? `Launch #${S.no} · ` : ''}${S.i + 1} / ${S.prompts.length}</span><span class="dots">${S.prompts.map((_, k) => `<i class="${k < S.i ? 'past' : k === S.i ? 'now' : ''}">${k < S.i ? sqFor(p.rounds[k]) : ''}</i>`).join('')}</span>`;
+    : `<span class="prog">${S.mode === 'daily' ? `Launch #${S.no} · ` : ''}${S.i + 1} / ${S.prompts.length}</span>${S.sunday ? `<span class="tag sun" title="Sunday special">${S.sunday.icon} ${esc(S.sunday.name)}</span>` : ''}<span class="dots">${S.prompts.map((_, k) => `<i class="${k < S.i ? 'past' : k === S.i ? 'now' : ''}">${k < S.i ? sqFor(p.rounds[k]) : ''}</i>`).join('')}</span>`;
   render(`<div class="round">
     <div class="rhead">${S.mode === 'party' ? `<span class="pl" style="--pc:${p.color}"><span class="dot"></span>${esc(p.name)}</span>` : ''}${head}${S.hard ? '<span class="tag hard">🔥 Hard</span>' : ''}${S.steal ? '<span class="tag steal">🦝 Steal</span>' : ''}<span class="sp"></span><span class="score" title="Total points"><b>${fmt(p.pts)}</b> pts</span><span class="alt">${fmt(p.pts * KM_PER_PT)} km</span></div>
     ${S.mode === 'online' ? `<div class="live" id="live">${liveHTML()}</div>` : ''}
@@ -559,6 +571,7 @@ function playRound(P) {
     <div class="fb" id="fb" aria-live="assertive"></div>
     <div class="tried" id="tried"></div>
     <div class="ractions"><button class="btn ghost small" id="passBtn">Pass</button>${S.mode !== 'party' ? `<button class="btn ghost small" id="quitBtn">${S.mode === 'online' ? 'Leave' : 'Quit'}</button>` : ''}</div>
+    <div class="stakes" aria-label="Points for each tier">${TIERS.map((t) => `<span class="stk ${S.hard && t.n === 1 ? 'off' : ''}" style="--tc:${t.color}"><i>${t.sq}</i><span class="nm">${t.name}</span><b>${S.hard && t.n === 1 ? 0 : t.pts}</b></span>`).join('')}</div>
   </div>`, 'scr-round');
   const inp = $('#ans');
   $('.answer').addEventListener('submit', (e) => { e.preventDefault(); submit(inp.value); });
@@ -763,7 +776,7 @@ function advance() {
 function shareText(p) {
   const rows = p.rounds.map(sqFor).join('');
   const km = p.pts * KM_PER_PT;
-  const head = S.mode === 'daily' ? `Long Shot launch #${S.no}${S.archive ? ' (played later)' : ''} 🚀` : S.mode === 'endless' ? `Long Shot endless climb 🚀 (${p.rounds.length} prompts)` : 'Long Shot quick launch 🚀';
+  const head = S.mode === 'daily' ? `Long Shot launch #${S.no}${S.sunday ? ` ☀️ Sunday special: ${S.sunday.icon} ${S.sunday.name}` : ''}${S.archive ? ' (played later)' : ''} 🚀` : S.mode === 'endless' ? `Long Shot endless climb 🚀 (${p.rounds.length} prompts)` : 'Long Shot quick launch 🚀';
   return `${head}${S.hard ? ' 🔥 Hard' : ''}\n${rows}\n${fmt(p.pts)} points${p.bonus ? ` (incl. +${p.bonus} appeals)` : ''}, ${fmt(km)} km up\n${URL_SHARE}`;
 }
 async function share(text) {
@@ -822,7 +835,7 @@ function summary() {
     for (const m of r.misses || []) if (m.appeal && !seen.has(norm(m.raw || m.name))) { seen.add(norm(m.raw || m.name)); cands.push({ i, P, text: m.raw || m.name, kindOfTier: 0 }); }
     if (r.kindOf) cands.push({ i, P, text: r.answer, kindOfTier: r.tier });
   });
-  const kick = S.mode === 'daily' ? `Launch #${S.no}${S.archive ? ' · past launch' : ''}` : S.mode === 'endless' ? 'Endless climb' : 'Quick launch';
+  const kick = S.mode === 'daily' ? `Launch #${S.no}${S.sunday ? ` · ☀️ Sunday special: ${S.sunday.icon} ${esc(S.sunday.name)}` : ''}${S.archive ? ' · past launch' : ''}` : S.mode === 'endless' ? 'Endless climb' : 'Quick launch';
   render(`<div class="panel summary">
     <div class="kicker">${kick}${S.rerun ? ' · replay' : ''}</div>
     <h2 class="band">${esc(band(p.pts * KM_PER_PT))}</h2>
@@ -850,7 +863,7 @@ function saveDaily(p, date, no) {
   stats.bestStreak = Math.max(stats.bestStreak || 0, stats.streak);
   stats.lastDaily = date;
 }
-const gameFacts = (p, extra = {}) => ({ mode: S.mode, pts: p.pts, rounds: p.rounds, hard: S.hard, steal: S.steal, duel: S.duel, endlessLen: p.rounds.length, won: false, ...extra });
+const gameFacts = (p, extra = {}) => ({ mode: S.mode, pts: p.pts, rounds: p.rounds, hard: S.hard, steal: S.steal, duel: S.duel, sunday: !!S.sunday && S.mode === 'daily', endlessLen: p.rounds.length, won: false, ...extra });
 function badgesNewHTML(list) {
   if (!list || !list.length) return '';
   setTimeout(() => { sfx.hit(5); }, 700);
@@ -908,11 +921,11 @@ async function runAppeals(cands, p) {
 // today's launch already played: show it again, with the option of an unsaved replay
 function replayDaily() {
   const d = stats.daily;
-  S = { mode: 'daily', no: d.no, date: d.date, rerun: false, prompts: d.rounds.map((r) => BANK.find((x) => x.id === r.pid)).filter(Boolean), players: [{ name: 'You', pts: d.points, rounds: d.rounds }] };
+  S = { mode: 'daily', no: d.no, date: d.date, sunday: sundayTopic(d.date), rerun: false, prompts: d.rounds.map((r) => BANK.find((x) => x.id === r.pid)).filter(Boolean), players: [{ name: 'You', pts: d.points, rounds: d.rounds }] };
   showGauge(true); setAlt(d.points * KM_PER_PT);
   const p = S.players[0], km = p.pts * KM_PER_PT;
   render(`<div class="panel summary">
-    <div class="kicker">Launch #${d.no} · done today</div>
+    <div class="kicker">Launch #${d.no}${sundayTopic(d.date) ? ` · ☀️ Sunday special: ${sundayTopic(d.date).icon} ${esc(sundayTopic(d.date).name)}` : ''} · done today</div>
     <h2 class="band">${esc(band(km))}</h2>
     <div class="big"><b>${fmt(km)}</b> km up <span>· ${fmt(p.pts)} points</span></div>
     <div class="squares">${p.rounds.map(sqFor).join('')}</div>
@@ -972,7 +985,8 @@ function statsScreen() {
   const cal = `<div class="cal">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d) => `<span class="dow">${d}</span>`).join('')}${'<span></span>'.repeat(lead)}${days.map((d) => {
     const k = dkey(d), e = byDate[k], no = dailyNo(d), pre = no < 1, today = k === dkey();
     const T = e ? TIERS[shade(e.pts) - 1] : null;
-    return `<button class="day ${e ? 'played' : ''} ${today ? 'today' : ''} ${e && e.mode === 'archive' ? 'late' : ''}" ${pre ? 'disabled' : ''} data-date="${k}" style="${T ? `--tc:${T.color}` : ''}" title="${pre ? '' : `Launch #${no}${e ? `: ${e.pts} pts${e.mode === 'archive' ? ' (played later)' : ''}` : today ? ': today' : ': tap to play it'}`}">${d.getDate()}${e ? `<small>${e.pts}</small>` : ''}</button>`;
+    const sun = sundayTopic(k);
+    return `<button class="day ${e ? 'played' : ''} ${today ? 'today' : ''} ${sun ? 'sun' : ''} ${e && e.mode === 'archive' ? 'late' : ''}" ${pre ? 'disabled' : ''} data-date="${k}" style="${T ? `--tc:${T.color}` : ''}" title="${pre ? '' : `Launch #${no}${sun ? ` (Sunday special: ${sun.name})` : ''}${e ? `: ${e.pts} pts${e.mode === 'archive' ? ' (played later)' : ''}` : today ? ': today' : ': tap to play it'}`}">${d.getDate()}${e ? `<small>${e.pts}</small>` : ''}</button>`;
   }).join('')}</div>`;
   // which bands your answers reach
   const tc = [0, 0, 0, 0, 0, 0, 0]; for (const e of stats.history) for (const x of e.tiers || []) tc[x || 0]++;

@@ -6,6 +6,7 @@ and every point lifts your rocket 10 km. A perfect 7-prompt launch reaches 7,000
 
 ## Modes
 - **Today's launch**: 7 prompts seeded by the local date, the same for everyone all day (#1 = 1 Jan 2026). The first finished run each day is saved; replays don't change it.
+- **Sunday special** (from 20 Dec 2026): Sunday's launch takes all 7 prompts from one topic; the topics take turns in `TOPICS` order (keep that order fixed, or past Sundays change). Saturday's card teases it; the calendar marks Sundays; badge "Sunday best".
 - **Quick launch**: pick a topic (src/topics.js, every prompt in exactly one) or Mixed, then 7 prompts from it. Pass & play and online rooms have the same topic picker.
 - **Endless climb**: 3 fuel cells. A miss, pass or timeout costs one; a Moonshot gives one back.
 - **Pass & play**: 2-8 players on one device take turns on the same prompts. Whoever is last gets +5 s on their turn.
@@ -28,6 +29,10 @@ Liftoff 10 · Trick Shot 15 (the "clever" pick lots of people reach for) · Clou
 - `src/match.js`: answer matching (normalising, strip words, wrong-answer reasons, typo rules, "a kind of X").
 - `test/match.test.mjs`: real typos that must be fixed and junk that must be rejected. Run `node longshot/test/match.test.mjs`.
 - `data/words.txt`: common English words (from the wordfreq project's English list, CC BY-SA 4.0). A typed real word is judged as typed, never "corrected" into a different answer.
+
+## Matching extras
+- `strip` words ending in the prompt ("maple tree"), `^word` entries strip a leading word: lake/sea/river/mountain/island/desert/moon accept "Lake Superior", "Sea of Japan", "Mount Everest" (PRE in bank.js). Video games ignore a sequel number ("GTA 5").
+- `P.names` (people prompts): a unique first name or surname alone counts. `P.ofHead` (groupname): "a murder of crows" counts as "murder".
 
 ## Typo rules
 0 edits up to 3 letters, 1 for 4-7, 2 for 8+, and never more than a quarter of the word. The first letter must match
