@@ -144,6 +144,7 @@ input[type=range] { width: 200px; accent-color: var(--gold); }
 .pextra { position: absolute; bottom: 34px; left: 0; transform: translateX(-50%); font-size: 19px; font-weight: 800; white-space: nowrap; text-shadow: 0 2px 0 rgba(0,0,0,.7); }
 .pextra:not(:empty) { background: rgba(20,10,40,.55); border-radius: 999px; padding: 1px 9px; }
 .plabel.turret .pbar { width: 40px; height: 8px; }
+.plabel.turret.core .pbar { width: 76px; height: 11px; }
 
 .dmg { position: absolute; transform: translate(-50%, -50%); font-size: 22px; color: #fff; animation: dmgUp .9s ease-out forwards; white-space: nowrap; }
 .dmg.hurt { color: #ff6b6b; }
