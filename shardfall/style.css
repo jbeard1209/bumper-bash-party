@@ -277,3 +277,17 @@ body.playing #touch { display: block; }
 .howsteps b { display: block; font-family: var(--font); font-weight: normal; color: var(--gold); font-size: 18px; }
 @media (max-width: 700px) { .howsteps { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { #screen.show > .panel, #screen.show.enter > .panel > *, .overlay > .panel, .howgrid > div { animation: none !important; } }
+
+/* exact hero numbers (Heroes menu) */
+.hnums { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 14px; margin-top: 8px; font-size: 13px; }
+.hnums div { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid rgba(255,255,255,.08); padding: 2px 0; }
+.hnums span { color: #cfd7ff; white-space: nowrap; }
+.hnums b { text-align: right; }
+@media (max-width: 760px) { .hnums { grid-template-columns: 1fr; } .hdetail { flex-direction: column; align-items: stretch; } .hdetail > img { width: 90px; height: 90px; align-self: center; } }
+.htable-wrap { overflow-x: auto; }
+.htable { width: 100%; border-collapse: collapse; font-size: 14px; }
+.htable th { text-align: right; color: #cfd7ff; font-weight: 700; padding: 6px 8px; white-space: nowrap; }
+.htable th:first-child, .htable td:first-child { text-align: left; }
+.htable td { text-align: right; padding: 4px 8px; border-top: 1px solid rgba(255,255,255,.08); white-space: nowrap; }
+.htable td img { width: 34px; height: 34px; vertical-align: middle; margin-right: 6px; }
+.htable-ov .panel { background: #1b1440; }

@@ -1,4 +1,6 @@
-# Shardfall 💎
+# Bolt Brawl 🤖
+
+_Formerly Shardfall. The folder and links keep the old name so existing links work; https://jbeard1209.github.io/bumper-bash-party/bolt-brawl/ also opens it._
 
 A colorful top-down robot arena brawler for **1 to 10 players**: friends on one screen, friends online with a room code, and smart bots. Runs in any modern browser on a computer, tablet or phone. Nothing to install.
 

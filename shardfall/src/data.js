@@ -63,6 +63,22 @@ export const HEROES = {
 };
 export const HERO_IDS = Object.keys(HEROES);
 
+// The numbers players see in the Heroes menu. Damage per shot assumes every bolt of a spread hits
+// (Ember's flames only hit each target once per burst).
+export function heroNumbers(id) {
+  const h = HEROES[id], A = h.attack, S = h.super;
+  const perShot = A.type === 'cone' ? A.dmg : A.dmg * (A.count || 1);
+  return {
+    hp: h.hp, speed: h.speed,
+    attack: A.name, perHit: A.dmg, hits: A.type === 'cone' ? 1 : (A.count || 1), perShot,
+    full: perShot * A.ammo, ammo: A.ammo, reload: A.reload, cd: A.cd, dps: perShot / A.reload,
+    range: A.range, shotSpeed: A.speed || null, area: A.radius || null, heal: A.heal || 0, slow: A.slow || 0,
+    superName: S.name, superDmg: S.dmg, superCost: h.superCost, hitsToSuper: Math.ceil(h.superCost / perShot),
+    superExtra: S.heal ? `heals friends ${S.heal} a second, hurts enemies ${S.dmg} a second, for ${S.time}s` : S.type === 'turret' ? `turret: ${S.hp} health, ${S.dmg} per shot for ${S.time}s` : S.type === 'whirlpool' ? `${S.dmg} a second for ${S.time}s, pulls enemies in` : S.type === 'ring' ? 'knocks enemies back' : S.type === 'charge' ? 'smashes walls, knocks enemies back' : S.type === 'lance' ? 'pierces everyone in a line' : S.type === 'megabomb' ? 'wide blast, destroys walls' : S.type === 'leap' ? `can't be hit in the air` : '',
+    superRange: S.range || S.radius || 0,
+  };
+}
+
 export const RULES = {
   radius: 0.36,
   regenDelay: 3.0, regenRate: 0.13,          // fraction of max hp per second
