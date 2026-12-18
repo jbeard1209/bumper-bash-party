@@ -61,8 +61,10 @@ export class Show {
         r.crown = r.score === top && top > 0;
       }
     } else for (const r of parts) mul[r.id] = r.crown ? 0.965 : r.last >= n - 1 && this.roundNo > 0 ? 1.05 : 1;
-    // spawn order: underdogs get the front row in races
-    const order = [...parts].sort((a, b) => (mul[b.id] - mul[a.id]) + (this.r() - 0.5) * 0.02);
+    // start slots are all equal (see rounds.js arcStart/lineStart), so who stands where is
+    // just shuffled: catch-up comes from the speed boost above, never from a head start
+    const order = [...parts];
+    for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(this.r() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
     let tails = [];
     if (ROUNDS[id].type === 'tag') {
       const k = this.mode === 'knockout' ? Q : Math.ceil(n / 2);
@@ -89,8 +91,9 @@ export class Show {
     // (you respawn after a moment) and the round runs on the clock instead of to the last one standing.
     R.respawnFalls = this.mode === 'party' && R.type === 'survival' && !!R.respawnAt && !this.lastRound;
     if (R.respawnFalls) R.timeLimit = Math.min(R.timeLimit, 75);
+    const spawns = R.spawnsFor ? R.spawnsFor(msg.players.length) : R.spawns;
     W.players = msg.players.map((d) => {
-      const s = R.spawns[d.spawn % R.spawns.length];
+      const s = spawns[d.spawn % spawns.length];
       const p = mkPlayer({ id: d.id, name: d.name, human: d.human, color: d.color, hat: d.hat, owner: d.owner, slot: d.slot,
         local: d.owner === this.me, x: s.x, y: s.y, z: s.z, yaw: s.yaw, speedMul: d.mul, tail: d.tail, crown: d.crown });
       p.tx = p.x; p.ty = p.y; p.tz = p.z; p.tyaw = p.yaw;
