@@ -26,6 +26,13 @@ export const ARENAS = {
   },
 };
 
+// the arena settings for a mode: Moon Ball's giant floaty ball gets bigger goals
+export function arenaDef(id, mode) {
+  const d = ARENAS[id] || ARENAS.sunset;
+  if (mode !== 'moon') return d;
+  return { ...d, goalW: d.goalW * 1.3, goalH: Math.min(d.goalH * 1.25, d.hy * 2 - d.r - 2) };
+}
+
 function sdRoundBox(px, py, pz, cx, cy, cz, hx, hy, hz, r) {
   const qx = Math.abs(px - cx) - (hx - r);
   const qy = Math.abs(py - cy) - (hy - r);

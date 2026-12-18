@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../shared/lock.js"></script>
+  <script src="../shared/safety.js"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Throwdown</title>
+  <meta name="claude:search" content="Throwdown: an original 3D one-on-one fighting game in the browser where the fighters move with your own recorded punches and kicks. Jab, cross, hook, uppercut, front kick, head kick and leg kick; block, duck and counter; a Surge comeback meter; CPU opponent with four levels, two players on one keyboard or online with a room code.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🥊</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Nunito:wght@700;900&display=swap">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="../shared/frontend.css">
+  <script type="importmap">
+    { "imports": { "three": "../vendor/three.module.js", "three/addons/": "../vendor/addons/" } }
+  </script>
+</head>
+<body>
+  <script src="../shared/brand.js"></script><script src="../shared/boot.js"></script>
+  <div id="game"></div>
+  <div id="loading">Loading fighters…</div>
+  <div id="hud" class="hidden"></div>
+  <div id="screen"></div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

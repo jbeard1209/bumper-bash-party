@@ -33,11 +33,12 @@ export function locked() { return document.pointerLockElement === canvas || !!wi
 let padLast = 0;           // time the pad was last touched
 let padPrev = [];          // button states last frame
 let padT = performance.now();
+let padSeen = -1, padStuck = [];
 export const pad = { startPressed: false };
 export function padActive() { return performance.now() - padLast < 4000 && !!firstPad(); }
 function firstPad() {
   const ps = navigator.getGamepads ? navigator.getGamepads() : [];
-  for (const p of ps) if (p && p.connected) return p;
+  for (const p of ps) if (p && p.connected && p.mapping === 'standard') return p; // odd devices map triggers anywhere
   return null;
 }
 function radial(x, y, dz) { // scaled radial dead zone
@@ -50,11 +51,14 @@ function readPad(inp) {
   const now = performance.now(), dt = Math.min(0.05, (now - padT) / 1000); padT = now;
   pad.startPressed = false;
   const gp = firstPad(); if (!gp) return;
-  const b = (i) => !!(gp.buttons[i] && (gp.buttons[i].pressed || gp.buttons[i].value > 0.35));
+  // a button already held when a pad shows up (a resting trigger, a phantom device) counts only once let go
+  if (padSeen !== gp.index) { padSeen = gp.index; padStuck = gp.buttons.map((q) => !!(q && (q.pressed || q.value > 0.35))); }
+  const raw = (i) => !!(gp.buttons[i] && (gp.buttons[i].pressed || gp.buttons[i].value > 0.35));
+  const b = (i) => { const v = raw(i); if (!v) padStuck[i] = false; return v && !padStuck[i]; };
   const edge = (i) => b(i) && !padPrev[i];
   const [mx, my] = radial(gp.axes[0] || 0, gp.axes[1] || 0, 0.16);
   let [lx, ly] = radial(gp.axes[2] || 0, gp.axes[3] || 0, 0.14);
-  const any = mx || my || lx || ly || gp.buttons.some((q) => q && q.pressed);
+  const any = mx || my || lx || ly || gp.buttons.some((q, i) => q && q.pressed && !padStuck[i]);
   if (any) padLast = now;
   if (!any && !padActive()) { padPrev = gp.buttons.map((q) => !!(q && q.pressed)); return; }
   // look: curved response (fine aim near center, fast turns at the edge), scoped slower
@@ -138,10 +142,16 @@ export function initInput(cv) {
   });
   addEventListener('mousedown', (e) => {
     if (!locked()) return;
-    if (e.button === 0) { fireDown = true; pressed.add('Mouse0'); }
+    // Control-click is the Mac right-click (and opens a menu that eats the mouseup): never a shot
+    if (e.button === 0 && !(isMac && e.ctrlKey)) { fireDown = true; pressed.add('Mouse0'); }
   });
-  addEventListener('mouseup', (e) => { if (e.button === 0) fireDown = false; });
-  addEventListener('contextmenu', (e) => e.preventDefault());
+  // any sign the button is up ends firing: the mouseup itself, a pointer event, or a menu opening
+  const fireUp = () => { fireDown = false; };
+  addEventListener('mouseup', (e) => { if (e.button === 0 || !(e.buttons & 1)) fireUp(); });
+  addEventListener('pointerup', (e) => { if (e.pointerType !== 'touch' && !(e.buttons & 1)) fireUp(); });
+  addEventListener('pointercancel', fireUp);
+  addEventListener('contextmenu', (e) => { e.preventDefault(); fireUp(); });
+  addEventListener('dragstart', fireUp);
   // a trackpad swipe sends dozens of wheel events (with momentum): one swap per swipe at most
   let wheelT = 0;
   addEventListener('wheel', (e) => {

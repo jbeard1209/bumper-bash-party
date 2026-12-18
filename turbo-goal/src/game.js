@@ -1,14 +1,22 @@
 // Match rules: kickoffs, goals, timer, overtime, modes, mutators, catch-up, stats, boost pads.
 import { Vector3 } from 'three';
-import { Arena, ARENAS } from './arena.js';
-import { Ball, Car, carBall, carCar, BALL_R, blankInput } from './physics.js';
+import { Arena, ARENAS, arenaDef } from './arena.js';
+import { Ball, Car, carBall, carCar, BALL_R, blankInput, G } from './physics.js';
 
+export const DRILLS = [
+  { id: 'roll', name: 'Rolling shot', tip: 'The ball rolls toward you: hit it on the move.' },
+  { id: 'bounce', name: 'Bouncing ball', tip: 'Time your hit as it comes down off the bounce.' },
+  { id: 'lob', name: 'Lob', tip: 'A high ball dropping in front of you: jump or fly to meet it.' },
+  { id: 'wall', name: 'Off the wall', tip: 'The ball rolls up the side wall and drops back: read the bounce.' },
+  { id: 'center', name: 'Ball to centre', tip: 'Ball back on the centre spot.' },
+];
 export const MODES = {
   classic: { id: 'classic', name: 'Classic', icon: '⚽', blurb: 'Standard match. Most goals when the clock runs out wins. Tied? Next goal wins.' },
   seeker: { id: 'seeker', name: 'Seeker Ball', icon: '🎯', blurb: 'After every touch the ball curves toward the goal it is heading for, and gets faster each time.' },
   moon: { id: 'moon', name: 'Moon Ball', icon: '🌙', blurb: 'Low gravity and a giant ball. Long floaty aerials for everyone.' },
   twin: { id: 'twin', name: 'Twin Balls', icon: '⚽⚽', blurb: 'Two balls on the pitch at once. Chaos in front of both goals.' },
   gadget: { id: 'gadget', name: 'Gadget Ball', icon: '🧲', blurb: 'Grab glowing gadgets on the pitch: Power Hit, Magnet, Rocket boost and Shockwave.' },
+  practice: { id: 'practice', name: 'Free Play', icon: '🏋️', blurb: 'Just you and the ball: endless boost, no clock, no bots. Press R (or Back on a controller) for shot drills: rolling, bouncing, lobs and wall balls.' },
   mayhem: { id: 'mayhem', name: 'Mayhem', icon: '🎲', blurb: 'A new random twist after every goal: tiny ball, bouncy ball, endless boost, low gravity and more.' },
 };
 
@@ -38,7 +46,7 @@ export const STEP = 1 / 120;
 export class Game {
   constructor(opts) {
     this.opts = opts; // { arena, mode, minutes, demos, players:[{name, team, bot, skill, local}], seed }
-    this.arena = new Arena(ARENAS[opts.arena] || ARENAS.sunset);
+    this.arena = new Arena(arenaDef(opts.arena, opts.mode));
     this.mode = opts.mode || 'classic';
     this.cars = [];
     opts.players.forEach((p, i) => {
@@ -75,7 +83,8 @@ export class Game {
     this.ballBounce = moon ? 0.7 : 0.6;
     this.ballMax = 60;
     this.hitScale = 1;
-    this.infBoost = !!this.opts.infBoost;
+    this.assist = this.opts.assist !== false; // gentle shot aim help for people
+    this.infBoost = !!this.opts.infBoost || this.mode === 'practice';
     this.mutator = null;
   }
   applyBallSettings() {
@@ -121,7 +130,7 @@ export class Game {
     for (const p of A.pads) p.t = 0;
     this.applyCatchup();
     this.phase = 'countdown';
-    this.phaseT = 3;
+    this.phaseT = this.mode === 'practice' ? 1 : 3; // free play: straight back to it
     this.events.push(['kickoff']);
   }
 
@@ -172,7 +181,7 @@ export class Game {
     }
     if (P === 'ended') return;
     // play
-    if (!this.overtime) {
+    if (this.mode === 'practice') { /* free play: no clock */ } else if (!this.overtime) {
       // the clock keeps running at 0 until the ball touches the ground (like the real sport's "last play")
       this.time -= dt;
       if (this.time <= 0) {
@@ -190,6 +199,46 @@ export class Game {
       }
     } else this.otTime += dt;
     this.physics(dt, true);
+  }
+  // Free Play drills: set the ball up in front of a car. Kinds cycle on each press.
+  serve(carId) {
+    const c = this.cars[carId], b = this.balls[0];
+    if (!c || !b || this.phase !== 'play') return null;
+    const kinds = DRILLS;
+    this.drillI = ((this.drillI ?? -1) + 1) % kinds.length;
+    const k = kinds[this.drillI];
+    const A = this.arena;
+    // flat heading of the car, toward the goal it attacks when the car is near-stopped
+    let hx = 0, hz = c.team === 0 ? 1 : -1;
+    const f = c.forward(_t); const fl = Math.hypot(f.x, f.z);
+    if (fl > 0.3) { hx = f.x / fl; hz = f.z / fl; }
+    const clampX = (x) => Math.max(-A.hx + A.r + 3, Math.min(A.hx - A.r - 3, x));
+    const clampZ = (z) => Math.max(-A.hz + A.r + 4, Math.min(A.hz - A.r - 4, z));
+    const at = (d, side) => [clampX(c.pos.x + hx * d - hz * side), clampZ(c.pos.z + hz * d + hx * side)];
+    b.spin.set(0, 0, 0); b.homing = 0; b.lastTouch = null;
+    if (k.id === 'roll') {
+      const [x, z] = at(26, (Math.random() - 0.5) * 8);
+      b.pos.set(x, b.r, z); b.vel.set(c.pos.x - x, 0, c.pos.z - z).setLength(12);
+    } else if (k.id === 'bounce') {
+      const [x, z] = at(20, (Math.random() - 0.5) * 6);
+      b.pos.set(x, 11, z); b.vel.set(0, 2, 0);
+    } else if (k.id === 'lob') {
+      // lands about 10 m in front of the car after a high arc: jump or fly to meet it
+      const [x, z] = at(34, (Math.random() - 0.5) * 6);
+      const [tx, tz] = at(10, 0);
+      const T = 2.2, g = G * this.grav;
+      b.pos.set(x, b.r + 1, z);
+      b.vel.set((tx - x) / T, (b.r + 5 - b.pos.y + 0.5 * g * T * T) / T, (tz - z) / T);
+    } else if (k.id === 'wall') {
+      // rolls up the nearest side wall and drops back in front of the car
+      const side = c.pos.x >= 0 ? 1 : -1;
+      const x = side * (A.hx - A.r - 6), z = clampZ(c.pos.z + hz * 18);
+      b.pos.set(x, b.r, z); b.vel.set(side * 22, 0, 0);
+    } else {
+      b.pos.set(0, b.r, 0); b.vel.set(0, 0, 0);
+    }
+    this.events.push(['drill', carId, k.id]);
+    return k;
   }
   skipReplay() { if (this.phase === 'replay') this.afterReplay(); }
   afterReplay() {
@@ -228,7 +277,7 @@ export class Game {
       b.step(dt, this.arena, this.grav, ev);
       for (const c of this.cars) {
         const before = live ? this.predictGoal(b) : 0;
-        const s = carBall(c, b, this.hitScale, ev);
+        const s = carBall(c, b, this.hitScale, ev, c.human && this.assist ? (c.team === 0 ? this.arena.hz : -this.arena.hz) : null);
         if (s > 0 && live) this.touch(c, b, before);
       }
       if (live) {

@@ -2,24 +2,24 @@
 const KEYS = [
   {
     fwd: ['KeyW'], back: ['KeyS'], left: ['KeyA'], right: ['KeyD'], jump: ['Space'], boost: ['ShiftLeft'],
-    slide: ['KeyC', 'AltLeft'], rollL: ['KeyQ'], rollR: ['KeyE'], cam: ['KeyF'],
+    slide: ['KeyC', 'AltLeft'], rollL: ['KeyQ'], rollR: ['KeyE'], cam: ['KeyF'], drill: ['KeyR'],
   },
   {
     fwd: ['ArrowUp'], back: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], jump: ['Period', 'Numpad0'], boost: ['Slash', 'NumpadEnter', 'ShiftRight'],
-    slide: ['Comma', 'NumpadDecimal'], rollL: ['KeyK'], rollR: ['KeyL'], cam: ['KeyM'],
+    slide: ['Comma', 'NumpadDecimal'], rollL: ['KeyK'], rollR: ['KeyL'], cam: ['KeyM'], drill: ['KeyN'],
   },
 ];
 
 export const HELP = [
-  [['Drive and steer', 'W A S D'], ['Jump (again with a direction = speed dash)', 'Space'], ['Boost', 'Shift or click'], ['Fly: in the air hold boost, then S to climb or W to dive', 'Shift + S or Shift + W'], ['Powerslide', 'C or Option'], ['Ball cam on/off', 'F']],
-  [['Drive and steer', 'Arrow keys'], ['Jump (again with a direction = speed dash)', '. (period)'], ['Boost', '/ or Right Shift'], ['Fly: in the air hold boost, then Down to climb or Up to dive', '/ + Down or / + Up'], ['Powerslide', ', (comma)'], ['Ball cam on/off', 'M']],
+  [['Drive and steer', 'W A S D'], ['Jump (again with a direction = speed dash)', 'Space'], ['Boost', 'Shift or click'], ['Fly: in the air hold boost, then S to climb or W to fly flat', 'Shift + S or Shift + W'], ['Powerslide', 'C or Option'], ['Ball cam on/off', 'F']],
+  [['Drive and steer', 'Arrow keys'], ['Jump (again with a direction = speed dash)', '. (period)'], ['Boost', '/ or Right Shift'], ['Fly: in the air hold boost, then Down to climb or Up to fly flat', '/ + Down or / + Up'], ['Powerslide', ', (comma)'], ['Ball cam on/off', 'M']],
 ];
 export const PAD_HELP = [['Gas / brake', 'RT / LT'], ['Steer (in the air: stick back climbs)', 'Left stick'], ['Jump (again with a direction = dash)', 'A'], ['Boost', 'B'], ['Powerslide', 'X'], ['Ball cam', 'Y']];
 // compact always-on control strip, one per local player: [keys, action]
 export const STRIP = {
-  kb0: [['W A S D', 'drive'], ['Space', 'jump'], ['Space ×2 + dir', 'dash'], ['Shift', 'boost'], ['Shift + S', 'climb in the air'], ['Shift + W', 'dive in the air'], ['C / Option', 'slide'], ['F', 'ball cam']],
-  kb0solo: [['W A S D', 'drive'], ['Space', 'jump'], ['Space ×2 + dir', 'dash'], ['Shift / Click', 'boost'], ['Shift + S', 'climb in the air'], ['Shift + W', 'dive in the air'], ['C / Option', 'slide'], ['F', 'ball cam']],
-  kb1: [['Arrows', 'drive'], ['.', 'jump'], ['. ×2 + dir', 'dash'], ['/ / R-Shift', 'boost'], ['/ + ↓', 'climb in the air'], ['/ + ↑', 'dive in the air'], [',', 'slide'], ['M', 'ball cam']],
+  kb0: [['W A S D', 'drive'], ['Space', 'jump'], ['Space ×2 + dir', 'dash'], ['Shift', 'boost'], ['Shift + S', 'climb in the air'], ['Shift + W', 'fly flat in the air'], ['C / Option', 'slide'], ['F', 'ball cam']],
+  kb0solo: [['W A S D', 'drive'], ['Space', 'jump'], ['Space ×2 + dir', 'dash'], ['Shift / Click', 'boost'], ['Shift + S', 'climb in the air'], ['Shift + W', 'fly flat in the air'], ['C / Option', 'slide'], ['F', 'ball cam']],
+  kb1: [['Arrows', 'drive'], ['.', 'jump'], ['. ×2 + dir', 'dash'], ['/ / R-Shift', 'boost'], ['/ + ↓', 'climb in the air'], ['/ + ↑', 'fly flat in the air'], [',', 'slide'], ['M', 'ball cam']],
   pad: [['RT / LT', 'gas / brake'], ['Stick', 'steer'], ['A', 'jump'], ['A ×2 + stick', 'dash'], ['B', 'boost'], ['B + stick back', 'climb in the air'], ['X', 'slide'], ['Y', 'ball cam']],
 };
 
@@ -48,7 +48,7 @@ const any = (codes) => codes.some((c) => down.has(c));
 const anyP = (codes) => codes.some((c) => pressed.has(c));
 
 export function blank() {
-  return { throttle: 0, steer: 0, pitch: 0, yaw: 0, roll: 0, jump: false, jumpPressed: false, boost: false, slide: false, cam: false };
+  return { throttle: 0, steer: 0, pitch: 0, yaw: 0, roll: 0, jump: false, jumpPressed: false, boost: false, slide: false, cam: false, drill: false };
 }
 
 const prevPad = [];
@@ -75,6 +75,7 @@ export function readInput(slot, nLocal) {
     const r = (any(k.rollR) ? 1 : 0) - (any(k.rollL) ? 1 : 0);
     if (r) c.roll = r;
     if (anyP(k.cam)) c.cam = true;
+    if (k.drill && anyP(k.drill)) c.drill = true;
   }
   if (slot === 0) {
     if (mouse.l) c.boost = true;
@@ -94,15 +95,16 @@ export function readInput(slot, nLocal) {
     if (b(12)) c.throttle = 1;
     if (b(13)) c.throttle = -1;
     const prev = prevPad[slot] || {};
-    const J = b(0), Y = b(3);
+    const J = b(0), Y = b(3), BK = b(8);
     if (J) c.jump = true;
     if (J && !prev.J) c.jumpPressed = true;
     if (Y && !prev.Y) c.cam = true;
+    if (BK && !prev.BK) c.drill = true;
     if (b(1)) c.boost = true;
     if (b(2)) c.slide = true;
     if (b(4)) c.roll = -1;
     if (b(5)) c.roll = 1;
-    prevPad[slot] = { J, Y };
+    prevPad[slot] = { J, Y, BK };
   }
   if (slot === 0 && touch.enabled) {
     if (touch.sx || touch.sy) { c.steer = c.yaw = touch.sx; c.pitch = touch.sy; c.throttle = touch.sy > 0.25 ? 1 : touch.sy < -0.55 ? -1 : 0; }

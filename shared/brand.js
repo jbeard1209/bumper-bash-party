@@ -57,6 +57,19 @@
         'Out of combat for a moment? You heal. Back off, then come back in.',
       ],
     },
+    throwdown: {
+      title: 'Throwdown', lines: ['THROW', 'DOWN'], kicker: 'Fight night',
+      tagline: 'Your own punches and kicks, recorded on your phone.',
+      accent: '#ff2e4d', a: ['#ffffff', '#ffd1d8'], b: ['#ff6a7f', '#ff2e4d'], ink: '#1a0710',
+      tips: [
+        'Press punch again right after a punch lands: jab, cross, hook, uppercut.',
+        'Duck under punches and head kicks. Uppercuts and leg kicks still catch you.',
+        'Blocking drains your guard bar. Let it empty and you’re dizzy.',
+        'Hit them while they wind up for a 40% counter bonus.',
+        'Behind? Your Surge bar fills faster. Full bar: press Surge to hit harder and heal.',
+        'The front kick pushes them away. Use it when you’re pinned on the ropes.',
+      ],
+    },
     'wobble-rush': {
       title: 'Wobble Rush', lines: ['WOBBLE', 'RUSH'], kicker: 'Obstacle-course party',
       tagline: 'Run, dive and wobble your way to the crown.',

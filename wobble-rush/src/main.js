@@ -634,7 +634,8 @@ function showIntro() {
   const partyFinal = S.mode === 'party' && S.lastRound && Rd.type !== 'final';
   const goal = Rd.type === 'final' ? 'First to the crown wins the show' : partyFinal ? 'Last one standing wins the show' : S.mode === 'knockout' ? `Top ${S.Q} of ${S.world.players.length} go through` : 'Everyone scores points by placing';
   const tip = Rd.respawnFalls ? '🛟 Stay on the course. Fall in and you pop back up, but every fall costs you: fewest falls wins.'
-    : partyFinal && Rd.type === 'survival' ? '🛟 Stay on the course. Fall into the goo and you are out of the show.' : ROUND_TIPS[Rd.type] || '';
+    : partyFinal && Rd.type === 'survival' ? '🛟 Stay on the course. Fall into the goo and you are out of the show.'
+    : Rd.type === 'race' && S.mode === 'party' ? '🏁 Reach the finish before the clock runs out. Not finishing scores nothing and costs you 3 points.' : ROUND_TIPS[Rd.type] || '';
   const el = $('#intro');
   el.innerHTML = `<div class="card t-${Rd.type}"><div class="ricon">${Rd.icon}</div><div class="rtype">${type}</div><div class="rname">${esc(Rd.name)}</div><div class="rdesc">${esc(Rd.desc)}</div><div class="rgoal">${goal}</div>
     <div class="rtip">${tip}</div>
@@ -651,7 +652,7 @@ function showResults() {
   const byId = (id) => S.roster.find((r) => r.id === id) || S.world.players.find((p) => p.id === id);
   const rows = res.map((x) => { const r = byId(x.id); const mine = app.locals.some((p) => p.id === x.id);
     return `<div class="rrow ${x.q ? 'q' : 'nq'} ${mine ? 'me' : ''}"><span class="place">${x.place + 1}</span><span class="dot" style="--c:#${COLORS[(r.color || 0) % 12][1].toString(16).padStart(6, '0')}"></span><span class="nm">${esc(r.name)}</span>
-      <span class="tagq">${S.mode === 'knockout' ? (x.q ? '✔ Through' : '✖ Out') : `+${x.pts}`}</span></div>`; }).join('');
+      <span class="tagq">${S.mode === 'knockout' ? (x.q ? '✔ Through' : '✖ Out') : x.dnf ? `DNF −${-x.pts}` : `+${x.pts}`}</span></div>`; }).join('');
   let standings = '';
   if (S.mode === 'party') {
     const sorted = [...S.roster].sort((a, b) => (b.alive - a.alive) || b.score - a.score); const max = Math.max(1, ...sorted.map((r) => r.score));

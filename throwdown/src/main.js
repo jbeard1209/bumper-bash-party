@@ -1,0 +1,515 @@
+// Throwdown: a 1v1 fighting game starring your own recorded moves.
+import * as THREE from 'three';
+import { Renderer, ARENAS, isTouch } from './render.js';
+import { FighterView, SKIN_TONES, HAIR_COLORS, GEAR_COLORS, HAIR_STYLES, loadBody, loadClipSet } from './fighter.js';
+import { Fight, TICK, ROUND_TIME, ROUNDS_TO_WIN, MOVES, STYLES } from './sim.js';
+import { makeCPU, LEVELS } from './ai.js';
+import { readPlayer, endFrame, keyPressed, touch, KEY_HELP, MOVE_HELP, PAD_HELP, padCount } from './input.js';
+import { initAudio, sfx, playMusic, stopMusic, crowd, setVolumes, vol } from './audio.js';
+import { Host, Client } from './net.js';
+import { ControlsPanel } from '../../shared/controls.js';
+import { comfortControls, rumble, onLeave, applyHudScale, shakeScale, flashScale, comfort } from '../../shared/feel.js';
+import { makeResGovernor } from '../../shared/perf.js';
+import { startPadMenu } from '../../shared/padmenu.js';
+import { continueKey } from '../../shared/continuekey.js';
+import { recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
+import { sharedName } from '../../shared/profile.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const screen = $('#screen'), hud = $('#hud');
+const R = new Renderer($('#game'));
+const ctl = new ControlsPanel(isTouch ? { top: 96, right: 10 } : { bottom: 14, right: 14 });
+
+// ---------------------------------------------------------------- roster (saved on this device)
+// Each fighter uses a moves file: p1 / p2 are made from your own videos (tools/pose), standin is the keyframed set.
+export const MOVESETS = { p1: 'Recorded moves 1', p2: 'Recorded moves 2', standin: 'Stand-in moves', 'standin-sp': 'Stand-in moves (southpaw)' };
+const DEFAULTS = [
+  { name: sharedName() || 'Player 1', body: 'male', skin: SKIN_TONES[0], hairStyle: 'swept', hair: HAIR_COLORS[1], gloves: '#e8173c', gear: '#111318', moves: 'p1', style: 'balanced' },
+  { name: 'Player 2', body: 'female', skin: SKIN_TONES[1], hairStyle: 'ponytail', hair: HAIR_COLORS[3], gloves: '#1f6dff', gear: '#ff5aa5', moves: 'p2', style: 'balanced' },
+];
+// original pro fighters, each with their own style (pickable for either corner)
+const PROS = [
+  { pro: true, name: 'Viktor Hale', nick: 'The Anchor', body: 'male', skin: SKIN_TONES[1], hairStyle: 'buzz', hair: HAIR_COLORS[4], gloves: '#111318', gear: '#1f6dff', moves: 'standin', style: 'wrestler' },
+  { pro: true, name: 'Kanya Roj', nick: 'Eight Limbs', body: 'female', skin: SKIN_TONES[3], hairStyle: 'bun', hair: HAIR_COLORS[5], gloves: '#e8173c', gear: '#ffb000', moves: 'standin', style: 'muaythai' },
+  { pro: true, name: 'Dre Calloway', nick: 'Quick Hands', body: 'male', skin: SKIN_TONES[4], hairStyle: 'short', hair: HAIR_COLORS[5], gloves: '#f4f4f4', gear: '#18b866', moves: 'standin-sp', style: 'boxer' },
+  { pro: true, name: 'Ines Duarte', nick: 'The Storm', body: 'female', skin: SKIN_TONES[2], hairStyle: 'ponytail', hair: HAIR_COLORS[6], gloves: '#8b3dff', gear: '#111318', moves: 'standin', style: 'balanced' },
+];
+const allFighters = () => [roster[0], roster[1], ...PROS];
+function loadRoster() {
+  try { const r = JSON.parse(localStorage.getItem('td-roster')); if (Array.isArray(r) && r.length === 2) return r.map((f, i) => ({ ...DEFAULTS[i], ...f })); } catch { /* fresh */ }
+  return DEFAULTS.map((f) => ({ ...f }));
+}
+const roster = loadRoster();
+const saveRoster = () => localStorage.setItem('td-roster', JSON.stringify(roster));
+const clipFile = (look) => 'clips-' + (MOVESETS[look.moves] ? look.moves : 'standin');
+
+// ---------------------------------------------------------------- app state
+const app = {
+  mode: 'menu', fight: null, views: [new FighterView(R.scene, 0), new FighterView(R.scene, 1)], looks: [roster[0], roster[1]],
+  cpu: [null, null], level: localStorage.getItem('td-level') || 'normal', arena: localStorage.getItem('td-arena') || 'arena',
+  kind: 'cpu', net: null, role: null, paused: false, slow: 1, slowT: 0, acc: 0, last: 0, guestEvents: [],
+  p1pad: -1, p2pad: -1, side: 0,
+};
+
+async function setLooks(a, b) {
+  app.looks = [a, b];
+  await Promise.all([app.views[0].build(a, clipFile(a)), app.views[1].build(b, clipFile(b))]);
+}
+
+// ---------------------------------------------------------------- HUD
+function buildHUD() {
+  hud.innerHTML = `
+    <div class="bars">
+      ${[0, 1].map((i) => `<div class="side s${i}">
+        <div class="nm"><b data-h="name${i}"></b><span class="pips" data-h="pips${i}"></span></div>
+        <div class="hp"><i class="trail" data-h="trail${i}"></i><i class="fill" data-h="hp${i}"></i></div>
+        <div class="sub"><div class="surge"><i data-h="m${i}"></i><span>SURGE</span></div><div class="guard"><i data-h="g${i}"></i></div></div>
+        <div class="combo" data-h="combo${i}"></div>
+      </div>`).join('<div class="clock"><b data-h="time">60</b><small data-h="round">ROUND 1</small></div>')}
+    </div>
+    <div class="callout" data-h="call"></div>
+    <div class="sub-call" data-h="call2"></div>
+    <button class="pausebtn" data-h="pausebtn" aria-label="Pause">II</button>`;
+  hud.querySelector('[data-h=pausebtn]').addEventListener('click', () => togglePause(true));
+  applyHudScale(hud);
+}
+const H = (k) => hud.querySelector(`[data-h="${k}"]`);
+const trails = [100, 100];
+function updateHUD(F, dt) {
+  for (const f of F.f) {
+    const i = f.i;
+    H('name' + i).textContent = app.looks[i].name + (app.cpu[i] ? ` · CPU ${LEVELS[app.level].label}` : '');
+    H('hp' + i).style.width = f.hp + '%';
+    trails[i] = f.hp < trails[i] ? trails[i] - Math.min(trails[i] - f.hp, dt * 40) : f.hp;
+    H('trail' + i).style.width = trails[i] + '%';
+    const m = H('m' + i); m.style.width = f.meter + '%'; m.parentNode.classList.toggle('full', f.meter >= 100); m.parentNode.classList.toggle('on', f.surge > 0);
+    if (f.surge > 0) m.style.width = (f.surge / 360) * 100 + '%';
+    H('g' + i).style.width = f.guard + '%'; H('g' + i).parentNode.classList.toggle('low', f.guard < 35);
+    H('pips' + i).innerHTML = Array.from({ length: ROUNDS_TO_WIN }, (_, k) => `<i class="${k < f.wins ? 'on' : ''}"></i>`).join('');
+    const c = H('combo' + i);
+    if (f.combo >= 2 && f.st === 'attack') { c.textContent = `${f.combo} HIT COMBO`; c.classList.add('show'); } else if (f.st !== 'attack') c.classList.remove('show');
+    hud.querySelector('.s' + i).classList.toggle('danger', f.hp < 25);
+  }
+  H('time').textContent = Math.ceil(F.time);
+  H('time').parentNode.classList.toggle('low', F.time < 10 && F.phase === 'fight');
+  H('round').textContent = F.round >= 3 && F.f[0].wins === F.f[1].wins ? 'FINAL ROUND' : `ROUND ${F.round}`;
+}
+let callT = 0, call2T = 0;
+function callout(text, cls = '', t = 1.1) { const c = H('call'); if (!c) return; c.textContent = text; c.className = 'callout show ' + cls; void c.offsetWidth; callT = t; }
+function callout2(text, side, t = 0.9) { const c = H('call2'); if (!c) return; c.textContent = text; c.className = 'sub-call show side' + side; callT; call2T = t; }
+
+// ---------------------------------------------------------------- events from the fight -> effects
+const tmp = new THREE.Vector3();
+function handleEvents(events) {
+  for (const e of events) {
+    const V = app.views;
+    switch (e.type) {
+      case 'round':
+        if (app.mode === 'fight') { callout(app.fight && app.fight.round >= 3 && app.fight.f[0].wins === app.fight.f[1].wins ? 'FINAL ROUND' : `ROUND ${e.round}`, 'round', 1.6); sfx('bell'); R.camT = 0; }
+        break;
+      case 'fight': callout('FIGHT!', 'go', 0.9); crowd(0.5); break;
+      case 'swing': sfx('swing', e.heavy ? 1.3 : 0.8); break;
+      case 'hit': {
+        const v = V[e.who]; if (!v.ready) break;
+        const p = e.limb && V[e.by].ready ? V[e.by].limbPos(V[e.by].strikeLimb(e.move, e.limb), tmp) : v.headPos(tmp);
+        R.fx.burst(p, e.counter ? 'counter' : 'hit', e.heavy ? 1.6 : 1);
+        sfx(e.heavy || e.counter ? 'heavy' : 'hit', e.heavy ? 1.2 : 1);
+        R.shake = Math.max(R.shake, (e.heavy ? 1 : 0.55) * shakeScale()); R.zoom = Math.max(R.zoom, e.heavy ? 0.4 : 0.15);
+        rumble(e.heavy ? 0.8 : 0.4, e.heavy ? 160 : 90, app.kind === 'local' ? (e.who === 0 ? app.p1pad : app.p2pad) : 'all');
+        if (e.counter) { callout2('COUNTER!', e.by); sfx('counter'); }
+        else if (e.comboName) { callout2(e.comboName.toUpperCase() + '!', e.by, 0.9); crowd(0.7, 0.2); }
+        if (e.combo >= 3) crowd(0.8, 0.2);
+        break;
+      }
+      case 'block': { const v = V[e.who]; if (!v.ready) break; R.fx.burst(v.headPos(tmp).add(new THREE.Vector3(0, -0.15, 0)), 'block', 0.6); sfx('block'); break; }
+      case 'dodge': { const v = V[e.who]; if (!v.ready) break; R.fx.burst(v.headPos(tmp), 'dodge', 0.5); sfx('dodge'); callout2('SLIP!', e.who, 0.6); break; }
+      case 'takedown': {
+        const v = V[e.who]; if (v.ready) R.fx.burst(v.headPos(tmp).setY(0.25), 'hit', 1.8);
+        callout2('TAKEDOWN!', e.by, 1.1); sfx('thud'); sfx('heavy', 0.9); crowd(1, 0.15);
+        R.shake = Math.max(R.shake, 1.0 * shakeScale()); R.zoom = Math.max(R.zoom, 0.35);
+        if (isHumanAt(e.who)) setTimeout(() => { if (app.fight && app.fight.f[e.who].st === 'bottom') callout2('MASH TO GET UP!', e.who, 1.4); }, 500);
+        break;
+      }
+      case 'sprawl': callout2('SPRAWL!', e.who, 0.9); sfx('block'); crowd(0.7, 0.2); break;
+      case 'standUp': callout2(e.escaped ? 'BACK UP!' : 'STAND UP!', e.who, 0.9); sfx('swing', 0.6); break;
+      case 'guardBreak': callout2('GUARD BROKEN!', e.who, 1.1); sfx('heavy'); R.shake = 0.8 * shakeScale(); break;
+      case 'knockdown': callout('KNOCKDOWN!', 'kd', 1.3); sfx('thud'); crowd(1, 0.15); R.shake = 1.2 * shakeScale(); app.slow = 0.35; app.slowT = 0.45; break;
+      case 'ko': callout('K.O.!', 'ko', 2.2); sfx('heavy'); setTimeout(() => sfx('thud'), 450); crowd(1.3, 0.1); R.shake = 1.4 * shakeScale(); app.slow = 0.22; app.slowT = 1.3; R.camT = 0; app.camMode = 'ko'; break;
+      case 'surge': callout2('SURGE!', e.who, 1.2); sfx('surge'); { const v = V[e.who]; if (v.ready) R.fx.burst(v.headPos(tmp), 'surge', 2); } crowd(0.9, 0.2); break;
+      case 'armor': callout2('TOUGHED IT OUT', e.who, 0.8); sfx('block'); break;
+      case 'roundEnd':
+        sfx('bell', 2);
+        if (e.how === 'time') callout(e.winner < 0 ? 'DRAW' : 'TIME!', 'round', 1.6);
+        setTimeout(() => { if (app.fight && app.fight.phase === 'end') callout(e.winner < 0 ? 'DRAW ROUND' : `${app.looks[e.winner].name} wins round ${e.round}`, 'small', 1.8); }, 1300);
+        break;
+      case 'match': setTimeout(() => showResults(e.winner), 900); break;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- fight loop
+function startFight({ kind, cpu = [false, true], net = null, role = null }) {
+  app.kind = kind; app.net = net; app.role = role;
+  app.cpu = cpu.map((c, i) => (c ? makeCPU(app.level, 1 + i * 17 + (Date.now() & 255)) : null));
+  app.fight = new Fight({ p1: { name: app.looks[0].name, cpu: cpu[0], style: app.looks[0].style }, p2: { name: app.looks[1].name, cpu: cpu[1], style: app.looks[1].style } });
+  app.mode = 'fight'; app.paused = false; app.camMode = 'intro'; R.camT = 0; app.acc = 0; trails[0] = trails[1] = 100;
+  screen.innerHTML = ''; screen.classList.add('hidden');
+  buildHUD(); hud.classList.remove('hidden'); document.body.classList.add('ingame');
+  setControls(); ctl.show(true);
+  touchUI(true);
+  initAudio(); playMusic('play', Math.floor(Math.random() * 2)); crowd(0.35);
+  handleEvents(app.fight.events.splice(0));
+}
+
+const isHumanAt = (i) => !app.cpu[i] && (app.kind !== 'online' || (app.role === 'host' ? i === 0 : i === 1));
+function inputsFor(F) {
+  const solo = app.kind === 'cpu';
+  return F.f.map((f, i) => {
+    if (app.cpu[i]) return app.cpu[i](F, f);
+    if (app.kind === 'online') {
+      if (app.role === 'host') return i === 0 ? readPlayer({ solo: true, useTouch: isTouch }) : app.net.input();
+      return {};
+    }
+    if (solo) return readPlayer({ solo: true, useTouch: isTouch });
+    return readPlayer({ slot: i, pad: i === 0 ? app.p1pad : app.p2pad, useTouch: isTouch && i === 0 });
+  });
+}
+
+let snapT = 0;
+// Safari's frame times jitter a few ms around 16.7: a plain accumulator then runs 2 sim steps on one
+// frame and 0 on the next (judder at a steady 60 fps). Snap to a whole number of steps when close.
+function snapAcc(acc) {
+  const n = Math.round(acc / TICK);
+  return n >= 1 && Math.abs(acc - n * TICK) < TICK * 0.3 ? n * TICK + 1e-9 : acc;
+}
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (now - (app.last || now)) / 1000); app.last = now;
+  gov.tick(now);
+  if (app.mode === 'fight' && app.fight) {
+    if (!app.paused && !document.hidden) {
+      if (keyPressed('Escape') || keyPressed('KeyP')) togglePause(true);
+      let sdt = dt;
+      if (app.slowT > 0) { app.slowT -= dt; sdt *= app.slow; } // slow motion on knockdowns and KOs
+      const F = app.fight;
+      if (app.kind === 'online' && app.role === 'guest') {
+        app.net.sendInput(readPlayer({ solo: true, useTouch: isTouch }), now);
+        handleEvents(app.guestEvents.splice(0));
+      } else {
+        app.acc = app.slowT > 0 ? app.acc + sdt : snapAcc(app.acc + sdt);
+        let steps = 0;
+        while (app.acc >= TICK && steps < 5) {
+          F.step(inputsFor(F)); app.acc -= TICK; steps++;
+          const ev = F.events.splice(0);
+          handleEvents(ev);
+          if (app.kind === 'online') app.net.pendingEvents = (app.net.pendingEvents || []).concat(ev);
+        }
+        if (app.kind === 'online' && now - snapT > 33) {
+          snapT = now; app.net.send({ t: 's', s: F.snapshot(), e: app.net.pendingEvents || [] }); app.net.pendingEvents = [];
+        }
+      }
+      if (F.phase === 'fight' && app.camMode === 'intro') app.camMode = 'fight';
+      if (F.phase === 'intro' && app.camMode !== 'intro') { app.camMode = 'intro'; R.camT = 0; }
+      // hit-stop: freeze the bodies for a few frames on impact
+      const frozen = F.hitstop > 0;
+      for (let i = 0; i < 2; i++) {
+        const f = F.f[i];
+        app.views[i].update(f, frozen ? 0 : sdt, F.phase);
+        app.views[i].setGlow(f.surge > 0 ? '#ff3df0' : '#000000', f.surge > 0 ? 0.12 + 0.06 * Math.sin(now / 90) : 0);
+      }
+      updateHUD(F, dt);
+      R.updateCamera(F.f, dt, app.camMode === 'ko' && app.slowT > 0 ? 'ko' : app.camMode === 'intro' ? 'intro' : 'fight');
+    }
+  } else {
+    // menus: both fighters stand in the ring
+    const demo = [{ x: -0.95, face: 1, st: 'idle', sf: 200 }, { x: 0.95, face: -1, st: 'idle', sf: 200 }];
+    for (let i = 0; i < 2; i++) app.views[i].update(demo[i], dt, 'menu');
+    R.updateCamera(demo, dt, 'menu');
+  }
+  if (callT > 0 && (callT -= dt) <= 0) H('call')?.classList.remove('show');
+  if (call2T > 0 && (call2T -= dt) <= 0) H('call2')?.classList.remove('show');
+  R.render(dt);
+  endFrame();
+}
+
+function togglePause(on) {
+  if (app.kind === 'online') on = false; // online fights don't pause; the menu still opens
+  if (app.mode !== 'fight') return;
+  app.paused = on;
+  if (!on) { screen.classList.add('hidden'); screen.innerHTML = ''; app.last = performance.now(); return; }
+  show(`<div class="panel pause"><h2>Paused</h2>
+    <button class="btn primary" data-a="resume">Resume</button>
+    <button class="btn" data-a="restart">Restart fight</button>
+    <button class="btn" data-a="howto">How to play</button>
+    <button class="btn ghost" data-a="quit">Quit to menu</button></div>`);
+}
+
+function showResults(w) {
+  const F = app.fight; if (!F) return;
+  app.mode = 'results'; ctl.show(false); touchUI(false);
+  const humans = F.f.filter((f) => !app.cpu[f.i]).map((f) => ({ name: app.looks[f.i].name, won: f.i === w }));
+  if (app.kind !== 'online' || app.role === 'host') recordResult('throwdown', humans);
+  const row = (k, l) => `<tr><td>${F.f[0].stats[k]}</td><th>${l}</th><td>${F.f[1].stats[k]}</td></tr>`;
+  show(`<div class="panel results">
+    <div class="winner" style="--c:${app.looks[w].gloves}">${esc(app.looks[w].name)} wins!</div>
+    <div class="score">${F.f[0].wins} – ${F.f[1].wins}</div>
+    <table class="stats"><tr><td>${esc(app.looks[0].name)}</td><th></th><td>${esc(app.looks[1].name)}</td></tr>
+      ${row('landed', 'Strikes landed')}${row('blocked', 'Blocked')}${row('dodged', 'Slipped')}${row('kd', 'Knockdowns')}${row('maxCombo', 'Best combo')}</table>
+    ${rivalryHTML('throwdown', humans.map((h) => h.name))}
+    <div class="row">${app.kind === 'online' && app.role === 'guest' ? '<button class="btn primary" data-a="ask-rematch">Ask for a rematch</button>' : '<button class="btn primary" data-a="rematch">Rematch</button>'}
+    <button class="btn ghost" data-a="quit">Menu</button></div></div>`);
+  stopMusic(); crowd(0.6);
+}
+
+// ---------------------------------------------------------------- menus
+function show(html) { screen.innerHTML = html; screen.classList.remove('hidden'); applyHudScale(screen); }
+function leaveFight() {
+  if (app.net) { app.net.close(); app.net = null; }
+  app.fight = null; app.mode = 'menu'; app.kind = 'cpu'; hud.classList.add('hidden'); hud.innerHTML = ''; ctl.show(false); touchUI(false);
+  document.body.classList.remove('ingame'); crowd(0.15); R.camT = 0;
+}
+const B = () => window.BRAND && window.BRAND.games && window.BRAND.games.throwdown;
+
+const GO = {
+  async title() {
+    leaveFight(); await setLooks(roster[0], roster[1]);
+    const b = B();
+    show(`<div class="fe-title" style="--acc:${b ? b.accent : '#ff2e4d'}">
+      <div class="fe-tl">
+        <div class="fe-kick">Fight night, starring you</div>
+        ${b ? window.BRAND.logo('throwdown') : '<div class="logo">THROWDOWN</div>'}
+        <div class="fe-tagline">Your own punches and kicks, recorded on your phone.</div>
+        ${welcomeHTML()}
+        <div class="fe-menu">
+          <button class="fe-item primary" data-go="setup" data-kind="cpu">Fight the computer<small>1 PLAYER</small></button>
+          <button class="fe-item" data-go="setup" data-kind="local">Two players<small>SAME SCREEN</small></button>
+          <button class="fe-item" data-go="online">Play online<small>ROOM CODE</small></button>
+          <div class="fe-pair"><button class="fe-item" data-go="fighters">Fighters</button><button class="fe-item" data-go="howto">How to play</button></div>
+          <button class="fe-item" data-go="settings">Settings</button>
+        </div>
+      </div>
+      <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>A</kbd><kbd>D</kbd> move <kbd>F</kbd> punch <kbd>G</kbd> kick <kbd>W</kbd> block <kbd>S</kbd> duck</span></div>
+    </div>`);
+    playMusic('menu');
+  },
+
+  async setup(el) {
+    const kind = el?.dataset.kind || app.kind; app.kind = kind;
+    const all = allFighters();
+    app.picks = app.picks || [0, 1];
+    const pick = (i) => all[app.picks[i] % all.length];
+    await setLooks(pick(0), pick(1));
+    const corner = (i, label) => { const f = pick(i), st = STYLES[f.style] || STYLES.balanced;
+      return `<div class="corner c${i}"><small>${label}</small>
+        <div class="cyc"><button class="btn ghost sm" data-a="cycle" data-i="${i}" data-d="-1" aria-label="Previous fighter">◀</button><b>${esc(f.name)}</b><button class="btn ghost sm" data-a="cycle" data-i="${i}" data-d="1" aria-label="Next fighter">▶</button></div>
+        <span>${f.nick ? '“' + esc(f.nick) + '” · ' : ''}${st.name}</span><em>${st.blurb}</em></div>`; };
+    const pads = padCount();
+    show(`<div class="panel setup"><h2>${kind === 'cpu' ? 'Fight the computer' : 'Two players'}</h2>
+      <div class="vs">
+        ${corner(0, kind === 'cpu' ? 'You' : 'Player 1 · left')}
+        <button class="btn swap" data-a="swap" title="Swap fighters">⇄ Swap</button>
+        ${corner(1, kind === 'cpu' ? 'Computer' : 'Player 2 · right')}
+      </div>
+      ${kind === 'cpu' ? `<div class="opt"><span>Difficulty</span><div class="seg">${Object.entries(LEVELS).map(([k, v]) => `<button class="${app.level === k ? 'on' : ''}" data-a="level" data-v="${k}">${v.label}</button>`).join('')}</div></div>` : `
+        <div class="opt"><span>Controls</span><div class="hint">Player 1: <kbd>A</kbd><kbd>D</kbd> <kbd>W</kbd><kbd>S</kbd> <kbd>F</kbd> <kbd>G</kbd> <kbd>E</kbd> <kbd>R</kbd> · Player 2: arrows <kbd>K</kbd> <kbd>L</kbd> <kbd>I</kbd> <kbd>J</kbd>${pads ? ` · ${pads} controller${pads > 1 ? 's' : ''} found: controller 1 is Player 1, controller 2 is Player 2` : ' · Controllers work too'}</div></div>`}
+      <div class="opt"><span>Arena</span><div class="seg">${Object.entries(ARENAS).map(([k, v]) => `<button class="${app.arena === k ? 'on' : ''}" data-a="arena" data-v="${k}">${v.name}</button>`).join('')}</div></div>
+      <div class="row"><button class="btn primary" data-a="go">Fight!</button><button class="btn ghost" data-go="title">Back</button></div></div>`);
+  },
+
+  async fighters(el) {
+    const i = +(el?.dataset.i || 0);
+    const f = roster[i];
+    await setLooks(roster[0], roster[1]);
+    const sw = (key, list) => `<div class="sw">${list.map((c) => `<button style="--c:${c}" class="${f[key] === c ? 'on' : ''}" data-a="look" data-k="${key}" data-v="${c}" aria-label="${c}"></button>`).join('')}</div>`;
+    show(`<div class="panel fighters"><h2>Fighters</h2>
+      <div class="seg tabs">${roster.map((r, k) => `<button class="${k === i ? 'on' : ''}" data-go="fighters" data-i="${k}">${esc(r.name)}</button>`).join('')}</div>
+      <label class="opt"><span>Name</span><input data-k="name" maxlength="14" value="${esc(f.name)}"></label>
+      <div class="opt"><span>Body</span><div class="seg"><button class="${f.body === 'male' ? 'on' : ''}" data-a="look" data-k="body" data-v="male">Male</button><button class="${f.body === 'female' ? 'on' : ''}" data-a="look" data-k="body" data-v="female">Female</button></div></div>
+      <div class="opt"><span>Skin</span>${sw('skin', SKIN_TONES)}</div>
+      <div class="opt"><span>Hair</span><div class="seg wrap">${Object.entries(HAIR_STYLES).map(([k, v]) => `<button class="${f.hairStyle === k ? 'on' : ''}" data-a="look" data-k="hairStyle" data-v="${k}">${v}</button>`).join('')}</div></div>
+      <div class="opt"><span>Hair colour</span>${sw('hair', HAIR_COLORS)}</div>
+      <div class="opt"><span>Gloves</span>${sw('gloves', GEAR_COLORS)}</div>
+      <div class="opt"><span>Shorts &amp; top</span>${sw('gear', GEAR_COLORS)}</div>
+      <div class="opt"><span>Moves</span><div class="seg wrap">${Object.entries(MOVESETS).map(([k, v]) => `<button class="${f.moves === k ? 'on' : ''}" data-a="look" data-k="moves" data-v="${k}">${v}</button>`).join('')}</div></div>
+      <div class="opt"><span>Style</span><div class="seg wrap">${Object.entries(STYLES).map(([k, v]) => `<button class="${(f.style || 'balanced') === k ? 'on' : ''}" data-a="look" data-k="style" data-v="${k}" title="${v.blurb}">${v.name}</button>`).join('')}</div></div>
+      <p class="note">Moves come from the videos you record. Anything not recorded yet uses a stand-in move in your stance.</p>
+      <div class="row"><button class="btn primary" data-go="title">Done</button></div></div>`);
+    screen.querySelector('input[data-k=name]').addEventListener('input', (e) => { f.name = e.target.value.trim().slice(0, 14) || `Player ${i + 1}`; saveRoster(); });
+    screen.dataset.fi = i;
+  },
+
+  howto() {
+    show(`<div class="panel howto"><h2>How to play</h2>
+      <p>Knock your opponent's health to zero, or have more left when the clock runs out. First to win ${ROUNDS_TO_WIN} rounds wins the fight.</p>
+      <div class="cols">
+        <div><h3>Strikes</h3><table>${MOVE_HELP.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</table>
+          <p class="note">→ means toward your opponent, ← away from them.</p></div>
+        <div><h3>Defence</h3><table>
+          <tr><th>Block (hold)</th><td>stops everything, but your guard bar drains. Empty guard = dizzy.</td></tr>
+          <tr><th>Duck (hold)</th><td>slips under punches and head kicks. Uppercuts and leg kicks still land.</td></tr>
+          <tr><th>Counter</th><td>hit them while they wind up for 40% extra damage.</td></tr>
+          <tr><th>Dash</th><td>tap a direction twice.</td></tr></table>
+          <h3>Comeback: Surge</h3><p>Your pink Surge bar fills as you take hits, and faster while you're behind. When it's full, press Surge: you heal a little, hit 30% harder, move faster and shrug off the next hit. Losing a round starts you with half a bar.</p></div>
+      </div>
+      <div class="cols keys"><div><h3>Player 1 keys</h3><table>${KEY_HELP[0].map(([k, v]) => `<tr><th><kbd>${k}</kbd></th><td>${v}</td></tr>`).join('')}</table></div>
+        <div><h3>Player 2 keys</h3><table>${KEY_HELP[1].map(([k, v]) => `<tr><th><kbd>${k}</kbd></th><td>${v}</td></tr>`).join('')}</table></div>
+        <div><h3>Controller</h3><table>${PAD_HELP.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</table></div></div>
+      <div class="row"><button class="btn primary" data-go="${app.mode === 'fight' ? 'backToPause' : 'title'}">Got it</button></div></div>`);
+  },
+  backToPause() { togglePause(true); },
+
+  settings() {
+    show(`<div class="panel settings"><h2>Settings</h2>
+      <label class="opt"><span>Sound effects</span><input type="range" min="0" max="1" step="0.05" value="${vol.sfx}" data-v="sfx"></label>
+      <label class="opt"><span>Music</span><input type="range" min="0" max="1" step="0.05" value="${vol.music}" data-v="music"></label>
+      <div id="comfort"></div>
+      <div class="row"><button class="btn primary" data-go="title">Done</button></div></div>`);
+    $('#comfort').replaceWith(comfortControls({ autoPause: true }));
+    screen.querySelectorAll('input[data-v]').forEach((r) => r.addEventListener('input', () => setVolumes(+screen.querySelector('[data-v=sfx]').value, +screen.querySelector('[data-v=music]').value)));
+  },
+
+  online() {
+    show(`<div class="panel online"><h2>Play online</h2>
+      <p>One of you hosts and reads out the code; the other types it in. Each of you fights as your own fighter from this device's Fighters list.</p>
+      <div class="opt"><span>I fight as</span><div class="seg">${roster.map((r, k) => `<button class="${(app.side || 0) === k ? 'on' : ''}" data-a="side" data-v="${k}">${esc(r.name)}</button>`).join('')}</div></div>
+      <div class="row"><button class="btn primary" data-a="host">Host a fight</button></div>
+      <div class="row join"><input id="code" maxlength="5" placeholder="CODE" autocapitalize="characters" autocomplete="off"><button class="btn" data-a="join">Join</button></div>
+      <p class="msg" id="netmsg"></p>
+      <div class="row"><button class="btn ghost" data-go="title">Back</button></div></div>`);
+  },
+};
+
+// actions
+const ACT = {
+  resume() { togglePause(false); },
+  restart() { const k = app.kind; startFight({ kind: k, cpu: app.cpu.map(Boolean) }); },
+  quit() { GO.title(); },
+  howto() { GO.howto(); },
+  swap() { app.picks = [app.picks[1], app.picks[0]]; GO.setup(); },
+  cycle(el) { const n = allFighters().length, i = +el.dataset.i; app.picks[i] = (app.picks[i] + +el.dataset.d + n) % n; GO.setup(); },
+  level(el) { app.level = el.dataset.v; localStorage.setItem('td-level', app.level); GO.setup(); },
+  async arena(el) { app.arena = el.dataset.v; localStorage.setItem('td-arena', app.arena); R.buildArena(app.arena); GO.setup(); },
+  go() { startFight({ kind: app.kind, cpu: app.kind === 'cpu' ? [false, true] : [false, false] }); },
+  rematch() {
+    if (app.kind === 'online') { if (app.role === 'host') hostStart(); return; }
+    startFight({ kind: app.kind, cpu: app.cpu.map(Boolean) });
+  },
+  'ask-rematch'() { app.net && app.net.send({ t: 'rematch' }); const b = screen.querySelector('[data-a=ask-rematch]'); if (b) { b.textContent = 'Asked. Waiting for the host…'; b.disabled = true; } },
+  async look(el) {
+    const i = +(screen.dataset.fi || 0); const f = roster[i];
+    f[el.dataset.k] = el.dataset.v; saveRoster();
+    if (el.dataset.k === 'body' || el.dataset.k === 'hairStyle' || el.dataset.k === 'moves' || el.dataset.k === 'gloves' || el.dataset.k === 'hair') await setLooks(roster[0], roster[1]);
+    else app.views[i].setLook(f);
+    GO.fighters({ dataset: { i } });
+  },
+  side(el) { app.side = +el.dataset.v; GO.online(); },
+  async host() {
+    const msg = $('#netmsg'); msg.textContent = 'Opening a room…';
+    try {
+      const me = roster[app.side || 0];
+      const h = new Host({ onGuest: (d) => { app.guestLook = sanitizeLook(d.look); msg.textContent = `${app.guestLook.name} joined!`; hostStart(); }, onLeave: () => netGone('Your opponent left.') });
+      h.onRematch = () => { if (app.mode === 'results') hostStart(); };
+      app.net = h; app.role = 'host'; app.kind = 'online'; app.hostLook = me;
+      const code = await h.start();
+      msg.innerHTML = `Room code: <b class="code">${code}</b><br>Waiting for your opponent…`;
+    } catch (e) { msg.textContent = e.message || String(e); }
+  },
+  async join() {
+    const msg = $('#netmsg'); const code = $('#code').value.trim(); if (!code) { msg.textContent = 'Type the code first.'; return; }
+    msg.textContent = 'Connecting…';
+    try {
+      const c = new Client({ onMessage: onNet, onClose: () => netGone('The host left.') });
+      app.net = c; app.role = 'guest'; app.kind = 'online';
+      await c.join(code, { look: roster[app.side || 0] });
+      msg.textContent = 'Connected! Waiting for the host to start…';
+    } catch (e) { msg.textContent = e.message || String(e); app.net = null; }
+  },
+};
+
+function sanitizeLook(l = {}) {
+  const pick = (v, list, d) => (list.includes(v) ? v : d);
+  const hex = (v, d) => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : d);
+  return {
+    name: String(l.name || 'Guest').replace(/[<>]/g, '').slice(0, 14), body: pick(l.body, ['male', 'female'], 'male'), skin: hex(l.skin, SKIN_TONES[2]),
+    hairStyle: pick(l.hairStyle, Object.keys(HAIR_STYLES), 'short'), hair: hex(l.hair, HAIR_COLORS[3]), gloves: hex(l.gloves, '#1f6dff'), gear: hex(l.gear, '#111318'), moves: pick(l.moves, Object.keys(MOVESETS), 'standin'), style: pick(l.style, Object.keys(STYLES), 'balanced'),
+  };
+}
+async function hostStart() {
+  const looks = [app.hostLook, app.guestLook];
+  await setLooks(looks[0], looks[1]);
+  app.net.send({ t: 'start', looks, arena: app.arena });
+  startFight({ kind: 'online', cpu: [false, false], net: app.net, role: 'host' });
+}
+async function onNet(d) {
+  if (d.t === 'start') {
+    R.buildArena(d.arena in ARENAS ? d.arena : 'arena');
+    await setLooks(sanitizeLook(d.looks[0]), sanitizeLook(d.looks[1]));
+    startFight({ kind: 'online', cpu: [false, false], net: app.net, role: 'guest' });
+  } else if (d.t === 's' && app.fight) {
+    app.fight.applySnapshot(d.s);
+    if (d.e && d.e.length) app.guestEvents.push(...d.e);
+  } else if (d.t === 'full') netGone('That fight is already full.');
+}
+function netGone(text) {
+  if (app.mode === 'menu' && $('#netmsg')) { $('#netmsg').textContent = text; return; }
+  const n = app.net; app.net = null; if (n) n.close();
+  GO.title().then(() => { const m = document.createElement('p'); m.className = 'toast'; m.textContent = text; screen.appendChild(m); });
+}
+
+screen.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-go],[data-a]'); if (!el) return;
+  initAudio(); sfx('click');
+  if (el.dataset.go) GO[el.dataset.go](el); else if (ACT[el.dataset.a]) ACT[el.dataset.a](el);
+});
+screen.addEventListener('keydown', (e) => { if (e.target.id === 'code' && e.key === 'Enter') ACT.join(); });
+
+// ---------------------------------------------------------------- controls card + touch
+function setControls() {
+  const solo = app.kind !== 'local';
+  const keys = (i) => KEY_HELP[i].slice(0, 6);
+  const rows = solo
+    ? [{ label: app.looks[app.kind === 'online' && app.role === 'guest' ? 1 : 0].name, color: '#ff2e4d', rows: { keys: keys(0), pad: PAD_HELP, touch: [['Left buttons', 'move / duck'], ['Right buttons', 'punch, kick, shoot (takedown), block']] } }]
+    : [0, 1].map((i) => ({ label: app.looks[i].name, color: i ? '#2fb8ff' : '#ff2e4d', rows: { keys: keys(i), pad: PAD_HELP }, device: (i === 0 ? app.p1pad : app.p2pad) >= 0 ? 'pad' : 'keys' }));
+  ctl.set(rows);
+}
+let touchEl = null;
+function touchUI(on) {
+  if (!isTouch) return;
+  if (!touchEl) {
+    touchEl = document.createElement('div'); touchEl.id = 'touch';
+    touchEl.innerHTML = `<div class="tl"><button data-t="l">◀</button><button data-t="duck">▼</button><button data-t="r">▶</button></div>
+      <div class="tr"><button data-t="block" class="blk">BLOCK</button><button data-t="grab" class="grab">SHOOT</button><button data-t="kick" class="kick">KICK</button><button data-t="punch" class="punch">PUNCH</button><button data-t="surge" class="surge">SURGE</button></div>`;
+    document.body.appendChild(touchEl);
+    const held = new Map();
+    const set = (b, v) => { const k = b.dataset.t; if (k === 'punch' || k === 'kick' || k === 'grab' || k === 'surge') { if (v) touch[k] = true; } else touch[k] = v; b.classList.toggle('on', v); };
+    touchEl.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-t]'); if (!b) return; e.preventDefault(); held.set(e.pointerId, b); set(b, true); initAudio(); });
+    const up = (e) => { const b = held.get(e.pointerId); if (b) { set(b, false); held.delete(e.pointerId); } };
+    addEventListener('pointerup', up); addEventListener('pointercancel', up);
+  }
+  touchEl.classList.toggle('off', !on);
+}
+
+// ---------------------------------------------------------------- boot
+const gov = makeResGovernor({ renderer: () => R.r, composer: () => R.composer, bloom: () => R.bloom, shadows: true });
+startPadMenu({ active: () => app.mode !== 'fight' || app.paused, root: () => screen, back: '.btn.ghost' });
+continueKey({ active: () => (app.mode === 'results' || app.paused) && !screen.classList.contains('hidden'), root: () => screen });
+onLeave(() => { if (app.mode === 'fight' && app.kind !== 'online' && comfort.autoPause !== false && !app.paused) togglePause(true); });
+addEventListener('gamepadconnected', (e) => { if (app.p1pad < 0) app.p1pad = e.gamepad.index; else if (app.p2pad < 0 && e.gamepad.index !== app.p1pad) app.p2pad = e.gamepad.index; });
+
+async function boot() {
+  R.buildArena(app.arena);
+  await Promise.all([loadBody('male'), loadBody('female'), loadClipSet('clips-standin')]);
+  await setLooks(roster[0], roster[1]);
+  // a few frames with both fighters on screen, so every shader is compiled before anyone fights
+  const demo = [{ x: -0.95, face: 1, st: 'idle', sf: 0 }, { x: 0.95, face: -1, st: 'idle', sf: 0 }];
+  for (let i = 0; i < 2; i++) app.views[i].update(demo[i], 0.016, 'menu');
+  R.updateCamera(demo, 1, 'menu');
+  R.warmUp();
+  document.getElementById('loading')?.remove();
+  await GO.title();
+  requestAnimationFrame(frame);
+  // test hook (playwright): window.__td
+  window.__td = { app, R, ACT, GO, startFight, step: (n = 1, inp) => { for (let k = 0; k < n; k++) { app.fight.step(inp || inputsFor(app.fight)); handleEvents(app.fight.events.splice(0)); } } };
+}
+boot().catch((e) => { console.error(e); const l = document.getElementById('loading'); if (l) l.textContent = 'Could not load the game: ' + e.message; });
