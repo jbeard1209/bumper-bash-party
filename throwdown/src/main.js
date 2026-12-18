@@ -6,7 +6,7 @@ const CLOTH_COLORS = ['#b4b6b8', '#2b2d31', '#f2f0ea', '#ebe6d8', '#f8b4cd', '#2
 import { Fight, TICK, ROUND_TIME, ROUNDS_TO_WIN, MOVES, STYLES, TRAITS } from './sim.js';
 import { makeCPU, LEVELS } from './ai.js';
 import { readPlayer, endFrame, keyPressed, touch, KEY_HELP, MOVE_HELP, PAD_HELP, padCount } from './input.js';
-import { initAudio, sfx, playMusic, stopMusic, crowd, setVolumes, vol } from './audio.js';
+import { initAudio, sfx, playMusic, stopMusic, crowd as crowdSound, setVolumes, vol } from './audio.js';
 import { Host, Client } from './net.js';
 import { ControlsPanel } from '../../shared/controls.js';
 import { comfortControls, rumble, onLeave, applyHudScale, shakeScale, flashScale, comfort } from '../../shared/feel.js';
@@ -106,7 +106,9 @@ function callout(text, cls = '', t = 1.1) { const c = H('call'); if (!c) return;
 function callout2(text, side, t = 0.9) { const c = H('call2'); if (!c) return; c.textContent = text; c.className = 'sub-call show side' + side; callT; call2T = t; }
 
 // ---------------------------------------------------------------- events from the fight -> effects
-const tmp = new THREE.Vector3();
+const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
+// the crowd: louder and on its feet when something big happens
+function crowd(level, t) { crowdSound(level, t); if (level > 0.6) R.hype = Math.max(R.hype || 0, level); }
 function handleEvents(events) {
   for (const e of events) {
     const V = app.views;
@@ -120,6 +122,9 @@ function handleEvents(events) {
         const v = V[e.who]; if (!v.ready) break;
         const p = e.limb && V[e.by].ready ? V[e.by].limbPos(V[e.by].strikeLimb(e.move, e.limb), tmp) : v.headPos(tmp);
         R.fx.burst(p, e.counter ? 'counter' : 'hit', e.heavy ? 1.6 : 1);
+        v.flash = e.heavy || e.counter ? 0.32 : 0.2;
+        // sweat spray off a head shot, thrown away from the puncher
+        if (e.y > 1.3 || e.heavy) R.fx.spray(v.headPos(tmp2), app.fight ? app.fight.f[e.by].face : 1, e.heavy ? 1.4 : 0.8);
         sfx(e.heavy || e.counter ? 'heavy' : 'hit', e.heavy ? 1.2 : 1);
         R.shake = Math.max(R.shake, (e.heavy ? 1 : 0.55) * shakeScale()); R.zoom = Math.max(R.zoom, e.heavy ? 0.4 : 0.15);
         rumble(e.heavy ? 0.8 : 0.4, e.heavy ? 160 : 90, app.kind === 'local' ? (e.who === 0 ? app.p1pad : app.p2pad) : 'all');
@@ -222,7 +227,10 @@ function frame(now) {
       for (let i = 0; i < 2; i++) {
         const f = F.f[i];
         app.views[i].update(f, frozen ? 0 : sdt, F.phase);
-        app.views[i].setGlow(f.surge > 0 ? '#ff3df0' : '#000000', f.surge > 0 ? 0.12 + 0.06 * Math.sin(now / 90) : 0);
+        // a short white flash on whoever just got hit, then the Surge glow (or none)
+        const v = app.views[i]; v.flash = Math.max(0, (v.flash || 0) - dt * 2.2);
+        if (v.flash > 0) v.setGlow('#ffffff', v.flash);
+        else v.setGlow(f.surge > 0 ? '#ff3df0' : '#000000', f.surge > 0 ? 0.12 + 0.06 * Math.sin(now / 90) : 0);
       }
       updateHUD(F, dt);
       R.updateCamera(F.f, dt, app.camMode === 'ko' && app.slowT > 0 ? 'ko' : app.camMode === 'intro' ? 'intro' : 'fight');
