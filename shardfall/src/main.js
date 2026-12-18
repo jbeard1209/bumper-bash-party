@@ -1,5 +1,5 @@
-// Shardfall: menus, match loop, HUD and online sync.
-import { HEROES, HERO_IDS, MODES, MODE_IDS, MAPS, mapsForMode, RULES, THEMES } from './data.js';
+// Bolt Brawl (folder shardfall/, its old name): menus, match loop, HUD and online sync.
+import { HEROES, HERO_IDS, MODES, MODE_IDS, MAPS, mapsForMode, RULES, THEMES, heroNumbers } from './data.js';
 import { Game } from './sim.js';
 import { BotBrain } from './bots.js';
 import { Renderer, loadAssets, heroPortraits, isTouch } from './render.js';
@@ -677,7 +677,7 @@ function showHome() {
       </div>
       <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>WASD</kbd> move <kbd>Mouse</kbd> aim <kbd>Click</kbd> attack <kbd>Space</kbd> dodge</span></div>
     </div>` : `
-    <div class="logo"><div class="crystal"></div><h1>SHARDFALL</h1><div class="tag">Robot arena brawler · 1 to 10 players</div></div>
+    <div class="logo"><div class="crystal"></div><h1>BOLT BRAWL</h1><div class="tag">Robot arena brawler · 1 to 10 players</div></div>
     ${welcomeHTML()}
     <div class="homebtns">
       <button class="btn big go" id="h-play">▶ Play</button>
@@ -716,23 +716,59 @@ function heroStats(h) {
   return bars.map(([n, v]) => `<div class="stat"><span>${n}</span><i><b style="width:${Math.round(Math.max(0.08, Math.min(1, v)) * 100)}%"></b></i></div>`).join('');
 }
 
+// Exact numbers for one hero (Heroes menu)
+function heroNumbersHTML(id) {
+  const n = heroNumbers(id), k = (v) => Math.round(v).toLocaleString();
+  const hit = n.hits > 1 ? `${k(n.perHit)} × ${n.hits} = ${k(n.perShot)}` : k(n.perShot);
+  const rows = [
+    ['Health', k(n.hp)],
+    ['Damage per shot', hit + (n.area ? ` (blast ${n.area} tiles wide)` : '') + (n.heal ? `, heals friends ${k(n.heal)}` : '') + (n.slow ? `, slows ${n.slow}s` : '')],
+    ['Damage per second', k(n.dps)],
+    ['All 3 shots', k(n.full)],
+    ['Reload', `${n.reload}s per shot (${n.ammo} max)`],
+    ['Range', `${n.range} tiles`],
+    ['Shot speed', n.shotSpeed ? `${n.shotSpeed} tiles/s` : n.area ? 'lobbed over walls' : 'instant (melee)'],
+    ['Move speed', `${n.speed} tiles/s`],
+    ['★ Super', `${n.superName}: ${k(n.superDmg)} damage${n.superExtra ? ', ' + n.superExtra : ''}`],
+    ['Super charge', `about ${n.hitsToSuper} landed shots`],
+    ['Dodge roll', `${RULES.dodgeDist} tiles, every ${RULES.dodgeCd}s`],
+  ];
+  return `<div class="hnums">${rows.map(([a, b]) => `<div><span>${a}</span><b>${esc(b)}</b></div>`).join('')}</div>`;
+}
+
+// Every hero side by side
+function heroTable() {
+  const ov = el('div', 'overlay htable-ov');
+  const k = (v) => Math.round(v).toLocaleString();
+  const N = HERO_IDS.map((id) => [id, heroNumbers(id)]);
+  const cols = [['Health', (n) => k(n.hp)], ['Per shot', (n) => k(n.perShot)], ['Per second', (n) => k(n.dps)], ['Range', (n) => n.range], ['Speed', (n) => n.speed], ['Reload', (n) => n.reload + 's'], ['Super dmg', (n) => k(n.superDmg)], ['Shots to super', (n) => n.hitsToSuper]];
+  ov.innerHTML = `<div class="panel picker"><div class="ptitle">All hero numbers</div>
+    <div class="htable-wrap"><table class="htable"><tr><th>Hero</th>${cols.map(([c]) => `<th>${c}</th>`).join('')}</tr>
+    ${N.map(([id, n]) => `<tr><td><img src="${portraits[id]}"><b style="color:${HEROES[id].color}">${HEROES[id].name}</b></td>${cols.map(([, f]) => `<td>${f(n)}</td>`).join('')}</tr>`).join('')}</table></div>
+    <div class="hint">Range and speed are in tiles. Everyone has 3 ammo, a dodge roll (${RULES.dodgeDist} tiles, every ${RULES.dodgeCd}s) and heals ${Math.round(RULES.regenRate * 100)}% a second after ${RULES.regenDelay}s out of combat. In Strike Ball, slower long-range heroes get a small boost to keep things even.</div>
+    <div class="row"><button class="btn ghost" id="ht-x">Close</button></div></div>`;
+  document.body.appendChild(ov);
+  ov.querySelector('#ht-x').onclick = () => ov.remove();
+}
+
 function heroPicker(current, onPick, title = 'Pick your hero') {
   const ov = el('div', 'overlay');
   ov.innerHTML = `<div class="panel picker"><div class="ptitle">${esc(title)}</div><div class="hgrid">${HERO_IDS.map((id) => {
     const h = HEROES[id];
     return `<button class="hcard ${id === current ? 'sel' : ''}" data-id="${id}" style="--hc:${h.color}"><img src="${portraits[id]}"><div class="hname">${h.name}</div><div class="hrole">${h.role}</div></button>`;
-  }).join('')}</div><div class="hdetail"></div><div class="row"><button class="btn go big" id="hp-ok">Choose</button><button class="btn ghost" id="hp-x">Cancel</button></div></div>`;
+  }).join('')}</div><div class="hdetail"></div><div class="row"><button class="btn go big" id="hp-ok">Choose</button><button class="btn" id="hp-all">Compare all</button><button class="btn ghost" id="hp-x">Cancel</button></div></div>`;
   document.body.appendChild(ov);
   let sel = current;
   const detail = () => {
     const h = HEROES[sel];
     ov.querySelector('.hdetail').innerHTML = `<img src="${portraits[sel]}"><div><div class="dname" style="color:${h.color}">${h.name} <small>${h.role}</small></div><div class="dblurb">${h.blurb}</div>
-      <div class="dab"><b>Attack · ${h.attack.name}</b></div><div class="dab sup"><b>★ Super · ${h.super.name}:</b> ${h.super.desc}</div>${heroStats(h)}</div>`;
+      <div class="dab"><b>Attack · ${h.attack.name}</b></div><div class="dab sup"><b>★ Super · ${h.super.name}:</b> ${h.super.desc}</div>${heroStats(h)}${heroNumbersHTML(sel)}</div>`;
     ov.querySelectorAll('.hcard').forEach((c) => c.classList.toggle('sel', c.dataset.id === sel));
   };
   ov.querySelectorAll('.hcard').forEach((c) => { c.onclick = () => { sfx('click'); sel = c.dataset.id; detail(); }; c.ondblclick = () => { onPick(sel); ov.remove(); }; });
   ov.querySelector('#hp-ok').onclick = () => { sfx('click'); onPick(sel); ov.remove(); };
   ov.querySelector('#hp-x').onclick = () => ov.remove();
+  ov.querySelector('#hp-all').onclick = () => { sfx('click'); heroTable(); };
   detail();
 }
 
