@@ -18,7 +18,7 @@ export function initInput(canvas) {
   addEventListener('keyup', (e) => { down.delete(e.code); if (e.key === 'Meta') down.clear(); });
   addEventListener('blur', () => down.clear());
   let drag = false;
-  canvas.addEventListener('mousedown', (e) => { drag = true; if (e.button === 0 && !isTouch && document.body.classList.contains('ingame')) canvas.requestPointerLock?.(); });
+  canvas.addEventListener('mousedown', (e) => { if (e.button !== 0 || e.ctrlKey) return; drag = true; if (!isTouch && document.body.classList.contains('ingame')) canvas.requestPointerLock?.(); });
   addEventListener('mouseup', () => { drag = false; });
   addEventListener('mousemove', (e) => {
     if (document.pointerLockElement === canvas || drag) { look[0].dx += e.movementX; look[0].dy += e.movementY; lastDevice = 'keys'; }
