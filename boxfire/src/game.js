@@ -242,10 +242,28 @@ export class Game {
         // local human is moved by main.js (so the camera is perfectly smooth)
       }
     }
+    if (this.authority) this.footstepsHeard(dt);
     this.updateNades(dt);
     if (this.authority) {
       this.updatePickups(dt);
       this.updateMode(dt);
+    }
+  }
+
+  // bots hear footsteps: a sprint carries ~26 m, a walk ~12 m, a crouch-walk makes no noise at all
+  footstepsHeard(dt) {
+    this.stepT = (this.stepT || 0) - dt;
+    if (this.stepT > 0) return;
+    this.stepT = 0.4;
+    for (const p of this.players) {
+      if (!p.alive || !p.body || !p.body.grounded || p.crouch) continue;
+      const sp = Math.hypot(p.body.vx || p.vx || 0, p.body.vz || p.vz || 0); // guests: their reported velocity
+      const range = sp > 5.4 ? 26 : sp > 2.5 ? 12 : 0;
+      if (!range) continue;
+      for (const o of this.players) {
+        if (!o.brain || o === p || !o.alive || !this.enemies(o, p)) continue;
+        if (Math.hypot(o.x - p.x, o.z - p.z) < range) o.brain.seen.set(p.id, { x: p.x, y: p.y, z: p.z, t: this.time, heard: true });
+      }
     }
   }
 
