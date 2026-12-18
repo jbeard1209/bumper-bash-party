@@ -221,3 +221,6 @@ body.ingame #touch { display: block; }
 @media (max-height: 620px) { .crownbig { font-size: 54px; } .cname { font-size: clamp(36px, 7vw, 56px); } }
 /* the always-on controls card sits under Pause on touch screens: the feed goes below it */
 @media (pointer: coarse) { #hud-feed { top: 150px; } }
+/* Party Points cuts */
+.sbar.cut { opacity: 0.45; }
+.cutnote { background: #fff0f4; border: 2px solid #ff6b8b; color: var(--ink); border-radius: 14px; padding: 8px 12px; margin: 0 0 10px; font-size: 14px; }
