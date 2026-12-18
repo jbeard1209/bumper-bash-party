@@ -52,7 +52,7 @@ export class Renderer {
     this.r.autoClear = false;
     container.appendChild(this.r.domElement);
     this.canvas = this.r.domElement;
-    guardContext(this.canvas, { onRestore: () => { this.envs = null; this.pmrem = null; if (this.map) this.setupSky(this.map); } });
+    guardContext(this.canvas, { onRestore: () => { this.envs = null; this.pmrem = null; this.skies = null; if (this.map) this.setupSky(this.map); } });
     this.aniso = Math.min(8, this.r.capabilities.getMaxAnisotropy());
 
     this.scene = new THREE.Scene();
@@ -138,7 +138,10 @@ export class Renderer {
     if (!this.envs[th.sky]) this.envs[th.sky] = this.pmrem.fromEquirectangular(hdr).texture;
     this.scene.environment = this.envs[th.sky];
     this.vmScene.environment = this.envs[th.sky];
-    this.scene.background = hdr; // the real sky photo, not a painted gradient
+    // the real sky photo, with the sun's hotspot rolled off so looking at it doesn't blind you
+    if (!this.skies) this.skies = {};
+    if (!this.skies[th.sky]) this.skies[th.sky] = softSky(hdr);
+    this.scene.background = this.skies[th.sky];
     void map;
   }
   applyTheme() {
@@ -149,7 +152,7 @@ export class Renderer {
     this.r.toneMappingExposure = th.exposure;
     this.vmHemi.intensity = th.sky === 'night' ? 0.5 : 0.8;
     this.vmSun.intensity = th.sky === 'night' ? 0.6 : 1.3;
-    if (this.bloom) this.bloom.strength = th.sky === 'night' ? 0.55 : 0.18;
+    if (this.bloom) { this.bloom.strength = th.sky === 'night' ? 0.55 : 0.12; this.bloom.threshold = th.sky === 'night' ? 0.92 : 1.05; }
   }
 
   buildWorld(map) {
@@ -285,7 +288,7 @@ export class Renderer {
     a.g.rotation.set(0, p.yaw, 0);
     const sp = Math.hypot(a.vx, a.vz);
     const s = Math.sin(p.yaw), c = Math.cos(p.yaw);
-    const fwdV = -s * a.vx - c * a.vz;
+    const fwdV = -s * a.vx - c * a.vz, sideV = c * a.vx - s * a.vz;
     a.crouchK += ((p.crouch ? 1 : 0) - a.crouchK) * Math.min(1, dt * 12);
     a.adsK += ((p.ads ? 1 : 0) - a.adsK) * Math.min(1, dt * 10);
     if (a.weapon !== p.weapon) setAvatarGun(a, p.weapon);
@@ -303,7 +306,8 @@ export class Renderer {
         const px = u.pistol ? 0.05 : 0.13, pz = u.pistol ? -0.42 : -0.2;
         a.gun.position.set(px * (1 - ads * 0.7) - u.grip[0], -0.07 + ads * 0.06 - u.grip[1] - (u.pistol ? 0.02 : 0), pz - u.grip[2] + a.recoil * 0.04);
       }
-      poseSoldier(a.soldier, { speed: sp, fwd: sp > 0.5 ? fwdV / sp : 1, crouch: a.crouchK, pitch: -pitch, air: a.air, dt }, a.gun);
+      const reload = p.reloadK !== undefined ? p.reloadK : p.reloadT > 0 ? 1 - p.reloadT / WEAPONS[p.weapon].reload : 0;
+      poseSoldier(a.soldier, { speed: sp, fwd: sp > 0.5 ? fwdV / sp : 1, side: sp > 0.5 ? sideV / sp : 0, crouch: a.crouchK, pitch: -pitch, air: a.air, reload, flinch: a.flash, dt }, a.gun);
     }
     if (a.gunFlash) { a.gunFlash.visible = a.mflash > 0; if (a.gunFlash.visible) { a.gunFlash.material.rotation = Math.random() * 3; a.gunFlash.scale.setScalar(0.35 + Math.random() * 0.25); } }
     if (this.endCam && showSelf) a.g.position.y += Math.abs(Math.sin(t * 6 + a.seed)) * 0.25;
@@ -374,6 +378,8 @@ export class Renderer {
     flash.visible = false;
     gun.add(flash);
     gun.userData.flash = flash;
+    gun.userData.magM = gun.getObjectByName('mag') || null;
+    gun.userData.armL = gun.getObjectByName('leftArm') || null;
     this.vm = gun;
     this.vmScene.add(gun);
     this.vmSwitch = 1;
@@ -610,6 +616,31 @@ export class Renderer {
   }
 
   // gun sway / bob / recoil / reload / aim-down-sights
+  // first-person reload: the old mag drops away, the left hand fetches a new one from the belt,
+  // seats it, and returns to the front grip (guns without a mag just get the hand motion)
+  reloadPose(u, r) {
+    const arm = u.armL, mag = u.magM;
+    if (!arm) return;
+    if (r <= 0) { arm.position.set(0, 0, 0); arm.rotation.set(0, 0, 0); if (mag) { mag.position.set(0, 0, 0); mag.rotation.set(0, 0, 0); mag.visible = true; } return; }
+    const fore = u.fore, mc = u.magC || [fore[0], fore[1] - 0.1, fore[2] + 0.1];
+    const Mx = mc[0] - fore[0] - 0.01, My = mc[1] - fore[1] - 0.07, Mz = mc[2] - fore[2] + 0.01; // hand under the mag
+    const Dx = -0.08, Dy = -0.38, Dz = 0.18; // down at the belt, out of view
+    let ax, ay, az;
+    if (r < 0.15) { ax = ay = az = 0; }
+    else if (r < 0.38) { const e = smooth(0.15, 0.38, r); ax = Dx * e; ay = Dy * e; az = Dz * e; }
+    else if (r < 0.66) { const e = smooth(0.38, 0.66, r); ax = Dx + (Mx - Dx) * e; ay = Dy + (My - Dy) * e; az = Dz + (Mz - Dz) * e; }
+    else if (r < 0.76) { ax = Mx; ay = My; az = Mz; }
+    else { const e = smooth(0.76, 0.94, r); ax = Mx * (1 - e); ay = My * (1 - e); az = Mz * (1 - e); }
+    arm.position.set(ax, ay, az);
+    arm.rotation.set(0, 0, (r > 0.15 && r < 0.9) ? -0.25 * Math.sin((r - 0.15) / 0.75 * Math.PI) : 0);
+    if (!mag) return;
+    if (r < 0.12) { mag.visible = true; mag.position.set(0, 0, 0); mag.rotation.set(0, 0, 0); }
+    else if (r < 0.32) { const t = (r - 0.12) / 0.2; mag.visible = true; mag.position.set(0.01 * t, -0.5 * t * t - 0.02 * t, 0.03 * t); mag.rotation.set(0.6 * t, 0, 0.4 * t); }
+    else if (r < 0.4) mag.visible = false;
+    else if (r < 0.66) { mag.visible = true; mag.position.set(ax - Mx, ay - My, az - Mz); mag.rotation.set(0, 0, 0); }
+    else { mag.visible = true; mag.position.set(0, 0, 0); mag.rotation.set(0, 0, 0); }
+  }
+
   animateGun(st, dt) {
     if (!this.vm) return;
     this.vmSwitch = Math.max(0, (this.vmSwitch || 0) - dt * 4);
@@ -626,11 +657,20 @@ export class Renderer {
     const z = hz * hip + az * ads + st.kick * (u.pistol ? 0.03 : 0.045);
     const sw = this.vmSwitch;
     let rx = st.kick * (0.06 + 0.06 * hip) + sw * 0.9, rz = sw * 0.6 + (st.slide || 0) * 0.32 * hip - (st.air || 0) * 0.04 * hip, ry = 0.04 * hip;
-    if (st.reload > 0) { const k = Math.sin(Math.min(1, st.reload) * Math.PI); rx -= k * 0.5; rz = k * 0.5; ry += k * 0.2; }
+    let ox = 0, oy = 0, oz = 0;
+    if (st.reload > 0) {
+      const r = Math.min(1, st.reload);
+      const k = smooth(0, 0.16, r) * (1 - smooth(0.8, 1, r)); // tilt the gun over to look at the mag well
+      rx += k * 0.16; rz -= k * (u.pistol ? 0.2 : 0.32); ry += k * 0.1; ox -= k * 0.035; oy += k * 0.025;
+      const slap = r > 0.66 && r < 0.76 ? Math.sin((r - 0.66) / 0.1 * Math.PI) : 0; // the mag clicks home
+      oy += slap * 0.018; rx += slap * 0.05;
+      if (!u.pistol && r > 0.8 && r < 0.95) oz += Math.sin((r - 0.8) / 0.15 * Math.PI) * 0.03; // rack the charging handle
+      this.reloadPose(u, r);
+    } else this.reloadPose(u, 0);
     // the rail swaps to the full-screen scope once the sight is up
     if (st.scoped && u.scope && ads > 0.85) { this.vm.visible = false; return; }
     this.vm.visible = true;
-    this.vm.position.set(x - (st.slide || 0) * 0.05 * hip, y + (st.air || 0) * 0.02 * hip - (st.throwT || 0) * 0.3, z);
+    this.vm.position.set(x - (st.slide || 0) * 0.05 * hip + ox, y + (st.air || 0) * 0.02 * hip - (st.throwT || 0) * 0.3 + oy, z + oz);
     this.vm.rotation.set(rx, ry, rz);
     // a slightly narrower view-model lens while aiming, like a real eye focusing on the sight
     const vf = 58 - ads * 12;
@@ -775,3 +815,22 @@ function disposeTree(o, keepShared = false) {
     });
   });
 }
+
+// Copy of an HDR sky whose bright values are squashed (Reinhard-style) toward `cap`,
+// so the sun disc stays a soft glow instead of a blown-out white blob.
+function softSky(hdr, cap = 1.5) {
+  const img = hdr.image, src = img.data, half = src instanceof Uint16Array;
+  const out = new src.constructor(src.length);
+  for (let i = 0; i < src.length; i++) {
+    if ((i & 3) === 3) { out[i] = src[i]; continue; }
+    const v = half ? THREE.DataUtils.fromHalfFloat(src[i]) : src[i];
+    const w = v / (1 + v / cap);
+    out[i] = half ? THREE.DataUtils.toHalfFloat(w) : w;
+  }
+  const t = new THREE.DataTexture(out, img.width, img.height, hdr.format, hdr.type);
+  t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = hdr.colorSpace;
+  t.minFilter = t.magFilter = THREE.LinearFilter; t.generateMipmaps = false; t.flipY = hdr.flipY; t.needsUpdate = true;
+  return t;
+}
+
+function smooth(a, b, x) { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }

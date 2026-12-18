@@ -160,6 +160,12 @@ input[type=range] { padding: 0; accent-color: var(--yellow); }
 .badge.leader { background: rgba(255,204,51,0.92); color: var(--ink); }
 .badge.od { background: linear-gradient(90deg, #ff8a3d, #ffcc33); color: var(--ink); animation: pulse .6s infinite alternate; }
 @keyframes pulse { to { transform: scale(1.05); } }
+/* always-on control reference, top right; the kill feed sits under it */
+#keys { position: absolute; top: 12px; right: 12px; display: grid; grid-template-columns: auto auto; gap: 3px 8px; align-items: center; background: rgba(14,16,30,0.55); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; font-size: 12px; font-weight: 700; color: rgba(255,255,255,0.82); pointer-events: none; }
+#keys kbd { justify-self: end; font-size: 11px; padding: 1px 6px; min-width: 0; }
+#keys .dim { grid-column: 1 / -1; font-size: 10.5px; color: rgba(255,255,255,0.42); text-align: right; margin-top: 2px; }
+#keys.off { display: none; }
+#keys:not(.off) ~ #feed { top: 250px; }
 #feed { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; gap: 5px; align-items: flex-end; }
 .kf { background: var(--panel); padding: 6px 11px; border-radius: 10px; font-size: 14px; display: flex; gap: 8px; align-items: center; transition: opacity .6s; border: 1px solid transparent; }
 .kf.mine { border-color: rgba(255,204,51,0.7); }
@@ -219,6 +225,7 @@ body:has(#death:not(.hidden)) #touch { visibility: hidden; }
 #t-scope { right: 140px; bottom: 140px; }
 .tbtn.sm { width: 46px; height: 46px; right: 220px; bottom: 50px; }
 @media (pointer: coarse) {
+  #keys { display: none; } #keys:not(.off) ~ #feed { top: 150px; }
   #hpbox { left: 180px; bottom: 12px; min-width: 0; transform: scale(0.8); transform-origin: left bottom; }
   #ammobox { top: 60px; bottom: auto; right: 10px; transform: scale(0.75); transform-origin: right top; }
   #feed { top: 150px; }
@@ -308,7 +315,7 @@ body:has(#death:not(.hidden)) #touch { visibility: hidden; }
 @media (pointer: coarse) and (max-height: 520px) {
   #minimap { width: 92px; height: 92px; left: 6px; top: 6px; border-radius: 12px; }
   #topbar { top: 6px; transform: translateX(-50%) scale(0.72); transform-origin: top center; }
-  #feed { top: 104px; left: 6px; right: auto; align-items: flex-start; transform: scale(0.72); transform-origin: left top; }
+  #keys:not(.off) ~ #feed, #feed { top: 104px; left: 6px; right: auto; align-items: flex-start; transform: scale(0.72); transform-origin: left top; }
   #hpbox { left: 50%; bottom: 6px; transform: translateX(-118%) scale(0.56); transform-origin: right bottom; }
   #ammobox { top: auto; bottom: 6px; right: auto; left: 50%; transform: translateX(-12%) scale(0.56); transform-origin: left bottom; }
   #badges { top: 56px; transform: translateX(-50%) scale(0.8); }

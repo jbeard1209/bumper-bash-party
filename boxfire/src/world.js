@@ -13,7 +13,7 @@ export const THEMES = {
   sunbaked: {
     floor: ['paving', '#efe2c9'], slots: { 2: ['plaster', 'concrete', '#efe3cb'], 3: ['plaster', 'concrete', '#d9a684'], 4: ['brick', 'paving', '#f0d2b0'], 5: ['wood', 'wood', '#ffffff'], 6: ['concrete', 'concrete', '#d6cab4'] },
     trim: ['concrete', '#ddd1bb'], outside: '#b8a68a', surround: 'town',
-    sky: 'day', bgI: 1.0, envI: 0.75, sun: ['#fff0da', 3.4, [0.55, 0.85, 0.3]], hemi: ['#c4d6ea', '#8c7a62', 0.45], fog: ['#c2bcb0', 0.0032], exposure: 1.0,
+    sky: 'day', bgI: 1.0, envI: 0.75, sun: ['#fff0da', 2.7, [0.55, 0.85, 0.3]], hemi: ['#c4d6ea', '#8c7a62', 0.45], fog: ['#c2bcb0', 0.0032], exposure: 1.0,
   },
   frost: {
     floor: ['concrete', '#e4eaef'], slots: { 2: ['concrete', 'concrete', '#cfd6dc'], 3: ['corrugated', 'corrugated', '#a8473a'], 4: ['corrugated', 'corrugated', '#4a6c98'], 5: ['corrugated', 'corrugated', '#c79f45'], 6: ['metal', 'metal', '#d0d4d8'] },
@@ -28,7 +28,7 @@ export const THEMES = {
   canopy: {
     floor: ['ground', '#ffffff'], slots: { 2: ['stone', 'stone', '#e2dccb'], 3: ['stone', 'stone', '#d6c4a2'], 4: ['stone', 'stone', '#c6c2b2'], 5: ['wood', 'wood', '#d8d0c0'], 6: ['stone', 'paving', '#d8d0bc'] },
     trim: ['stone', '#d2cab4'], outside: '#6b6a48', surround: 'jungle',
-    sky: 'day', bgI: 0.95, envI: 0.7, sun: ['#fff0d0', 3.0, [0.2, 0.9, 0.6]], hemi: ['#d2e4c4', '#4d5a34', 0.55], fog: ['#9eab96', 0.007], exposure: 1.0,
+    sky: 'day', bgI: 0.95, envI: 0.7, sun: ['#fff0d0', 2.5, [0.2, 0.9, 0.6]], hemi: ['#d2e4c4', '#4d5a34', 0.55], fog: ['#9eab96', 0.007], exposure: 1.0,
   },
 };
 
