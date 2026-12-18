@@ -80,6 +80,7 @@ export function makeResGovernor({ renderer, composer = null, bloom = null, shado
     if (shadowsCheap && frameN % 3 === 0) r.shadowMap.needsUpdate = true;
     if (dt > 0.5) return; // tab was away or the page was loading: not a real frame time
     ft[fi] = dt * 1000; fi = (fi + 1) % ft.length; fn = Math.min(ft.length, fn + 1);
+    if (dt > 0.05 && warm >= 2) hitches++;
     if (overlay) drawOverlay();
     const pr = r.getPixelRatio();
     if (!base || Math.abs(pr - lastSet) > 0.01) { base = pr; scale = 1; apply(); } // the game changed quality itself
@@ -102,7 +103,7 @@ export function makeResGovernor({ renderer, composer = null, bloom = null, shado
   }
 
   // ----- F3 overlay -----
-  let overlay = null, lastDraw = 0;
+  let overlay = null, lastDraw = 0, hitches = 0;
   function drawOverlay() {
     const t = performance.now(); if (t - lastDraw < 250) return; lastDraw = t;
     const a = Array.from(ft.subarray(0, fn)).sort((x, y) => x - y);
@@ -110,7 +111,7 @@ export function makeResGovernor({ renderer, composer = null, bloom = null, shado
     const avg = a.reduce((x, y) => x + y, 0) / a.length, p95 = a[Math.floor(a.length * 0.95)], worst = a[a.length - 1];
     const r = get(renderer);
     const steps = [scale < 1 ? `res ${Math.round(scale * 100)}%` : null, shadowsCheap ? 'shadows 20Hz' : null, bloomOff ? 'bloom off' : null].filter(Boolean);
-    overlay.textContent = `${Math.round(1000 / avg)} fps  ${avg.toFixed(1)} ms  p95 ${p95.toFixed(1)}  worst ${worst.toFixed(0)}\n` +
+    overlay.textContent = `${hitches} hitches (>50 ms) since load\n${Math.round(1000 / avg)} fps  ${avg.toFixed(1)} ms  p95 ${p95.toFixed(1)}  worst ${worst.toFixed(0)}\n` +
       `pixels ${r ? r.getPixelRatio().toFixed(2) : '?'}x  mode ${comfort.perf || 'balanced'}  ${steps.length ? 'auto: ' + steps.join(', ') : 'full quality'}`;
     overlay.style.color = p95 > 25 ? '#ff6b6b' : p95 > 18 ? '#ffd43b' : '#8ce99a';
   }
@@ -125,6 +126,9 @@ export function makeResGovernor({ renderer, composer = null, bloom = null, shado
     if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
     if (e.code === 'F3' || e.code === 'Backquote') { e.preventDefault(); toggleOverlay(); }
   });
+
+  // ?fps in the address shows the overlay right away (for testing on someone's own browser)
+  if (typeof location !== 'undefined' && /[?&]fps\b/.test(location.search)) setTimeout(() => { if (!overlay) toggleOverlay(); }, 0);
 
   return { tick, reset, toggleOverlay, get scale() { return scale; }, get level() { return { scale, shadowsCheap, bloomOff }; } };
 }
