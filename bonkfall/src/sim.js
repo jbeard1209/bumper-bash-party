@@ -1308,6 +1308,11 @@ export class Match {
         for (const f of inside) f.zonePts += 1 / 60 / inside.length * (this.cfg.teams ? inside.length : 1);
         const tot = this.teamScore(inside[0].team);
         if (tot >= this.zoneTarget) return this.finish();
+      } else if (teams.size > 1) {
+        // A contested zone still pays a trickle to everyone fighting in it. With 4+ players it is
+        // contested almost all the time, and with no trickle matches could run on for 10+ minutes.
+        for (const f of inside) f.zonePts += 0.5 / 60;
+        for (const t of teams) if (this.teamScore(t) >= this.zoneTarget) return this.finish();
       }
     }
     if (this.mode === 'stock') {

@@ -358,6 +358,7 @@ export class Renderer {
     ['melon', 'pepper', 'feather', 'bubble', 'bomb', 'blaster', 'mallet'].forEach((k) => temp.push(this.makeItemMesh(k)));
     this.updateTraps(['hands', 'snare', 'curse', 'smoke'].map((k, i) => [-100 - i, k, 0, -60, 0, 0, true, 1]), 0);
     this.updateZone([0, -60, 4, null, false], 0);
+    this.buildGeysers();
     const hidden = [];
     this.scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
     const r = this.renderer, prev = r.getRenderTarget();
@@ -572,6 +573,22 @@ export class Renderer {
     for (const [id, m] of this.trapMeshes) if (!seen.has(id)) { this.scene.remove(m); disposeDeep(m, { materials: false }); this.trapMeshes.delete(id); }
   }
 
+  // fire columns for stages with geysers; built with the stage so warmUp() compiles their shader
+  buildGeysers() {
+    const G = this.stageDef && this.stageDef.geysers; if (!this.geyserMeshes) this.geyserMeshes = [];
+    if (!G || this.geyserMeshes.length) return;
+    for (const x of G.xs) {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 12, 20, 1, true), new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+        uniforms: { t: { value: 0 }, a: { value: 0 } },
+        vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+        fragmentShader: 'uniform float t, a; varying vec2 vU; void main(){ float n = sin(vU.y*20. - t*18. + vU.x*30.)*0.5+0.5; float e = smoothstep(0.,0.15,vU.x)*smoothstep(1.,0.85,vU.x); vec3 c = mix(vec3(3.,0.9,0.1), vec3(3.,2.4,0.8), n); gl_FragColor = vec4(c, a*(0.5+0.5*n)*(1.-vU.y*0.6)); }',
+      }));
+      col.position.set(x, 5.8, 0); col.userData.x = x; this.scene.add(col); this.geyserMeshes.push(col);
+      const warn = glowSprite('#ff6a00', 2.4); warn.position.set(x, 0.3, 0.4); this.scene.add(warn); col.userData.warn = warn; this.geyserMeshes.push(warn);
+    }
+  }
+
   updateHazards(view, time) {
     const S = this.stageDef;
     const hz = view.hz; if (!hz) return;
@@ -582,18 +599,7 @@ export class Renderer {
     }
     if (S.geysers) {
       const G = S.geysers;
-      if (!this.geyserMeshes.length) {
-        for (const x of G.xs) {
-          const col = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 12, 20, 1, true), new THREE.ShaderMaterial({
-            transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
-            uniforms: { t: { value: 0 }, a: { value: 0 } },
-            vertexShader: 'varying vec2 vU; void main(){ vU = uv; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-            fragmentShader: 'uniform float t, a; varying vec2 vU; void main(){ float n = sin(vU.y*20. - t*18. + vU.x*30.)*0.5+0.5; float e = smoothstep(0.,0.15,vU.x)*smoothstep(1.,0.85,vU.x); vec3 c = mix(vec3(3.,0.9,0.1), vec3(3.,2.4,0.8), n); gl_FragColor = vec4(c, a*(0.5+0.5*n)*(1.-vU.y*0.6)); }',
-          }));
-          col.position.set(x, 5.8, 0); col.userData.x = x; this.scene.add(col); this.geyserMeshes.push(col);
-          const warn = glowSprite('#ff6a00', 2.4); warn.position.set(x, 0.3, 0.4); this.scene.add(warn); col.userData.warn = warn; this.geyserMeshes.push(warn);
-        }
-      }
+      if (!this.geyserMeshes.length) this.buildGeysers();
       for (const m of this.geyserMeshes) {
         if (!m.isMesh) continue;
         const g = gey.find((q) => q[0] === m.userData.x);

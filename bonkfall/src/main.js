@@ -46,6 +46,7 @@ let slots = store.get('slots', null) || defaultSlots();
 slots = slots.filter((s) => s.type !== 'remote');
 let rules = Object.assign({ mode: 'stock', stocks: 3, time: 4, zoneTarget: 40, items: 'low', comeback: 1, teams: false, stage: 'castle' }, store.get('rules', {}));
 let activeSlot = 0;
+const ZONE_CAP_SEC = 300; // Hill Zone also ends after 5 minutes (most points wins), so a crowded hill can't stall a match
 let portraits = {};
 
 const ctlPanel = new ControlsPanel(isTouchDevice() ? { top: 10, right: 10 } : { bottom: 12, right: 12 });
@@ -227,7 +228,7 @@ function charSelect() {
       <div>
         <div class="roster">${FIGHTERS.map(card).join('')}<div class="fcard random" data-k="random">?<div class="picks" style="position:absolute;top:6px;left:6px">${randPicks}</div><div class="nm">Random</div></div></div>
         <div class="slots">${slotHtml}${slots.length < 10 ? '<div class="slot add" id="add">+ Add</div>' : ''}</div>
-        <div class="hint">Click a slot, then click a fighter. ${isHost ? 'Friends join with the code above or this link: <b>' + esc(location.href.split('#')[0] + '#join-' + net.host.code) + '</b>' : 'Gamepads: press A to join.'}</div>
+        <div class="hint">Click a slot, then click a fighter. Keys: ← → change fighter, ↑ ↓ switch player, Enter to continue. ${isHost ? 'Friends join with the code above or this link: <b>' + esc(location.href.split('#')[0] + '#join-' + net.host.code) + '</b>' : 'Gamepads: press A to join, D-pad picks, Start continues.'}</div>
       </div>
       <div class="panel finfo">
         <h2 style="color:${fi.color}">${esc(fi.name)}</h2><div class="ttl">${esc(fi.title)}</div>
@@ -298,13 +299,16 @@ function stageSelect() {
   const sky = (s) => `linear-gradient(180deg, ${s.sky[0]}, ${s.sky[1]} 60%, ${s.sky[2]})`;
   const icon = { castle: '🏰', isles: '🌬️', graves: '🎃', forge: '🔥', mars: '🪐', grid: '🎯' };
   show(`<div class="scr dim">
-    <div class="hdr"><button class="btn small ghost" id="back">◀ Fighters</button><h1>Choose a stage</h1><span class="sp"></span></div>
+    <div class="hdr"><button class="btn small ghost" id="back">◀ Fighters</button><h1>Choose a stage</h1><span class="sp"></span><span class="hint" style="margin:0">Click, or arrow keys + Enter</span></div>
     <div class="stages">
-      ${STAGES.map((s) => `<div class="scard" data-k="${s.key}" style="background:${sky(s)}"><div style="position:absolute;top:10px;right:14px;font-size:44px">${s.icon || icon[s.theme]}</div><h3>${esc(s.name)}</h3><p>${esc(s.blurb)}</p></div>`).join('')}
-      <div class="scard" data-k="random" style="background:linear-gradient(135deg,#6b7cff,#ff6fb5)"><div style="position:absolute;top:10px;right:14px;font-size:44px">🎲</div><h3>Random</h3><p>Surprise me.</p></div>
+      ${STAGES.map((s) => `<div class="scard" data-k="${s.key}" data-act="stage" tabindex="0" role="button" style="background:${sky(s)}"><div style="position:absolute;top:10px;right:14px;font-size:44px">${s.icon || icon[s.theme]}</div><h3>${esc(s.name)}</h3><p>${esc(s.blurb)}</p></div>`).join('')}
+      <div class="scard" data-k="random" data-act="stage" tabindex="0" role="button" style="background:linear-gradient(135deg,#6b7cff,#ff6fb5)"><div style="position:absolute;top:10px;right:14px;font-size:44px">🎲</div><h3>Random</h3><p>Surprise me.</p></div>
     </div></div>`);
   bindClicks({ '#back': charSelect });
   for (const c of screenEl.querySelectorAll('.scard')) c.addEventListener('click', () => { initAudio(); sfx.go(); rules.stage = c.dataset.k; store.set('rules', rules); startMatch(); });
+  // keyboard / gamepad start on the last stage played, so Enter (or A) right away replays it
+  const pre = screenEl.querySelector(`.scard[data-k="${rules.stage}"]`) || screenEl.querySelector('.scard');
+  if (pre) pre.classList.add('pad-focus');
 }
 
 // ---------------- online ----------------
@@ -422,7 +426,7 @@ async function startMatch() {
   resultsScreen.done = false;
   const stageKey = rules.stage === 'random' || !STAGE_BY_KEY[rules.stage] ? STAGES[Math.floor(Math.random() * STAGES.length)].key : rules.stage;
   const players = buildPlayers();
-  const cfg = { stage: stageKey, mode: rules.mode, stocks: rules.stocks, time: rules.mode === 'time' ? rules.time * 60 : 0, zoneTarget: rules.zoneTarget, items: rules.items, comeback: rules.comeback, teams: rules.teams, players, seed: Math.floor(Math.random() * 1e9) };
+  const cfg = { stage: stageKey, mode: rules.mode, stocks: rules.stocks, time: rules.mode === 'time' ? rules.time * 60 : rules.mode === 'zone' ? ZONE_CAP_SEC : 0, zoneTarget: rules.zoneTarget, items: rules.items, comeback: rules.comeback, teams: rules.teams, players, seed: Math.floor(Math.random() * 1e9) };
   show(`<div class="scr title-scr"><div class="logo" style="font-size:60px">LOADING</div><div class="tagline">${esc(STAGE_BY_KEY[stageKey].name)}</div></div>`);
   game = { kind: net && net.host ? 'host' : 'local', loading: true, cfg };
   if (net && net.host) net.host.send({ t: 'start', cfg: { ...cfg, players: players.map((p) => ({ ...p, ctrl: undefined })) } });
@@ -571,7 +575,7 @@ function setControlsPanel(cfg) {
 // start-of-match card: how to win this mode, and the buttons each local player needs
 function modeGoal(cfg) {
   if (cfg.mode === 'time') return `Most KOs in ${Math.round((cfg.time || 120) / 60)} minutes wins. Falling off loses you a point.`;
-  if (cfg.mode === 'zone') return `Stand in the glowing zone to score. First to ${cfg.zoneTarget || 40} points wins. Knock others out of it!`;
+  if (cfg.mode === 'zone') return `Stand in the glowing zone to score. First to ${cfg.zoneTarget || 40} points (or most after 5 minutes) wins. Knock others out of it!`;
   return `Hit rivals to raise their damage %, then launch them off the screen. Everyone has ${cfg.stocks || 3} lives. Last one standing wins.`;
 }
 function keyChips(help) {
@@ -731,6 +735,26 @@ window.addEventListener('keydown', () => { initAudio(); menuMusic(); }, { once: 
 // Space / Return presses the main button on the results and pause screens
 continueKey({ active: () => !!game && game.kind !== 'demo' && !!screenEl.firstChild, root: () => screenEl });
 
+// character select without a mouse: arrows change the active slot's fighter / switch slot, Enter continues
+const PICK_ORDER = () => [...FIGHTERS.map((f) => f.key), 'random'];
+function cyclePick(slotIdx, dir) {
+  const s = slots[slotIdx]; if (!s || s.type === 'remote') return;
+  const order = PICK_ORDER(); const i = order.indexOf(s.fighter);
+  s.fighter = order[(i + dir + order.length) % order.length];
+  sfx.ui(); saveSlots(); charSelect();
+}
+window.addEventListener('keydown', (e) => {
+  if (!screenEl.querySelector('.css-wrap') || e.altKey || e.ctrlKey || e.metaKey) return;
+  const t = e.target; if (t && t.matches && t.matches('input, textarea, select, [contenteditable]')) return;
+  const k = e.code;
+  if (k === 'ArrowLeft' || k === 'KeyA') { e.preventDefault(); initAudio(); cyclePick(activeSlot, -1); }
+  else if (k === 'ArrowRight' || k === 'KeyD') { e.preventDefault(); initAudio(); cyclePick(activeSlot, 1); }
+  else if (k === 'ArrowUp' || k === 'KeyW' || k === 'ArrowDown' || k === 'KeyS') {
+    e.preventDefault(); const d = k === 'ArrowUp' || k === 'KeyW' ? -1 : 1;
+    activeSlot = (activeSlot + d + slots.length) % slots.length; sfx.ui(); charSelect();
+  } else if (k === 'Enter' || k === 'NumpadEnter') { e.preventDefault(); e.stopImmediatePropagation(); const b = $('#next'); if (b) b.click(); }
+});
+
 // gamepad "press A to join" on character select
 let padSeen = {};
 function pollMenuPads() {
@@ -744,8 +768,21 @@ function pollMenuPads() {
       else if (free) { free.type = 'human'; free.ctrl = 'pad' + i; }
       activeSlot = slots.length - 1; saveSlots(); charSelect(); toast(`Gamepad ${i + 1} joined!`); sfx.powerup();
     }
-    if (gp.buttons[9] && gp.buttons[9].pressed && !padSeen['s' + i] && game && game.kind !== 'demo') togglePause();
-    padSeen[i] = a; padSeen['s' + i] = gp.buttons[9] && gp.buttons[9].pressed;
+    const start = !!(gp.buttons[9] && gp.buttons[9].pressed);
+    const onCss = !!screenEl.querySelector('.css-wrap');
+    if (start && !padSeen['s' + i]) {
+      if (onCss) { const b = $('#next'); if (b) b.click(); }
+      else if (game && game.kind !== 'demo') togglePause();
+    }
+    // a joined gamepad flips through fighters for its own slot with the D-pad / stick
+    if (onCss) {
+      const ax = gp.axes[0] || 0;
+      const dir = (gp.buttons[14] && gp.buttons[14].pressed) || ax < -0.6 ? -1 : (gp.buttons[15] && gp.buttons[15].pressed) || ax > 0.6 ? 1 : 0;
+      const si = slots.findIndex((s) => s.type === 'human' && s.ctrl === 'pad' + i);
+      if (dir && dir !== padSeen['d' + i] && si >= 0) { activeSlot = si; cyclePick(si, dir); }
+      padSeen['d' + i] = dir;
+    }
+    padSeen[i] = a; padSeen['s' + i] = start;
   }
 }
 
@@ -794,6 +831,8 @@ function loop(now) {
     }
     if (!game || !match) { endInputFrame(); return; }
     view = localView();
+    // safety net: if the match ended without its 'gameover' event reaching us, still show results
+    if (match.over && !overT && game.kind !== 'demo') overT = 0.001;
     if (game.kind === 'host') {
       sendT += dt;
       if (sendT >= 1 / 30) { sendT = 0; net.host.send({ t: 's', s: view.snap, ev: evBuf.splice(0) }); }
