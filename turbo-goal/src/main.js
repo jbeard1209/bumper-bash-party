@@ -528,52 +528,70 @@ const fmtTime = (t, ot) => { const s = Math.max(0, Math.ceil(t)); return (ot ? '
 let lastScreenKey = '';
 const tension = makeTension({ el: () => $('#clock'), setRate: audio.setMusicRate, tick: (n) => audio.sfx('count', n <= 3 ? 0.8 : 0.45), announce: (t) => document.querySelectorAll('.pview .ptoast').forEach((_, i) => toast(t, i)) });
 let keysT = 0;
+// HUD writes only when a value changes: writing text or styles every frame makes the browser
+// redo style and layout work each frame, which shows up as stutter in Safari.
+const _hc = new WeakMap();
+function put(el, key, val, apply) {
+  let c = _hc.get(el); if (!c) { c = {}; _hc.set(el, c); }
+  if (c[key] === val) return;
+  c[key] = val; apply(val);
+}
+const setText = (el, v) => put(el, 't', String(v), (x) => { el.textContent = x; });
+const setCls = (el, cls, on) => put(el, 'c:' + cls, !!on, (x) => el.classList.toggle(cls, x));
+const setSty = (el, prop, v) => put(el, 's:' + prop, v, (x) => { el.style[prop] = x; });
+let hudEls = null;
 function updateHud(src, f, sess) {
   const score = src.score, time = src.overtime ? src.otTime : src.time;
-  const s0 = $('#s0'), s1 = $('#s1');
-  if (!s0) return;
+  const s0 = $('#s0');
+  if (!s0) { hudEls = null; return; }
+  if (!hudEls || hudEls.s0 !== s0 || hudEls.pvCount !== document.querySelectorAll('.pview').length) {
+    const pvs = [...document.querySelectorAll('.pview')];
+    hudEls = { s0, s1: $('#s1'), clock: $('#clock'), sub: $('#sbsub'), big: $('#big'), pvCount: pvs.length,
+      pv: pvs.map((el) => ({ el, fg: el.querySelector('.fg'), num: el.querySelector('.bnum'), cam: el.querySelector('.pcam'), arrow: el.querySelector('.arrow') })) };
+  }
+  const H = hudEls;
   if (++keysT % 60 === 0) refreshKeyStrips(false); // a controller was plugged in or unplugged
-  if (s0.textContent !== String(score[0])) { s0.textContent = score[0]; bump(s0); }
-  if (s1.textContent !== String(score[1])) { s1.textContent = score[1]; bump(s1); }
-  $('#clock').textContent = fmtTime(time, src.overtime);
-  $('#clock').classList.toggle('ot', !!src.overtime);
+  if (H.s0.textContent !== String(score[0])) { H.s0.textContent = score[0]; bump(H.s0); }
+  if (H.s1.textContent !== String(score[1])) { H.s1.textContent = score[1]; bump(H.s1); }
+  const clock = fmtTime(time, src.overtime);
+  setText(H.clock, clock);
+  setCls(H.clock, 'ot', src.overtime);
   tension.update(src.time, !src.overtime && sess && sess.kind !== 'attract');
   const mut = src.mutator ? (typeof src.mutator === 'string' ? src.mutator : src.mutator.name) : '';
   const modeName = MODES[src.mode] ? MODES[src.mode].name : '';
-  $('#sbsub').textContent = [modeName !== 'Classic' ? modeName : '', mut].filter(Boolean).join(' · ');
-  const key = score.join('-') + fmtTime(time, src.overtime);
-  if (key !== lastScreenKey && view.arenaView) { lastScreenKey = key; view.arenaView.stands.setScore(score, fmtTime(time, src.overtime), src.overtime ? 'OVERTIME' : modeName.toUpperCase()); }
+  setText(H.sub, [modeName !== 'Classic' ? modeName : '', mut].filter(Boolean).join(' · '));
+  const key = score.join('-') + clock;
+  if (key !== lastScreenKey && view.arenaView) { lastScreenKey = key; view.arenaView.stands.setScore(score, clock, src.overtime ? 'OVERTIME' : modeName.toUpperCase()); }
   // per-view boost + ball arrow
-  const pvs = document.querySelectorAll('.pview');
   views.forEach((v, i) => {
-    if (!v.active || !pvs[i]) return;
+    const P = H.pv[i];
+    if (!v.active || !P) return;
     const car = f.cars[v.carIndex];
     if (!car) return;
     const boost = Math.round(car.boost);
-    const fg = pvs[i].querySelector('.fg');
-    fg.style.strokeDashoffset = String(314 * (1 - boost / 100));
-    pvs[i].querySelector('.bnum').textContent = boost;
-    pvs[i].classList.toggle('lowboost', boost < 15);
-    if (i === 0 && tboostEl) { tboostEl.style.setProperty('--b', boost); tboostEl.dataset.n = boost; tboostEl.classList.toggle('low', boost < 15); }
-    pvs[i].querySelector('.pcam').textContent = v.rig.ballCam ? 'BALL CAM' : 'CAR CAM';
+    setSty(P.fg, 'strokeDashoffset', String(Math.round(314 * (1 - boost / 100))));
+    setText(P.num, boost);
+    setCls(P.el, 'lowboost', boost < 15);
+    if (i === 0 && tboostEl) put(tboostEl, 'b', boost, (b) => { tboostEl.style.setProperty('--b', b); tboostEl.dataset.n = b; tboostEl.classList.toggle('low', b < 15); });
+    setText(P.cam, v.rig.ballCam ? 'BALL CAM' : 'CAR CAM');
     // off-screen ball arrow
-    const ar = pvs[i].querySelector('.arrow');
+    const ar = P.arrow;
     const ball = f.balls[0];
     const p = _proj.copy(ball.pos).project(v.camera);
     const behind = p.z > 1;
-    if (!behind && Math.abs(p.x) < 1 && Math.abs(p.y) < 1) { ar.style.display = 'none'; }
+    if (!behind && Math.abs(p.x) < 1 && Math.abs(p.y) < 1) { setSty(ar, 'display', 'none'); }
     else {
       let x = p.x, y = p.y;
       if (behind) { x = -x; y = -y; }
       const a = Math.atan2(y, x);
       const m = Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a)));
-      ar.style.display = 'block';
-      ar.style.left = 50 + (Math.cos(a) / m) * 44 + '%';
-      ar.style.top = 50 - (Math.sin(a) / m) * 40 + '%';
-      ar.style.transform = `translate(-50%,-50%) rotate(${90 - (a * 180) / Math.PI}deg)`;
+      setSty(ar, 'display', 'block');
+      // one compositor-only transform (no left/top layout) rounded to whole pixels/degrees
+      const px = Math.round((Math.cos(a) / m) * 0.44 * innerWidth * v.rect[2]), py = Math.round(-(Math.sin(a) / m) * 0.40 * innerHeight * v.rect[3]);
+      setSty(ar, 'transform', `translate(${px}px,${py}px) translate(-50%,-50%) rotate(${Math.round(90 - (a * 180) / Math.PI)}deg)`);
     }
   });
-  if (bigT > 0) { bigT -= 1 / 60; if (bigT <= 0) $('#big').classList.remove('show'); }
+  if (bigT > 0) { bigT -= 1 / 60; if (bigT <= 0) H.big.classList.remove('show'); }
   if (sess && sess.tips && views[0] && f.cars[views[0].carIndex]) runTips(sess, src, f.cars[views[0].carIndex], f);
 }
 const _proj = new THREE.Vector3();
