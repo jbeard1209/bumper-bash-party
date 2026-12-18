@@ -35,9 +35,16 @@ export function makeCPU(level = 'normal', seed = 1) {
     if (v.st !== lastOppSt) {
       if (v.st === 'duck') habits.duck++;
       if (v.st === 'block') habits.block++;
-      if (v.st === 'attack') { habits.attack++; if (v.move === 'jab') habits.jab++; if (MOVES[v.move]?.limb.startsWith('foot')) habits.kick++; }
+      if (v.st === 'attack') { habits.attack++; if (v.move === 'jab') habits.jab++; if (o.mv[v.move]?.limb.startsWith('foot')) habits.kick++; }
       habits.total++;
       lastOppSt = v.st;
+    }
+    // the ground: on top, rain down punches; underneath, cover up and fight to get back up
+    if (me.st === 'top') { if ((me.gp ?? -1) < 0 && rnd() < 0.05 + 0.12 * L.aggro) inp.punch = true; return inp; }
+    if (me.st === 'bottom') {
+      if (o.gp >= 0 && o.gp < 8 && rnd() < 0.5 * L.read) inp.block = true;
+      if (rnd() < 0.05 + 0.1 * L.read) inp.punch = true;
+      return inp;
     }
     const busy = !['idle', 'walk', 'block', 'duck'].includes(me.st);
 
@@ -61,10 +68,13 @@ export function makeCPU(level = 'normal', seed = 1) {
 
     // 1. defend what it can see coming
     if (v.st === 'attack') {
-      const m = MOVES[v.move];
+      const m = o.mv[v.move];
       const inRange = dist <= m.reach + 0.25;
       const left = m.startup + m.active - (v.sf + L.react); // ticks until it's over, as of now
-      if (inRange && left > 0) {
+      if (inRange && left > 0 && v.move === 'takedown') {
+        // sprawl on a shot it sees coming (blocking doesn't stop takedowns)
+        if (rnd() < 0.25 + 0.65 * L.read) { inp.duck = true; return inp; }
+      } else if (inRange && left > 0) {
         if (holdT > 0 || rnd() < L.guard) {
           holdT = Math.max(holdT, 8);
           if (m.height === 'high' && rnd() < 0.35 * L.read) { inp.duck = true; return inp; }
@@ -73,11 +83,13 @@ export function makeCPU(level = 'normal', seed = 1) {
       }
     }
     if (holdT > 0) { holdT--; inp.block = true; return inp; }
+    // shoot for a takedown, more often against someone who likes to block
+    if (dist < 1.05 && rnd() < 0.016 * L.aggro * (1 + 4 * habits.block / habits.total)) { inp.grab = true; return inp; }
     // guess: when the other fighter is in striking range, sometimes keep the guard up ahead of time
     if (dist < 1.25 && rnd() < L.guard * 0.03) { holdT = 10 + rnd() * 18; inp.block = true; return inp; }
 
     // 2. punish a whiffed or blocked strike while it recovers
-    if ((v.st === 'attack' && v.sf > MOVES[v.move].startup + MOVES[v.move].active) || o.st === 'dizzy' || o.st === 'blockstun' && v.st === 'blockstun') {
+    if ((v.st === 'attack' && v.sf > o.mv[v.move].startup + o.mv[v.move].active) || o.st === 'dizzy' || o.st === 'blockstun' && v.st === 'blockstun') {
       if (rnd() < L.punish) {
         if (dist <= MOVES.jab.reach) { inp.punch = true; if (rnd() < 0.4) Object.assign(inp, dirTo(me, 1)); return inp; }
         if (dist <= MOVES.lowKick.reach && rnd() < 0.5) { inp.kick = true; inp.duck = true; return inp; }

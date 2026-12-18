@@ -42,4 +42,29 @@ for (const [name, presses] of [['One-Two', ['punch', 'punch']], ['Jab-Kick', ['p
   }
   ok(hits.some((e) => e.comboName === name), `${name} combo comes out (${hits.map((e) => e.move).join(' ')})`);
 }
+// MMA: a takedown beats a block, a duck sprawls on it, ground punches hurt, mashing gets you up
+{
+  const run = (defInp, ticks = 40) => {
+    const F = new Fight({ introTicks: 1 }); F.step([{}, {}]); F.step([{}, {}]);
+    F.f[0].x = 0; F.f[1].x = 0.85; const ev = [];
+    for (let i = 0; i < ticks; i++) { F.step([i === 0 ? { grab: true } : {}, defInp]); ev.push(...F.events.splice(0)); }
+    return { F, ev };
+  };
+  let { F, ev } = run({ block: true });
+  ok(ev.some((e) => e.type === 'takedown') && F.f[0].st === 'top' && F.f[1].st === 'bottom', 'takedown beats a block');
+  ({ F, ev } = run({ duck: true }));
+  ok(ev.some((e) => e.type === 'sprawl') && F.f[0].st === 'stuffed', 'ducking sprawls on a takedown');
+  ({ F } = run({ block: true }));
+  const hp0 = F.f[1].hp; let hits = 0;
+  for (let i = 0; i < 130; i++) { F.step([i >= 30 && i % 25 === 5 ? { punch: true } : {}, {}]); hits += F.events.filter((e) => e.type === 'hit' && e.ground).length; F.events.length = 0; }
+  ok(hits >= 3 && F.f[1].hp < hp0 - 8, `ground and pound lands (${hits} hits, ${(hp0 - F.f[1].hp).toFixed(1)} dmg)`);
+  ({ F } = run({ block: true }));
+  let up = -1;
+  for (let i = 0; i < 400 && up < 0; i++) { F.step([{}, i % 7 === 0 ? { punch: true } : {}]); if (F.events.some((e) => e.type === 'standUp' && e.escaped)) up = i; F.events.length = 0; }
+  ok(up > 60 && up < 280, `mashing escapes the bottom (${(up / 60).toFixed(1)} s)`);
+  ({ F } = run({ block: true }));
+  let ref = -1;
+  for (let i = 0; i < 400 && ref < 0; i++) { F.step([{}, {}]); if (F.events.some((e) => e.type === 'standUp')) ref = i; F.events.length = 0; }
+  ok(ref > 200 && ref < 320, 'the referee stands them up');
+}
 console.log(fails ? `${fails} FAILED` : 'all passed'); process.exit(fails ? 1 : 0);

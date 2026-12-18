@@ -26,13 +26,13 @@ export class Host {
       if (d.t === 'in') {
         this.inp = d.i;
         // presses are sticky until the fight reads them, so a tap between two ticks isn't lost
-        for (const k of ['punch', 'kick', 'surge']) if (d.i[k]) this.pressed[k] = true;
+        for (const k of ['punch', 'kick', 'grab', 'surge']) if (d.i[k]) this.pressed[k] = true;
       }
       if (d.t === 'rematch' && this.onRematch) this.onRematch();
     });
     conn.on('close', () => { if (conn === this.conn) { this.conn = null; this.onLeave && this.onLeave(); } });
   }
-  input() { const o = { ...this.inp, ...this.pressed }; this.pressed = {}; this.inp = { ...this.inp, punch: false, kick: false, surge: false }; return o; }
+  input() { const o = { ...this.inp, ...this.pressed }; this.pressed = {}; this.inp = { ...this.inp, punch: false, kick: false, grab: false, surge: false }; return o; }
   send(m) { if (this.conn && this.conn.open) this.conn.send(m); }
   close() { try { this.peer && this.peer.destroy(); } catch (e) { /* ignore */ } }
 }
@@ -50,7 +50,7 @@ export class Client {
   // send buttons when they change, and at least 10 times a second
   sendInput(i, now) {
     const s = JSON.stringify(i);
-    if (s !== this.last || now - this.lastT > 100 || i.punch || i.kick || i.surge) { this.last = s; this.lastT = now; if (this.conn && this.conn.open) this.conn.send({ t: 'in', i }); }
+    if (s !== this.last || now - this.lastT > 100 || i.punch || i.kick || i.grab || i.surge) { this.last = s; this.lastT = now; if (this.conn && this.conn.open) this.conn.send({ t: 'in', i }); }
   }
   send(m) { if (this.conn && this.conn.open) this.conn.send(m); }
   close() { try { this.peer && this.peer.destroy(); } catch (e) { /* ignore */ } }

@@ -30,22 +30,43 @@ function bodyMaterial(src, look) {
   const m = src.clone();
   m.metalness = 0; m.metalnessMap = null; m.roughness = 1;
   m.userData.look = { skin: new THREE.Color(look.skin).convertSRGBToLinear(), gear: new THREE.Color(look.gear).convertSRGBToLinear() };
-  const u = { uSkin: { value: new THREE.Vector3() }, uGear: { value: new THREE.Color() } };
+  // fight gear painted over the bind pose (mesh space: +Y up, +Z forward, arms out along X):
+  // MMA shorts for everyone, plus a sports top on the female body
+  const fem = look.body === 'female';
+  const u = { uSkin: { value: new THREE.Vector3() }, uGear: { value: new THREE.Color() },
+    uShorts: { value: fem ? new THREE.Vector2(0.6, 1.0) : new THREE.Vector2(0.56, 1.03) },
+    uTop: { value: fem ? new THREE.Vector2(1.11, 1.37) : new THREE.Vector2(9, 9) } };
   const sk = m.userData.look.skin; u.uSkin.value.set(sk.r, sk.g, sk.b);
   u.uGear.value.copy(m.userData.look.gear);
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRest;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uSkin; uniform vec3 uGear;')
+      .replace('#include <common>', '#include <common>\nuniform vec3 uSkin; uniform vec3 uGear; uniform vec2 uShorts; uniform vec2 uTop; varying vec3 vRest;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         { float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
           float cloth = 1.0 - smoothstep(0.085, 0.115, lum);
           // keep the texture's shading detail (muscle tone, lips) but take the colour from the chosen skin tone
           vec3 skin = uSkin * clamp(lum / 0.215, 0.4, 1.4);
           vec3 gear = uGear * clamp(lum / 0.035, 0.5, 1.5);
-          diffuseColor.rgb = mix(skin, gear, cloth); }`);
+          float body = 1.0 - smoothstep(0.3, 0.33, abs(vRest.x));
+          float shorts = smoothstep(uShorts.x - 0.006, uShorts.x + 0.006, vRest.y) * (1.0 - smoothstep(uShorts.y - 0.006, uShorts.y + 0.006, vRest.y)) * body;
+          float top = smoothstep(uTop.x - 0.005, uTop.x + 0.005, vRest.y) * (1.0 - smoothstep(uTop.y - 0.005, uTop.y + 0.005, vRest.y)) * (1.0 - smoothstep(0.17, 0.19, abs(vRest.x)));
+          // racerback straps up to the shoulders
+          float ax = abs(vRest.x);
+          top = max(top, step(uTop.y - 0.01, vRest.y) * step(vRest.y, uTop.y + 0.09) * smoothstep(0.045, 0.055, ax) * (1.0 - smoothstep(0.085, 0.095, ax)));
+          float gearMask = max(cloth, max(shorts, top));
+          // shading for painted gear: keep the body's shape, darken in creases
+          vec3 fabric = uGear * (0.55 + 0.6 * clamp(lum / 0.3, 0.0, 1.0));
+          vec3 paint = mix(gear, fabric, max(shorts, top) * (1.0 - cloth));
+          // waistband and hem trim
+          float band = shorts * (step(uShorts.y - 0.035, vRest.y) + step(vRest.y, uShorts.x + 0.018));
+          paint = mix(paint, mix(paint, vec3(0.92), 0.65), clamp(band, 0.0, 1.0));
+          diffuseColor.rgb = mix(skin, paint, gearMask); }`);
   };
-  m.customProgramCacheKey = () => 'td-body';
+  m.customProgramCacheKey = () => 'td-body2';
   m.userData.uniforms = u;
   return m;
 }
@@ -154,12 +175,15 @@ export class FighterView {
       const along = kp.clone().sub(hp); const len = along.length(); along.normalize();
       const sign = s === 'l' ? 1 : -1;
       const g = new THREE.Group();
-      const fist = new THREE.Mesh(new RoundedBoxGeometry(0.135, 0.082, 0.098, 3, 0.036), mat);
-      fist.position.set(sign * (len * 0.55 + 0.035), -0.008, 0.004);
-      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.043, 0.07, 14), pad);
-      cuff.rotation.z = Math.PI / 2; cuff.position.set(sign * -0.015, 0, 0);
+      // small MMA gloves: a padded knuckle part, an open palm and a wrist strap
+      const fist = new THREE.Mesh(new RoundedBoxGeometry(0.112, 0.064, 0.09, 3, 0.024), mat);
+      fist.position.set(sign * (len * 0.55 + 0.03), -0.004, 0.003);
+      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.038, 0.062, 14), mat);
+      cuff.rotation.z = Math.PI / 2; cuff.position.set(sign * -0.01, 0, 0);
+      const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.0385, 0.0395, 0.022, 14), pad);
+      strap.rotation.z = Math.PI / 2; strap.position.set(sign * -0.012, 0, 0);
       fist.castShadow = cuff.castShadow = true;
-      g.add(fist, cuff);
+      g.add(fist, cuff, strap);
       this.attach('hand_' + s, g);
       this.gloves[s] = fist;
     }
@@ -199,7 +223,9 @@ export class FighterView {
     const want = f.face > 0 ? Math.PI / 2 : -Math.PI / 2;
     let d = want - this.root.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
     this.root.rotation.y += d * Math.min(1, dt * 14);
-    const st = f.st, key = st + ':' + (f.move || '') + ':' + (st === 'walk' ? f.walk : '');
+    const st = f.st;
+    const gsub = st === 'top' ? (f.sf < 27 ? 'in' : f.gp >= 0 ? 'gp' + f.gpN : 'idle') : st === 'bottom' ? (f.sf < 27 ? 'in' : f.gh > 0 ? 'hit' : 'idle') : '';
+    const key = st + ':' + (f.move || '') + ':' + (st === 'walk' ? f.walk : '') + gsub;
     let name = 'idle', driven = null;
     switch (st) {
       case 'walk': name = f.walk > 0 ? 'walkF' : 'walkB'; break;
@@ -214,18 +240,27 @@ export class FighterView {
       case 'ko': name = 'ko'; break;
       case 'win': name = fightPhase === 'over' ? 'victory' : 'taunt'; break;
       case 'surgeStart': name = 'taunt'; driven = 'surge'; break;
+      case 'sprawl': name = 'sprawl'; break;
+      case 'stuffed': name = 'hitBody'; break;
+      case 'top': name = f.sf < 27 ? 'takedownTop' : f.gp >= 0 ? 'groundPunch' : 'groundTop'; driven = f.gp >= 0 && f.sf >= 27 ? 'gp' : null; break;
+      case 'bottom': name = f.sf < 27 ? 'takenDown' : f.gh > 0 ? 'groundHit' : 'groundBottom'; break;
       default: name = fightPhase === 'intro' && f.sf < 70 ? 'intro' : 'idle';
     }
     const fresh = key !== this.curKey; this.curKey = key;
     const a = fresh || this.curName !== name ? this.setAction(name, st === 'attack' ? 0.06 : st === 'hitstun' || st === 'blockstun' ? 0.05 : 0.14) : this.cur;
-    if (fresh && (st === 'hitstun' || st === 'blockstun' || st === 'attack')) { a.reset(); a.setEffectiveWeight(1); }
+    if (fresh && (st === 'hitstun' || st === 'blockstun' || st === 'attack' || gsub.startsWith('gp') || gsub.startsWith('hit'))) { a.reset(); a.setEffectiveWeight(1); }
     if (driven === 'attack') {
-      const m = MOVES[f.move], clip = a.getClip(), meta = clip.userData.meta || {};
+      const m = (f.mv || MOVES)[f.move], clip = a.getClip(), meta = clip.userData.meta || {};
       const sc = f.surge > 0 ? 0.8 : 1;
       const su = Math.round(m.startup * sc), rec = Math.round(m.recovery * sc), tot = su + m.active + rec;
       const imp = meta.impact ?? clip.duration * 0.35, dur = clip.duration;
       // impact lands at the end of startup; the rest of the clip plays over active+recovery
       const t = f.sf <= su ? (f.sf / su) * imp : imp + ((f.sf - su) / (tot - su)) * (dur - imp);
+      a.paused = true; a.time = Math.min(dur - 1e-3, Math.max(0, t));
+    } else if (driven === 'gp') {
+      // the punch lands on the sim's impact tick (12 of 24)
+      const clip = a.getClip(), imp = (clip.userData.meta || {}).impact ?? 0.2, dur = clip.duration;
+      const t = f.gp <= 12 ? (f.gp / 12) * imp : imp + ((f.gp - 12) / 12) * (dur - imp);
       a.paused = true; a.time = Math.min(dur - 1e-3, Math.max(0, t));
     } else if (st === 'knockdown') { a.paused = false; a.setEffectiveTimeScale(1); }
     else if (st === 'getup') { a.paused = false; a.setEffectiveTimeScale(a.getClip().duration / (55 / 60)); }

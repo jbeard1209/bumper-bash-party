@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Renderer, ARENAS, isTouch } from './render.js';
 import { FighterView, SKIN_TONES, HAIR_COLORS, GEAR_COLORS, HAIR_STYLES, loadBody, loadClipSet } from './fighter.js';
-import { Fight, TICK, ROUND_TIME, ROUNDS_TO_WIN, MOVES } from './sim.js';
+import { Fight, TICK, ROUND_TIME, ROUNDS_TO_WIN, MOVES, STYLES } from './sim.js';
 import { makeCPU, LEVELS } from './ai.js';
 import { readPlayer, endFrame, keyPressed, touch, KEY_HELP, MOVE_HELP, PAD_HELP, padCount } from './input.js';
 import { initAudio, sfx, playMusic, stopMusic, crowd, setVolumes, vol } from './audio.js';
@@ -23,11 +23,19 @@ const ctl = new ControlsPanel(isTouch ? { top: 96, right: 10 } : { bottom: 14, r
 
 // ---------------------------------------------------------------- roster (saved on this device)
 // Each fighter uses a moves file: p1 / p2 are made from your own videos (tools/pose), standin is the keyframed set.
-export const MOVESETS = { p1: 'Recorded moves 1', p2: 'Recorded moves 2', standin: 'Stand-in moves' };
+export const MOVESETS = { p1: 'Recorded moves 1', p2: 'Recorded moves 2', standin: 'Stand-in moves', 'standin-sp': 'Stand-in moves (southpaw)' };
 const DEFAULTS = [
-  { name: sharedName() || 'Player 1', body: 'male', skin: SKIN_TONES[0], hairStyle: 'swept', hair: HAIR_COLORS[1], gloves: '#e8173c', gear: '#111318', moves: 'p1' },
-  { name: 'Player 2', body: 'female', skin: SKIN_TONES[1], hairStyle: 'ponytail', hair: HAIR_COLORS[3], gloves: '#1f6dff', gear: '#ff5aa5', moves: 'p2' },
+  { name: sharedName() || 'Player 1', body: 'male', skin: SKIN_TONES[0], hairStyle: 'swept', hair: HAIR_COLORS[1], gloves: '#e8173c', gear: '#111318', moves: 'p1', style: 'balanced' },
+  { name: 'Player 2', body: 'female', skin: SKIN_TONES[1], hairStyle: 'ponytail', hair: HAIR_COLORS[3], gloves: '#1f6dff', gear: '#ff5aa5', moves: 'p2', style: 'balanced' },
 ];
+// original pro fighters, each with their own style (pickable for either corner)
+const PROS = [
+  { pro: true, name: 'Viktor Hale', nick: 'The Anchor', body: 'male', skin: SKIN_TONES[1], hairStyle: 'buzz', hair: HAIR_COLORS[4], gloves: '#111318', gear: '#1f6dff', moves: 'standin', style: 'wrestler' },
+  { pro: true, name: 'Kanya Roj', nick: 'Eight Limbs', body: 'female', skin: SKIN_TONES[3], hairStyle: 'bun', hair: HAIR_COLORS[5], gloves: '#e8173c', gear: '#ffb000', moves: 'standin', style: 'muaythai' },
+  { pro: true, name: 'Dre Calloway', nick: 'Quick Hands', body: 'male', skin: SKIN_TONES[4], hairStyle: 'short', hair: HAIR_COLORS[5], gloves: '#f4f4f4', gear: '#18b866', moves: 'standin-sp', style: 'boxer' },
+  { pro: true, name: 'Ines Duarte', nick: 'The Storm', body: 'female', skin: SKIN_TONES[2], hairStyle: 'ponytail', hair: HAIR_COLORS[6], gloves: '#8b3dff', gear: '#111318', moves: 'standin', style: 'balanced' },
+];
+const allFighters = () => [roster[0], roster[1], ...PROS];
 function loadRoster() {
   try { const r = JSON.parse(localStorage.getItem('td-roster')); if (Array.isArray(r) && r.length === 2) return r.map((f, i) => ({ ...DEFAULTS[i], ...f })); } catch { /* fresh */ }
   return DEFAULTS.map((f) => ({ ...f }));
@@ -116,6 +124,15 @@ function handleEvents(events) {
       }
       case 'block': { const v = V[e.who]; if (!v.ready) break; R.fx.burst(v.headPos(tmp).add(new THREE.Vector3(0, -0.15, 0)), 'block', 0.6); sfx('block'); break; }
       case 'dodge': { const v = V[e.who]; if (!v.ready) break; R.fx.burst(v.headPos(tmp), 'dodge', 0.5); sfx('dodge'); callout2('SLIP!', e.who, 0.6); break; }
+      case 'takedown': {
+        const v = V[e.who]; if (v.ready) R.fx.burst(v.headPos(tmp).setY(0.25), 'hit', 1.8);
+        callout2('TAKEDOWN!', e.by, 1.1); sfx('thud'); sfx('heavy', 0.9); crowd(1, 0.15);
+        R.shake = Math.max(R.shake, 1.0 * shakeScale()); R.zoom = Math.max(R.zoom, 0.35);
+        if (isHumanAt(e.who)) setTimeout(() => { if (app.fight && app.fight.f[e.who].st === 'bottom') callout2('MASH TO GET UP!', e.who, 1.4); }, 500);
+        break;
+      }
+      case 'sprawl': callout2('SPRAWL!', e.who, 0.9); sfx('block'); crowd(0.7, 0.2); break;
+      case 'standUp': callout2(e.escaped ? 'BACK UP!' : 'STAND UP!', e.who, 0.9); sfx('swing', 0.6); break;
       case 'guardBreak': callout2('GUARD BROKEN!', e.who, 1.1); sfx('heavy'); R.shake = 0.8 * shakeScale(); break;
       case 'knockdown': callout('KNOCKDOWN!', 'kd', 1.3); sfx('thud'); crowd(1, 0.15); R.shake = 1.2 * shakeScale(); app.slow = 0.35; app.slowT = 0.45; break;
       case 'ko': callout('K.O.!', 'ko', 2.2); sfx('heavy'); setTimeout(() => sfx('thud'), 450); crowd(1.3, 0.1); R.shake = 1.4 * shakeScale(); app.slow = 0.22; app.slowT = 1.3; R.camT = 0; app.camMode = 'ko'; break;
@@ -135,7 +152,7 @@ function handleEvents(events) {
 function startFight({ kind, cpu = [false, true], net = null, role = null }) {
   app.kind = kind; app.net = net; app.role = role;
   app.cpu = cpu.map((c, i) => (c ? makeCPU(app.level, 1 + i * 17 + (Date.now() & 255)) : null));
-  app.fight = new Fight({ p1: { name: app.looks[0].name, cpu: cpu[0] }, p2: { name: app.looks[1].name, cpu: cpu[1] } });
+  app.fight = new Fight({ p1: { name: app.looks[0].name, cpu: cpu[0], style: app.looks[0].style }, p2: { name: app.looks[1].name, cpu: cpu[1], style: app.looks[1].style } });
   app.mode = 'fight'; app.paused = false; app.camMode = 'intro'; R.camT = 0; app.acc = 0; trails[0] = trails[1] = 100;
   screen.innerHTML = ''; screen.classList.add('hidden');
   buildHUD(); hud.classList.remove('hidden'); document.body.classList.add('ingame');
@@ -145,6 +162,7 @@ function startFight({ kind, cpu = [false, true], net = null, role = null }) {
   handleEvents(app.fight.events.splice(0));
 }
 
+const isHumanAt = (i) => !app.cpu[i] && (app.kind !== 'online' || (app.role === 'host' ? i === 0 : i === 1));
 function inputsFor(F) {
   const solo = app.kind === 'cpu';
   return F.f.map((f, i) => {
@@ -278,18 +296,23 @@ const GO = {
 
   async setup(el) {
     const kind = el?.dataset.kind || app.kind; app.kind = kind;
-    app.side = app.side || 0;
-    const pick = (i) => roster[(i + app.side) % 2];
+    const all = allFighters();
+    app.picks = app.picks || [0, 1];
+    const pick = (i) => all[app.picks[i] % all.length];
     await setLooks(pick(0), pick(1));
+    const corner = (i, label) => { const f = pick(i), st = STYLES[f.style] || STYLES.balanced;
+      return `<div class="corner c${i}"><small>${label}</small>
+        <div class="cyc"><button class="btn ghost sm" data-a="cycle" data-i="${i}" data-d="-1" aria-label="Previous fighter">◀</button><b>${esc(f.name)}</b><button class="btn ghost sm" data-a="cycle" data-i="${i}" data-d="1" aria-label="Next fighter">▶</button></div>
+        <span>${f.nick ? '“' + esc(f.nick) + '” · ' : ''}${st.name}</span><em>${st.blurb}</em></div>`; };
     const pads = padCount();
     show(`<div class="panel setup"><h2>${kind === 'cpu' ? 'Fight the computer' : 'Two players'}</h2>
       <div class="vs">
-        <div class="corner c0"><small>${kind === 'cpu' ? 'You' : 'Player 1 · left'}</small><b>${esc(pick(0).name)}</b><span>${MOVESETS[pick(0).moves] || ''}</span></div>
+        ${corner(0, kind === 'cpu' ? 'You' : 'Player 1 · left')}
         <button class="btn swap" data-a="swap" title="Swap fighters">⇄ Swap</button>
-        <div class="corner c1"><small>${kind === 'cpu' ? 'Computer' : 'Player 2 · right'}</small><b>${esc(pick(1).name)}</b><span>${MOVESETS[pick(1).moves] || ''}</span></div>
+        ${corner(1, kind === 'cpu' ? 'Computer' : 'Player 2 · right')}
       </div>
       ${kind === 'cpu' ? `<div class="opt"><span>Difficulty</span><div class="seg">${Object.entries(LEVELS).map(([k, v]) => `<button class="${app.level === k ? 'on' : ''}" data-a="level" data-v="${k}">${v.label}</button>`).join('')}</div></div>` : `
-        <div class="opt"><span>Controls</span><div class="hint">Player 1: <kbd>A</kbd><kbd>D</kbd> <kbd>W</kbd><kbd>S</kbd> <kbd>F</kbd> <kbd>G</kbd> <kbd>R</kbd> · Player 2: arrows <kbd>K</kbd> <kbd>L</kbd> <kbd>J</kbd>${pads ? ` · ${pads} controller${pads > 1 ? 's' : ''} found: controller 1 is Player 1, controller 2 is Player 2` : ' · Controllers work too'}</div></div>`}
+        <div class="opt"><span>Controls</span><div class="hint">Player 1: <kbd>A</kbd><kbd>D</kbd> <kbd>W</kbd><kbd>S</kbd> <kbd>F</kbd> <kbd>G</kbd> <kbd>E</kbd> <kbd>R</kbd> · Player 2: arrows <kbd>K</kbd> <kbd>L</kbd> <kbd>I</kbd> <kbd>J</kbd>${pads ? ` · ${pads} controller${pads > 1 ? 's' : ''} found: controller 1 is Player 1, controller 2 is Player 2` : ' · Controllers work too'}</div></div>`}
       <div class="opt"><span>Arena</span><div class="seg">${Object.entries(ARENAS).map(([k, v]) => `<button class="${app.arena === k ? 'on' : ''}" data-a="arena" data-v="${k}">${v.name}</button>`).join('')}</div></div>
       <div class="row"><button class="btn primary" data-a="go">Fight!</button><button class="btn ghost" data-go="title">Back</button></div></div>`);
   },
@@ -309,6 +332,7 @@ const GO = {
       <div class="opt"><span>Gloves</span>${sw('gloves', GEAR_COLORS)}</div>
       <div class="opt"><span>Shorts &amp; top</span>${sw('gear', GEAR_COLORS)}</div>
       <div class="opt"><span>Moves</span><div class="seg wrap">${Object.entries(MOVESETS).map(([k, v]) => `<button class="${f.moves === k ? 'on' : ''}" data-a="look" data-k="moves" data-v="${k}">${v}</button>`).join('')}</div></div>
+      <div class="opt"><span>Style</span><div class="seg wrap">${Object.entries(STYLES).map(([k, v]) => `<button class="${(f.style || 'balanced') === k ? 'on' : ''}" data-a="look" data-k="style" data-v="${k}" title="${v.blurb}">${v.name}</button>`).join('')}</div></div>
       <p class="note">Moves come from the videos you record. Anything not recorded yet uses a stand-in move in your stance.</p>
       <div class="row"><button class="btn primary" data-go="title">Done</button></div></div>`);
     screen.querySelector('input[data-k=name]').addEventListener('input', (e) => { f.name = e.target.value.trim().slice(0, 14) || `Player ${i + 1}`; saveRoster(); });
@@ -362,7 +386,8 @@ const ACT = {
   restart() { const k = app.kind; startFight({ kind: k, cpu: app.cpu.map(Boolean) }); },
   quit() { GO.title(); },
   howto() { GO.howto(); },
-  swap() { app.side = 1 - (app.side || 0); GO.setup(); },
+  swap() { app.picks = [app.picks[1], app.picks[0]]; GO.setup(); },
+  cycle(el) { const n = allFighters().length, i = +el.dataset.i; app.picks[i] = (app.picks[i] + +el.dataset.d + n) % n; GO.setup(); },
   level(el) { app.level = el.dataset.v; localStorage.setItem('td-level', app.level); GO.setup(); },
   async arena(el) { app.arena = el.dataset.v; localStorage.setItem('td-arena', app.arena); R.buildArena(app.arena); GO.setup(); },
   go() { startFight({ kind: app.kind, cpu: app.kind === 'cpu' ? [false, true] : [false, false] }); },
@@ -407,7 +432,7 @@ function sanitizeLook(l = {}) {
   const hex = (v, d) => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : d);
   return {
     name: String(l.name || 'Guest').replace(/[<>]/g, '').slice(0, 14), body: pick(l.body, ['male', 'female'], 'male'), skin: hex(l.skin, SKIN_TONES[2]),
-    hairStyle: pick(l.hairStyle, Object.keys(HAIR_STYLES), 'short'), hair: hex(l.hair, HAIR_COLORS[3]), gloves: hex(l.gloves, '#1f6dff'), gear: hex(l.gear, '#111318'), moves: pick(l.moves, Object.keys(MOVESETS), 'standin'),
+    hairStyle: pick(l.hairStyle, Object.keys(HAIR_STYLES), 'short'), hair: hex(l.hair, HAIR_COLORS[3]), gloves: hex(l.gloves, '#1f6dff'), gear: hex(l.gear, '#111318'), moves: pick(l.moves, Object.keys(MOVESETS), 'standin'), style: pick(l.style, Object.keys(STYLES), 'balanced'),
   };
 }
 async function hostStart() {
@@ -444,7 +469,7 @@ function setControls() {
   const solo = app.kind !== 'local';
   const keys = (i) => KEY_HELP[i].slice(0, 6);
   const rows = solo
-    ? [{ label: app.looks[app.kind === 'online' && app.role === 'guest' ? 1 : 0].name, color: '#ff2e4d', rows: { keys: keys(0), pad: PAD_HELP, touch: [['Left buttons', 'move / duck'], ['Right buttons', 'punch, kick, block']] } }]
+    ? [{ label: app.looks[app.kind === 'online' && app.role === 'guest' ? 1 : 0].name, color: '#ff2e4d', rows: { keys: keys(0), pad: PAD_HELP, touch: [['Left buttons', 'move / duck'], ['Right buttons', 'punch, kick, shoot (takedown), block']] } }]
     : [0, 1].map((i) => ({ label: app.looks[i].name, color: i ? '#2fb8ff' : '#ff2e4d', rows: { keys: keys(i), pad: PAD_HELP }, device: (i === 0 ? app.p1pad : app.p2pad) >= 0 ? 'pad' : 'keys' }));
   ctl.set(rows);
 }
@@ -454,10 +479,10 @@ function touchUI(on) {
   if (!touchEl) {
     touchEl = document.createElement('div'); touchEl.id = 'touch';
     touchEl.innerHTML = `<div class="tl"><button data-t="l">◀</button><button data-t="duck">▼</button><button data-t="r">▶</button></div>
-      <div class="tr"><button data-t="block" class="blk">BLOCK</button><button data-t="kick" class="kick">KICK</button><button data-t="punch" class="punch">PUNCH</button><button data-t="surge" class="surge">SURGE</button></div>`;
+      <div class="tr"><button data-t="block" class="blk">BLOCK</button><button data-t="grab" class="grab">SHOOT</button><button data-t="kick" class="kick">KICK</button><button data-t="punch" class="punch">PUNCH</button><button data-t="surge" class="surge">SURGE</button></div>`;
     document.body.appendChild(touchEl);
     const held = new Map();
-    const set = (b, v) => { const k = b.dataset.t; if (k === 'punch' || k === 'kick' || k === 'surge') { if (v) touch[k] = true; } else touch[k] = v; b.classList.toggle('on', v); };
+    const set = (b, v) => { const k = b.dataset.t; if (k === 'punch' || k === 'kick' || k === 'grab' || k === 'surge') { if (v) touch[k] = true; } else touch[k] = v; b.classList.toggle('on', v); };
     touchEl.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-t]'); if (!b) return; e.preventDefault(); held.set(e.pointerId, b); set(b, true); initAudio(); });
     const up = (e) => { const b = held.get(e.pointerId); if (b) { set(b, false); held.delete(e.pointerId); } };
     addEventListener('pointerup', up); addEventListener('pointercancel', up);

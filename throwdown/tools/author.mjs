@@ -94,6 +94,32 @@ const MOVES = {
   taunt: { keys: [[0, {}], [0.25, { lw: v(0.55, 1.3, 0.3), rw: v(-0.55, 1.3, 0.1), lPole: v(0.5, -0.5, -0.5), rPole: v(-0.5, -0.5, -0.5), shYaw: -0.1, lean: -0.12, headPitch: -0.2, crouch: 0.04 }], [0.5, { lw: v(0.5, 1.45, 0.42), rw: v(-0.55, 1.3, 0.1), lPole: v(0.5, -0.5, -0.5), rPole: v(-0.5, -0.5, -0.5), shYaw: -0.1, lean: -0.12, headPitch: -0.2, crouch: 0.04 }], [0.75, { lw: v(0.55, 1.3, 0.3), rw: v(-0.55, 1.3, 0.1), lPole: v(0.5, -0.5, -0.5), rPole: v(-0.5, -0.5, -0.5), shYaw: -0.1, lean: -0.12, headPitch: -0.2, crouch: 0.04 }], [1.0, { lw: v(0.5, 1.45, 0.42), rw: v(-0.55, 1.3, 0.1), lPole: v(0.5, -0.5, -0.5), rPole: v(-0.5, -0.5, -0.5), shYaw: -0.1, lean: -0.12, headPitch: -0.2, crouch: 0.04 }], [1.4, {}]] },
 };
 
+// ---- MMA: shots, sprawls and the ground (hand-tuned)
+const BOTTOM = { crouch: 0.8, lean: -1.4, side: 0, hipYaw: 0, shYaw: 0, headYaw: 0, headPitch: -1.25, pz: 0,
+  lw: v(0.1, 0.56, -0.5), rw: v(-0.1, 0.58, -0.56), lPole: v(0.7, -0.3, 0.2), rPole: v(-0.7, -0.3, 0.2),
+  la: v(0.24, 0.07, 0.42), ra: v(-0.24, 0.07, 0.38), lkPole: v(0.3, 1, 0.3), rkPole: v(-0.3, 1, 0.3), lToe: v(0, -0.4, 1), rToe: v(0, -0.4, 1) };
+const TOP = { crouch: 0.42, lean: 0.55, side: 0, hipYaw: -0.1, shYaw: -0.15, headYaw: 0.1, headPitch: 0.45, pz: 0.08,
+  lw: v(0.14, 0.82, 0.42), rw: v(-0.1, 0.9, 0.3), lPole: v(0.6, -0.2, -0.2), rPole: v(-0.6, -0.2, -0.2),
+  la: v(0.2, 0.08, -0.36), ra: v(-0.2, 0.08, -0.4), lkPole: v(0.1, -0.5, 1), rkPole: v(-0.1, -0.5, 1), lToe: v(0, -0.2, -1), rToe: v(0, -0.2, -1) };
+const SHOOT = { crouch: 0.42, lean: 0.78, pz: 0.3, hipYaw: -0.1, shYaw: -0.1, headYaw: 0, headPitch: -0.25,
+  la: v(0.14, 0.09, 0.66), ra: v(-0.17, 0.06, -0.42), lkPole: v(0.2, 0.3, 1), rkPole: v(-0.1, -0.6, 1), rToe: v(0, -0.3, -1),
+  lw: v(0.24, 0.62, 0.92), rw: v(-0.24, 0.6, 0.86), lPole: v(0.6, -0.4, 0), rPole: v(-0.6, -0.4, 0) };
+const SPRAWL = { crouch: 0.56, lean: 1.1, pz: -0.12, hipYaw: 0, shYaw: 0, headYaw: 0, headPitch: -0.3,
+  la: v(0.22, 0.05, -0.58), ra: v(-0.22, 0.05, -0.66), lkPole: v(0.3, -1, 0), rkPole: v(-0.3, -1, 0), lToe: v(0, -0.5, -1), rToe: v(0, -0.5, -1),
+  lw: v(0.2, 0.42, 0.5), rw: v(-0.2, 0.42, 0.5), lPole: v(0.6, 0.3, 0), rPole: v(-0.6, 0.3, 0) };
+const with_ = (a, b) => ({ ...a, ...b });
+Object.assign(MOVES, {
+  takedown: { impact: 0.25, limb: 'hand_l', keys: [[0, {}], [0.12, { crouch: 0.3, lean: 0.45, lw: v(0.18, 1.0, 0.5), rw: v(-0.15, 1.0, 0.45), headPitch: 0 }], [0.25, SHOOT], [0.42, with_(SHOOT, { pz: 0.36, lw: v(0.2, 0.6, 0.95), rw: v(-0.2, 0.58, 0.9) })], [0.75, {}]] },
+  sprawl: { hold: 0.12, keys: [[0, {}], [0.12, SPRAWL], [0.6, with_(SPRAWL, { crouch: 0.58 })], [0.9, {}]] },
+  // the slam: stance -> flat on the back
+  takenDown: { keys: [[0, {}], [0.12, { lean: -0.35, crouch: 0.18, pz: -0.1, headPitch: -0.5, lw: v(0.35, 1.3, 0.1), rw: v(-0.35, 1.3, 0.05) }], [0.3, with_(BOTTOM, { crouch: 0.6, lean: -1.0, lw: v(0.4, 0.8, -0.3), rw: v(-0.4, 0.8, -0.3) })], [0.42, BOTTOM], [0.5, BOTTOM]] },
+  groundBottom: { loop: true, keys: [[0, BOTTOM], [0.6, with_(BOTTOM, { la: v(0.27, 0.07, 0.4), ra: v(-0.2, 0.07, 0.42), lw: v(0.12, 0.6, -0.48) })], [1.2, BOTTOM]] },
+  groundHit: { keys: [[0, BOTTOM], [0.06, with_(BOTTOM, { headPitch: -1.45, headYaw: 0.4, lw: v(0.16, 0.48, -0.5), rw: v(-0.04, 0.5, -0.58) })], [0.3, BOTTOM]] },
+  takedownTop: { keys: [[0, with_(SHOOT, { pz: 0.36 })], [0.2, with_(TOP, { lean: 0.8, crouch: 0.48 })], [0.45, TOP], [0.5, TOP]] },
+  groundTop: { loop: true, keys: [[0, TOP], [0.5, with_(TOP, { lean: 0.6, crouch: 0.44, lw: v(0.16, 0.8, 0.44) })], [1.0, TOP]] },
+  groundPunch: { impact: 0.2, limb: 'hand_r', keys: [[0, TOP], [0.1, with_(TOP, { rw: v(-0.18, 1.12, 0.05), shYaw: -0.45, lean: 0.4, rPole: v(-0.6, 0.4, -0.4) })], [0.2, with_(TOP, { rw: v(-0.02, 0.3, 0.8), shYaw: 0.35, hipYaw: 0.1, lean: 0.85, crouch: 0.46, rPole: v(-0.5, 0.6, 0), headYaw: -0.1 })], [0.27, with_(TOP, { rw: v(-0.02, 0.32, 0.78), shYaw: 0.35, lean: 0.85, crouch: 0.46, rPole: v(-0.5, 0.6, 0) })], [0.5, TOP]] },
+});
+
 // a left-handed (southpaw) copy: swap the fighter's left and right and flip across the body
 export function mirrorLandmarks(L) {
   const o = {};
@@ -125,5 +151,7 @@ export function buildStandIns({ mirror = false, only = null } = {}) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const out = buildStandIns();
   fs.writeFileSync(here + '../assets/clips-standin.json', JSON.stringify(out));
+  // southpaw copy for left-handed fighters
+  fs.writeFileSync(here + '../assets/clips-standin-sp.json', JSON.stringify({ ...buildStandIns({ mirror: true }), stance: 'southpaw' }));
   console.log('wrote', Object.keys(out.clips).join(' '), fs.statSync(here + '../assets/clips-standin.json').size);
 }
