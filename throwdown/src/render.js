@@ -65,7 +65,7 @@ export class Renderer {
     const A = ARENAS[id] || ARENAS.arena; this.arenaId = id;
     const g = this.arenaGroup;
     g.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material) { for (const m of [].concat(o.material)) { if (m.map) m.map.dispose(); m.dispose(); } } });
-    g.clear();
+    g.clear(); this.crowdMesh = null; this.hype = 0;
     this.scene.background = new THREE.Color(A.sky);
     this.scene.fog = new THREE.Fog(A.fog, 14, 46);
     this.rimA.color.set(A.accent); this.rimB.color.set(A.accent2);
@@ -137,7 +137,7 @@ export class Renderer {
       const x = side * (8 + row * 1.1), y = 0.2 + row * 0.55;
       for (let z = -6; z <= 5 && k < N; z += 0.6) { m.makeTranslation(x, y + Math.random() * 0.12, z); im.setMatrixAt(k, m); c.setHSL(Math.random(), 0.4, 0.015 + Math.random() * 0.035); im.setColorAt(k, c); k++; }
     }
-    im.count = k; g.add(im);
+    im.count = k; g.add(im); this.crowdMesh = im;
     // seating blocks under the crowd
     const stand = new THREE.Mesh(new THREE.BoxGeometry(32, 6, 11), new THREE.MeshStandardMaterial({ color: '#0c0d12', roughness: 1 }));
     stand.position.set(0, -0.2, -12.5); stand.rotation.x = 0.46; g.add(stand);
@@ -204,6 +204,10 @@ export class Renderer {
     }
     this.zoom = Math.max(0, this.zoom - dt * 1.5);
     this.sun.target.position.set(this.focus.x, 0, 0); this.sun.position.set(this.focus.x + 2.5, 7, 4);
+    // the crowd jumps on big moments, and more cameras flash
+    this.hype = Math.max(0, (this.hype || 0) - dt * 0.35);
+    if (this.crowdMesh) this.crowdMesh.position.y = Math.abs(Math.sin(this.camT * 8)) * 0.07 * this.hype;
+    if (this.flashes && this.hype > 0.3 && Math.random() < this.hype * 0.25) this.flashes.material.opacity = 1;
     if (this.flashes) this.flashes.material.opacity = Math.random() < 0.15 ? 0.9 : this.flashes.material.opacity * 0.8;
   }
   render(dt) { this.fx.update(dt, this.cam); this.composer.render(dt); }
@@ -252,6 +256,18 @@ class FX {
     if (kind !== 'dodge') {
       const r = this.rings[this.ri = (this.ri + 1) % this.rings.length];
       r.m.position.copy(p); r.t = 0; r.m.visible = true; r.power = power; r.m.material.color.setRGB(...color.map((v) => v * 0.6));
+    }
+  }
+  // sweat flicked off on a head shot: small pale droplets thrown away from the puncher
+  spray(p, dir, power = 1) {
+    const count = Math.round(10 * power);
+    for (let j = 0; j < count; j++) {
+      const i = this.k = (this.k + 1) % this.n;
+      this.pos[i * 3] = p.x; this.pos[i * 3 + 1] = p.y + 0.05; this.pos[i * 3 + 2] = p.z;
+      const s = (1.8 + Math.random() * 2.6) * power;
+      this.vel[i * 3] = dir * s * (0.6 + Math.random() * 0.5); this.vel[i * 3 + 1] = (Math.random() * 1.6 - 0.1) * s * 0.5 + 0.6; this.vel[i * 3 + 2] = (Math.random() - 0.5) * s * 0.9;
+      this.col[i * 3] = 0.85; this.col[i * 3 + 1] = 0.92; this.col[i * 3 + 2] = 1.05;
+      this.life[i] = 0.3 + Math.random() * 0.35;
     }
   }
   update(dt, cam) {
