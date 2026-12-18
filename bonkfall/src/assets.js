@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from '../lib/loaders/GLTFLoader.js';
 import { clone as skeletonClone } from '../lib/utils/SkeletonUtils.js';
+import { markShared } from './gpu.js';
 
 const loader = new GLTFLoader();
 const cache = new Map();
@@ -16,7 +17,7 @@ const fromEmbed = async (url, err) => {
   return new Promise((res, rej) => loader.parse(bin.buffer, '', res, rej));
 };
 export const loadGLB = (url) => {
-  if (!cache.has(url)) cache.set(url, new Promise((res, rej) => loader.load(url, res, undefined, rej)).catch((e) => fromEmbed(url, e)));
+  if (!cache.has(url)) cache.set(url, new Promise((res, rej) => loader.load(url, res, undefined, rej)).catch((e) => fromEmbed(url, e)).then((g) => { markShared(g.scene); return g; }));
   return cache.get(url);
 };
 

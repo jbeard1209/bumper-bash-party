@@ -1,5 +1,6 @@
 // Procedural canvas textures (stone, planks, grass, glow sprites) so stages need no image files.
 import * as THREE from 'three';
+import { SHARED } from './gpu.js';
 
 function canvas(w, h, draw) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -83,6 +84,7 @@ export function glowTex() {
     g.fillStyle = grd; g.fillRect(0, 0, w, w);
   });
   glow.colorSpace = THREE.NoColorSpace;
+  SHARED.add(glow);
   return glow;
 }
 
@@ -97,6 +99,7 @@ export function sparkTex() {
     for (let i = 0; i < 4; i++) { g.rotate(Math.PI / 4); g.beginPath(); g.ellipse(0, 0, w / 2, w / 14, 0, 0, Math.PI * 2); g.fill(); }
   });
   spark.colorSpace = THREE.NoColorSpace;
+  SHARED.add(spark);
   return spark;
 }
 
@@ -109,6 +112,7 @@ export function ringTex() {
     g.fillStyle = grd; g.fillRect(0, 0, w, w);
   });
   ring.colorSpace = THREE.NoColorSpace;
+  SHARED.add(ring);
   return ring;
 }
 
@@ -124,6 +128,7 @@ export function smokeTex() {
     }
   });
   smoke.colorSpace = THREE.NoColorSpace;
+  SHARED.add(smoke);
   return smoke;
 }
 

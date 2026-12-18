@@ -55,11 +55,12 @@ export class FX {
   update(dt) {
     for (const L of Object.values(this.layers)) {
       let n = 0;
-      const keep = [];
-      for (const p of L.ps) {
+      const ps = L.ps;
+      for (let i = 0; i < ps.length; i++) {
+        const p = ps[i];
         p.t += dt;
         if (p.t >= p.life) continue;
-        keep.push(p);
+        ps[n] = p; // compact live particles in place
         p.vy -= p.grav * dt;
         const d = Math.pow(1 - p.drag, dt * 60);
         p.vx *= d; p.vy *= d; p.vz *= d;
@@ -74,7 +75,7 @@ export class FX {
         L.sz.array[n * 3] = sx; L.sz.array[n * 3 + 1] = sy; L.sz.array[n * 3 + 2] = rot;
         n++;
       }
-      L.ps = keep;
+      ps.length = n;
       L.mesh.geometry.instanceCount = n;
       L.off.needsUpdate = L.col.needsUpdate = L.sz.needsUpdate = true;
     }
