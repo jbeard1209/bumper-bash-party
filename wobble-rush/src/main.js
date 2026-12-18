@@ -345,6 +345,14 @@ function onNet(d) {
 // ---------------- the loop ----------------
 let lastT = performance.now(), acc = 0;
 const STEP = 1 / 60;
+// Safari's frame times jitter around 16.7 ms (16.2, 17.1...), so a plain accumulator lands on
+// 0 steps one frame and 2 the next: the game stutters at a steady "60 fps". Snap the
+// accumulator to a whole number of steps when it's close, so a 60 Hz screen gets exactly one
+// step per frame. Over many frames the jitter averages out. (Same fix as Bolt Brawl.)
+function snapAcc(a) {
+  const n = Math.round(a / STEP);
+  return n >= 1 && Math.abs(a - n * STEP) < STEP * 0.3 ? n * STEP + 1e-9 : a;
+}
 function frame(now) {
   requestAnimationFrame(frame);
   resGov.tick(now);
@@ -361,7 +369,7 @@ function frame(now) {
   if (!S) { endFrame(); return; }
   if (keyPressed('Escape') || keyPressed('KeyP') || padPressed(9)) togglePause();
   if (!app.paused || (app.net)) {
-    acc += dt;
+    acc = snapAcc(acc + dt);
     let n = 0;
     while (acc >= STEP && n < 4) { stepGame(STEP); acc -= STEP; n++; }
     if (n === 4) acc = 0;
