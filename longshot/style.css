@@ -422,3 +422,30 @@ button.statrow { border: 0; background: none; padding: 0; cursor: pointer; text-
 .bg small { color: var(--muted); font-size: 11.5px; line-height: 1.3; }
 .statsp h3 small { color: var(--muted); font-size: 14px; font-weight: 800; }
 @media (prefers-reduced-motion: reduce) { .badge-card { animation: none; } }
+
+/* Sunday special */
+.mode.daily.sunday { background: linear-gradient(120deg, #ffb703, #fb8500 45%, #ff4d6d); position: relative; overflow: hidden; }
+.mode.daily.sunday::after { content: ''; position: absolute; right: -60px; top: -60px; width: 200px; height: 200px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 245, 200, .55), rgba(255, 245, 200, 0) 70%); pointer-events: none; animation: sunpulse 4s ease-in-out infinite; }
+@keyframes sunpulse { 50% { transform: scale(1.15); opacity: .7; } }
+.mode.daily.sunday.done { background: linear-gradient(120deg, #c77d1a, #b64a6e); }
+.mode .soon { grid-column: 2; margin-top: 6px; justify-self: start; font-size: 12px; font-weight: 900; padding: 3px 9px; border-radius: 999px; background: rgba(255, 255, 255, .22); color: #fff; }
+.tag.sun { background: linear-gradient(90deg, #ffb703, #fb5607); }
+.day.sun:not(.played) { background: color-mix(in srgb, #ffb703 22%, var(--card2)); }
+.day.sun::before { content: '☀'; font-size: 8px; line-height: 1; opacity: .8; }
+@media (prefers-reduced-motion: reduce) { .mode.daily.sunday::after { animation: none; } }
+
+/* round: the six rungs and what each is worth, always on screen */
+.stakes { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 6px; animation: promptIn .5s .1s both; }
+.stk { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px 4px 6px; border-radius: 999px; background: color-mix(in srgb, var(--card) 82%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tc) 55%, transparent); font-size: 12.5px; font-weight: 800; color: var(--ink2); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.stk i { font-style: normal; font-size: 13px; }
+.stk b { color: var(--tc); font-variant-numeric: tabular-nums; filter: brightness(.85); }
+.stk.off { opacity: .45; text-decoration: line-through; }
+@media (max-width: 560px) { .stk .nm { display: none; } .stk { padding: 3px 8px 3px 5px; } .stakes { gap: 4px; } }
+@media (max-height: 560px) { .stakes { display: none; } }
+/* big screens: sit the round a little lower and let the prompt breathe */
+@media (min-width: 900px) and (min-height: 720px) {
+  .scr-round .round { padding-top: 5vh; }
+  .prompt { padding: 30px 28px 24px; }
+  .prompt .pq { font-size: 54px; }
+}
+@media (min-width: 561px) { .stakes { flex-wrap: nowrap; gap: 5px; } .stk { font-size: 12px; padding: 3px 9px 3px 5px; white-space: nowrap; } }
