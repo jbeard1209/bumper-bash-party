@@ -21,12 +21,14 @@ export const ROUNDS = {
   tails: { name: 'Tail Tag', type: 'tag', icon: '🦊', desc: 'Have a tail when the clock runs out. Dive into tail-holders to steal theirs.', theme: 'lagoon', build: buildTails },
   gates: { name: 'Gate Crash', type: 'race', icon: '🚧', desc: 'Slip through the sliding gaps in the walls, hop the twirling sweepers, then fight the belt to the finish.', theme: 'mint', build: buildGates },
   wreck: { name: 'Wrecking Run', type: 'race', icon: '💥', desc: 'Hop the bobbing pistons, time the wrecking balls on the bridge, then bounce up the trampolines to the finish.', theme: 'dusk', build: buildWreck },
+  flipper: { name: 'Flipper Falls', type: 'race', icon: '🕹️', desc: 'Cross the blinking bridge (shaky tiles are about to vanish), dodge the pinball flippers, then ride the revolving doors.', theme: 'lagoon', build: buildFlipper },
+  twister: { name: 'Tile Twister', type: 'survival', icon: '🧩', desc: 'Tiles blink out in waves, a quarter at a time (shaky, glowing ones are about to go) and a sweeper joins at 30 s. Stay on.', theme: 'candy', build: buildTwister },
   yard: { name: 'Wrecking Yard', type: 'survival', icon: '🎳', desc: 'Wrecking balls swing across the arena and their swings turn as they go. More join in. Stay on.', theme: 'mint', build: buildYard },
   boulder: { name: 'Boulder Bowl', type: 'survival', icon: '🪨', desc: 'Giant balls roll across the bowl from every side, faster and more of them. Stay on.', theme: 'sunset', build: buildBoulder },
   lobby: { name: 'Lobby', type: 'lobby', icon: '🎈', desc: '', theme: 'candy', build: buildLobby },
   summit: { name: 'Summit Scramble', type: 'final', icon: '👑', desc: 'Climb the spiral tower past the sweepers. First to grab the crown wins it all.', theme: 'dusk', build: buildSummit },
 };
-export const POOL = { race: ['sprint', 'doors', 'tilt', 'hammer', 'gates', 'wreck'], survival: ['hex', 'spin', 'boulder', 'yard'], tag: ['tails'] };
+export const POOL = { race: ['sprint', 'doors', 'tilt', 'hammer', 'gates', 'wreck', 'flipper'], survival: ['hex', 'spin', 'boulder', 'yard', 'twister'], tag: ['tails'] };
 
 // ---------- helpers ----------
 function kit(w) {
@@ -516,6 +518,123 @@ function buildWreck(R, w, K, r) {
   R.path.push({ x: 0, y: 0, z: 60 }, { x: 0, y: 0, z: 69.3 }, { x: 0, y: 3, z: 73, step: true }, { x: 0, y: 3, z: 77.3 }, { x: 0, y: 6, z: 81, step: true }, { x: 0, y: 6, z: 84 }, { x: 0, y: 6, z: 91 });
   R.decor.push({ type: 'balloons', z0: -10, z1: 100, spread: 30 });
   raceRespawn(R);
+}
+
+// ---------- Flipper Falls ----------
+// 1) a bridge of tiles that blink out in a diagonal wave (each shakes and sinks first, and one
+// tile in every row is always solid), 2) pinball flippers that flick out from both sides with
+// bumpers between them, 3) a wall you can only pass through two revolving doors.
+function buildFlipper(R, w, K, r) {
+  R.timeLimit = 115;
+  K.plat(0, 0, 0, 16, 12, { look: 'start' });                       // -6..6
+  // 1) blink bridge: 6 rows x 3 tiles, 3.2 m squares
+  const P = 3.8, OFF = 1.4, WARN = 0.85, COLS = [-3.3, 0, 3.3], ROWS = [7.6, 10.8, 14, 17.2, 20.4, 23.6];
+  const phase = (i, j) => ((i + j) % 3) / 3 + 0.17;
+  // how long tile (i, j) has been / will stay solid at time t: <0 means gone
+  const blinkU = (i, j, t) => (t < 2 ? 0.5 : ((t - 2) / P + phase(i, j)) % 1);
+  const tileOff = (i, j, t) => blinkU(i, j, t) < OFF / P;
+  ROWS.forEach((z, i) => COLS.forEach((x, j) => {
+    K.plat(x, 0, z, 3.2, 3.2, { look: (i + j) % 2 ? 'step' : 'step2', th: 0.8, glow: (t) => { const u = blinkU(i, j, t), wn = u - (1 - WARN / P); return wn > 0 ? wn / (WARN / P) : 0; }, motion: (t) => {
+      const u = blinkU(i, j, t);
+      if (u < OFF / P) return { x, y: -60, z };
+      const warn = u - (1 - WARN / P);
+      if (warn > 0) { const k = warn / (WARN / P); return { x: x + Math.sin(t * 47 + j) * 0.07 * k, y: -0.4 - 0.22 * k, z }; }
+      return { x, y: -0.4, z };
+    } });
+  }));
+  K.plat(0, 0, 28.2, 12, 6, { look: 'floor2' });                     // 25.2..31.2
+  // 2) flipper field
+  K.plat(0, 0, 46.2, 15, 30, { look: 'floor' });                     // 31.2..61.2
+  const L = 7.2, FP = 2.6;
+  const flick = (t) => { const u = ((t % FP) + FP) % FP; return u < 0.18 ? u / 0.18 : u < 0.43 ? 1 : u < 0.93 ? 1 - (u - 0.43) / 0.5 : 0; };
+  [[-1, 36], [1, 41], [-1, 47], [1, 52], [-1, 57]].forEach(([sd, z], i) => {
+    const px = sd * 7, ph = r() * FP + i * 0.9;
+    K.cyl(px, 0.6, z, 0.65, 1.2, { look: 'hub' });
+    K.box(px, 0.45, z, L, 0.9, 0.8, { look: 'pusher', hazard: true, push: 10, alwaysPush: true, motion: (t) => {
+      const al = 0.12 + 1.38 * flick(t + ph), ry = sd < 0 ? al - Math.PI / 2 : -Math.PI / 2 - al;
+      return { x: px + Math.cos(ry) * L / 2, z: z - Math.sin(ry) * L / 2, ry };
+    } });
+  });
+  for (const [x, z] of [[0, 38.5], [-2.6, 44], [2.6, 49.5], [0, 55]]) K.cyl(x, 0.75, z, 0.65, 1.5, { look: 'bumper', bounce: 9 });
+  // 3) revolving doors
+  K.plat(0, 0, 71.2, 15, 20, { look: 'floor2' });                    // 61.2..81.2
+  for (const [x, wd] of [[-7.1, 0.8], [0, 1.2], [7.1, 0.8]]) K.box(x, 1.4, 70, wd, 2.8, 0.6, { look: 'wall' });
+  for (const [x, dir] of [[-3.6, 1], [3.6, -1]]) {
+    K.cyl(x, 1.4, 70, 0.4, 2.8, { look: 'hub', motion: (t) => ({ ry: dir * 0.9 * t }) });
+    for (const a0 of [0, Math.PI / 2]) K.box(x, 1.1, 70, 5.6, 2.2, 0.35, { look: 'mover', motion: (t) => ({ ry: a0 + dir * 0.9 * t }) });
+  }
+  K.plat(0, 0, 87.2, 14, 12, { look: 'finish' });                    // 81.2..93.2
+  finishArch(R, 90, 0, 14);
+  R.finishZ = 90; R.finishMinY = -1;
+  R.spawns = grid(0, 0, 2); R.spawnsFor = lineStart(0, 0, 2, 13);
+  R.checkpoints = [{ i: 0, x: 0, y: 0, z: 0, w: 8 }, { i: 1, x: 0, y: 0, z: 28.2, w: 8 }, { i: 2, x: 0, y: 0, z: 62.5, w: 8 }, { i: 3, x: 0, y: 0, z: 75, w: 8 }];
+  R.path = [{ x: 0, y: 0, z: 4 }];
+  ROWS.forEach((z, i) => R.path.push({ x: 0, y: 0, z, blink: i }));
+  R.path.push({ x: 0, y: 0, z: 28.2 }, { x: 0, y: 0, z: 34 }, { x: 0, y: 0, z: 41 }, { x: 0, y: 0, z: 47 }, { x: 0, y: 0, z: 53 }, { x: 0, y: 0, z: 60 },
+    { x: 0, y: 0, z: 66, door: true }, { x: 0, y: 0, z: 74, door: true }, { x: 0, y: 0, z: 80 }, { x: 0, y: 0, z: 91 });
+  R.botLane = (p, n, b) => {
+    if (n.door) return (b.laneOff < 0 ? -1 : 1) * 5; // through the outer half of a door, clear of its hub
+    if (n.blink === undefined) return null;
+    // pick the column that will still be there when we arrive (and a bit after); sharper bots read it better
+    const eta = Math.max(0, n.z - p.z) / 6.5 + b.react;
+    let best = 0, bs = -1e9;
+    COLS.forEach((x, j) => {
+      let s = -Math.abs(x - p.x) * 0.35 + (b.r() - 0.5) * b.noise * 20;
+      for (const dt of [0, 0.35, 0.7]) if (tileOff(n.blink, j, w.t + eta * (1 + b.noise) + dt)) s -= 10;
+      const u = blinkU(n.blink, j, w.t + eta); if (u > 1 - WARN / P) s -= 4;
+      if (s > bs) { bs = s; best = j; }
+    });
+    return COLS[best];
+  };
+  R.decor.push({ type: 'balloons', z0: -10, z1: 100, spread: 30 });
+  raceRespawn(R);
+}
+
+// ---------- Tile Twister ----------
+// A round floor of square tiles in four groups that take turns to shake and glow, drop away, then
+// come back; the beat speeds up, and a low sweeper bar joins at 30 s round a tall centre pillar.
+function buildTwister(R, w, K, r) {
+  R.timeLimit = 75; R.arena = true; R.killY = -8;
+  R.cam = { dist: 13, height: 9, pitch: 0.6 };
+  const S = 2.7, tiles = [], spin = r() < 0.5 ? 1 : -1;
+  // cycle position of a tile at time t (0..1); the first OFF part of each cycle it is gone
+  const OFF = 0.2, WARN = 0.22;
+  const cyc = (tl, t) => (t < 2 ? 0.5 : ((t - 2) * 0.17 + (t - 2) * (t - 2) * 0.0007 + tl.ph) % 1);
+  const offAt = (tl, t) => cyc(tl, t) < OFF;
+  for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
+    const x = i * S, z = j * S, d = Math.hypot(x, z);
+    if (d > 9.6 || d < 1) continue; // the middle is the pillar
+    const tl = { x, z, ph: ((((i + 2 * j) % 4 + 4) % 4) / 4 + 0.6) % 1 }; // four groups take turns: a hole always has solid tiles round it
+    tiles.push(tl);
+    K.plat(x, 0, z, S - 0.08, S - 0.08, { look: (i + j) & 1 ? 'step' : 'step2', th: 0.8,
+      glow: (t) => { const u = cyc(tl, t), wn = u - (1 - WARN); return wn > 0 ? wn / WARN : 0; },
+      motion: (t) => {
+        const u = cyc(tl, t);
+        if (u < OFF) return { x, y: -60, z };
+        const wn = u - (1 - WARN);
+        if (wn > 0) { const k = wn / WARN; return { x: x + Math.sin(t * 47 + i) * 0.06 * k, y: -0.4 - 0.2 * k, z }; }
+        return { x, y: -0.4, z };
+      } });
+  }
+  K.cyl(0, 3, 0, 1.25, 6, { look: 'tower' }); // tall, so nobody camps on top of it
+  K.box(0, 0.4, 0, 19, 0.5, 0.5, { look: 'sweeper', hazard: true, push: 7, alwaysPush: true, motion: (t) => {
+    if (t < 30) return { y: -60, ry: 0 };
+    const u = t - 30, e = u < 2.5 ? u * u / 5 : u - 1.25; return { y: 0.4, ry: -spin * 0.7 * e };
+  } });
+  R.decor.push({ type: 'balloons', z0: -20, z1: 20, spread: 34, ring: true });
+  // is there floor at (x, z) at time t? (bots and respawns read the wave)
+  const tileAt = (x, z) => tiles.find((tl) => Math.abs(tl.x - x) < S / 2 && Math.abs(tl.z - z) < S / 2);
+  R.floorSafe = (x, z, t) => { const tl = tileAt(x, z); return !!tl && !offAt(tl, t) && cyc(tl, t) < 1 - WARN * 0.5; };
+  R.floorTiles = tiles;
+  const rs = ring(0, 0, 0, 6.6, 12);
+  R.spawns = rs; R.spawnsFor = (n) => ring(0, 0, 0, 6.6, Math.max(1, n)).map((s) => { const tl = tileAt(s.x, s.z) || tiles[0]; return Object.assign(s, { x: tl.x, z: tl.z }); });
+  R.respawnAt = (p, rr) => {
+    const t = w.t, rnd = rr || Math.random;
+    const ok = tiles.filter((tl) => { for (let k = 0; k <= 10; k++) if (offAt(tl, t + k * 0.25) || cyc(tl, t + k * 0.25) > 1 - WARN) return false; return true; });
+    const tl = (ok.length ? ok : tiles)[Math.floor(rnd() * (ok.length || tiles.length))];
+    return { x: tl.x, y: 1.5, z: tl.z, yaw: Math.atan2(-tl.x, -tl.z) };
+  };
+  R.botMode = 'spin';
 }
 
 // ---------- Wrecking Yard ----------

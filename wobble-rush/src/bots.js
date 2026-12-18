@@ -110,7 +110,9 @@ function pathTarget(R, p, b) {
   if (P[k].step) { if (p.y >= P[k].y - 0.3 && bd < 2.2 && k < P.length - 1) k++; }
   else if (k < P.length - 1) {
     const a = pos(P[k]), n = pos(P[k + 1]);
-    if ((p.x - a.x) * (n.x - a.x) + (p.z - a.z) * (n.z - a.z) > -0.5 || Math.hypot(p.x - a.x, p.z - a.z) < 1.8) k++;
+    // a node the round steers sideways (botLane: door halves, gaps) counts as reached at its lane
+    const lx = P[k].door ? R.botLane(p, P[k], b) : null;
+    if ((p.x - a.x) * (n.x - a.x) + (p.z - a.z) * (n.z - a.z) > -0.5 || Math.hypot(p.x - a.x, p.z - a.z) < 1.8 || (lx !== null && Math.hypot(p.x - lx, p.z - a.z) < 1.2)) k++;
   }
   const n = P[k], tp = pos(n);
   let tx = tp.x, tz = tp.z;
@@ -162,6 +164,29 @@ export function thinkBot(p, W, R, dt, others) {
     const rr = 4.4 + Math.sin(b.wander * 0.7) * 1.4; tx = Math.sin(a) * rr; tz = Math.cos(a) * rr; speedWish = 0.55;
     // normal and sharp bots also look where the swinging/rolling things will be over the next
     // second or so and move their spot out of the way (sharp looks further ahead and more often)
+    // a floor that blinks away (Tile Twister): pick a nearby tile that will still be there when
+    // we arrive and for a while after. Sharper bots look further ahead and re-pick more often.
+    if (R.floorSafe) {
+      b.spotT = (b.spotT || 0) - b.think;
+      const look = b.sight > 8 ? 1.7 : b.sight >= 8 ? 1.0 : 0.45;
+      if (b.spotT <= 0 || !b.spot || !R.floorSafe(b.spot[0], b.spot[1], W.t + 0.2)) {
+        b.spotT = b.sight > 8 ? 0.25 : b.sight >= 8 ? 0.5 : 1.0;
+        let bs = 1e9;
+        for (const tl of R.floorTiles) {
+          const d = Math.hypot(tl.x - p.x, tl.z - p.z); if (d > 6) continue;
+          const eta = d / 6.5 + b.react;
+          let sc = d * 0.35 + Math.hypot(tl.x, tl.z) * 0.08 + b.r() * b.noise * 25;
+          for (let i = 0; i <= 5; i++) if (!R.floorSafe(tl.x, tl.z, W.t + eta + (i / 5) * look)) sc += 8 - i;
+          for (const o of others) if (o !== p && !o.out && Math.hypot(o.x - tl.x, o.z - tl.z) < 1.2) sc += 1.5;
+          if (sc < bs) { bs = sc; b.spot = [tl.x, tl.z]; }
+        }
+      }
+      if (b.spot) { [tx, tz] = b.spot; speedWish = 0.8; }
+    }
+    // against swinging wrecking balls, twitchy re-steering every few frames walks a bot back into
+    // a swing it had already dodged: sharp bots settle to normal's decision pace there (they still
+    // look further ahead and re-pick their spot more often)
+    if (!b.calm && b.sight > 8 && W.cols.some((c) => c.hazard && c.pivot)) { b.calm = true; b.think = Math.max(b.think, 0.11); b.react = Math.max(b.react, 0.05); }
     if (b.sight >= 8 && W.cols.some((c) => c.hazard && c.shape === 'sph')) {
       b.spotT = (b.spotT || 0) - b.think;
       if (b.spotT <= 0 || !b.spot) {
