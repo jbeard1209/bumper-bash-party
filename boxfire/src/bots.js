@@ -190,7 +190,7 @@ export function thinkBot(game, p, dt) {
     }
     if (w.scope && dist > 20 && Math.random() < 0.5) { wishX *= 0.3; wishZ *= 0.3; crouch = off < size * 3; }
     B.jumpT -= dt;
-    if (B.jumpT <= 0) { B.jumpT = 0.6 + Math.random() * 2.2; if (Math.random() < L.jumpy * 0.15) jump = true; }
+    if (B.jumpT <= 0) { B.jumpT = 0.6 + Math.random() * 2.2; if (Math.random() < L.jumpy * 0.05) jump = true; } // rare: movement is grounded now
     if (p.ammo === 0) {
       // out of ammo up close: pull the pistol instead of reloading
       if (p.slot === 0 && p.slots[1] && dist < 22) swap = 1; else reload = true;

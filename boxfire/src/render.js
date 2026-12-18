@@ -334,17 +334,31 @@ export class Renderer {
   avatarFired(id) { const a = this.avatars.get(id); if (a) { a.recoil = 1; a.mflash = 0.05; } }
   spawnBeam(x, y, z, color) { this.shockwave(x, y, z, color, 2.5, 0.5); }
   shockwave(x, y, z, color, size = 4, life = 0.45) {
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 1, 40), new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-    ring.rotation.x = -Math.PI / 2; ring.position.set(x, y + 0.08, z);
-    this.scene.add(ring);
+    // pooled: a new mesh + material per ring/spark made three.js set up a fresh material on every hit
+    this.ringPool = this.ringPool || [];
+    let ring = this.ringPool.pop();
+    if (!ring) {
+      if (!this.ringGeo) this.ringGeo = new THREE.RingGeometry(0.75, 1, 40);
+      ring = new THREE.Mesh(this.ringGeo, new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
+      ring.rotation.x = -Math.PI / 2;
+      this.scene.add(ring);
+    }
+    ring.material.color.set(color); ring.material.opacity = 1; ring.visible = true;
+    ring.position.set(x, y + 0.08, z);
     this.fx.push({ kind: 'ring', ring, t: 0, life, size });
   }
   impact(x, y, z, color) {
     if (!this.sparkTex) this.sparkTex = A.sprites.burst || flashTex();
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.sparkTex, color: color || '#ffd8a0', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    this.sparkPool = this.sparkPool || [];
+    let sp = this.sparkPool.pop();
+    if (!sp) {
+      if (this.fx.length > 80) return;
+      sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.sparkTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+      this.scene.add(sp);
+    }
+    sp.material.color.set(color || '#ffd8a0'); sp.material.opacity = 1; sp.visible = true;
     sp.position.set(x, y, z); sp.scale.setScalar(0.28);
     sp.material.rotation = Math.random() * 6;
-    this.scene.add(sp);
     this.fx.push({ kind: 'spark', sp, t: 0, life: 0.08 });
   }
   // bullet hitting a wall: sparks, a puff of dust and a hole that stays for a while
@@ -367,7 +381,8 @@ export class Renderer {
       // whenever no other spark or ring was on screen, so the next bullet impact compiled it
       // again: a shader compile on almost every hit, which Safari turns into a visible hitch.
       // Sprites share one geometry, so they need nothing freed.
-      if (k >= 1) { if (f.ring) { this.scene.remove(f.ring); f.ring.geometry.dispose(); } if (f.sp) this.scene.remove(f.sp); this.fx.splice(i, 1); }
+      // finished rings and sparks are hidden and reused (pooled), never rebuilt or freed mid-match
+      if (k >= 1) { if (f.ring) { f.ring.visible = false; this.ringPool.push(f.ring); } if (f.sp) { f.sp.visible = false; this.sparkPool.push(f.sp); } this.fx.splice(i, 1); }
     }
   }
   hitFlash(id) { const a = this.avatars.get(id); if (a) a.flash = 1; }
@@ -533,6 +548,8 @@ export class Renderer {
       const m = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.03, 8), new THREE.MeshStandardMaterial({ color: '#c9a050', metalness: 0.9, roughness: 0.3 }));
       m.visible = false; this.vmScene.add(m); this.shells.push({ m, life: 0 });
     }
+    if (!this.ringPool) this.shockwave(0, -1000, 0, '#ffffff', 1, 0.001); // so their shaders are ready too
+    if (!this.sparkPool) this.impact(0, -1000, 0);
     const hidden = [];
     const show = (o) => o.traverse((c) => { if (!c.visible) { hidden.push(c); c.visible = true; } });
     show(this.scene); show(this.vmScene);
