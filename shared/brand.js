@@ -27,7 +27,7 @@
         'Press E to dash out of trouble, then turn and fight.',
         'Reload behind cover, not in the open.',
         'Bot Siege: team up and survive 10 waves together.',
-        'Right-click to scope with the long guns. Headshots hit harder.',
+        'Press Q to aim or scope (tap or hold). Headshots hit harder.',
       ],
     },
     'turbo-goal': {
