@@ -91,7 +91,7 @@ function squareScore(m, side, x, y, c) {
   const i = m.idx(x, y);
   if (!m.b.home[side][i]) s += 1.5; // forward ground
   const near = enemyNear(m, side, x, y, 2);
-  if (c.dmg) s += near * 1.2; else s -= near * 1.5;
+  if (c.dmg) s += near * 1.2; else if (c.zone === 'none') s += near * 0.8; else s -= near * 1.5; // walls go where the fighting is
   if (c.zone === 'aura' || c.zone === 'ring') s += 0.5;
   return s;
 }
