@@ -11,15 +11,15 @@ const KEYS = [
 ];
 
 export const HELP = [
-  [['Drive and steer', 'W A S D'], ['Jump (again with a direction = speed dash)', 'Space'], ['Boost', 'Shift or click'], ['Fly: in the air hold boost, then S to climb or W to dive', 'Shift + S or Shift + W'], ['Powerslide', 'C or Option'], ['Ball cam on/off', 'F']],
-  [['Drive and steer', 'Arrow keys'], ['Jump (again with a direction = speed dash)', '. (period)'], ['Boost', '/ or Right Shift'], ['Fly: in the air hold boost, then Down to climb or Up to dive', '/ + Down or / + Up'], ['Powerslide', ', (comma)'], ['Ball cam on/off', 'M']],
+  [['Drive and steer', 'W A S D'], ['Jump (again with a direction = speed dash)', 'Space'], ['Boost', 'Shift or click'], ['Fly: in the air hold boost, then S to climb or W to fly flat', 'Shift + S or Shift + W'], ['Powerslide', 'C or Option'], ['Ball cam on/off', 'F']],
+  [['Drive and steer', 'Arrow keys'], ['Jump (again with a direction = speed dash)', '. (period)'], ['Boost', '/ or Right Shift'], ['Fly: in the air hold boost, then Down to climb or Up to fly flat', '/ + Down or / + Up'], ['Powerslide', ', (comma)'], ['Ball cam on/off', 'M']],
 ];
 export const PAD_HELP = [['Gas / brake', 'RT / LT'], ['Steer (in the air: stick back climbs)', 'Left stick'], ['Jump (again with a direction = dash)', 'A'], ['Boost', 'B'], ['Powerslide', 'X'], ['Ball cam', 'Y']];
 // compact always-on control strip, one per local player: [keys, action]
 export const STRIP = {
-  kb0: [['W A S D', 'drive'], ['Space', 'jump'], ['Space ×2 + dir', 'dash'], ['Shift', 'boost'], ['Shift + S', 'climb in the air'], ['Shift + W', 'dive in the air'], ['C / Option', 'slide'], ['F', 'ball cam']],
-  kb0solo: [['W A S D', 'drive'], ['Space', 'jump'], ['Space ×2 + dir', 'dash'], ['Shift / Click', 'boost'], ['Shift + S', 'climb in the air'], ['Shift + W', 'dive in the air'], ['C / Option', 'slide'], ['F', 'ball cam']],
-  kb1: [['Arrows', 'drive'], ['.', 'jump'], ['. ×2 + dir', 'dash'], ['/ / R-Shift', 'boost'], ['/ + ↓', 'climb in the air'], ['/ + ↑', 'dive in the air'], [',', 'slide'], ['M', 'ball cam']],
+  kb0: [['W A S D', 'drive'], ['Space', 'jump'], ['Space ×2 + dir', 'dash'], ['Shift', 'boost'], ['Shift + S', 'climb in the air'], ['Shift + W', 'fly flat in the air'], ['C / Option', 'slide'], ['F', 'ball cam']],
+  kb0solo: [['W A S D', 'drive'], ['Space', 'jump'], ['Space ×2 + dir', 'dash'], ['Shift / Click', 'boost'], ['Shift + S', 'climb in the air'], ['Shift + W', 'fly flat in the air'], ['C / Option', 'slide'], ['F', 'ball cam']],
+  kb1: [['Arrows', 'drive'], ['.', 'jump'], ['. ×2 + dir', 'dash'], ['/ / R-Shift', 'boost'], ['/ + ↓', 'climb in the air'], ['/ + ↑', 'fly flat in the air'], [',', 'slide'], ['M', 'ball cam']],
   pad: [['RT / LT', 'gas / brake'], ['Stick', 'steer'], ['A', 'jump'], ['A ×2 + stick', 'dash'], ['B', 'boost'], ['B + stick back', 'climb in the air'], ['X', 'slide'], ['Y', 'ball cam']],
 };
 

@@ -75,6 +75,7 @@ export class Game {
     this.ballBounce = moon ? 0.7 : 0.6;
     this.ballMax = 60;
     this.hitScale = 1;
+    this.assist = this.opts.assist !== false; // gentle shot aim help for people
     this.infBoost = !!this.opts.infBoost;
     this.mutator = null;
   }
@@ -228,7 +229,7 @@ export class Game {
       b.step(dt, this.arena, this.grav, ev);
       for (const c of this.cars) {
         const before = live ? this.predictGoal(b) : 0;
-        const s = carBall(c, b, this.hitScale, ev);
+        const s = carBall(c, b, this.hitScale, ev, c.human && this.assist ? (c.team === 0 ? this.arena.hz : -this.arena.hz) : null);
         if (s > 0 && live) this.touch(c, b, before);
       }
       if (live) {

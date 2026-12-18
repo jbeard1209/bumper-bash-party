@@ -828,7 +828,7 @@ function helpScreen(back, tab = 'kb') {
         ${step(2, 'Boost', '<kbd>Shift</kbd>', 'Rocket speed. Uses the boost meter (bottom right). Refill it on glowing pads.')}
         ${step(3, 'Jump', '<kbd>Space</kbd>', 'Jumps straight up. Hold for higher. Your car always stays wheels-down in the air.')}
         ${step(4, 'Dash', '<kbd>Space</kbd> + <kbd>W</kbd>', 'Jump, then hold a direction and tap Space again for a burst of speed. Great for power shots. No direction = double jump.')}
-        ${step(5, 'Fly', '<kbd>Space</kbd> <kbd>Shift</kbd> <kbd>S</kbd>', 'Jump, then hold boost to fly. Hold S to climb, W to dive, A and D to turn.')}
+        ${step(5, 'Fly', '<kbd>Space</kbd> <kbd>Shift</kbd> <kbd>S</kbd>', 'Jump, then hold boost to fly. Hold S to climb, W to fly flat, A and D to turn.')}
         ${step(6, 'Powerslide', '<kbd>C</kbd> or <kbd>Option</kbd>', 'Hold it to drift around tight turns.')}
       </div>
       <div class="htabs">${Object.entries(tabs).map(([k, [n]]) => `<button class="chip ${tab === k ? 'on' : ''}" data-a="tab" data-t="${k}">${n}</button>`).join('')}</div>
@@ -1134,7 +1134,7 @@ function runTips(sess, src, car, f) {
   tip('jump', ball.pos.y > 4 && car.pos.distanceTo(ball.pos) < 18 && !T.jumped, `🦘 Ball in the air? Tap ${K('jump')} to jump. Tap it again in the air to jump higher.`);
   tip('flip', el2 > 35, `💥 Power shot: jump, then hold ${K('fwd')} and tap ${K('jump')} again to dash into the ball.`);
   tip('wall', el2 > 60, `🧱 You can drive up the curved walls. Great for reaching high balls.`);
-  tip('aerial', el2 > 85, `✈️ Flying: jump, then hold ${K('boost')}. Hold ${K('back')} to climb, ${K('fwd')} to dive.`);
+  tip('aerial', el2 > 85, `✈️ Flying: jump, then hold ${K('boost')}. Hold ${K('back')} to climb, ${K('fwd')} to fly flat.`);
   tip('cam', el2 > 110, `📷 Lost the ball? Ball cam keeps it on screen. Toggle it with ${hasTouch ? 'CAM' : pad() ? '<kbd>Y</kbd>' : '<kbd>F</kbd>'}.`);
 }
 const pad = () => navigator.getGamepads && [...navigator.getGamepads()].some((p) => p && p.connected);

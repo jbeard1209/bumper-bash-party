@@ -6,7 +6,7 @@ import { Ball, G, RIDE, THROTTLE_MAX, BOOST_MAX } from './physics.js';
 
 export const SKILLS = {
   rookie: { name: 'Rookie', shadow: 0, react: 0.42, aim: 4.5, aerial: false, dodge: 0.1, jumpH: 5.2, boostUse: 0.3, speed: 0.78, rotate: 0.5 },
-  pro: { name: 'Pro', shadow: 0.8, react: 0.14, aim: 1.4, aerial: true, aerialH: 11, dodge: 0.6, jumpH: 6.2, boostUse: 0.85, speed: 0.85, rotate: 0.85 },
+  pro: { name: 'Pro', shadow: 0.7, react: 0.2, aim: 2, aerial: true, aerialH: 9, dodge: 0.5, jumpH: 6.2, boostUse: 0.75, speed: 0.83, rotate: 0.8 },
   allstar: { name: 'All-Star', shadow: 1, react: 0.05, aim: 0.5, aerial: true, aerialH: 20, dodge: 0.95, jumpH: 6.6, boostUse: 1, speed: 0.9, rotate: 1 },
 };
 
@@ -356,9 +356,9 @@ export class BotBrain {
       want.y += 0.25 * Math.min(1, dist / 15);
       want.normalize();
       this.orient(want, dt, true);
-      // air boost climbs at (0.3 - pitch * 0.75) rad: pick the pitch that flies at the target
+      // air boost climbs at airAim(pitch) rad: pick the pitch that flies at the target
       const elev = Math.atan2(want.y, Math.hypot(want.x, want.z));
-      inp.pitch = clamp((0.3 - elev) / 0.75, -1, 1);
+      inp.pitch = clamp(elev < 0.3 ? (0.3 - elev) / 0.38 : (0.3 - elev) / 0.75, -1, 1);
       // cars stay level in the air and boost flies along the heading, so line up the heading
       const fwd = c.forward(_v2); fwd.y = 0; fwd.normalize();
       const wf = Math.hypot(want.x, want.z) || 1;

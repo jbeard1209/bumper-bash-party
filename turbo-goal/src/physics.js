@@ -4,7 +4,7 @@ import { Vector3, Quaternion } from 'three';
 
 export const G = 13;
 export const BALL_R = 1.9;
-export const CAR_HALF = new Vector3(0.88, 0.4, 1.3); // hitbox half sizes (x width, y height, z length)
+export const CAR_HALF = new Vector3(0.9, 0.42, 1.42); // hitbox half sizes (x width, y height, z length), matches the body
 export const RIDE = 0.58; // car centre height above the surface when driving
 export const THROTTLE_MAX = 23;
 export const BOOST_MAX = 38;
@@ -20,7 +20,8 @@ const DJUMP_V = 6.2;
 const DODGE_V = 10.5;
 const DODGE_T = 0.6;
 const FLIP_WINDOW = 1.5;
-const AIR_TURN = 3.2; // rad/s heading change in the air
+const AIR_TURN = 2.6; // rad/s heading change in the air
+const AIR_THROTTLE = 5; // gentle push from the gas pedal in the air, so a jump never feels like losing speed
 const AIR_LEVEL = 9; // how fast the car settles wheels-down in the air
 export const BOOST_USE = 33;
 const STICKY = 6;
@@ -130,7 +131,7 @@ export class Car {
     this.quat.setFromAxisAngle(Y, yaw);
     this.normal.set(0, 1, 0);
     this.grounded = true; this.jumped = false; this.hasFlip = false; this.flipT = 0; this.jumpHold = 0; this.airT = 0;
-    this.demoT = 0; this.turtleT = 0;
+    this.demoT = 0; this.turtleT = 0; this.airHeading = false;
   }
 
   step(dt, arena, grav, events) {
@@ -196,6 +197,7 @@ export class Car {
         this.vel.addScaledVector(n, 1.5);
       }
       this.angVel.set(0, 0, 0);
+      this.airHeading = false;
     } else {
       this.airT += dt;
       // jump hold for a higher jump
@@ -205,7 +207,10 @@ export class Car {
       }
       // In the air the car always stays wheels-down: no flips, no rolling onto the roof or a
       // side. Steer turns the heading; jumping again gives a burst of speed instead of a flip.
-      const hf = flatHeading(this, _hf);
+      // the heading is kept from take-off and turned by steering (the car's rotation eases
+      // after it, so reading it back each step would make turning in the air sluggish)
+      if (!this.airHeading) { flatHeading(this, _hf); this.heading = Math.atan2(_hf.x, _hf.z); this.airHeading = true; }
+      const hf = _hf.set(Math.sin(this.heading), 0, Math.cos(this.heading));
       const hr = _hr.set(-hf.z, 0, hf.x); // car's right on the horizontal plane
       // second jump: dash (with a direction) or double jump
       if (inp.jumpPressed && this.hasFlip && this.airT < FLIP_WINDOW && this.jumpHold <= 0) {
@@ -227,9 +232,18 @@ export class Car {
       if (this.flipT > 0) this.flipT -= dt;
       // heading: steer (or yaw from a stick / bot) turns the car
       const yawIn = Math.abs(inp.yaw) > Math.abs(inp.steer) ? inp.yaw : inp.steer;
-      this.heading = Math.atan2(hf.x, hf.z) - yawIn * AIR_TURN * dt;
-      // boost in the air flies: forward, aimed up or down with the pitch input (S climbs, W dives)
-      const aim = clamp(0.3 - inp.pitch * 0.75, -0.45, 1.05);
+      this.heading -= yawIn * AIR_TURN * dt;
+      // gas pedal in the air: a small push along the heading (only up to driving speed)
+      if (inp.throttle > 0.05 && !this.boosting) {
+        const along = this.vel.x * Math.sin(this.heading) + this.vel.z * Math.cos(this.heading);
+        if (along < THROTTLE_MAX) {
+          const a = AIR_THROTTLE * inp.throttle * dt;
+          this.vel.x += Math.sin(this.heading) * a; this.vel.z += Math.cos(this.heading) * a;
+        }
+      }
+      // boost in the air flies along the heading: a gentle climb by default, S climbs steeply,
+      // W flies flat and fast (W is held most of the time, so it must not dive into the floor)
+      const aim = airAim(inp.pitch);
       if (this.boosting) {
         _v.set(Math.sin(this.heading), 0, Math.cos(this.heading)).multiplyScalar(Math.cos(aim));
         _v.y = Math.sin(aim);
@@ -272,6 +286,18 @@ export class Car {
             if (wasGrounded && -vn < spd * 0.4) this.vel.setLength(spd);
           }
           if (!wasGrounded) {
+            // land rolling the way the car faces, keeping the speed (turning or dashing sideways
+            // in the air must not cost all of it when the tyres grip again)
+            const vt = this.vel.length();
+            if (vt > 2) {
+              _v.copy(this.forward(_fw)).addScaledVector(n, -_fw.dot(n));
+              if (_v.lengthSq() > 1e-4) {
+                _v.normalize();
+                const c = this.vel.dot(_v) / vt;
+                const keep = 0.85 + 0.15 * Math.abs(c);
+                this.vel.copy(_v).multiplyScalar((c < -0.3 ? -1 : 1) * vt * keep);
+              }
+            }
             if (events && this.airT > 0.3) events.push(['land', this.id]);
             this.jumped = false; this.hasFlip = false; this.flipT = 0; this.airT = 0; this.jumpHold = 0;
           }
@@ -335,13 +361,17 @@ function flatHeading(car, out) {
   return out.normalize();
 }
 const _qi = new Quaternion();
+// climb angle of air boost for a pitch input (-1 = S/back, +1 = W/forward)
+export function airAim(pitch) {
+  return pitch > 0 ? 0.3 - pitch * 0.38 : 0.3 - pitch * 0.75;
+}
 
 // ------------------------------------------------------------------ collisions
 const _lp = new Vector3(), _cl = new Vector3(), _rv = new Vector3(), _hn = new Vector3();
 const BALL_MASS = 1, CAR_MASS = 5;
 
 // returns hit strength (0 = no contact)
-export function carBall(car, ball, hitScale, events) {
+export function carBall(car, ball, hitScale, events, goalZ = null) {
   if (!car.alive) return 0;
   _q.copy(car.quat).invert();
   _lp.copy(ball.pos).sub(car.pos).applyQuaternion(_q);
@@ -362,12 +392,25 @@ export function carBall(car, ball, hitScale, events) {
   car.vel.addScaledVector(_hn, -J / CAR_MASS);
   let strength = -vn;
   if (car.hitCD <= 0) {
-    // extra "punch" so hits feel powerful: pushes along car->ball with flattened vertical
+    // extra "punch" so hits feel powerful. It goes half along the contact normal (where the
+    // ball touched the car) and half along car->ball with the vertical flattened, and its size
+    // follows how hard the two met, so glancing touches stay soft and square hits go far.
     _v.copy(ball.pos).sub(car.pos);
     _v.y *= 0.4;
-    _v.normalize();
-    const rel = Math.min(_rv.length(), 46);
-    ball.vel.addScaledVector(_v, rel * 0.5 * hitScale * car.hitBonus);
+    _v.normalize().add(_v2.copy(_hn).setY(_hn.y * 0.7).normalize()).normalize();
+    const rel = Math.min(0.7 * -vn + 0.3 * _rv.length(), 46);
+    // gentle aim help for people (never bots): a shot already heading roughly at the goal
+    // is bent up to 8 degrees toward its centre
+    if (goalZ !== null) {
+      const gx = -ball.pos.x, gz = goalZ - ball.pos.z;
+      const ha = Math.atan2(_v.x, _v.z), ga = Math.atan2(gx, gz);
+      let da = ga - ha; da = Math.atan2(Math.sin(da), Math.cos(da));
+      if (Math.abs(da) < 0.6) {
+        const turn = clamp(da, -0.14, 0.14), h = Math.hypot(_v.x, _v.z), na = ha + turn;
+        _v.x = Math.sin(na) * h; _v.z = Math.cos(na) * h;
+      }
+    }
+    ball.vel.addScaledVector(_v, rel * 0.55 * hitScale * car.hitBonus);
     car.hitCD = 0.12;
     if (events) events.push(['hit', car.id, ball.id, ball.pos.x, ball.pos.y, ball.pos.z, strength]);
   }
