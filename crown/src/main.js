@@ -99,7 +99,7 @@ function statLine(id) {
   const C = CARDS[id];
   if (id === 'keg') return `${C.dmg} damage in a 3x3 after ${C.fuse}s`;
   if (id === 'frost') return `Freezes a 3x3 for ${C.dur}s, ${C.dmg} damage`;
-  if (id === 'wall') return `${C.hp} health, lasts ${C.life}s`;
+  if (id === 'wall') return `${C.hp} health, lasts ${C.life}s, bites back for ${C.thorns}`;
   const mv = C.move === 'stay' ? 'never moves' : C.move === 'hop' ? `hops 2 every ${C.step}s` : `steps every ${C.step}s`;
   return `${C.hp} health · ${C.dmg ? `hits ${C.dmg} every ${C.cd}s` : 'no attack'}${C.siege ? ` · throne ${C.siege}` : ''} · ${mv}`;
 }

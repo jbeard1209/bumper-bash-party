@@ -29,7 +29,7 @@ meter points behind the leader (max +30 %).
 | Banner | 3 | Stays, never fights, claims every square within 2 |
 | Ram | 4 | Marches straight on, ignores shrines, hits thrones for 5 |
 | Champion | 6 | Turns to face the nearest enemy, guards all round and 2 ahead. One at a time |
-| Wall | 1 | Blocks a square and lines of fire for 25 s |
+| Wall | 1 | Blocks a square and lines of fire for 40 s, 14 health, bites back for 2 |
 | Frost | 2 | Freezes enemy pieces in a 3x3 for 5 s and chips 2 health |
 | Powder Keg | 3 | 4 damage in a 3x3 after 1.2 s |
 
@@ -72,3 +72,6 @@ so your own throne is always nearest you.
 - Frost was a trap card (a two-Frost deck lost 1-11): now 5 s and 2 damage, and CPUs aim spells
   at whoever holds the crown's shrine. A two-Frost deck now wins 8-4 against the default.
 - Pieces topple and sink when they die; squares pop when they change hands.
+- Frost and Wall checked in Powder Keg's slot of the default deck, Sharp vs Sharp, 48+ games each:
+  both land near even. Wall was a trap card (two-Wall deck 1-11), now 14 health, 40 s, and bites
+  back for 2 at any piece hitting it from next door; CPUs place walls where the fighting is.

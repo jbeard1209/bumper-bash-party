@@ -35,8 +35,8 @@ export const CARDS = {
               blurb: 'Marches straight on and never stops for shrines. Hits a throne for 5. Weak against pieces.' },
   champion: { name: 'Champion', cost: 6, kind: 'unit', hp: 11, dmg: 2, cd: 1.6, step: 2.4, move: 'march', zone: 'champ', siege: 1, turns: true, unique: true,
               blurb: 'Big and smart: turns to face the nearest enemy. Guards all around it and 2 ahead. One at a time.' },
-  wall:     { name: 'Wall',     cost: 1, kind: 'unit', hp: 8, dmg: 0, cd: 0,   step: 0,   move: 'stay',  zone: 'none',   siege: 0, life: 25,
-              blurb: 'Blocks a square, and lines of fire, for 25 s. Hoppers jump it.' },
+  wall:     { name: 'Wall',     cost: 1, kind: 'unit', hp: 14, dmg: 0, cd: 0,   step: 0,   move: 'stay',  zone: 'none',   siege: 0, life: 40, thorns: 2,
+              blurb: 'Blocks a square, and lines of fire, for 40 s. Bites back: 2 damage to any piece that hits it from next door. Hoppers jump it.' },
   frost:    { name: 'Frost',    cost: 2, kind: 'spell', dur: 5, r: 1, dmg: 2,
               blurb: 'Freezes enemy pieces in a 3x3 for 5 s (and chips 2 health): they stop, strike nothing and claim nothing.' },
   keg:      { name: 'Powder Keg', cost: 3, kind: 'spell', fuse: 1.2, dmg: 4, r: 1,
@@ -270,6 +270,9 @@ export class Match {
   damage(u, dmg, from) {
     if (u.hp <= 0) return;
     u.hp -= dmg;
+    // a wall bites back at a piece that strikes it from next door
+    const th = CARDS[u.card].thorns;
+    if (th && from && from.id && from.hp > 0 && from.side !== u.side && cheb(u.x, u.y, from.x, from.y) <= 1) { this.ev.push({ e: 'hit', id: u.id, side: u.side, to: from.id, x: from.x, y: from.y }); this.damage(from, th, u); }
     if (u.hp <= 0) {
       u.hp = 0;
       if (this.occ[this.idx(u.x, u.y)] === u.id) this.occ[this.idx(u.x, u.y)] = 0;
