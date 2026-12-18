@@ -1,7 +1,7 @@
 import { createMusic } from '../../shared/music.js';
 import { SOUNDTRACKS } from '../../shared/soundtracks.js';
 // Sound: Kenney CC0 samples (engine, impacts, jumps) layered over a tiny synth and a looping tune.
-// If a sample can't load or decode (old Safari can't play .ogg), the synth sounds still play.
+// Samples are MP3 so every browser (Safari included) can decode them; if one fails the synth still plays.
 let ctx = null;
 let master = null;
 let musicGain = null;
@@ -21,7 +21,7 @@ const SAMPLE_FILES = ['engine', 'skid', 'impact', 'coin', 'jump', 'land', 'break
 const buffers = {};
 function loadSamples() {
   for (const n of SAMPLE_FILES) {
-    fetch(`assets/audio/${n}.ogg`).then((r) => r.arrayBuffer()).then((a) => new Promise((ok, no) => ctx.decodeAudioData(a, ok, no)))
+    fetch(`assets/audio/${n}.mp3`).then((r) => r.arrayBuffer()).then((a) => new Promise((ok, no) => ctx.decodeAudioData(a, ok, no)))
       .then((b) => { buffers[n] = b; if (n === 'engine') startEngine(); }).catch(() => {});
   }
 }
@@ -37,6 +37,8 @@ function play(name, vol = 0.5, rate = 1) {
 let engine = null;
 function startEngine() {
   const s = ctx.createBufferSource(); s.buffer = buffers.engine; s.loop = true;
+  // MP3 pads the start and end with silence: loop the middle so the hum never clicks
+  s.loopStart = 0.05; s.loopEnd = buffers.engine.duration - 0.05;
   const g = ctx.createGain(); g.gain.value = 0;
   s.connect(g); g.connect(master); s.start();
   engine = { s, g };

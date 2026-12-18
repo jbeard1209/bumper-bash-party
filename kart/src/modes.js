@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { LANES, LANE_W, laneX, ZAP_COST, DASH_COST } from './kart.js';
 import { Track, hazardRow, sparkLine, pickLanes, CHUNK, OBST } from './track.js';
-import { mesh, tree, pine, rock, snowman, volcanoRock, cloud, balloon, lollipop, gumdrop, crystal, neonTower, bush, kenney } from './world.js';
+import { mesh } from './world.js';
 import { sfx } from './audio.js';
 
 const at = (r, a, b) => a + r() * (b - a);
@@ -65,7 +65,7 @@ class Mode {
   spawn(karts) {
     const order = [2, 1, 3, 0, 4];
     karts.forEach((k, i) => k.place(order[i % 5], -Math.floor(i / 5) * 6));
-    this.track.ensure(-40, 260);
+    this.track.ensure(-40, 210);
   }
 
   frontZ(karts) { let m = -1e9; for (const k of karts) if (!k.out) m = Math.max(m, k.z); return m; }
@@ -73,7 +73,7 @@ class Mode {
 
   update(dt, karts, t) {
     this.time += dt;
-    this.track.ensure(this.backZ(karts) - 40, this.frontZ(karts) + 260);
+    this.track.ensure(this.backZ(karts) - 40, this.frontZ(karts) + 210);
     for (const k of karts) {
       if (k.out) continue;
       this.collideItems(k);
@@ -190,7 +190,7 @@ class Mode {
   solid(k, it) {
     const o = OBST[it.type];
     const s = k.scale;
-    const halfW = (LANE_W - 0.35) / 2 + KART_HALF_W * s - 0.2;
+    const halfW = LANE_W / 2 + KART_HALF_W * s - 0.35; // a little grace for side scrapes while changing lanes
     const px = halfW - Math.abs(k.x - it.x);
     const front = k.z + KART_FRONT * s, back = k.z - KART_BACK * s;
     const overlapZ = front > it.z - o.hd && back < it.z + o.hd;
@@ -255,7 +255,15 @@ class Mode {
   dispose() {
     this.disposed = true;
     this.game.scene.remove(this.root);
-    this.root.traverse((o) => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); });
+    // free this round's geometry, materials and textures (shared ones stay for the next round)
+    const mats = new Set();
+    this.root.traverse((o) => {
+      if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
+      if (o.material) for (const m of [].concat(o.material)) if (!m.userData.shared) mats.add(m);
+    });
+    for (const m of [this.track.roadMat, this.track.sideMat, this.track.groundMat, this.track.curbStripMat, this.track.railMat, this.track.railGlowMat, this.track.dashMat, ...this.track.curbMats]) if (m) mats.add(m);
+    for (const m of mats) { if (m.map && !m.map.userData.shared) m.map.dispose(); m.dispose(); }
+    for (const l of this.game.lightPool) l.intensity = 0;
   }
 
   // ---- CPU drivers
@@ -340,7 +348,7 @@ class Mode {
   netState() { return {}; }
   applyNet() {}
   clientUpdate(dt, t, karts) {
-    if (karts.length) this.track.ensure(this.backZ(karts) - 40, this.frontZ(karts) + 260);
+    if (karts.length) this.track.ensure(this.backZ(karts) - 40, this.frontZ(karts) + 210);
     this.track.animate(t, dt);
     this.animRollers(dt);
     this.updateBolts(dt);
@@ -348,13 +356,6 @@ class Mode {
 }
 
 // ---------------------------------------------------------------- shared theme bits
-const meadowDecor = [
-  () => kenney('forest', 1.3, { pad: 8 }), () => kenney('forest', 1.3, { pad: 8 }), () => kenney('tents', 1.2, { pad: 8, noSpin: true }),
-  () => kenney('trees-tall', 7, { pad: 3 }), () => kenney('trees', 7, { pad: 3 }), () => kenney('trees-tall', 7, { pad: 3 }),
-  () => kenney('house-a', 7, { pad: 4, noSpin: true }), () => kenney('house-b', 7, { pad: 4, noSpin: true }), () => kenney('house-c', 7, { pad: 4, noSpin: true }), () => kenney('house-d', 7, { pad: 4, noSpin: true }),
-  () => { const c = cloud(); c.position.y = 26 + Math.random() * 10; return c; },
-];
-const cloudDecor = () => kenney('cloud', 10 + Math.random() * 8, { y: -14 - Math.random() * 12, pad: 6 });
 
 // =====================================================================
 // STAR CHASE: hold the star to score
@@ -378,7 +379,7 @@ export class StarMode extends Mode {
     theme: {
       sky: [0x2f8cff, 0xcfeaff], fog: 0xcfeaff, sun: 0xfff1d0, music: 262, hdri: 'park',
       road: '#4b4f68', roadSpeck1: '#5d6280', roadSpeck2: '#3d4057', ground: '#56c85f', groundDots: ['#4cbf55', '#62d16b', '#7fdc88', '#4cbf55', '#ffffff'],
-      curb: [0xff3d6e, 0xffffff], rail: 0xf1f3f5, neon: 0xff3d6e, decor: meadowDecor, decorCount: 16, hills: 0x47b850,
+      curb: [0xff3d6e, 0xffffff], rail: 0xf1f3f5, neon: 0xff3d6e, hills: 0x47b850,
     },
   };
   constructor(game, seed) {
@@ -399,15 +400,15 @@ export class StarMode extends Mode {
     g.add(halo);
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.6, 60, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xffc94d, transparent: true, opacity: 0.07, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
     beam.position.y = 30;
-    const light = new THREE.PointLight(0xffc94d, 40, 18, 1.6);
-    light.position.y = 0.5;
-    g.add(light);
+    // lights come from a fixed pool: adding or removing lights makes Safari recompile every shader
+    const light = this.game.lightPool[i % this.game.lightPool.length];
+    light.color.set(0xffc94d); light.intensity = 40; light.distance = 18; light.decay = 1.6;
     this.root.add(g);
     const wrap = new THREE.Group(); wrap.add(beam); this.root.add(wrap);
     // a glowing line across the road: the front of the race, nobody passes it
     const line = new THREE.Mesh(new THREE.PlaneGeometry(LANES * LANE_W + 1, 0.5), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.2, 0.3), transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
     line.rotation.x = -Math.PI / 2; this.root.add(line);
-    return { i, holder: null, state: 'loose', x: laneX(this.starCount > 1 ? (i ? 4 : 0) : 2), y: 1.6, z: 45 + i * 25, mesh: g, star: st, beam: wrap, line, fly: null };
+    return { i, holder: null, state: 'loose', x: laneX(this.starCount > 1 ? (i ? 4 : 0) : 2), y: 1.6, z: 45 + i * 25, mesh: g, star: st, beam: wrap, line, fly: null, light };
   }
   holderStar(k) { return this.stars.find((s) => s.holder === k); }
 
@@ -551,6 +552,7 @@ export class StarMode extends Mode {
   syncStars(t, dt) {
     for (const s of this.stars) {
       s.mesh.position.set(s.x, s.y, s.z);
+      s.light.position.set(s.x, s.y + 0.5, s.z);
       s.star.rotation.y += dt * (s.state === 'held' ? 3 : 1.6);
       s.mesh.scale.setScalar(s.state === 'held' ? 0.85 : 1.15 + Math.sin(t * 5) * 0.06);
       s.beam.position.set(s.x, 0, s.z);
@@ -647,7 +649,7 @@ export class FrostStarMode extends StarMode {
     theme: {
       sky: [0x1d3b7a, 0x9fb7ff], fog: 0x9fb2e6, sun: 0xd0ebff, music: 220, night: false, hdri: 'dawn',
       road: '#7d9fd0', roadSpeck1: '#9bb8e2', roadSpeck2: '#6a8cc0', roadRough: 0.2, roadGloss: 0.5, ground: '#c9d9f2', groundDots: ['#d8e4f7', '#b8cbea', '#aabfe3'], sunI: 1.4, bloom: 0.08,
-      curb: [0x3d9bff, 0xffffff], rail: 0xdbe9ff, neon: 0x4dabf7, decor: [() => pine(0x2b8a3e, true), () => pine(0x2f9e44, true), () => pine(0x237032, true), snowman, () => crystal(0x74c0fc)], decorCount: 16, hills: 0xf1f6ff,
+      curb: [0x3d9bff, 0xffffff], rail: 0xdbe9ff, neon: 0x4dabf7, hills: 0xf1f6ff,
     },
   };
   constructor(game, seed) { super(game, seed); this.dashMul = 0.5; }
@@ -668,8 +670,6 @@ export class SkyStarMode extends StarMode {
       sky: [0x4dabf7, 0xfff3bf], fog: 0xe3ecff, sun: 0xffffff, music: 196, hdri: 'sunset',
       road: '#8f7bff', roadSpeck1: '#a597ff', roadSpeck2: '#7c66f0', ground: null, groundDots: [], roadDepth: 1.2, noRails: true,
       curb: [0xff7ac3, 0xffd43b, 0x74c0fc], neon: 0xff7ac3,
-      decor: [cloudDecor, cloudDecor, cloudDecor, () => kenney('cloud', 6, { y: 8 + Math.random() * 10, pad: 4 })],
-      decorCount: 9,
     },
   };
   gen(r, ci, z0) {
@@ -697,17 +697,13 @@ export class NeonStarMode extends StarMode {
     theme: {
       sky: [0x0b0626, 0x3a1466], fog: 0x1a0b3a, sun: 0xb9a6ff, music: 330, night: true, hdri: 'night',
       road: '#1d1b33', roadSpeck1: '#2b2850', roadSpeck2: '#15132a', roadRough: 0.25, roadGloss: 1, ground: '#120c2a', groundDots: ['#2a1f5a', '#ff3dd0', '#22d3ff', '#1b1240'],
-      curb: [0xff3dd0, 0x22d3ff], rail: 0x2b2850, neon: 0x22d3ff, decor: [() => neonTower(0xff3dd0), () => neonTower(0x22d3ff), () => neonTower(0xffd43b), () => crystal(0xb197fc)], decorCount: 12, hills: 0x1b1240,
+      curb: [0xff3dd0, 0x22d3ff], rail: 0x2b2850, neon: 0x22d3ff, hills: 0x1b1240,
     },
   };
   get starCount() { return 2; }
 }
 
 // ---- Star Royale: the lowest scorer is knocked out every few seconds. Last kart standing wins.
-const CITY_DECOR = [
-  () => kenney('house-a', 7, { pad: 4, noSpin: true }), () => kenney('house-b', 7, { pad: 4, noSpin: true }), () => kenney('house-c', 7, { pad: 4, noSpin: true }),
-  () => kenney('house-d', 7, { pad: 4, noSpin: true }), () => kenney('garage', 7, { pad: 4, noSpin: true }), () => kenney('trees', 7, { pad: 3 }), () => kenney('trees-tall', 7, { pad: 3 }),
-];
 export class RoyaleStarMode extends StarMode {
   static info = {
     id: 'royale', name: 'Star Royale', icon: '👑', minKarts: 3,
@@ -716,7 +712,7 @@ export class RoyaleStarMode extends StarMode {
     theme: {
       sky: [0xff7b54, 0xffe8a3], fog: 0xffd8a8, sun: 0xffc078, music: 247, hdri: 'sunset', sunI: 2.2,
       road: '#4a4458', roadSpeck1: '#5a5468', roadSpeck2: '#3a3446', ground: '#8ccf5a', groundDots: ['#7dc24c', '#9bd96a', '#b5e48c'],
-      curb: [0xffa94d, 0xffffff], rail: 0xf1f3f5, neon: 0xffa94d, decor: CITY_DECOR, decorCount: 18, hills: 0x82c45a,
+      curb: [0xffa94d, 0xffffff], rail: 0xf1f3f5, neon: 0xffa94d, hills: 0x82c45a,
     },
   };
   constructor(game, seed) {
@@ -767,7 +763,7 @@ export class LavaMode extends Mode {
     theme: {
       sky: [0x4a1010, 0xff8c5a], fog: 0x6b2418, sun: 0xffc9a8, music: 175, hdri: 'sunset',
       road: '#2e2a33', roadSpeck1: '#3f3945', roadSpeck2: '#221f27', ground: '#231a1a', groundDots: ['#3b2f2f', '#2e2424', '#4a3434', '#ff6b00'],
-      curb: [0xffa94d, 0x343a40], rail: 0x3b3540, neon: 0xff6b00, night: true, decor: [volcanoRock, volcanoRock, () => rock(0x3b2f2f), () => crystal(0xff6b00)], decorCount: 12, hills: 0x2b1d1d,
+      curb: [0xffa94d, 0x343a40], rail: 0x3b3540, neon: 0xff6b00, night: true, hills: 0x2b1d1d,
     },
   };
   constructor(game, seed) {
@@ -782,7 +778,9 @@ export class LavaMode extends Mode {
       const b = new THREE.Mesh(new THREE.SphereGeometry(at(Math.random, 1.2, 2.6), 14, 10), new THREE.MeshStandardMaterial({ color: 0xffa94d, emissive: 0xff6b00, emissiveIntensity: 1.8 }));
       b.position.set(-25 + i * 3.8, 7 + Math.random() * 2, 1); lava.add(b);
     }
-    const glow = new THREE.PointLight(0xff6b00, 300, 40); glow.position.set(0, 4, 4); lava.add(glow);
+    const glow = game.lightPool[0];
+    glow.color.set(0xff6b00); glow.intensity = 300; glow.distance = 40; glow.decay = 2;
+    this.glow = glow;
     this.lava = lava; this.root.add(lava);
   }
   lavaSpeed() { return Math.min(37, 12 + this.time * 0.45); }
@@ -803,6 +801,7 @@ export class LavaMode extends Mode {
     // the lava is never far behind the last kart, so there's always pressure
     this.lavaZ = Math.max(this.lavaZ, this.backZ(karts) - 55);
     this.lava.position.set(0, 0, this.lavaZ);
+    this.glow.position.set(0, 4, this.lavaZ + 4);
     this.lava.children.forEach((b, i) => { if (i > 0 && b.isMesh) b.position.y = 7 + Math.sin(t * 3 + i) * 1.2; });
     for (const k of karts) {
       if (k.out) continue;
@@ -819,7 +818,7 @@ export class LavaMode extends Mode {
   hudText(k) { return k.out ? '🔥 OUT' : `${Math.max(0, Math.floor(k.z - this.lavaZ))}m ahead`; }
   netState() { return { lz: +this.lavaZ.toFixed(2) }; }
   applyNet(s) { this.lavaZ = s.lz; }
-  clientUpdate(dt, t, karts) { super.clientUpdate(dt, t, karts); this.lava.position.set(0, 0, this.lavaZ); }
+  clientUpdate(dt, t, karts) { super.clientUpdate(dt, t, karts); this.lava.position.set(0, 0, this.lavaZ); this.glow.position.set(0, 4, this.lavaZ + 4); }
 }
 
 // =====================================================================
@@ -833,7 +832,7 @@ export class BombMode extends Mode {
     theme: {
       sky: [0xf06595, 0xfff0f6], fog: 0xffdeeb, sun: 0xffffff, music: 294, hdri: 'park',
       road: '#9775fa', roadSpeck1: '#a98bff', roadSpeck2: '#845ef7', ground: '#ffc9de', groundDots: ['#ffffff', '#d0bfff', '#a5d8ff', '#ffe066'],
-      curb: [0xff3d6e, 0xffffff], rail: 0xffffff, neon: 0xff3d6e, decor: [lollipop, lollipop, gumdrop, gumdrop, () => { const c = cloud(); c.position.y = 20; return c; }], decorCount: 14, hills: 0xffb3d1,
+      curb: [0xff3d6e, 0xffffff], rail: 0xffffff, neon: 0xff3d6e, hills: 0xffb3d1,
     },
   };
   constructor(game, seed) {

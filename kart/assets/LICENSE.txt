@@ -1,3 +1,3 @@
-3D models and sounds in this folder are by Kenney (www.kenney.nl), from Kenney's Starter Kits
-(Racing, City Builder, 3D Platformer). The models are released under CC0 1.0; the racing kit
+Sounds in this folder are by Kenney (www.kenney.nl), from the Racing Starter Kit
+(github.com/KenneyNL/Starter-Kit-Racing). The sounds are released under CC0 1.0; the kit
 repository is MIT licensed, Copyright (c) 2023 Kenney.

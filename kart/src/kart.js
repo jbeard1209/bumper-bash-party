@@ -2,7 +2,7 @@
 // and spend energy on the Action button (Dash burst or Zap).
 import * as THREE from 'three';
 import { sfx } from './audio.js';
-import { model } from './assets.js';
+import { buildKartModel } from './kartmodel.js';
 
 export const LANES = 5;
 export const LANE_W = 3.6;
@@ -22,74 +22,23 @@ export const PLAYER_COLORS = [0xff3d6e, 0x3d9bff, 0xffc61a, 0x3ddc84, 0xb36bff, 
 export const PLAYER_CSS = ['#ff3d6e', '#3d9bff', '#ffc61a', '#3ddc84', '#b36bff', '#ff8a1f', '#1fd1e0', '#ff7ac3', '#a9e34b', '#f1f3f5'];
 
 // ---------------------------------------------------------------- kart classes
-// Each class is a Kenney vehicle (CC0) with its own handling. Body paint is recolored per player.
+// Each class is a go-kart with its own look (kartmodel.js) and handling.
 export const CLASSES = {
-  allround: { name: 'All-rounder', icon: '🚙', model: 'truck-red', scale: 1.6, speed: 1, lane: 1, mass: 1, regen: 1, jump: 1, zap: 1, desc: 'Good at everything.' },
-  racer: { name: 'Racer', icon: '🏍️', model: 'motorcycle', scale: 1.75, speed: 1.06, lane: 1.3, mass: 0.7, regen: 1, jump: 1, zap: 1, desc: 'Fastest and nimblest, but gets shoved around.' },
-  bruiser: { name: 'Bruiser', icon: '🛻', model: 'truck-green', scale: 1.7, speed: 0.96, lane: 0.9, mass: 1.7, regen: 0.9, jump: 0.95, zap: 1, desc: 'Heavy: wins every bump and shrugs off hits.' },
-  techie: { name: 'Techie', icon: '🔋', model: 'truck-purple', scale: 1.6, speed: 0.98, lane: 1, mass: 0.95, regen: 1.5, jump: 1, zap: 1.35, desc: 'Energy recharges 50% faster and Zaps reach further.' },
-  hopper: { name: 'Hopper', icon: '🦘', model: 'truck-yellow', scale: 1.6, speed: 1, lane: 1.05, mass: 0.9, regen: 1, jump: 1.22, zap: 1, desc: 'Jumps higher, and air tricks give a bigger boost.' },
+  allround: { name: 'All-rounder', icon: '🏎️', speed: 1, lane: 1, mass: 1, regen: 1, jump: 1, zap: 1, desc: 'Good at everything.' },
+  racer: { name: 'Racer', icon: '⚡', speed: 1.06, lane: 1.3, mass: 0.7, regen: 1, jump: 1, zap: 1, desc: 'Fastest and nimblest, but gets shoved around.' },
+  bruiser: { name: 'Bruiser', icon: '🛡️', speed: 0.96, lane: 0.9, mass: 1.7, regen: 0.9, jump: 0.95, zap: 1, desc: 'Heavy: wins every bump and shrugs off hits.' },
+  techie: { name: 'Techie', icon: '🔋', speed: 0.98, lane: 1, mass: 0.95, regen: 1.5, jump: 1, zap: 1.35, desc: 'Energy recharges 50% faster and Zaps reach further.' },
+  hopper: { name: 'Hopper', icon: '🦘', speed: 1, lane: 1.05, mass: 0.9, regen: 1, jump: 1.22, zap: 1, desc: 'Jumps higher, and air tricks give a bigger boost.' },
 };
 export const CLASS_IDS = Object.keys(CLASSES);
-
-// recolor a Kenney colormap: saturated texels near the model's paint hue get the player's hue
-const paintCache = new Map();
-function rgbToHsl(r, g, b) {
-  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
-  if (mx === mn) return [0, 0, l];
-  const d = mx - mn, s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
-  let h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  return [h / 6, s, l];
-}
-function bodyHue(mesh, img) {
-  // which paint does this body mostly use? read the texels under its UVs
-  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
-  const g = c.getContext('2d'); g.drawImage(img, 0, 0);
-  const data = g.getImageData(0, 0, c.width, c.height).data;
-  const uv = mesh.geometry.attributes.uv;
-  const bins = new Array(36).fill(0);
-  for (let i = 0; i < uv.count; i++) {
-    const x = Math.min(c.width - 1, Math.floor(uv.getX(i) * c.width)), y = Math.min(c.height - 1, Math.floor(uv.getY(i) * c.height));
-    const o = (y * c.width + x) * 4;
-    const [h, s] = rgbToHsl(data[o] / 255, data[o + 1] / 255, data[o + 2] / 255);
-    if (s > 0.35) bins[Math.floor(h * 36) % 36]++;
-  }
-  return (bins.indexOf(Math.max(...bins)) + 0.5) / 36;
-}
-function paintedMap(srcMap, baseHue, color) {
-  const key = srcMap.uuid + ':' + color;
-  if (paintCache.has(key)) return paintCache.get(key);
-  const img = srcMap.image;
-  const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
-  const g = c.getContext('2d'); g.drawImage(img, 0, 0);
-  const id = g.getImageData(0, 0, c.width, c.height), d = id.data;
-  const tc = new THREE.Color(color);
-  const [th, ts, tl] = rgbToHsl(tc.r, tc.g, tc.b);
-  const tmp = new THREE.Color();
-  for (let o = 0; o < d.length; o += 4) {
-    const [h, s, l] = rgbToHsl(d[o] / 255, d[o + 1] / 255, d[o + 2] / 255);
-    let dh = Math.abs(h - baseHue); dh = Math.min(dh, 1 - dh);
-    if (s < 0.3 || dh > 0.06) continue;
-    tmp.setHSL(th, ts < 0.2 ? ts : Math.min(1, s * 0.6 + ts * 0.4), Math.min(0.92, l + (tl - 0.5) * 0.7));
-    d[o] = tmp.r * 255; d[o + 1] = tmp.g * 255; d[o + 2] = tmp.b * 255;
-  }
-  g.putImageData(id, 0, 0);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.flipY = srcMap.flipY; t.magFilter = srcMap.magFilter; t.minFilter = srcMap.minFilter;
-  paintCache.set(key, t);
-  return t;
-}
 
 const KG = {};
 function kartGeos() {
   if (KG.ready) return KG;
   KG.ready = true;
   KG.flame = new THREE.ConeGeometry(0.2, 1.0, 10).rotateX(-Math.PI / 2);
+  KG.flame.userData.shared = true;
   KG.flameMat = new THREE.MeshBasicMaterial({ color: 0x74e0ff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
-  KG.torso = new THREE.CapsuleGeometry(0.3, 0.4, 4, 12);
-  KG.helmet = new THREE.SphereGeometry(0.34, 20, 14);
-  KG.visor = new THREE.BoxGeometry(0.42, 0.16, 0.1);
-  KG.visorMat = new THREE.MeshStandardMaterial({ color: 0x1b2a4a, roughness: 0.2 });
   return KG;
 }
 
@@ -128,34 +77,14 @@ export class Kart {
     g.add(body);
     const c = this.color;
     const cls = CLASSES[this.cls] || CLASSES.allround;
-    const car = model(cls.model);
-    car.scale.setScalar(cls.scale);
-    body.add(car);
-    this.wheels = [];
-    car.traverse((o) => {
-      if (o.name && o.name.startsWith('wheel')) this.wheels.push(o);
-      if (o.isMesh && (o.name === 'body' || (o.parent && o.parent.name === 'body')) && o.material.map) {
-        const base = bodyHue(o, o.material.map.image);
-        o.material = o.material.clone();
-        o.material.map = paintedMap(o.material.map, base, c);
-      }
-    });
-    const box = new THREE.Box3().setFromObject(car);
-    this.roofY = box.max.y;
-    if (cls.model === 'motorcycle') {
-      // a rider in the player's color
-      const rider = new THREE.Group(); rider.position.set(0, 1.25, -0.25);
-      const pm = new THREE.MeshStandardMaterial({ color: c, roughness: 0.6 });
-      const t = new THREE.Mesh(G.torso, pm); t.rotation.x = 0.5; t.castShadow = true; rider.add(t);
-      const h = new THREE.Mesh(G.helmet, pm); h.position.set(0, 0.62, 0.18); h.castShadow = true; rider.add(h);
-      const v = new THREE.Mesh(G.visor, G.visorMat); v.position.set(0, 0.64, 0.48); rider.add(v);
-      body.add(rider);
-      this.roofY = 2.4;
-    }
+    const km = buildKartModel(this.cls, c);
+    body.add(km.group);
+    this.wheels = km.wheels;
+    this.roofY = km.roofY;
     this.driver = new THREE.Group(); this.driver.position.set(0, this.roofY, 0); body.add(this.driver);
     this.flames = [];
     for (const sx of [-0.4, 0.4]) {
-      const f = new THREE.Mesh(G.flame, G.flameMat.clone()); f.position.set(sx, 0.6, -box.max.z - 0.4); f.visible = false; body.add(f);
+      const f = new THREE.Mesh(G.flame, G.flameMat.clone()); f.position.set(sx, 0.7, -km.rearZ - 0.3); f.visible = false; body.add(f);
       this.flames.push(f);
     }
     // crown for the match leader
@@ -310,7 +239,13 @@ export class Kart {
     this.blob.scale.setScalar(this.scale * Math.max(0.4, 1 - Math.max(0, this.y) * 0.12));
   }
 
-  dispose(scene) { scene.remove(this.group); scene.remove(this.blob); }
+  dispose(scene) {
+    scene.remove(this.group); scene.remove(this.blob);
+    for (const root of [this.group, this.blob]) root.traverse((o) => {
+      if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose();
+      if (o.material && !o.material.userData.shared) o.material.dispose();
+    });
+  }
 }
 
 // Bumps between karts. A kart dashing into an occupied lane is bounced back to its old lane;
