@@ -3,7 +3,7 @@
 // when they're hurt, play the objective, and aim like a person (reaction time,
 // a bit of shake that settles the longer they track you).
 import { findPath, canSee } from './maps.js';
-import { eyeHeight } from './physics.js';
+import { eyeHeight, leanOffset } from './physics.js';
 import { WEAPONS } from './weapons.js';
 
 // five skill levels, from Rookie (slow to react, shaky aim) to Elite (fast, precise, aggressive)
@@ -64,7 +64,8 @@ export function thinkBot(game, p, dt) {
       const alert = recent && game.time - recent.t < 2;
       if (!inFov && !alert) continue;
       if (o.spawnShield > 0) continue; // leave freshly spawned players alone: don't even lock on and wait
-      const vis = canSee(map, eye, { x: o.x, y: o.y + (o.crouch ? 0.9 : 1.4), z: o.z });
+      const lo = o.lean ? leanOffset(map, o) : null; // a peeking head can be seen even if the body is in cover
+      const vis = canSee(map, eye, { x: o.x, y: o.y + (o.crouch ? 0.9 : 1.4), z: o.z }) || (lo && canSee(map, eye, { x: o.x + lo[0], y: o.y + (o.crouch ? 1.0 : 1.6), z: o.z + lo[1] }));
       if (!vis) continue;
       B.seen.set(o.id, { x: o.x, y: o.y, z: o.z, t: game.time });
       // prefer close, weak, and the leader (helps whoever is behind)
@@ -153,9 +154,12 @@ export function thinkBot(game, p, dt) {
   if (T) {
     B.trackT += dt;
     B.reactT -= dt;
-    const tx = T.x + (T.vx || 0) * 0.08, tz = T.z + (T.vz || 0) * 0.08;
+    let tx = T.x + (T.vx || 0) * 0.08, tz = T.z + (T.vz || 0) * 0.08;
     const k = T.crouch ? 0.62 : 1;
-    const ty = T.y + (B.aimHead ? 1.5 * k + 0.2 : 1.0 * k);
+    let ty = T.y + (B.aimHead ? 1.5 * k + 0.2 : 1.0 * k);
+    if (Math.abs(T.lean || 0) > 0.3) { // shoot at what's poking out past the corner
+      const lo = leanOffset(map, T); tx += lo[0] * 0.8; tz += lo[1] * 0.8; ty = T.y + (B.aimHead ? 1.5 * k + 0.2 : 1.3 * k);
+    }
     const dx = tx - eye.x, dy = ty - eye.y, dz = tz - eye.z;
     const dist = Math.hypot(dx, dz);
     // aim error settles while tracking, and grows if the target moves fast sideways
@@ -195,6 +199,11 @@ export function thinkBot(game, p, dt) {
       // out of ammo up close: pull the pistol instead of reloading
       if (p.slot === 0 && p.slots[1] && dist < 22) swap = 1; else reload = true;
     } else if (p.ammo < w.mag * 0.25 && dist > 25) reload = true;
+    // a shotgun is useless far away: use the pistol out there, switch back when they close in
+    if (swap === undefined && p.slots[0] === 'scatter' && p.slots[1] && p.reloadT <= 0) {
+      if (p.slot === 0 && dist > 30) swap = 1;
+      else if (p.slot === 1 && dist < 20) swap = 0;
+    }
     // grenade into a group or at someone camping mid-range
     if (p.nades > 0 && B.nadeT <= 0 && dist > 7 && dist < 22 && Math.random() < dt * 0.5 * L.jumpy) {
       nadeVel = lob(eye, T); B.nadeT = 6 + Math.random() * 6;

@@ -47,14 +47,28 @@ function bodyMaterial(src, look) {
     // hem, waist, neck, arm height
     uFit: { value: new THREE.Vector4(F.hem, F.waist, F.neck, F.armY) },
     // shoulder, sleeve end, ankle, female (v-neck)
-    uFit2: { value: new THREE.Vector4(F.shoulder, mode === 2 ? F.long : F.tee, F.ankle, look.body === 'female' ? 1 : 0) } };
+    uFit2: { value: new THREE.Vector4(F.shoulder, mode === 2 ? F.long : F.tee, F.ankle, look.body === 'female' ? 1 : 0) },
+    // how loose: trouser flare at the ankle, top off the chest (metres)
+    uLoose: { value: new THREE.Vector2(look.body === 'female' ? 0.055 : 0.032, 0.012) } };
   const sk = m.userData.look.skin; u.uSkin.value.set(sk.r, sk.g, sk.b);
   u.uGear.value.copy(m.userData.look.gear);
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRest;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRest; uniform float uMode; uniform vec4 uFit; uniform vec4 uFit2; uniform vec2 uLoose;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vRest = position;
+        if (uMode > 0.5) {
+          // street clothes hang off the body: trousers widen toward the ankle, the top stands off the chest
+          float ax = abs(position.x), y = position.y;
+          float legs = smoothstep(uFit2.z, uFit2.z + 0.05, y) * (1.0 - smoothstep(uFit.y - 0.02, uFit.y + 0.02, y)) * (1.0 - smoothstep(0.28, 0.31, ax));
+          float flare = 1.0 - smoothstep(uFit2.z + 0.05, uFit.y - 0.25, y);
+          float top = smoothstep(uFit.x - 0.03, uFit.x, y) * (1.0 - smoothstep(uFit.z - 0.09, uFit.z - 0.04, y)) * (1.0 - smoothstep(uFit2.x + 0.02, uFit2.x + 0.06, ax));
+          transformed += objectNormal * (legs * mix(0.016, uLoose.x, flare) + top * uLoose.y);
+          // fabric doesn't follow every curve: soften the seat of the trousers
+          float seat = smoothstep(uFit.x - 0.3, uFit.x - 0.18, y) * (1.0 - smoothstep(uFit.y - 0.02, uFit.y + 0.04, y)) * step(position.z, -0.06);
+          transformed.z = mix(transformed.z, max(transformed.z, -0.06 + (transformed.z + 0.06) * 0.4), seat);
+        }`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform vec3 uSkin; uniform vec3 uGear; uniform vec2 uShorts; uniform vec2 uTop; uniform float uMode; uniform vec3 uTopC; uniform vec3 uPantsC; uniform vec3 uShoeC; uniform vec4 uFit; uniform vec4 uFit2; varying vec3 vRest; float clothAmt = 0.0;')
       .replace('#include <map_fragment>', `#include <map_fragment>
@@ -104,7 +118,7 @@ function bodyMaterial(src, look) {
           diffuseColor.rgb = col; }`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, clothAmt * 0.85));');
   };
-  m.customProgramCacheKey = () => 'td-body3';
+  m.customProgramCacheKey = () => 'td-body4';
   m.userData.uniforms = u;
   return m;
 }
@@ -286,8 +300,10 @@ export class FighterView {
       case 'bottom': name = f.sf < 27 ? 'takenDown' : f.gh > 0 ? 'groundHit' : 'groundBottom'; break;
       default: name = fightPhase === 'intro' && f.sf < 70 ? 'intro' : 'idle';
     }
-    const fresh = key !== this.curKey; this.curKey = key;
+    const fresh = key !== this.curKey, wasDown = /^(knockdown|getup|bottom|top)/.test(this.curKey || ''); this.curKey = key;
     const a = fresh || this.curName !== name ? this.setAction(name, st === 'attack' ? 0.06 : st === 'hitstun' || st === 'blockstun' ? 0.05 : 0.14) : this.cur;
+    // knocked out while already down (or getting up): don't stand back up just to fall again
+    if (fresh && st === 'ko' && wasDown) a.time = a.getClip().duration * 0.55;
     if (fresh && (st === 'hitstun' || st === 'blockstun' || st === 'attack' || gsub.startsWith('gp') || gsub.startsWith('hit'))) { a.reset(); a.setEffectiveWeight(1); }
     if (driven === 'attack') {
       const m = (f.mv || MOVES)[f.move], clip = a.getClip(), meta = clip.userData.meta || {};

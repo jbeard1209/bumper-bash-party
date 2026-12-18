@@ -76,6 +76,7 @@ function readPad(inp) {
   if (edge(4)) inp.dash = true;
   inp.sprint = inp.sprint || b(10); // click the left stick to sprint
   inp.tab = inp.tab || b(8);
+  if (!inp.lean) inp.lean = (b(15) ? 1 : 0) - (b(14) ? 1 : 0); // d-pad left / right
   if (edge(9)) pad.startPressed = true;
   if (edge(7)) pressed.add('Mouse0');
   inp.pad = true;
@@ -180,6 +181,7 @@ export function readInput() {
     nade: pressed.has('KeyG'),
     dash: pressed.has('KeyE'),
     tab: k('Tab'),
+    lean: (k('KeyX') ? 1 : 0) - (k('KeyZ') ? 1 : 0), // Siege-style peek: hold Z (left) or X (right)
     dYaw: -mouseDX * 0.0022 * settings.sens, dPitch: -mouseDY * 0.0022 * settings.sens,
   };
   if (touch) {

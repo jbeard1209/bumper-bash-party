@@ -1,7 +1,7 @@
 // Match rules, damage, scoring, catch-up boosts, pickups and respawns.
 // The host's copy of the game is the "real" one; guests mirror it.
 import { CELL, rayMap, canSee, groundAt } from './maps.js';
-import { newBody, stepBody, eyeHeight, R } from './physics.js';
+import { newBody, stepBody, eyeHeight, R, leanOffset } from './physics.js';
 import { WEAPONS, LADDER, falloff, SWAP_TIME, NADE, DASH, STREAKS } from './weapons.js';
 import { thinkBot, newBrain } from './bots.js';
 
@@ -349,7 +349,7 @@ export class Game {
 
   movePlayer(p, inp, dt) {
     const w = WEAPONS[p.weapon];
-    const mul = w.speed * (p.ads ? 0.72 : 1) * (inp.sprint && !p.ads ? SPRINT_MUL : 1) * (1 + 0.05 * p.tier) * (p.overdriveT > 0 ? 1.15 : 1) * (this.countdown > 0 ? 0 : 1);
+    const mul = w.speed * (p.ads ? 0.72 : 1) * (inp.sprint && !p.ads ? SPRINT_MUL : 1) * (1 + 0.05 * p.tier) * (p.overdriveT > 0 ? 1.15 : 1) * (this.countdown > 0 ? 0 : 1) * (Math.abs(p.lean || 0) > 0.3 ? 0.7 : 1); // leaning: careful steps
     const ev = stepBody(this.map, p.body, inp, dt, mul);
     // players are solid to each other (gentle push apart)
     for (const o of this.players) {
@@ -407,8 +407,11 @@ export class Game {
   // raycast every pellet against the map and the other players
   traceShot(p, spread) {
     const w = WEAPONS[p.weapon];
-    const ex = p.x, ey = p.y + eyeHeight(p.body), ez = p.z;
+    const lo = leanOffset(this.map, p);
+    const ex = p.x + lo[0], ey = p.y + eyeHeight(p.body), ez = p.z + lo[1];
     const out = { from: [ex, ey, ez], to: [], hits: [], w: p.weapon };
+    const heads = new Map(); // where each target's head is (leaning moves it)
+    for (const o of this.players) if (o.alive && o !== p) heads.set(o, leanOffset(this.map, o));
     const cy = Math.cos(p.pitch);
     const fx = -Math.sin(p.yaw) * cy, fy = Math.sin(p.pitch), fz = -Math.cos(p.yaw) * cy;
     // right / up vectors for spread
@@ -430,7 +433,11 @@ export class Game {
         const k2 = o.crouch ? 0.62 : 1;
         const bodyTop = o.y + 1.5 * k2;
         const tb = rayBox(ex, ey, ez, dx, dy, dz, o.x - 0.38, o.y, o.z - 0.38, o.x + 0.38, bodyTop, o.z + 0.38);
-        const th = rayBox(ex, ey, ez, dx, dy, dz, o.x - 0.24, bodyTop, o.z - 0.24, o.x + 0.24, bodyTop + 0.36 * k2 + 0.06, o.z + 0.24);
+        const [hx, hz] = heads.get(o) || [0, 0];
+        const th = rayBox(ex, ey, ez, dx, dy, dz, o.x + hx - 0.24, bodyTop, o.z + hz - 0.24, o.x + hx + 0.24, bodyTop + 0.36 * k2 + 0.06, o.z + hz + 0.24);
+        // leaning: the shoulders and chest follow the head out past the corner
+        const ts = hx || hz ? rayBox(ex, ey, ez, dx, dy, dz, o.x + hx * 0.6 - 0.3, bodyTop - 0.45 * k2, o.z + hz * 0.6 - 0.3, o.x + hx * 0.6 + 0.3, bodyTop, o.z + hz * 0.6 + 0.3) : null;
+        if (ts !== null && ts < best) { best = ts; hit = o; head = false; }
         if (th !== null && th < best) { best = th; hit = o; head = true; }
         if (tb !== null && tb < best) { best = tb; hit = o; head = false; }
       }
@@ -643,7 +650,7 @@ export class Game {
       p: this.players.map((p) => ({
         id: p.id, n: p.name, k: p.kind === 'bot' ? 'b' : 'h', c: p.color, tm: p.team,
         x: r(p.x), y: r(p.y), z: r(p.z), vx: r(p.vx || 0), vz: r(p.vz || 0), yw: r(p.yaw), pt: r(p.pitch),
-        a: p.alive ? 1 : 0, cr: p.crouch ? 1 : 0, ad: p.ads ? 1 : 0, ss: p.spawnShield > 0 ? 1 : 0, rl: p.reloadT > 0 ? r(1 - p.reloadT / WEAPONS[p.weapon].reload) : 0, hp: Math.ceil(p.hp), w: p.weapon, am: p.ammo,
+        a: p.alive ? 1 : 0, cr: p.crouch ? 1 : 0, ad: p.ads ? 1 : 0, ln: r(p.lean || 0), ss: p.spawnShield > 0 ? 1 : 0, rl: p.reloadT > 0 ? r(1 - p.reloadT / WEAPONS[p.weapon].reload) : 0, hp: Math.ceil(p.hp), w: p.weapon, am: p.ammo,
         s: p.score, ki: p.kills, de: p.deaths, ti: p.tier, l: p.leader ? 1 : 0, od: p.overdriveT > 0 ? 1 : 0,
         rs: r(p.respawnT), rg: p.rung, rk: p.rungKills,
         sh: Math.ceil(p.shield), sk: p.streak, nd: p.nades, rd: p.radarT > 0 ? 1 : 0, pg: p.pingT > 0 ? 1 : 0, li: p.life, lv: p.level, dc: r(p.dashCd),

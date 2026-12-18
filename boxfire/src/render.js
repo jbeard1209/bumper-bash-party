@@ -16,6 +16,7 @@ import { A } from './assets.js';
 import { THEMES, surfaceMaterials, buildArena, buildSurroundings } from './world.js';
 import { makeGun } from './guns.js';
 import { makeSoldier, poseSoldier } from './soldier.js';
+import { leanOffset, LEAN_DIST } from './physics.js';
 
 export const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const LOW = isTouch || (navigator.hardwareConcurrency || 8) <= 4;
@@ -290,7 +291,11 @@ export class Renderer {
     a.recoil = Math.max(0, a.recoil - dt * 9);
     a.mflash = Math.max(0, a.mflash - dt);
     a.g.position.set(p.x, p.y, p.z); a.baseY = p.y;
-    a.g.rotation.set(0, p.yaw, 0);
+    // lean: the whole soldier tips sideways from the feet, as far as the wall beside them allows
+    let leanT = 0;
+    if (p.lean && this.map && p.body) { const lo = leanOffset(this.map, p); leanT = Math.sign(p.lean) * Math.hypot(lo[0], lo[1]) / LEAN_DIST; }
+    a.leanK = (a.leanK || 0) + (leanT - (a.leanK || 0)) * Math.min(1, dt * 12);
+    a.g.rotation.set(0, p.yaw, -a.leanK * 0.26);
     const sp = Math.hypot(a.vx, a.vz);
     const s = Math.sin(p.yaw), c = Math.cos(p.yaw);
     const fwdV = -s * a.vx - c * a.vz, sideV = c * a.vx - s * a.vz;
@@ -549,6 +554,12 @@ export class Renderer {
       m.visible = false; this.vmScene.add(m); this.shells.push({ m, life: 0 });
     }
     if (!this.ringPool) this.shockwave(0, -1000, 0, '#ffffff', 1, 0.001); // so their shaders are ready too
+    // a hidden stand-in soldier, kept for good: Bot Siege waves arrive mid-match, and the first
+    // soldier on screen used to compile its skinned shaders right then (a hitch as the wave lands)
+    if (!this.standby) {
+      const sb = makeSoldierAvatar({ id: -1, name: '', color: '#888888' });
+      if (sb) { setAvatarGun(sb, 'rifle'); sb.g.position.set(0, -1000, 0); sb.g.visible = false; sb.g.traverse((o) => { o.frustumCulled = false; }); this.scene.add(sb.g); this.standby = sb; }
+    }
     if (!this.sparkPool) this.impact(0, -1000, 0);
     const hidden = [];
     const show = (o) => o.traverse((c) => { if (!c.visible) { hidden.push(c); c.visible = true; } });
@@ -589,6 +600,13 @@ export class Renderer {
     // shadows: the arena is still, so only refresh them every few frames for moving players
     this.frameN++;
     if (this.frameN % SHADOW_EVERY[this.quality] === 0 || this.warm > 0) this.r.shadowMap.needsUpdate = true;
+    // for the warm-up frames the stand-in soldier is drawn for real (so the shadow and ambient-occlusion
+    // passes compile their versions too), shrunk to a speck sitting inside the camera's near plane: never seen
+    if (this.standby) {
+      const on = this.warm > 0;
+      this.standby.g.visible = on;
+      if (on) { this.standby.g.position.copy(cam.position); this.standby.g.scale.setScalar(0.004); }
+    }
     if (this.warm > 0) { this.warm--; this.warmUp(cam); }
     if (this.composer) {
       this.grade.uniforms.hurt.value = view.hurt || 0;
