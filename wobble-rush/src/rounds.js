@@ -346,6 +346,7 @@ function buildBoulder(R, w, K, r) {
     } });
   }
   R.spawns = ring(0, 0, 0, 6.5, 12);
+  R.respawnAt = (p, rr) => { const a = (rr ? rr() : Math.random()) * 6.283; return { x: Math.sin(a) * 6.5, y: 1.5, z: Math.cos(a) * 6.5, yaw: a + Math.PI }; };
   R.botMode = 'spin';
   R.decor.push({ type: 'balloons', z0: -20, z1: 20, spread: 34, ring: true });
 }
@@ -384,6 +385,14 @@ function buildHex(R, w, K, r) {
   R.getDyn = () => { const o = []; R.tiles.forEach((c, i) => { if (c.trig >= 0) o.push(i, +c.trig.toFixed(2)); }); return o; };
   R.setDyn = (d) => { for (let k = 0; k < d.length; k += 2) { const c = R.tiles[d[k]]; if (c && c.trig < 0) { c.trig = d[k + 1]; c.moving = true; } } };
   R.spawns = ring(0, 0, 0, 5.2, 12);
+  // Party Points respawn: drop back onto an untouched tile, on the highest floor that still has one
+  R.respawnAt = (p, rr) => {
+    for (let layer = 0; layer < 3; layer++) {
+      const live = R.tiles.filter((c) => c.layer === layer && c.active && c.trig < 0);
+      if (live.length) { const c = live[Math.floor((rr ? rr() : Math.random()) * live.length)]; return { x: c.x, y: c.baseY + 1.2, z: c.z, yaw: 0 }; }
+    }
+    return { x: 0, y: 2, z: 0, yaw: 0 };
+  };
   R.botMode = 'hex';
   R.decor.push({ type: 'balloons', z0: -20, z1: 20, spread: 34, ring: true });
 }
@@ -393,13 +402,15 @@ function buildSpin(R, w, K, r) {
   R.timeLimit = 100; R.arena = true; R.killY = -8;
   R.cam = { dist: 12, height: 8.5, pitch: 0.55 };
   K.cyl(0, -0.5, 0, 11, 1, { look: 'arena' });
-  K.cyl(0, 0.9, 0, 1.15, 1.8, { look: 'hub', motion: (t) => ({ ry: t }) });
+  // the hub is a tall pillar: a short one let players hop on top and sit out the round safely
+  K.cyl(0, 3.5, 0, 1.15, 7, { look: 'hub', motion: (t) => ({ ry: t }) });
   const ang = (t, w0, acc, cap) => { const tc = Math.min(t, cap); return w0 * tc + 0.5 * acc * tc * tc + (t - tc) * (w0 + acc * cap); };
   const bar = (y, high, w0, acc, off) => K.box(0, y, 0, 10.6, 0.56, 0.56, { look: high ? 'sweeperHigh' : 'sweeper', hazard: true, push: 10, alwaysPush: true,
     motion: (t) => { const a = ang(t, w0, acc, 70) + off; return { ry: a, x: Math.cos(a) * 6.45, z: -Math.sin(a) * 6.45 }; } });
   bar(0.42, false, 1.05, 0.024, 0);
   bar(1.62, true, -0.85, -0.02, Math.PI);
   R.spawns = ring(0, 0, 0, 6.5, 12);
+  R.respawnAt = (p, rr) => { const a = (rr ? rr() : Math.random()) * 6.283; return { x: Math.sin(a) * 6.5, y: 1.5, z: Math.cos(a) * 6.5, yaw: a + Math.PI }; };
   R.botMode = 'spin';
   R.decor.push({ type: 'balloons', z0: -20, z1: 20, spread: 34, ring: true });
 }

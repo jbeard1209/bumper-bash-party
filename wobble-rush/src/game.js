@@ -19,11 +19,19 @@ export class Show {
   }
   partyPlan() {
     const pick = (arr) => { const a = arr.filter((x) => !this.used.includes(x)); const v = (a.length ? a : arr)[Math.floor(this.r() * (a.length || arr.length))]; this.used.push(v); return v; };
-    const plan = [pick(POOL.race), pick([...POOL.race, ...POOL.tag]), pick(POOL.survival), pick(POOL.race), pick([...POOL.survival, ...POOL.tag]), 'summit'];
+    // 6 rounds. Nobody is out during rounds 1-5 (falls cost points); the bottom fifth by total points
+    // is cut after rounds 3, 4 and 5, so about half the field reaches the final: a last-one-standing round.
+    const plan = [pick(POOL.race), pick([...POOL.race, ...POOL.tag]), pick(POOL.survival), pick(POOL.race), pick([...POOL.survival, ...POOL.tag]), pick(POOL.survival)];
     this.used = [];
     return plan;
   }
-  alive() { return this.roster.filter((r) => this.mode === 'party' || r.alive); }
+  alive() { return this.roster.filter((r) => r.alive); }
+  // Party Points: how many to cut after this round (rounds 3, 4, 5), never below half the field or 2 players
+  cutCount() {
+    if (this.mode !== 'party' || !this.plan || ![2, 3, 4].includes(this.roundNo)) return 0;
+    const n = this.alive().length, floor = Math.max(2, Math.ceil(this.roster.length / 2));
+    return Math.max(0, Math.min(Math.max(1, Math.round(n * 0.2)), n - floor));
+  }
   nextRoundId() {
     if (this.plan) return this.plan[this.roundNo];
     const n = this.alive().length;
@@ -61,7 +69,8 @@ export class Show {
       const byNeed = [...parts].sort((a, b) => (a.score - b.score) + (this.r() - 0.5) * (this.mode === 'party' ? 1 : 1e6));
       tails = byNeed.slice(0, k).map((r) => r.id);
     }
-    const msg = { t: 'round', id, seed, no: this.roundNo, Q, mode: this.mode,
+    const last = this.plan ? this.roundNo >= this.plan.length - 1 : id === 'summit';
+    const msg = { t: 'round', id, seed, no: this.roundNo, Q, mode: this.mode, last, cut: this.cutCount(),
       players: order.map((r, i) => ({ id: r.id, name: r.name, human: r.human, bot: r.bot, color: r.color, hat: r.hat, owner: r.owner, slot: r.slot, spawn: i, mul: +mul[r.id].toFixed(3), tail: tails.includes(r.id), crown: r.crown })),
       scores: this.roster.map((r) => [r.id, r.score, r.alive ? 1 : 0, r.wins]) };
     this.applyRound(msg);
@@ -70,12 +79,16 @@ export class Show {
 
   // ---- everyone: build the round from a setup message ----
   applyRound(msg) {
-    this.roundNo = msg.no; this.Q = msg.Q; this.mode = msg.mode;
+    this.roundNo = msg.no; this.Q = msg.Q; this.mode = msg.mode; this.lastRound = !!msg.last; this.cutNext = msg.cut || 0;
     if (msg.scores) for (const [id, s, a, w] of msg.scores) { const r = this.roster.find((x) => x.id === id); if (r) { r.score = s; r.alive = !!a; r.wins = w; } }
     const W = this.world = new World();
     const R = this.R = buildRound(msg.id, msg.seed, W);
     R.authority = this.authority;
     R.remoteDyn = !this.authority;
+    // Party Points: nobody sits out before the final. In survival rounds a fall costs points
+    // (you respawn after a moment) and the round runs on the clock instead of to the last one standing.
+    R.respawnFalls = this.mode === 'party' && R.type === 'survival' && !!R.respawnAt && !this.lastRound;
+    if (R.respawnFalls) R.timeLimit = Math.min(R.timeLimit, 75);
     W.players = msg.players.map((d) => {
       const s = R.spawns[d.spawn % R.spawns.length];
       const p = mkPlayer({ id: d.id, name: d.name, human: d.human, color: d.color, hat: d.hat, owner: d.owner, slot: d.slot,
@@ -136,9 +149,12 @@ export class Show {
         continue;
       }
       if (p.y < R.killY) {
-        if (R.type === 'survival') {
+        if (R.type === 'survival' && !R.respawnFalls) {
           if (!this.authority) { p.vy = 0; p.y = R.killY - 1; p.hidden = true; }
-        } else if (R.respawnAt) { p.respawnT = 1.0; p.hidden = true; W.ev('splash', p); }
+        } else if (R.respawnAt) {
+          p.respawnT = 1.0; p.hidden = true; W.ev('splash', p);
+          if (R.respawnFalls && !this.authority) p.falls = (p.falls || 0) + 1; // the host keeps the real count
+        }
       }
     }
   }
@@ -167,7 +183,13 @@ export class Show {
       const hum = P.filter((p) => p.human && !p.out);
       if (this.endTimer === null && hum.length && hum.every((p) => p.done)) this.endTimer = Math.min(R.timeLimit, W.t + 8);
     }
-    if (R.type === 'survival') {
+    if (R.type === 'survival' && R.respawnFalls) {
+      // count falls for everyone (remote players respawn on their own device)
+      for (const p of P) {
+        if (p.y < R.killY && !p.fell) { p.fell = true; p.falls = (p.falls || 0) + 1; p.lastFall = W.t; }
+        else if (p.fell && p.y > R.killY + 2) p.fell = false;
+      }
+    } else if (R.type === 'survival') {
       for (const p of P) if (!p.out && p.y < R.killY) { p.out = true; p.hidden = true; this.outOrder.push(p.id); W.ev('out', p); }
       const left = P.filter((p) => !p.out).length;
       if (this.mode === 'knockout' ? left <= this.Q : left <= 1) return this.endRound();
@@ -180,6 +202,7 @@ export class Show {
     if (W.t >= (this.endTimer !== null ? this.endTimer : R.timeLimit)) this.endRound();
   }
 
+  scoreOf(p) { const r = this.roster.find((x) => x.id === p.id); return r ? r.score : 0; }
   progress(p) {
     const R = this.R;
     if (R.type === 'final') return p.y + (p.out ? -100 : 0);
@@ -191,18 +214,19 @@ export class Show {
     const W = this.world, R = this.R, P = W.players, n = P.length;
     let order;
     if (R.type === 'race' || R.type === 'final') order = [...P].sort((a, b) => (b.id === this.winner) - (a.id === this.winner) || this.progress(b) - this.progress(a));
+    else if (R.type === 'survival' && R.respawnFalls) order = [...P].sort((a, b) => ((a.falls || 0) - (b.falls || 0)) || ((b.lastFall || 0) - (a.lastFall || 0)));
     else if (R.type === 'survival') {
-      const alive = P.filter((p) => !p.out);
+      const alive = P.filter((p) => !p.out).sort((a, b) => this.scoreOf(b) - this.scoreOf(a));
       const outs = [...this.outOrder].reverse().map((id) => P.find((p) => p.id === id));
       order = [...alive, ...outs];
     } else order = [...P].sort((a, b) => (b.tail - a.tail) || ((b.tailTime || 0) - (a.tailTime || 0)));
     const res = order.map((p, i) => {
       let q;
       if (R.type === 'race') q = p.done;
-      else if (R.type === 'survival') q = !p.out;
+      else if (R.type === 'survival') q = R.respawnFalls ? !p.falls : !p.out;
       else if (R.type === 'tag') q = p.tail;
       else q = p.id === this.winner;
-      if (this.mode === 'party') q = R.type === 'final' ? i === 0 : q || i < Math.ceil(n / 2);
+      if (this.mode === 'party') q = R.type === 'final' || this.lastRound ? i === 0 : q || i < Math.ceil(n / 2);
       const mult = R.type === 'final' ? 2 : 1;
       const pts = this.mode === 'party' ? Math.max(1, n - i) * mult + (q ? 2 : 0) : 0;
       return { id: p.id, place: i, q, pts };
@@ -213,13 +237,21 @@ export class Show {
       if (x.place === 0) r.wins++;
       if (this.mode === 'knockout' && !x.q) r.alive = false;
     }
+    // Party Points cuts: the lowest totals among those still in (ties: fewer round wins, worse place this round)
+    let cut = [];
+    const k = this.cutCount();
+    if (k > 0) {
+      const place = (r) => { const x = res.find((y) => y.id === r.id); return x ? x.place : 99; };
+      cut = [...this.alive()].sort((a, b) => a.score - b.score || a.wins - b.wins || place(b) - place(a)).slice(0, k).map((r) => r.id);
+      for (const r of this.roster) if (cut.includes(r.id)) { r.alive = false; r.cutAfter = this.roundNo + 1; }
+    }
     let champ = null;
     const last = this.plan ? this.roundNo >= this.plan.length - 1 : R.type === 'final';
     if (last) {
       if (this.mode === 'knockout') champ = this.winner !== null ? this.winner : res[0].id;
-      else champ = [...this.roster].sort((a, b) => b.score - a.score || b.wins - a.wins)[0].id;
+      else champ = res[0].id; // Party Points: the final's last one standing
     }
-    this.results = { round: R.id, res, champ, last, scores: this.roster.map((r) => [r.id, r.score, r.alive ? 1 : 0, r.wins]) };
+    this.results = { round: R.id, res, champ, last, cut, scores: this.roster.map((r) => [r.id, r.score, r.alive ? 1 : 0, r.wins]) };
     for (const p of P) { const x = res.find((y) => y.id === p.id); p.qualified = x.q; }
     W.ev('roundover', null);
     this.setPhase('over');

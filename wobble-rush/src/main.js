@@ -5,6 +5,7 @@ import { startPadMenu } from '../../shared/padmenu.js';
 import { Renderer, isTouch } from './render.js';
 import { initInput, readPlayer, keyPressed, endFrame, padPressed, releasePointer, lastDevice, padCount, padIndexFor } from './input.js';
 import { ControlsPanel } from '../../shared/controls.js';
+import { continueKey } from '../../shared/continuekey.js';
 import { comfortControls, rumble, onLeave, applyHudScale } from '../../shared/feel.js';
 import { makeResGovernor } from '../../shared/perf.js';
 import { awardsHTML, best, recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
@@ -78,6 +79,7 @@ function show(html) {
   const key = (html.match(/<h2>(.*?)<\/h2>/) || [, html.slice(0, 40)])[1];
   const enter = key !== shownKey || screen.classList.contains('hidden'); shownKey = key;
   screen.innerHTML = html; screen.classList.remove('hidden', 'overlay'); screen.classList.toggle('enter', enter); bindButtons();
+  releasePointer(); // any menu or results screen gives the mouse back
 }
 function hideScreen() { screen.innerHTML = ''; screen.classList.add('hidden'); screen.classList.remove('overlay'); }
 function bindButtons() {
@@ -170,7 +172,7 @@ const GO = {
       </div><div>
         <h3>The show</h3>
         <p><b>Races</b>: reach the finish. <b>Survival</b>: don't fall. <b>Tail Tag</b>: hold a tail when time runs out. <b>The Final</b>: first to grab the crown on top of the tower.</p>
-        <p><b>Party Points</b>: everyone plays every round and scores points. <b>Knockout</b>: miss the cut and you're out.</p>
+        <p><b>Party Points</b>: 6 rounds. Place well to score points. After rounds 3, 4 and 5 the lowest totals are cut, so about half make the final, where the last one standing wins. <b>Knockout</b>: miss the cut in any round and you're out.</p>
         <p><b>Catch-up</b>: whoever is behind gets a speed boost and starts at the front. The leader wears a crown that slows them a little, and the final is worth double.</p>
       </div></div>
       <button class="btn primary" data-go="title">Got it</button></div>`);
@@ -220,7 +222,7 @@ function renderSetup() {
       </div>
       <div class="opts">
         <div class="seg"><span>Show</span><button class="${cfg.show === 'party' ? 'on' : ''}" data-show="party">Party Points</button><button class="${cfg.show === 'knockout' ? 'on' : ''}" data-show="knockout">Knockout</button></div>
-        <p class="muted small">${cfg.show === 'party' ? 'Everyone plays all 6 rounds and scores points. Trailing players get boosts. Final is worth double.' : 'Miss the cut and you are out. Last one standing in the final wins.'}</p>
+        <p class="muted small">${cfg.show === 'party' ? '6 rounds. Score points by placing. The lowest totals are cut after rounds 3, 4 and 5, then the last one standing in the final wins the show.' : 'Miss the cut and you are out. Last one standing in the final wins.'}</p>
         <label class="slider">CPU players <b id="botn">${cfg.bots}</b><input type="range" id="bots" min="0" max="${maxBots}" value="${cfg.bots}"></label>
         <div class="seg"><span>CPU skill</span>${['chill', 'normal', 'sharp'].map((s) => `<button class="${cfg.skill === s ? 'on' : ''}" data-skill="${s}">${s[0].toUpperCase() + s.slice(1)}</button>`).join('')}</div>
         ${cfg.show === 'knockout' && humans + cfg.bots < 4 ? '<p class="warn small">Knockout needs at least 4 players, so CPU players will fill in.</p>' : ''}
@@ -417,7 +419,8 @@ function onPhase(ph) {
     const R0 = S.R;
     for (const p of app.locals) {
       const q = p.qualified;
-      const label = R0.type === 'final' ? (q ? 'CHAMPION!' : 'SO CLOSE!') : q ? 'QUALIFIED!' : S.mode === 'knockout' ? 'ELIMINATED' : 'ROUND OVER';
+      const cutNow = S.results && S.results.cut && S.results.cut.includes(p.id);
+      const label = R0.type === 'final' || S.lastRound ? (q ? 'CHAMPION!' : 'SO CLOSE!') : cutNow ? 'ELIMINATED' : q ? 'QUALIFIED!' : S.mode === 'knockout' ? 'ELIMINATED' : 'ROUND OVER';
       viewMsg(app.locals.indexOf(p), label, q ? 'good' : 'bad');
       sfx(q ? 'qualify' : 'out');
     }
@@ -543,20 +546,22 @@ function renderHudFrame() {
   const tl = S.timeLeft;
   const mm = Math.floor(tl / 60), ss = Math.floor(tl % 60);
   const showTimer = S.phase === 'play' && Rd.type !== 'lobby';
-  setHTML('#hud-round', `<span class="ic">${Rd.icon}</span>${esc(Rd.name)}${S.totalRounds ? `<small>Round ${S.roundNo + 1}/${S.totalRounds}</small>` : `<small>Round ${S.roundNo + 1}</small>`}`);
+  const roundTag = S.lastRound && S.mode === 'party' ? 'FINAL · last one standing wins' : S.cutNext ? `Round ${S.roundNo + 1}/6 · bottom ${S.cutNext} cut after this` : S.totalRounds ? `Round ${S.roundNo + 1}/${S.totalRounds}` : `Round ${S.roundNo + 1}`;
+  setHTML('#hud-round', `<span class="ic">${Rd.icon}</span>${esc(Rd.name)}<small>${roundTag}</small>`);
   setHTML('#hud-timer', showTimer ? `${mm}:${String(ss).padStart(2, '0')}` : '');
   $('#hud-timer').classList.toggle('low', showTimer && tl < 10);
   tension.update(tl, showTimer);
   const P = W.players, act = P.filter((p) => !p.out);
   let info = '';
   if (Rd.type === 'race') info = S.mode === 'knockout' ? `🏁 Qualified <b>${S.finishCount || P.filter((p) => p.done).length}</b> / ${S.Q}` : `🏁 Finished <b>${P.filter((p) => p.done).length}</b> / ${P.length}`;
+  else if (Rd.type === 'survival' && Rd.respawnFalls) info = `💪 Don't fall! <b>${P.filter((p) => !p.falls).length}</b> still spotless`;
   else if (Rd.type === 'survival') info = `💪 Still standing <b>${act.length}</b>${S.mode === 'knockout' ? ` · top ${S.Q} go through` : ''}`;
   else if (Rd.type === 'tag') info = `🦊 Tails <b>${P.filter((p) => p.tail).length}</b> / ${P.length}`;
   else if (Rd.type === 'final') info = `👑 Grab the crown!`;
   setHTML('#hud-info', info);
   // standings (party)
   if (S.mode === 'party') {
-    const top = [...S.roster].sort((a, b) => b.score - a.score).slice(0, 6);
+    const top = S.roster.filter((r) => r.alive).sort((a, b) => b.score - a.score).slice(0, 6);
     setHTML('#hud-standings', top.map((r, i) => `<div class="st ${app.locals.some((p) => p.id === r.id) ? 'me' : ''}"><span class="dot" style="--c:#${COLORS[r.color % 12][1].toString(16).padStart(6, '0')}"></span>${i === 0 && r.score > 0 ? '👑' : ''}${esc(r.name)}<b>${r.score}</b></div>`).join(''));
   } else setHTML('#hud-standings', '');
   // per view badges (position, boost)
@@ -569,7 +574,8 @@ function renderHudFrame() {
     if (p.speedMul > 1.005) s += `<div class="boost">⚡ Underdog boost +${Math.round((p.speedMul - 1) * 100)}%</div>`;
     else if (p.speedMul < 0.995) s += `<div class="boost crown">👑 Leader's crown −${Math.round((1 - p.speedMul) * 100)}%</div>`;
     if (Rd.type === 'tag') s += `<div class="boost ${p.tail ? '' : 'bad'}">${p.tail ? '🦊 You have a tail! Run!' : '🎯 Steal a tail!'}</div>`;
-    if (p.out || (p.hidden && Rd.type === 'survival')) s += `<div class="boost bad">Spectating · Jump to switch</div>`;
+    if (Rd.respawnFalls) s += `<div class="boost ${p.falls ? 'bad' : ''}">${p.hidden ? 'Back in a sec… · ' : ''}Falls: ${p.falls || 0} · fewest falls wins</div>`;
+    else if (p.out || (p.hidden && Rd.type === 'survival')) s += `<div class="boost bad">Spectating · Jump to switch</div>`;
     setHTML(`#vbadge${i}`, s);
   });
   for (let i = app.locals.length; i < 2; i++) setHTML(`#vbadge${i}`, '');
@@ -637,8 +643,12 @@ function showResults() {
       <span class="tagq">${S.mode === 'knockout' ? (x.q ? '✔ Through' : '✖ Out') : `+${x.pts}`}</span></div>`; }).join('');
   let standings = '';
   if (S.mode === 'party') {
-    const sorted = [...S.roster].sort((a, b) => b.score - a.score); const max = Math.max(1, sorted[0].score);
-    standings = `<h3>Standings</h3>` + sorted.map((r, i) => `<div class="sbar ${app.locals.some((p) => p.id === r.id) ? 'me' : ''}"><span class="nm">${i === 0 ? '👑 ' : ''}${esc(r.name)}</span><div class="bar"><i style="width:${(r.score / max) * 100}%;--c:#${COLORS[r.color % 12][1].toString(16).padStart(6, '0')}"></i></div><b>${r.score}</b></div>`).join('');
+    const sorted = [...S.roster].sort((a, b) => (b.alive - a.alive) || b.score - a.score); const max = Math.max(1, ...sorted.map((r) => r.score));
+    const cutIds = S.results.cut || [];
+    const myCut = app.locals.filter((p) => cutIds.includes(p.id));
+    const nextCut = S.plan && [1, 2, 3].includes(S.roundNo) ? ' The lowest totals get cut after this next round.' : '';
+    standings = (cutIds.length ? `<div class="cutnote">${myCut.length ? `<b>✂ ${esc(myCut.map((p) => p.name).join(' & '))} ${myCut.length > 1 ? 'are' : 'is'} eliminated.</b> You can watch the rest of the show.` : `✂ Cut: <b>${esc(cutIds.map((id) => (S.roster.find((r) => r.id === id) || {}).name).join(', '))}</b>`}</div>` : '')
+      + `<h3>Standings</h3>${nextCut ? `<p class="muted small">${nextCut}</p>` : ''}` + sorted.map((r, i) => `<div class="sbar ${app.locals.some((p) => p.id === r.id) ? 'me' : ''} ${r.alive ? '' : 'cut'}"><span class="nm">${!r.alive ? '✂ ' : i === 0 ? '👑 ' : ''}${esc(r.name)}</span><div class="bar"><i style="width:${(r.score / max) * 100}%;--c:#${COLORS[r.color % 12][1].toString(16).padStart(6, '0')}"></i></div><b>${r.score}</b></div>`).join('');
   } else {
     standings = `<h3>Still in the show</h3><div class="alive">${S.roster.filter((r) => r.alive).map((r) => `<span class="chip" style="--c:#${COLORS[r.color % 12][1].toString(16).padStart(6, '0')}">${esc(r.name)}</span>`).join('')}</div>`;
   }
@@ -708,6 +718,9 @@ startPadMenu({
   root: () => screen,
   back: '[data-go=back], [data-go=title], [data-go=resume]',
 });
+
+// Space / Return presses the main button on results, champion and pause screens
+continueKey({ active: () => app.mode === 'game' && !screen.classList.contains('hidden'), root: () => screen });
 
 // HUD / text size from the shared comfort settings
 applyHudScale('#hud');
