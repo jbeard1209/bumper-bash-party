@@ -1,278 +1,528 @@
-// Crown Snatch rules. Pure logic with no rendering or DOM, so the host browser,
-// the CPU players and the headless tests all run exactly the same match.
-//
-// The idea in one line: grab the crown and hold it to score, while everyone else
-// drops chess-minded pieces that strike their pattern on every beat and hunt the holder.
+// Crown Snatch v2 simulation. Pure JS (no three.js) so it runs headless in node.
+// You never move a piece yourself: you deploy pieces on your side of the board and
+// they act on their own. A crown appears in the middle on a timer; a piece that
+// carries it home to your throne scores. First to 3 crowns, or break the enemy throne.
 
+export const W = 15, H = 9;
+export const THRONE = [{ x: 1, y: 4 }, { x: 13, y: 4 }];
+export const CENTER = { x: 7, y: 4 };
+export const ZONE = [[0, 4], [10, 14]]; // deploy columns per side (inclusive)
+export const HAND = 4, EN_MAX = 10;
+
+// step: seconds per tile, cd: seconds between attacks, range: tiles (euclid, 1.5 = touching incl. diagonals)
 export const CARDS = {
-  squire: { name: 'Squire', cost: 1, life: 5, kind: 'piece', blurb: 'Marches straight ahead, striking the 3 tiles in front.' },
-  sentry: { name: 'Sentry', cost: 2, life: 6, kind: 'piece', blurb: 'Strikes all 8 tiles around it. Walks 1 tile toward its target.' },
-  jumper: { name: 'Jumper', cost: 3, life: 6, kind: 'piece', blurb: 'Strikes and leaps in L-shapes. Hops over anything.' },
-  slicer: { name: 'Slicer', cost: 3, life: 5, kind: 'piece', blurb: 'Strikes the full diagonals. Glides 2 tiles diagonally.' },
-  lancer: { name: 'Lancer', cost: 4, life: 5, kind: 'piece', blurb: 'Strikes its whole row and column. Slides 2 tiles straight.' },
-  tyrant: { name: 'Tyrant', cost: 6, life: 5, kind: 'piece', blurb: 'Strikes every line, straight and diagonal. Slides 2 any way.' },
-  wall:   { name: 'Bulwark', cost: 1, life: 14, kind: 'block', blurb: 'A wall. Blocks walking and stops long strikes.' },
-  keg:    { name: 'Powder Keg', cost: 2, life: 3, kind: 'bomb', blurb: 'Blows up on its 2nd beat, blasting everything within 2 tiles.' },
-  blink:  { name: 'Blink', cost: 2, kind: 'spell', blurb: 'Teleport up to 3 tiles the way you face.' },
-  frost:  { name: 'Frost', cost: 3, kind: 'spell', blurb: 'Freezes enemy pieces within 2 tiles for 2 beats.' },
+  pawn:   { name: 'Pawn',   cost: 2, kind: 'unit', role: 'grab',  hp: 5,  step: 0.40, dmg: 1, cd: 0.9, range: 1.5, carry: true,
+            blurb: 'Fast crown grabber. Runs the crown home by the safest road.' },
+  knight: { name: 'Knight', cost: 3, kind: 'unit', role: 'hunt',  hp: 7,  step: 0.62, dmg: 2, cd: 1.0, range: 1.5, leap: true,
+            blurb: 'Leaps in L shapes over walls and pieces. Hunts the crown carrier first.' },
+  bishop: { name: 'Bishop', cost: 3, kind: 'unit', role: 'shoot', hp: 4,  step: 0.55, dmg: 2, cd: 1.0, range: 3.2,
+            blurb: 'Shoots from 3 tiles away. Fragile up close.' },
+  rook:   { name: 'Rook',   cost: 5, kind: 'unit', role: 'siege', hp: 24, step: 0.95, dmg: 5, cd: 1.3, range: 1.5,
+            blurb: 'Slow tank. Ignores the crown and marches on the enemy throne.' },
+  thief:  { name: 'Thief',  cost: 3, kind: 'unit', role: 'steal', hp: 3,  step: 0.30, dmg: 1, cd: 0.8, range: 1.5, carry: true, noGrab: true,
+            blurb: 'Very fast. Touch the enemy crown carrier to steal the crown. Cannot pick it off the ground.' },
+  queen:  { name: 'Queen',  cost: 6, kind: 'unit', role: 'grab',  hp: 12, step: 0.45, dmg: 2, cd: 0.8, range: 1.5, carry: true,
+            blurb: 'Grabs the crown and fights her way home.' },
+  tower:  { name: 'Tower',  cost: 3, kind: 'unit', role: 'tower', hp: 10, step: 0,    dmg: 1, cd: 0.6, range: 2.9, life: 25,
+            blurb: 'Stays put for 25s and shoots anything in reach.' },
+  wall:   { name: 'Wall',   cost: 1, kind: 'unit', role: 'wall',  hp: 8,  step: 0,    dmg: 0, cd: 1,   range: 0,   life: 20, line: 3,
+            blurb: 'Three wall blocks in a column for 20s. Only knights leap over.' },
+  keg:    { name: 'Powder Keg', cost: 4, kind: 'spell', fuse: 1.0, dmg: 6, r: 1,
+            blurb: 'Lands anywhere, blows up 1s later. Hits a 3x3 square.' },
+  frost:  { name: 'Frost',  cost: 3, kind: 'spell', dur: 3.0, r: 1,
+            blurb: 'Freezes enemy pieces in a 3x3 square for 3s.' },
 };
 export const CARD_IDS = Object.keys(CARDS);
-export const DEFAULT_DECK = ['squire', 'sentry', 'jumper', 'slicer', 'lancer', 'tyrant', 'wall', 'blink'];
-export const HAND = 4, EN_MAX = 10;
+export const DEFAULT_DECK = ['pawn', 'pawn', 'thief', 'knight', 'bishop', 'rook', 'keg', 'frost'];
+
 export const MODES = {
-  quick: { goal: 35, dur: 150, label: 'Quick' },
-  standard: { goal: 60, dur: 240, label: 'Standard' },
-  long: { goal: 90, dur: 330, label: 'Marathon' },
+  quick:    { name: 'Quick',    time: 120, goal: 2 },
+  standard: { name: 'Standard', time: 180, goal: 3 },
+  long:     { name: 'Marathon', time: 270, goal: 5 },
 };
 
-const KN = [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]];
-const ORTH = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-const DIAG = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
-const ALL8 = [...ORTH, ...DIAG];
+export const RULES = {
+  enStart: 5, enRate: 1 / 1.4, doubleAt: 60, // last 60 s: double energy
+  catchUp: 0.15,         // +15 % energy per crown behind
+  deployDelay: 1.0,      // a card takes 1 s to land: the opponent sees it coming
+  crownFirst: 8, crownNext: 8, crownReturn: 10, // seconds
+  carrySlow: 1.8,        // carrier step multiplier
+  crownTime: 1.2,        // the carrier must kneel at its throne this long to score
+  throneHp: 40, throneDmg: 2, throneCd: 0.9, throneRange: 2.6,
+  overtime: 60,
+};
 
 export function rng(seed) { let s = (seed >>> 0) || 1; return () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
-
-export function boardSize(n) { return n <= 2 ? { W: 11, H: 7 } : { W: 11, H: 9 }; }
-function spawns(n, W, H) {
-  if (n <= 2) return [[1, 3, 1, 0], [W - 2, 3, -1, 0]];
-  return [[1, 1, 1, 0], [W - 2, H - 2, -1, 0], [W - 2, 1, -1, 0], [1, H - 2, 1, 0]].slice(0, n);
-}
+const idx = (x, y) => y * W + x;
+const inB = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
+export const dist = (ax, ay, bx, by) => Math.hypot(ax - bx, ay - by);
+const cheb = (ax, ay, bx, by) => Math.max(Math.abs(ax - bx), Math.abs(ay - by));
+export function inZone(side, x, y) { return inB(x, y) && x >= ZONE[side][0] && x <= ZONE[side][1]; }
+const N8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+const NK = [[1, 2], [2, 1], [-1, 2], [-2, 1], [1, -2], [2, -1], [-1, -2], [-2, -1]];
 
 export class Match {
-  // players: [{ name, deck, cpu }]   opts: { mode, seed, beat0, beat1 }
+  // players: [{ name, deck: [8 card ids] }, ...] (exactly 2)
   constructor(players, o = {}) {
-    const n = players.length;
-    Object.assign(this, boardSize(n));
-    const M = MODES[o.mode] || MODES.standard;
-    this.goal = o.goal || M.goal; this.dur = o.dur || M.dur;
-    this.beat0 = o.beat0 || 60 / 132 * 2; this.beat1 = o.beat1 || 60 / 132 * 2 / 1.3;
-    this.hop = 0.2;
-    this.r = rng(o.seed || ((Math.random() * 1e9) | 0));
-    this.t = 0; this.beats = 0; this.nextBeat = 2.2; // a short breath before the first beat
-    this.pieces = []; this.nid = 1; this.ev = []; this.over = false; this.winner = -1; this.sudden = false;
-    this.crown = { x: (this.W - 1) / 2, y: (this.H - 1) / 2, holder: -1, shield: 0 };
-    this.c = players.map((p, i) => {
-      const [x, y, fx, fy] = spawns(n, this.W, this.H)[i];
-      const deck = this.shuffle((p.deck && p.deck.length === 8 ? p.deck : DEFAULT_DECK).slice());
-      return { i, name: p.name || 'P' + (i + 1), x, y, fx, fy, pts: 0, en: 5, cd: 0, stun: 0, inv: 0, deck, hand: deck.splice(0, HAND),
-        hits: 0, steals: 0, kicks: 0, plays: 0, held: 0, best: 0, streak: 0 };
+    this.mode = MODES[o.mode] ? o.mode : 'standard';
+    this.goal = MODES[this.mode].goal;
+    this.time = MODES[this.mode].time;
+    this.t = 0; this.over = false; this.winner = -1; this.overtime = false; this.endReason = '';
+    this.r = rng(o.seed || 12345);
+    this.ev = [];
+    this.nextId = 1;
+    this.units = [];
+    this.spells = []; // pending kegs { id, side, x, y, fuse }
+    this.drops = [];  // pending deployments { id, side, card, x, y, t }
+    this.occ = new Int32Array(W * H).fill(0);
+    for (const th of THRONE) this.occ[idx(th.x, th.y)] = -1;
+    this.crown = { state: 'wait', x: CENTER.x, y: CENTER.y, t: RULES.crownFirst, carrier: 0, idle: 0 };
+    this.p = players.slice(0, 2).map((pl, i) => {
+      const deck = (pl.deck && pl.deck.length === 8 ? pl.deck : DEFAULT_DECK).slice();
+      for (let k = deck.length - 1; k > 0; k--) { const j = Math.floor(this.r() * (k + 1)); [deck[k], deck[j]] = [deck[j], deck[k]]; }
+      return { name: pl.name || 'P' + (i + 1), side: i, en: RULES.enStart, crowns: 0, throne: RULES.throneHp, thCd: 0,
+        hand: deck.slice(0, HAND), queue: deck.slice(HAND), played: 0, spent: 0 };
     });
-    this.intent = this.c.map(() => ({ dir: null, tap: null, play: -1 }));
+    this._dj = new Float32Array(W * H);
   }
-  shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = (this.r() * (i + 1)) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
-  inB(x, y) { return x >= 0 && y >= 0 && x < this.W && y < this.H; }
-  beatLen() { const k = Math.min(1, this.t / this.dur); return this.beat0 + (this.beat1 - this.beat0) * k * k; }
-  tempo() { return this.beat0 / this.beatLen(); }
-  pieceAt(x, y) { for (const p of this.pieces) if (p.x === x && p.y === y) return p; return null; }
-  cmdAt(x, y) { for (const c of this.c) if (c.x === x && c.y === y) return c; return null; }
-  blocked(x, y) { return !!(this.pieceAt(x, y) || this.cmdAt(x, y)); }
-  leader() { let b = -1, bp = -1; for (const c of this.c) if (c.pts > bp) { bp = c.pts; b = c.i; } return b; }
-  // how much slower the crown makes you: heavier the closer you are to winning
-  holdSlow(c) { return 1.2 + 0.35 * Math.min(1, c.pts / this.goal); }
 
-  // Tiles a piece strikes from where it stands, given the board right now.
-  threat(p, out = []) {
-    const W = this.W, push = (x, y) => { if (this.inB(x, y)) out.push(x + y * W); };
-    const slide = (dirs) => { for (const [dx, dy] of dirs) { let x = p.x + dx, y = p.y + dy; while (this.inB(x, y)) { out.push(x + y * W); if (this.blocked(x, y)) break; x += dx; y += dy; } } };
-    switch (p.kind) {
-      case 'squire': { const [fx, fy] = [p.fx, p.fy]; push(p.x + fx, p.y + fy); push(p.x + fx - fy, p.y + fy - fx); push(p.x + fx + fy, p.y + fy + fx); break; }
-      case 'sentry': for (const [a, b] of ALL8) push(p.x + a, p.y + b); break;
-      case 'jumper': for (const [a, b] of KN) push(p.x + a, p.y + b); break;
-      case 'slicer': slide(DIAG); break;
-      case 'lancer': slide(ORTH); break;
-      case 'tyrant': slide(ALL8); break;
-      case 'keg': if (p.fuse <= 0) for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) if ((a || b) && Math.abs(a) + Math.abs(b) <= 3) push(p.x + a, p.y + b); break;
+  // ---------- commands ----------
+  canPlay(side, slot, x, y) {
+    if (this.over) return false;
+    const p = this.p[side]; const id = p && p.hand[slot]; if (!id) return false;
+    const c = CARDS[id]; if (p.en < c.cost) return false;
+    if (c.kind === 'spell') return inB(x, y);
+    if (!inZone(side, x, y)) return false;
+    if (c.line) { // wall: needs at least the centre tile free
+      return this.free(x, y);
     }
-    return out;
+    return this.free(x, y);
   }
-  // Tiles a piece will strike at the coming beat (armed pieces only); what the bots and the board overlay use.
-  willStrike(p) {
-    if (p.frozen > 0 || CARDS[p.kind].kind === 'block') return [];
-    if (p.kind === 'keg') return p.fuse <= 0 ? this.threat(p) : [];
-    if (p.armAt > this.nextBeat + 1e-6) return [];
-    return this.threat(p);
-  }
-  danger(side) { const d = new Uint8Array(this.W * this.H); for (const p of this.pieces) if (p.side !== side) for (const i of this.willStrike(p)) d[i] = 1; return d; }
-
-  canPlay(s, slot) {
-    const c = this.c[s], k = c.hand[slot]; if (!k || this.over) return false;
-    const C = CARDS[k];
-    if (c.en < C.cost || c.stun > 0 || this.crown.holder === s) return false;
-    if (C.kind !== 'spell' && this.pieceAt(c.x, c.y)) return false;
+  free(x, y) {
+    if (!inB(x, y) || this.occ[idx(x, y)] !== 0) return false;
+    for (const d of this.drops) if (d.x === x && d.y === y) return false;
     return true;
   }
-  play(s, slot) {
-    if (!this.canPlay(s, slot)) return false;
-    const c = this.c[s], k = c.hand[slot], C = CARDS[k];
-    if (k === 'blink') {
-      let tx = c.x, ty = c.y;
-      for (let d = 1; d <= 3; d++) { const x = c.x + c.fx * d, y = c.y + c.fy * d; if (!this.inB(x, y)) break; if (!this.blocked(x, y)) { tx = x; ty = y; } }
-      if (tx === c.x && ty === c.y) return false;
-      this.ev.push({ e: 'blink', s, from: [c.x, c.y], to: [tx, ty] });
-      c.x = tx; c.y = ty; this.pickup(c);
-    } else if (k === 'frost') {
-      let n = 0;
-      for (const p of this.pieces) if (p.side !== s && Math.max(Math.abs(p.x - c.x), Math.abs(p.y - c.y)) <= 2) { p.frozen = 2; n++; }
-      this.ev.push({ e: 'frost', s, x: c.x, y: c.y, n });
+  play(side, slot, x, y) {
+    if (!this.canPlay(side, slot, x, y)) return false;
+    const p = this.p[side]; const id = p.hand[slot]; const c = CARDS[id];
+    p.en -= c.cost; p.played++; p.spent += c.cost;
+    p.queue.push(id); p.hand[slot] = p.queue.shift();
+    if (c.kind === 'spell') {
+      if (id === 'keg') { this.spells.push({ id: this.nextId++, side, x, y, fuse: c.fuse }); this.ev.push({ e: 'keg', side, x, y }); }
+      else if (id === 'frost') this.frost(side, x, y);
     } else {
-      let arm = this.nextBeat; if (arm - this.t < 0.55) arm += this.beatLen();
-      const p = { id: this.nid++, side: s, kind: k, x: c.x, y: c.y, fx: c.fx, fy: c.fy, life: C.life, armAt: arm, frozen: 0, fuse: k === 'keg' ? 1 : 0, hp: (k === 'lancer' || k === 'tyrant' || k === 'keg') ? 2 : 1 };
-      this.pieces.push(p);
-      this.ev.push({ e: 'drop', s, id: p.id, kind: k, x: p.x, y: p.y });
+      this.drops.push({ id: this.nextId++, side, card: id, x, y, t: RULES.deployDelay });
+      this.ev.push({ e: 'deploy', side, card: id, x, y });
     }
-    c.en -= C.cost; c.plays++;
-    c.deck.push(k); c.hand[slot] = c.deck.shift();
     return true;
   }
-  pickup(c) {
-    const k = this.crown;
-    if (k.holder < 0 && k.x === c.x && k.y === c.y && c.stun <= 0) { k.holder = c.i; k.shield = 1; this.ev.push({ e: 'pickup', s: c.i }); }
+  frost(side, x, y) {
+    const c = CARDS.frost;
+    for (const u of this.units) if (u.side !== side && u.hp > 0 && cheb(u.x, u.y, x, y) <= c.r) u.frozen = Math.max(u.frozen, c.dur);
+    this.ev.push({ e: 'frost', side, x, y });
   }
-  tryMove(c, dx, dy) {
-    c.fx = dx; c.fy = dy;
-    const nx = c.x + dx, ny = c.y + dy;
-    if (!this.inB(nx, ny)) return false;
-    const p = this.pieceAt(nx, ny);
-    if (p && p.side !== c.i && CARDS[p.kind].kind !== 'block') { // kick an enemy piece: big ones take two kicks
-      c.cd = 0.45; c.kicks++;
-      if (--p.hp > 0) { this.ev.push({ e: 'crack', s: c.i, id: p.id, x: nx, y: ny }); return true; }
-      this.pieces.splice(this.pieces.indexOf(p), 1);
-      this.ev.push({ e: 'kick', s: c.i, id: p.id, x: nx, y: ny, kind: p.kind, of: p.side });
-      return true;
+
+  // ---------- units ----------
+  spawn(side, card, x, y) {
+    const c = CARDS[card];
+    const mk = (tx, ty) => {
+      const u = { id: this.nextId++, side, card, x: tx, y: ty, fx: tx, fy: ty, ox: tx, oy: ty, mv: 1, mvDur: 0,
+        hp: c.hp, max: c.hp, cd: 0.3, frozen: 0, life: c.life || 0, carry: false, wait: 0, think: 0,
+        goal: null, tgt: 0, intent: 'idle', crowning: 0, face: side === 0 ? 0 : Math.PI, born: this.t };
+      this.units.push(u); this.occ[idx(tx, ty)] = u.id;
+      return u;
+    };
+    if (c.line) {
+      mk(x, y);
+      for (const dy of [-1, 1]) if (this.free(x, y + dy)) mk(x, y + dy);
+    } else mk(x, y);
+    this.ev.push({ e: 'spawn', side, card, x, y });
+  }
+  unit(id) { for (const u of this.units) if (u.id === id) return u; return null; }
+  enemyThrone(side) { return THRONE[1 - side]; }
+
+  damage(u, dmg, from) {
+    if (u.hp <= 0) return;
+    u.hp -= dmg;
+    if (u.hp <= 0) this.kill(u, from);
+  }
+  kill(u, from) {
+    u.hp = 0;
+    if (this.occ[idx(u.x, u.y)] === u.id) this.occ[idx(u.x, u.y)] = 0;
+    if (u.carry) { u.carry = false; this.dropCrown(u.x, u.y, from ? from.side : -1); }
+    this.ev.push({ e: 'die', id: u.id, side: u.side, card: u.card, x: u.fx, y: u.fy });
+  }
+  dropCrown(x, y, by) {
+    const cr = this.crown; cr.state = 'ground'; cr.x = x; cr.y = y; cr.carrier = 0; cr.idle = 0;
+    this.ev.push({ e: 'drop', x, y, by });
+  }
+  hitThrone(side, dmg, from) {
+    const p = this.p[side]; if (p.throne <= 0) return;
+    p.throne = Math.max(0, p.throne - dmg);
+    this.ev.push({ e: 'throneHit', side, dmg, by: from ? from.id : 0 });
+    if (p.throne <= 0) this.finish(1 - side, 'throne');
+  }
+
+  // Dijkstra from a set of goal tiles. cost(x,y) returns extra cost (Infinity = blocked).
+  field(goals, mover) {
+    const d = this._dj; d.fill(1e9);
+    const hc = this._hc || (this._hc = []), hi = this._hi || (this._hi = []); hc.length = 0; hi.length = 0;
+    const push = (c, i) => { hc.push(c); hi.push(i); let k = hc.length - 1; while (k > 0) { const pk = (k - 1) >> 1; if (hc[pk] <= c) break; hc[k] = hc[pk]; hi[k] = hi[pk]; k = pk; } hc[k] = c; hi[k] = i; };
+    const pop = () => { const c = hc[0], i = hi[0]; const lc = hc.pop(), li = hi.pop(); const n = hc.length; if (n) { let k = 0; for (;;) { const a = 2 * k + 1, b = a + 1; let m = -1, mc = lc; if (a < n && hc[a] < mc) { m = a; mc = hc[a]; } if (b < n && hc[b] < mc) { m = b; mc = hc[b]; } if (m < 0) break; hc[k] = hc[m]; hi[k] = hi[m]; k = m; } hc[k] = lc; hi[k] = li; } return [c, i]; };
+    for (const g of goals) if (inB(g.x, g.y)) { const gi = idx(g.x, g.y); if (d[gi] > 0) { d[gi] = 0; push(0, gi); } }
+    const leap = CARDS[mover.card].leap;
+    const nb = leap ? NK : N8;
+    const danger = mover.carry ? this.dangerMap(mover.side) : null;
+    while (hc.length) {
+      const [c, i] = pop(); if (c > d[i]) continue;
+      const x = i % W, y = (i / W) | 0;
+      for (const [dx, dy] of nb) {
+        const nx = x + dx, ny = y + dy; if (!inB(nx, ny)) continue;
+        const ni = idx(nx, ny);
+        const o = this.occ[ni];
+        let step = leap ? 1 : (dx && dy ? 1.42 : 1);
+        if (o === -1) continue; // thrones
+        if (!leap && dx && dy) { // no corner cutting past thrones/walls
+          if (this.isStatic(x + dx, y) || this.isStatic(x, y + dy)) continue;
+        }
+        if (o > 0 && o !== mover.id) {
+          const ou = this.unit(o);
+          if (ou && CARDS[ou.card].role === 'wall') step += ou.side === mover.side ? 30 : 7;
+          else if (ou) step += ou.side === mover.side ? 2.5 : 4;
+        }
+        if (danger) step += danger[ni];
+        const nc = c + step;
+        if (nc < d[ni]) { d[ni] = nc; push(nc, ni); }
+      }
     }
-    if (p && p.side !== c.i) { p.life -= 4; c.cd = 0.35; this.ev.push({ e: 'bash', s: c.i, x: nx, y: ny }); if (p.life <= 0) this.removePiece(p, 'smash'); return true; }
-    if (this.blocked(nx, ny)) return false;
-    c.x = nx; c.y = ny;
-    c.cd = this.hop * (this.crown.holder === c.i ? this.holdSlow(c) : 1);
-    this.ev.push({ e: 'move', s: c.i });
-    this.pickup(c);
-    return true;
+    return d;
   }
-  removePiece(p, why) { const i = this.pieces.indexOf(p); if (i >= 0) this.pieces.splice(i, 1); this.ev.push({ e: 'gone', id: p.id, why, x: p.x, y: p.y, kind: p.kind, s: p.side }); }
+  isStatic(x, y) {
+    if (!inB(x, y)) return true; const o = this.occ[idx(x, y)];
+    if (o === -1) return true; if (o > 0) { const u = this.unit(o); return !!(u && CARDS[u.card].role === 'wall'); } return false;
+  }
+  dangerMap(side) {
+    if (this._dmT === this.t && this._dmS === side) return this._dm;
+    const m = this._dm || (this._dm = new Float32Array(W * H)); m.fill(0);
+    for (const u of this.units) {
+      if (u.side === side || u.hp <= 0) continue; const c = CARDS[u.card]; if (!c.dmg) continue;
+      const r = c.range + (c.step ? 1 : 0);
+      for (let y = Math.max(0, Math.floor(u.y - r)); y <= Math.min(H - 1, Math.ceil(u.y + r)); y++)
+        for (let x = Math.max(0, Math.floor(u.x - r)); x <= Math.min(W - 1, Math.ceil(u.x + r)); x++)
+          if (dist(x, y, u.x, u.y) <= r) m[idx(x, y)] += 1.5 + c.dmg * 0.5;
+    }
+    const th = THRONE[1 - side];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (dist(x, y, th.x, th.y) <= RULES.throneRange + 0.5) m[idx(x, y)] += 2;
+    this._dmT = this.t; this._dmS = side; return m;
+  }
+
+  // what a unit wants right now: { goals: [tiles], tgt: unit id or 0, intent }
+  plan(u) {
+    const c = CARDS[u.card]; const cr = this.crown; const me = u.side;
+    const enemies = this.units.filter(e => e.side !== me && e.hp > 0);
+    const carrierU = cr.state === 'carried' ? this.unit(cr.carrier) : null;
+    const enemyCarrier = carrierU && carrierU.side !== me ? carrierU : null;
+    const ownCarrier = carrierU && carrierU.side === me ? carrierU : null;
+    const home = THRONE[me];
+    const near = (t, r) => { const g = []; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const dd = dist(x, y, t.x, t.y); if (dd <= r && dd > 0.1) g.push({ x, y }); } return g; };
+    const adj = t => near(t, 1.5);
+    const stage = { x: me === 0 ? CENTER.x - 1 : CENTER.x + 1, y: CENTER.y };
+    const nearestEnemy = (from, maxD, pred) => { let b = null, bd = maxD; for (const e of enemies) { if (pred && !pred(e)) continue; const dd = dist(e.x, e.y, from.x, from.y); if (dd < bd) { bd = dd; b = e; } } return b; };
+    const isWall = e => CARDS[e.card].role === 'wall';
+
+    if (c.role === 'grab' || c.role === 'steal') {
+      if (u.carry) return { goals: adj(home), tgt: 0, intent: 'home' };
+      if (enemyCarrier) return { goals: adj(enemyCarrier), tgt: enemyCarrier.id, intent: c.role === 'steal' ? 'steal' : 'chase' };
+      if (cr.state === 'ground') {
+        // only the closest grabber of a side goes for the crown; others escort
+        let best = null, bd = 1e9;
+        for (const a of this.units) if (a.side === me && a.hp > 0 && CARDS[a.card].carry && !CARDS[a.card].noGrab && !a.carry) { const dd = dist(a.x, a.y, cr.x, cr.y) * CARDS[a.card].step; if (dd < bd) { bd = dd; best = a; } }
+        if (best === u) return { goals: [{ x: cr.x, y: cr.y }], tgt: 0, intent: 'grab' };
+      }
+      if (ownCarrier) {
+        const th = nearestEnemy(ownCarrier, 3.5, e => !isWall(e));
+        if (th) return { goals: adj(th), tgt: th.id, intent: 'guard' };
+        return { goals: adj(ownCarrier), tgt: 0, intent: 'escort' };
+      }
+      const th = nearestEnemy(u, 2.2, e => !isWall(e));
+      if (th) return { goals: adj(th), tgt: th.id, intent: 'fight' };
+      if (cr.state === 'ground') return { goals: near(cr, 1.5), tgt: 0, intent: 'escort' };
+      return { goals: [stage], tgt: 0, intent: 'wait' };
+    }
+    if (c.role === 'hunt' || c.role === 'shoot') {
+      const ranged = c.role === 'shoot';
+      let tgt = enemyCarrier;
+      if (!tgt && ownCarrier) tgt = nearestEnemy(ownCarrier, 4, e => !isWall(e));
+      if (!tgt && cr.state !== 'carried') tgt = nearestEnemy(cr, 3.5, e => !isWall(e));
+      if (!tgt) tgt = nearestEnemy(home, 5.5, e => !isWall(e));
+      if (!tgt) tgt = nearestEnemy(u, ranged ? c.range + 1.5 : 3.5, e => !isWall(e));
+      if (tgt) {
+        if (!ranged) return { goals: adj(tgt), tgt: tgt.id, intent: tgt === enemyCarrier ? 'chase' : 'hunt' };
+        const g = near(tgt, c.range).filter(t => dist(t.x, t.y, tgt.x, tgt.y) >= 1.9);
+        return { goals: g.length ? g : adj(tgt), tgt: tgt.id, intent: 'aim' };
+      }
+      if (ownCarrier) return { goals: near(ownCarrier, 1.5), tgt: 0, intent: 'escort' };
+      const guard = ranged ? { x: me === 0 ? CENTER.x - 2 : CENTER.x + 2, y: CENTER.y } : stage;
+      return { goals: [guard], tgt: 0, intent: 'guard' };
+    }
+    if (c.role === 'siege') {
+      return { goals: adj(this.enemyThrone(me)), tgt: 0, intent: 'siege' };
+    }
+    return { goals: [], tgt: 0, intent: 'hold' };
+  }
+
+  // choose an attack target in range now
+  pickShot(u) {
+    const c = CARDS[u.card]; if (!c.dmg) return null;
+    const cr = this.crown; let best = null, bs = -1e9;
+    const siege = c.role === 'siege';
+    for (const e of this.units) {
+      if (e.side === u.side || e.hp <= 0) continue;
+      const dd = dist(e.x, e.y, u.x, u.y); if (dd > c.range) continue;
+      const ec = CARDS[e.card];
+      if (siege && ec.role !== 'wall' && !(u.goalBlockedBy === e.id)) continue;
+      let s = -dd - e.hp * 0.15;
+      if (e.carry) s += 20;
+      if (u.tgt === e.id) s += 6;
+      if (ec.role === 'wall') s -= u.goalBlockedBy === e.id ? -10 : 15;
+      if (s > bs) { bs = s; best = e; }
+    }
+    if (best) return { u: best };
+    const th = this.enemyThrone(u.side);
+    if (dist(th.x, th.y, u.x, u.y) <= c.range && (siege || c.role !== 'grab' || !u.carry)) return { throne: 1 - u.side };
+    return null;
+  }
+
+  stepUnit(u, dt) {
+    const c = CARDS[u.card];
+    if (u.mv < 1) {
+      u.mv = Math.min(1, u.mv + dt / u.mvDur);
+      const k = u.mv; u.fx = u.ox + (u.x - u.ox) * k; u.fy = u.oy + (u.y - u.oy) * k;
+      if (u.mv < 1) { u.cd = Math.max(0, u.cd - dt); return; }
+      this.arrive(u);
+    }
+    if (u.frozen > 0) { u.frozen -= dt; return; }
+    u.cd = Math.max(0, u.cd - dt);
+    if (u.crowning) {
+      if (!u.carry) u.crowning = 0;
+      else { u.crowning -= dt; if (u.crowning <= 0) { u.crowning = 0; this.score(u); } return; }
+    }
+    if (c.life) { u.life -= dt; if (u.life <= 0) { this.kill(u, null); this.ev.push({ e: 'expire', id: u.id }); return; } }
+    if (c.role === 'wall') return;
+
+    // thief steal: touching the enemy carrier takes the crown
+    if (c.role === 'steal' && !u.carry && this.crown.state === 'carried') {
+      const cu = this.unit(this.crown.carrier);
+      if (cu && cu.side !== u.side && cheb(cu.x, cu.y, u.x, u.y) <= 1) {
+        cu.carry = false; cu.crowning = 0; u.carry = true; this.crown.carrier = u.id;
+        this.ev.push({ e: 'steal', id: u.id, from: cu.id, side: u.side });
+        u.think = 0;
+      }
+    }
+    u.think -= dt;
+    if (u.think <= 0 || !u.goal) {
+      const pl = this.plan(u); u.goal = pl.goals; u.tgt = pl.tgt; u.intent = pl.intent; u.think = 0.25;
+      u.goalBlockedBy = 0;
+    }
+    // attack if something worth hitting is in range (carriers keep running)
+    if (!(u.carry && u.intent === 'home')) {
+      const shot = this.pickShot(u);
+      if (shot) {
+        const tu = shot.u;
+        const tx = tu ? tu.x : THRONE[shot.throne].x, ty = tu ? tu.y : THRONE[shot.throne].y;
+        u.face = Math.atan2(ty - u.y, tx - u.x);
+        const stay = c.step === 0 || c.role === 'shoot' || (tu && (u.tgt === tu.id || tu.carry || u.goalBlockedBy === tu.id)) || shot.throne !== undefined || c.role === 'hunt' || (c.role === 'grab' && u.intent !== 'grab');
+        if (u.cd <= 0) {
+          u.cd = c.cd;
+          if (tu) { this.ev.push({ e: 'atk', id: u.id, to: tu.id, dmg: c.dmg, ranged: c.range > 2 }); this.damage(tu, c.dmg, u); }
+          else { this.ev.push({ e: 'atk', id: u.id, throne: shot.throne, dmg: c.dmg, ranged: c.range > 2 }); this.hitThrone(shot.throne, c.dmg, u); }
+        }
+        if (stay) return;
+      }
+    }
+    if (!c.step || !u.goal || !u.goal.length) return;
+    // move along the field
+    const here = idx(u.x, u.y);
+    for (const g of u.goal) if (g.x === u.x && g.y === u.y) return; // arrived
+    const d = this.field(u.goal, u);
+    const nb = c.leap ? NK : N8;
+    let best = null, bd = d[here] - 0.01;
+    let blockedBy = 0, bestAny = null, bdAny = 1e9;
+    for (const [dx, dy] of nb) {
+      const nx = u.x + dx, ny = u.y + dy; if (!inB(nx, ny)) continue;
+      const ni = idx(nx, ny); const o = this.occ[ni]; if (o === -1) continue;
+      if (!c.leap && dx && dy && (this.isStatic(u.x + dx, u.y) || this.isStatic(u.x, u.y + dy))) continue;
+      const v = d[ni] + (dx && dy && !c.leap ? 0.42 : 0);
+      if (v < bdAny) { bdAny = v; bestAny = { nx, ny, o }; }
+      if (o !== 0) continue;
+      if (v < bd) { bd = v; best = { nx, ny }; }
+    }
+    if (!best && bestAny && bestAny.o > 0) {
+      const ou = this.unit(bestAny.o);
+      if (ou && ou.side !== u.side) { blockedBy = ou.id; }
+      else { // ally in the way: wait a moment, then side-step anywhere not worse by much
+        u.wait += dt;
+        if (u.wait > 0.5) {
+          for (const [dx, dy] of nb) { const nx = u.x + dx, ny = u.y + dy; if (inB(nx, ny) && this.occ[idx(nx, ny)] === 0 && d[idx(nx, ny)] < d[here] + 1.6) { best = { nx, ny }; break; } }
+        }
+      }
+    }
+    if (blockedBy) {
+      u.goalBlockedBy = blockedBy;
+      const ou = this.unit(blockedBy);
+      if (ou && dist(ou.x, ou.y, u.x, u.y) <= c.range && u.cd <= 0 && c.dmg) {
+        u.cd = c.cd; u.face = Math.atan2(ou.y - u.y, ou.x - u.x);
+        this.ev.push({ e: 'atk', id: u.id, to: ou.id, dmg: c.dmg, ranged: c.range > 2 }); this.damage(ou, c.dmg, u);
+      }
+      return;
+    }
+    if (!best) return;
+    u.wait = 0;
+    this.occ[here] = 0; this.occ[idx(best.nx, best.ny)] = u.id;
+    u.ox = u.x; u.oy = u.y; u.x = best.nx; u.y = best.ny; u.mv = 0;
+    const diag = !c.leap && u.x !== u.ox && u.y !== u.oy;
+    u.mvDur = c.step * (diag ? 1.3 : 1) * (u.carry ? RULES.carrySlow : 1);
+    u.face = Math.atan2(u.y - u.oy, u.x - u.ox);
+  }
+  arrive(u) {
+    u.fx = u.x; u.fy = u.y;
+    const cr = this.crown; const c = CARDS[u.card];
+    if (cr.state === 'ground' && cr.x === u.x && cr.y === u.y && c.carry && !c.noGrab && !u.carry) {
+      u.carry = true; cr.state = 'carried'; cr.carrier = u.id;
+      this.ev.push({ e: 'pick', id: u.id, side: u.side });
+      u.think = 0;
+    }
+    if (u.carry && !u.crowning) {
+      const th = THRONE[u.side];
+      if (cheb(u.x, u.y, th.x, th.y) <= 1) { u.crowning = RULES.crownTime; this.ev.push({ e: 'crowning', id: u.id, side: u.side }); }
+    }
+  }
+  score(u) {
+    u.carry = false; const p = this.p[u.side]; p.crowns++;
+    const cr = this.crown; cr.state = 'wait'; cr.carrier = 0; cr.x = CENTER.x; cr.y = CENTER.y; cr.t = RULES.crownNext;
+    this.ev.push({ e: 'score', side: u.side, id: u.id, crowns: p.crowns });
+    if (p.crowns >= this.goal || this.overtime) this.finish(u.side, 'crowns');
+  }
+  finish(w, why) {
+    if (this.over) return; this.over = true; this.winner = w; this.endReason = why;
+    this.ev.push({ e: 'win', side: w, why });
+  }
 
   step(dt) {
     if (this.over) return;
     this.t += dt;
-    const lead = this.leader(), lp = this.c[lead].pts;
-    for (const c of this.c) {
-      const behind = Math.max(0, lp - c.pts) / Math.max(10, this.goal / 4); // in "quarters of the goal"
-      c.en = Math.min(EN_MAX, c.en + dt * (1 + 0.3 * Math.min(2.5, behind)));
-      c.cd -= dt; c.stun -= dt;
-      const it = this.intent[c.i];
-      if (it.play >= 0) { this.play(c.i, it.play); it.play = -1; }
-      if (c.stun > 0) { it.tap = null; continue; }
-      const d = it.tap || it.dir;
-      if (d && c.cd <= 0) { if (!this.tryMove(c, d[0], d[1])) c.cd = 0.05; it.tap = null; }
+    const left = this.time - this.t;
+    const dbl = left <= RULES.doubleAt || this.overtime;
+    for (const p of this.p) {
+      const behind = Math.max(0, this.p[1 - p.side].crowns - p.crowns);
+      p.en = Math.min(EN_MAX, p.en + dt * RULES.enRate * (dbl ? 2 : 1) * (1 + RULES.catchUp * behind));
     }
-    if (this.t >= this.nextBeat) this.beat();
-    if (!this.over && this.t >= this.dur && !this.sudden) {
-      const top = Math.max(...this.c.map((c) => c.pts)), lead = this.c.filter((c) => c.pts === top);
-      if (lead.length === 1) this.end(lead[0].i); else { this.sudden = true; this.ev.push({ e: 'sudden' }); }
+    // deployments landing
+    for (let i = this.drops.length - 1; i >= 0; i--) {
+      const d = this.drops[i]; d.t -= dt;
+      if (d.t <= 0) {
+        this.drops.splice(i, 1);
+        if (this.occ[idx(d.x, d.y)] === 0) this.spawn(d.side, d.card, d.x, d.y);
+        else { // tile got taken: land on the nearest free tile in that side's zone
+          let b = null, bd = 1e9;
+          for (let y = 0; y < H; y++) for (let x = ZONE[d.side][0]; x <= ZONE[d.side][1]; x++) if (this.occ[idx(x, y)] === 0) { const dd = dist(x, y, d.x, d.y); if (dd < bd) { bd = dd; b = { x, y }; } }
+          if (b) this.spawn(d.side, d.card, b.x, b.y);
+        }
+      }
+    }
+    // kegs
+    for (let i = this.spells.length - 1; i >= 0; i--) {
+      const s = this.spells[i]; s.fuse -= dt;
+      if (s.fuse <= 0) {
+        this.spells.splice(i, 1); const c = CARDS.keg;
+        this.ev.push({ e: 'boom', side: s.side, x: s.x, y: s.y });
+        for (const u of this.units) if (u.side !== s.side && u.hp > 0 && cheb(u.x, u.y, s.x, s.y) <= c.r) this.damage(u, c.dmg, { side: s.side });
+        const th = THRONE[1 - s.side]; if (cheb(th.x, th.y, s.x, s.y) <= c.r) this.hitThrone(1 - s.side, 3, null);
+        if (this.over) return;
+      }
+    }
+    // crown timer
+    const cr = this.crown;
+    if (cr.state === 'wait') {
+      cr.t -= dt;
+      if (cr.t <= 0) {
+        const o = this.occ[idx(CENTER.x, CENTER.y)];
+        cr.state = 'ground'; cr.x = CENTER.x; cr.y = CENTER.y; cr.idle = 0;
+        this.ev.push({ e: 'crown', x: cr.x, y: cr.y });
+        if (o > 0) { const u = this.unit(o); if (u && u.mv >= 1) this.arrive(u); }
+      }
+    } else if (cr.state === 'ground') {
+      cr.idle += dt;
+      const o = this.occ[idx(cr.x, cr.y)];
+      if (o > 0) { const u = this.unit(o); if (u && u.mv >= 1 && CARDS[u.card].carry && !CARDS[u.card].noGrab && !u.carry) this.arrive(u); }
+      if (cr.idle > RULES.crownReturn && (cr.x !== CENTER.x || cr.y !== CENTER.y)) { cr.x = CENTER.x; cr.y = CENTER.y; cr.idle = 0; this.ev.push({ e: 'crownBack' }); }
+    }
+    // units
+    for (const u of this.units) if (u.hp > 0) { this.stepUnit(u, dt); if (this.over) return; }
+    // thrones shoot
+    for (const p of this.p) {
+      p.thCd = Math.max(0, p.thCd - dt); if (p.thCd > 0) continue;
+      const th = THRONE[p.side]; let best = null, bd = RULES.throneRange;
+      for (const u of this.units) if (u.side !== p.side && u.hp > 0 && CARDS[u.card].role !== 'wall') { const dd = dist(u.x, u.y, th.x, th.y) - (u.carry ? 1 : 0); if (dd <= bd) { bd = dd; best = u; } }
+      if (best) { p.thCd = RULES.throneCd; this.ev.push({ e: 'thShot', side: p.side, to: best.id }); this.damage(best, RULES.throneDmg, { side: p.side }); }
+    }
+    if (this.units.some(u => u.hp <= 0)) this.units = this.units.filter(u => u.hp > 0);
+    // clock
+    if (!this.overtime && this.t >= this.time) {
+      const [a, b] = this.p;
+      if (a.crowns !== b.crowns) this.finish(a.crowns > b.crowns ? 0 : 1, 'time');
+      else { this.overtime = true; this.time += RULES.overtime; this.ev.push({ e: 'overtime' }); }
+    } else if (this.overtime && this.t >= this.time) {
+      const [a, b] = this.p;
+      if (a.throne !== b.throne) this.finish(a.throne > b.throne ? 0 : 1, 'hp');
+      else this.finish(-1, 'draw');
     }
   }
-  beat() {
-    this.beats++;
-    const W = this.W, N = this.c.length;
-    // 1. every armed piece strikes its pattern
-    const hitBy = Array.from({ length: W * this.H }, () => null); // tile -> list of { side, piece }
-    for (const p of this.pieces) {
-      const tiles = this.willStrike(p);
-      if (!tiles.length) continue;
-      this.ev.push({ e: 'strike', id: p.id, s: p.side, kind: p.kind, tiles });
-      for (const i of tiles) (hitBy[i] || (hitBy[i] = [])).push(p);
-    }
-    const foeHits = (i, side) => (hitBy[i] || []).filter((p) => p.side !== side);
-    // pieces caught by enemy strikes break
-    const dead = this.pieces.filter((p) => foeHits(p.x + p.y * W, p.side).length);
-    // commanders caught are hit
-    for (const c of this.c) {
-      const hs = foeHits(c.x + c.y * W, c.i);
-      if (c.inv > 0) { c.inv--; continue; }
-      if (!hs.length) continue;
-      const by = hs.slice().sort((a, b) => (Math.abs(a.x - c.x) + Math.abs(a.y - c.y)) - (Math.abs(b.x - c.x) + Math.abs(b.y - c.y)))[0];
-      const att = this.c[by.side];
-      att.hits++;
-      c.stun = 0.8; c.inv = 1; c.streak = 0;
-      if (this.crown.holder === c.i && this.crown.shield <= 0) {
-        this.crown.holder = att.i; this.crown.shield = 1; att.steals++;
-        att.inv = Math.max(att.inv, 1);
-        this.ev.push({ e: 'steal', s: att.i, from: c.i, x: c.x, y: c.y, kind: by.kind });
-      } else this.ev.push({ e: 'hit', s: c.i, by: att.i, x: c.x, y: c.y, kind: by.kind });
-    }
-    for (const p of dead) this.removePiece(p, 'struck');
-    // 2. kegs tick, pieces age, frozen pieces thaw
-    for (const p of this.pieces.slice()) {
-      if (p.kind === 'keg') { if (p.fuse <= 0) { this.removePiece(p, 'boom'); continue; } p.fuse--; continue; }
-      if (p.armAt > this.t + 1e-6) continue;
-      if (p.frozen > 0) { p.frozen--; continue; }
-      if (--p.life <= 0) this.removePiece(p, 'expire');
-    }
-    // 3. hunters move
-    for (const p of this.pieces) if (p.armAt <= this.t + 1e-6 && !p.frozen) this.advance(p);
-    // 4. the crown scores
-    const k = this.crown;
-    if (k.shield > 0) k.shield--;
-    if (k.holder >= 0) {
-      const h = this.c[k.holder]; h.pts++; h.held++; h.streak++; h.best = Math.max(h.best, h.streak);
-      if (h.pts >= this.goal || this.sudden) { this.end(h.i); }
-    }
-    this.nextBeat = this.t + this.beatLen();
-    this.ev.push({ e: 'beat', n: this.beats });
+
+  // cheap deep copy for look-ahead (CPU planning)
+  clone() {
+    const m = Object.create(Match.prototype);
+    m.mode = this.mode; m.goal = this.goal; m.time = this.time; m.t = this.t; m.over = this.over; m.winner = this.winner;
+    m.overtime = this.overtime; m.endReason = this.endReason; m.r = rng((this.t * 1000) | 0 + 7); m.ev = []; m.nextId = this.nextId;
+    m.units = this.units.map(u => Object.assign({}, u));
+    m.spells = this.spells.map(s => Object.assign({}, s)); m.drops = this.drops.map(d => Object.assign({}, d));
+    m.occ = this.occ.slice(); m.crown = Object.assign({}, this.crown);
+    m.p = this.p.map(p => Object.assign({}, p, { hand: p.hand.slice(), queue: p.queue.slice() }));
+    m._dj = new Float32Array(W * H); m.quiet = true;
+    return m;
   }
-  target(p) {
-    const k = this.crown;
-    if (k.holder >= 0 && k.holder !== p.side) return this.c[k.holder];
-    let best = null, bd = 1e9;
-    for (const c of this.c) if (c.i !== p.side) { const d = Math.abs(c.x - p.x) + Math.abs(c.y - p.y); if (d < bd) { bd = d; best = c; } }
-    return best;
-  }
-  moves(p) {
-    const out = [], ok = (x, y) => this.inB(x, y) && !this.blocked(x, y);
-    const slide = (dirs, mx) => { for (const [dx, dy] of dirs) for (let k = 1; k <= mx; k++) { const x = p.x + dx * k, y = p.y + dy * k; if (!ok(x, y)) break; out.push([x, y]); } };
-    switch (p.kind) {
-      case 'squire': if (ok(p.x + p.fx, p.y + p.fy)) out.push([p.x + p.fx, p.y + p.fy]); break;
-      case 'sentry': slide(ALL8, 1); break;
-      case 'jumper': for (const [a, b] of KN) if (ok(p.x + a, p.y + b)) out.push([p.x + a, p.y + b]); break;
-      case 'slicer': slide(DIAG, 2); break;
-      case 'lancer': slide(ORTH, 2); break;
-      case 'tyrant': slide(ALL8, 2); break;
-    }
-    return out;
-  }
-  advance(p) {
-    const C = CARDS[p.kind]; if (C.kind !== 'piece') return;
-    if (p.kind === 'squire') { const m = this.moves(p); if (m.length) { p.x = m[0][0]; p.y = m[0][1]; } else if (!this.inB(p.x + p.fx, p.y + p.fy)) this.removePiece(p, 'expire'); return; }
-    const foe = this.target(p); if (!foe) return;
-    const W = this.W, goal = foe.x + foe.y * W;
-    // score a square by: does it threaten the target, how close is it, and does it threaten the target's escape tiles
-    const score = (x, y) => {
-      const th = this.threat({ ...p, x, y });
-      let s = Math.abs(x - foe.x) + Math.abs(y - foe.y);
-      if (th.includes(goal)) s -= 8;
-      for (const [a, b] of ALL8) if (th.includes(foe.x + a + (foe.y + b) * W)) s -= 0.6;
-      if (x === foe.x && y === foe.y) s += 50;
-      return s;
-    };
-    let best = null, bs = score(p.x, p.y) - 0.3;
-    for (const [x, y] of this.moves(p)) { const s = score(x, y); if (s < bs) { bs = s; best = [x, y]; } }
-    if (best) { this.ev.push({ e: 'slide', id: p.id, from: [p.x, p.y], to: best }); p.x = best[0]; p.y = best[1]; }
-  }
-  end(w) { this.over = true; this.winner = w; this.ev.push({ e: 'end', s: w }); }
-  // ---- snapshots for online play ----
+
+  // ---------- network ----------
   snap() {
     return {
-      t: +this.t.toFixed(3), nb: +this.nextBeat.toFixed(3), bl: +this.beatLen().toFixed(3), b: this.beats, o: this.over ? 1 : 0, w: this.winner, sd: this.sudden ? 1 : 0,
-      k: [this.crown.x, this.crown.y, this.crown.holder, this.crown.shield],
-      c: this.c.map((c) => [c.x, c.y, c.fx, c.fy, c.pts, +c.en.toFixed(2), +Math.max(0, c.stun).toFixed(2), c.inv, c.hand.join(','), +Math.max(0, c.cd).toFixed(2)]),
-      p: this.pieces.map((p) => [p.id, p.side, p.kind, p.x, p.y, p.fx, p.fy, p.life, +p.armAt.toFixed(3), p.frozen, p.fuse, p.hp]),
+      t: this.t, time: this.time, ot: this.overtime, over: this.over, w: this.winner, why: this.endReason, g: this.goal,
+      cr: [this.crown.state === 'wait' ? 0 : this.crown.state === 'ground' ? 1 : 2, this.crown.x, this.crown.y, +this.crown.t.toFixed(2), this.crown.carrier],
+      p: this.p.map(p => [+p.en.toFixed(2), p.crowns, p.throne, p.hand.join(','), p.queue[0]]),
+      u: this.units.map(u => [u.id, u.side, u.card, u.x, u.y, +u.fx.toFixed(2), +u.fy.toFixed(2), u.hp, u.carry ? 1 : 0, +u.frozen.toFixed(1), u.intent, +u.face.toFixed(2), +(u.life || 0).toFixed(1), u.tgt, +(u.crowning || 0).toFixed(2)]),
+      d: this.drops.map(d => [d.id, d.side, d.card, d.x, d.y, +d.t.toFixed(2)]),
+      k: this.spells.map(s => [s.id, s.side, s.x, s.y, +s.fuse.toFixed(2)]),
     };
   }
-  static fromSnap(players, s, prev) {
-    const m = prev || new Match(players, {});
-    m.t = s.t; m.nextBeat = s.nb; m._bl = s.bl; m.beats = s.b; m.over = !!s.o; m.winner = s.w; m.sudden = !!s.sd;
-    m.crown.x = s.k[0]; m.crown.y = s.k[1]; m.crown.holder = s.k[2]; m.crown.shield = s.k[3];
-    s.c.forEach((a, i) => { const c = m.c[i]; [c.x, c.y, c.fx, c.fy, c.pts, c.en, c.stun, c.inv] = a; c.hand = a[8].split(','); c.cd = a[9]; });
-    m.pieces = s.p.map((a) => ({ id: a[0], side: a[1], kind: a[2], x: a[3], y: a[4], fx: a[5], fy: a[6], life: a[7], armAt: a[8], frozen: a[9], fuse: a[10], hp: a[11] }));
-    return m;
+  static fromSnap(s, names) {
+    const m = Object.create(Match.prototype);
+    m.ev = []; m.p = [0, 1].map(i => ({ name: names ? names[i] : 'P' + (i + 1), side: i }));
+    m.applySnap(s); return m;
+  }
+  applySnap(s) {
+    this.t = s.t; this.time = s.time; this.overtime = s.ot; this.over = s.over; this.winner = s.w; this.endReason = s.why; this.goal = s.g;
+    this.crown = { state: ['wait', 'ground', 'carried'][s.cr[0]], x: s.cr[1], y: s.cr[2], t: s.cr[3], carrier: s.cr[4] };
+    s.p.forEach((a, i) => { const p = this.p[i]; p.en = a[0]; p.crowns = a[1]; p.throne = a[2]; p.hand = a[3].split(','); p.next = a[4]; });
+    const old = new Map((this.units || []).map(u => [u.id, u]));
+    this.units = s.u.map(a => {
+      const o = old.get(a[0]) || {};
+      const c = CARDS[a[2]];
+      return Object.assign(o, { id: a[0], side: a[1], card: a[2], x: a[3], y: a[4], fx: a[5], fy: a[6], hp: a[7], max: o.max || c.hp, carry: !!a[8], frozen: a[9], intent: a[10], face: a[11], life: a[12], tgt: a[13], crowning: a[14] });
+    });
+    this.drops = s.d.map(a => ({ id: a[0], side: a[1], card: a[2], x: a[3], y: a[4], t: a[5] }));
+    this.spells = s.k.map(a => ({ id: a[0], side: a[1], x: a[2], y: a[3], fuse: a[4] }));
+    if (!this.occ) this.occ = new Int32Array(W * H);
+    this.occ.fill(0); for (const th of THRONE) this.occ[idx(th.x, th.y)] = -1;
+    for (const u of this.units) this.occ[idx(u.x, u.y)] = u.id;
   }
 }
