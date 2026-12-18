@@ -981,6 +981,87 @@ export class BombMode extends Mode {
   clientUpdate(dt, t, karts) { super.clientUpdate(dt, t, karts); this.syncBomb(t); }
 }
 
-export const STAR_MODES = [StarMode, FrostStarMode, SkyStarMode, NeonStarMode, RoyaleStarMode];
+
+// ---------------------------------------------------------------- Team Star (2 teams, 4+ karts)
+// Star Chase in two teams: every second a teammate holds the star scores for the whole team.
+// Teammates can't steal from each other, so the others run interference. Two human players are
+// always put on the same team (a couch co-op round); the CPU karts fill both teams evenly.
+const TEAM_COLORS = [0x3d9bff, 0xff8a1f], TEAM_ICONS = ['🔵', '🟠'], TEAM_NAMES = ['Blue', 'Orange'];
+export class TeamStarMode extends StarMode {
+  static info = {
+    id: 'team', name: 'Team Star', icon: '🤝', minKarts: 4,
+    howto: 'Two teams, one star. Every second anyone on your team holds the star scores for the whole team. You can\'t steal from a teammate: block for them, bash the other team, and Zap their holder.',
+    tip: 'Blue and orange markers show the teams. When a teammate has the star, ride beside them and bump hunters away.',
+    theme: {
+      sky: [0x22b8cf, 0xd3f9f8], fog: 0xd3f9f8, sun: 0xfff4e0, music: 330, hdri: 'park',
+      road: '#454c66', roadSpeck1: '#565e7c', roadSpeck2: '#383e54', ground: '#5cc98a', groundDots: ['#4fbe7f', '#6fd69a', '#8ee3b0', '#ffffff'],
+      curb: [0x3d9bff, 0xff8a1f], rail: 0xf1f3f5, neon: 0x22b8cf, hills: 0x45b97a,
+    },
+  };
+  constructor(game, seed) {
+    super(game, seed);
+    this.noDouble = false;
+    this.team = new Map();
+    const ks = game.karts, humans = ks.filter((k) => !k.isBot && !k.remote).concat(ks.filter((k) => k.remote));
+    const half = Math.ceil(ks.length / 2);
+    const a = [], b = [];
+    // two people together, otherwise people alternate; CPUs fill up so both sides are even
+    if (humans.length === 2 && ks.length >= 4) a.push(...humans); else humans.forEach((k, i) => (i % 2 ? b : a).push(k));
+    for (const k of ks) if (!a.includes(k) && !b.includes(k)) (a.length < half && a.length <= b.length ? a : b).push(k);
+    a.forEach((k) => this.team.set(k, 0)); b.forEach((k) => this.team.set(k, 1));
+    // an odd number of karts leaves one team a kart short: it scores faster to make up for it
+    this.teamMul = [a, b].map((t) => Math.pow(Math.max(a.length, b.length) / Math.max(1, t.length), 0.8));
+    this.tint();
+  }
+  tint() {
+    for (const k of this.game.karts) {
+      if (!k.marker) continue;
+      if (k.marker.userData.c0 === undefined) k.marker.userData.c0 = k.marker.material.color.getHex();
+      k.marker.material.color.setHex(TEAM_COLORS[this.team.get(k) || 0]);
+      k.teamMark = true;
+    }
+  }
+  add(k, n) { super.add(k, n * (this.teamMul ? this.teamMul[this.team.get(k) || 0] : 1)); }
+  mates(k, o) { return o && k !== o && this.team.get(k) === this.team.get(o); }
+  teamScore(t) { let n = 0; for (const [k, tt] of this.team) if (tt === t) n += this.score(k); return n; }
+  standing(k) { return this.teamScore(this.team.get(k) || 0); }
+  hudText(k) {
+    const t = this.team.get(k) || 0;
+    const me = Math.floor(this.teamScore(t)), them = Math.floor(this.teamScore(1 - t));
+    const held = this.stars.find((s) => s.holder);
+    const who = held ? (held.holder === k ? 'HOLDING!' : this.mates(k, held.holder) ? 'team has it' : 'GET IT BACK') : 'grab it';
+    return `${TEAM_ICONS[t]} ${me}–${them} · ${who}`;
+  }
+  onBump(back, front, rel, attacker) { if (this.mates(back, front)) return; super.onBump(back, front, rel, attacker); }
+  onZap(k, t) { if (this.mates(k, t)) return; super.onZap(k, t); }
+  zapTarget(k) {
+    const t = super.zapTarget(k);
+    return t && this.mates(k, t) ? null : t;
+  }
+  holderNear(k) {
+    let best = null, bd = 1e9;
+    for (const s of this.stars) if (s.holder && s.holder !== k && !this.mates(k, s.holder)) { const d = Math.abs(s.holder.z - k.z); if (d < bd) { bd = d; best = s.holder; } }
+    return best;
+  }
+  teammateHolds(k) { return this.stars.some((s) => this.mates(k, s.holder)); }
+  laneBias(k, l) {
+    if (!this.teammateHolds(k)) return super.laneBias(k, l);
+    // escort: stay a lane beside the holder, between them and anyone chasing
+    const h = this.stars.find((s) => this.mates(k, s.holder)).holder;
+    return Math.abs(l - h.lane) === 1 ? -2 : l === h.lane ? 1.5 : 0;
+  }
+  botWantsZap(k) { return !this.holderStar(k); }
+  netState() { return { ...super.netState(), tm: this.game.karts.map((k) => this.team.get(k) || 0) }; }
+  applyNet(s) {
+    super.applyNet(s);
+    if (s.tm) { let changed = false; this.game.karts.forEach((k, i) => { if (this.team.get(k) !== s.tm[i]) { this.team.set(k, s.tm[i]); changed = true; } }); if (changed) this.tint(); }
+  }
+  dispose() {
+    for (const k of this.game.karts) { k.teamMark = false; if (k.marker && k.marker.userData.c0 !== undefined) { k.marker.material.color.setHex(k.marker.userData.c0); delete k.marker.userData.c0; } }
+    super.dispose();
+  }
+}
+
+export const STAR_MODES = [StarMode, FrostStarMode, SkyStarMode, NeonStarMode, RoyaleStarMode, TeamStarMode];
 export const PARTY_MODES = [LavaMode, BombMode];
 export const MODES = [...STAR_MODES, ...PARTY_MODES];

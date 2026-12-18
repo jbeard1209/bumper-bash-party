@@ -56,6 +56,7 @@ CPU drivers dodge barriers, time their jumps, and hunt the holder: they line up 
 | ☁️ **Sky Star** | A road in the clouds full of holes. Fall with the star and you lose it |
 | 🌃 **Neon Night** | Two stars at once on a glowing night track |
 | 👑 **Star Royale** | The lowest scorer is knocked out every few seconds. Last kart driving wins (3+ racers) |
+| 🤝 **Team Star** | Two teams, one star: every second a teammate holds it scores for the whole team. Teammates can't steal from each other. Two players are always teamed up against the CPUs (4+ racers) |
 | 🌋 **Lava Escape** | Party round: outrun a lava wall. The last kart driving wins |
 | 💣 **Hot Potato** | Party round: bump or Zap people to pass the bomb before it blows |
 

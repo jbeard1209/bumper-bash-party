@@ -24,11 +24,11 @@ export const PLAYER_CSS = ['#ff3d6e', '#3d9bff', '#ffc61a', '#3ddc84', '#b36bff'
 // ---------------------------------------------------------------- kart classes
 // Each class is a go-kart with its own look (kartmodel.js) and handling.
 export const CLASSES = {
-  allround: { name: 'All-rounder', icon: '🏎️', speed: 1, lane: 1, mass: 1, regen: 1, jump: 1, zap: 1, desc: 'Good at everything.' },
-  racer: { name: 'Racer', icon: '⚡', speed: 1.06, lane: 1.3, mass: 0.7, regen: 1, jump: 1, zap: 1, desc: 'Fastest and nimblest, but gets shoved around.' },
-  bruiser: { name: 'Bruiser', icon: '🛡️', speed: 0.96, lane: 0.9, mass: 1.7, regen: 0.9, jump: 0.95, zap: 1, desc: 'Heavy: wins every bump and shrugs off hits.' },
-  techie: { name: 'Techie', icon: '🔋', speed: 0.98, lane: 1, mass: 0.95, regen: 1.5, jump: 1, zap: 1.35, desc: 'Energy recharges 50% faster and Zaps reach further.' },
-  hopper: { name: 'Hopper', icon: '🦘', speed: 1, lane: 1.05, mass: 0.9, regen: 1, jump: 1.22, zap: 1, desc: 'Jumps higher, and air tricks give a bigger boost.' },
+  allround: { name: 'All-rounder', icon: '🏎️', speed: 1.02, lane: 1.05, mass: 1.05, regen: 1.05, jump: 1, zap: 1, desc: 'Good at everything.' },
+  racer: { name: 'Racer', icon: '⚡', speed: 1.025, lane: 1.2, mass: 0.7, regen: 1, jump: 1, zap: 1, desc: 'Fastest and nimblest, but gets shoved around.' },
+  bruiser: { name: 'Bruiser', icon: '🛡️', speed: 1.0, lane: 1.0, mass: 1.7, regen: 1.2, jump: 0.95, zap: 1, desc: 'Heavy: wins every bump and shrugs off hits.' },
+  techie: { name: 'Techie', icon: '🔋', speed: 0.99, lane: 1, mass: 0.95, regen: 1.5, jump: 1, zap: 1.35, desc: 'Energy recharges 50% faster and Zaps reach further.' },
+  hopper: { name: 'Hopper', icon: '🦘', speed: 0.98, lane: 1.05, mass: 0.9, regen: 1, jump: 1.18, zap: 1, desc: 'Jumps higher, and air tricks give a bigger boost.' },
 };
 export const CLASS_IDS = Object.keys(CLASSES);
 
@@ -169,7 +169,7 @@ export class Kart {
       this.y += this.vy * dt;
       if (this.trick > 0) { this.trick -= dt; if (this.trick <= 0) this.trickDone++; }
       if (this.y <= 0 && this.vy <= 0 && this.y > -1.2 && mode.groundAt(this.x, this.z)) {
-        this.y = 0; this.vy = 0; this.grounded = true;
+        this.y = 0; this.vyLand = this.vy; this.vy = 0; this.grounded = true;
         this.land(mode);
       }
     } else if (!mode.groundAt(this.x, this.z)) {
@@ -180,10 +180,12 @@ export class Kart {
 
   // landing: a finished air trick gives a boost, landing mid-trick makes you stumble
   land(mode) {
+    // a puff of dust where the wheels touch down
+    if (mode.game && mode.game.particles && this.vyLand < -6) mode.game.particles.emit(this.x, 0.3, this.z - 0.5, 0xd9d2c5, 7, 3.5, 1.2);
     if (this.trick > 0) { this.trick = 0; this.trickDone = 0; this.stun = Math.max(this.stun, 0.35); this.speed *= 0.6; if (!this.isBot) sfx.bad(); mode.onTrick && mode.onTrick(this, -1); return; }
     if (this.trickDone > 0) {
       const n = this.trickDone;
-      this.boost = Math.max(this.boost, (0.7 + 0.4 * (n - 1)) * (this.cls === 'hopper' ? 1.5 : 1));
+      this.boost = Math.max(this.boost, (0.7 + 0.4 * (n - 1)) * (this.cls === 'hopper' ? 1.2 : 1));
       this.energy = Math.min(100, this.energy + 8 * n);
       sfx.boost();
       mode.onTrick && mode.onTrick(this, n);
@@ -204,7 +206,7 @@ export class Kart {
   hit(stunTime = 1, slow = 0.25) {
     if (this.comet > 0 || this.ghost > 0 || this.mega > 0) return false;
     if (this.shield > 0) { this.shield = 0; this.ghost = 0.6; sfx.bump(); return false; }
-    const tough = this.stats.mass > 1.5 ? 0.7 : 1;
+    const tough = this.stats.mass > 1.5 ? 0.6 : 1;
     this.stun = Math.max(this.stun, stunTime * tough);
     this.speed *= slow;
     sfx.hit();
@@ -219,6 +221,8 @@ export class Kart {
     this.body.rotation.z = this.tilt * 0.25 + (this.trick > 0 ? (1 - this.trick / 0.42) * Math.PI * 2 : 0);
     this.body.rotation.x = this.grounded ? -Math.min(0.06, Math.max(0, this.speed - 20) * 0.004) : -this.vy * 0.02;
     for (const w of this.wheels) w.rotation.x += this.speed * dt * 2;
+    // front wheels steer into lane changes
+    const fw = this.wheels[0]; fw.rotation.order = 'YXZ'; fw.rotation.y = Math.max(-0.45, Math.min(0.45, (laneX(this.lane) - this.x) * 0.16));
     this.body.position.y = this.grounded ? Math.abs(Math.sin(t * 22)) * 0.04 * Math.min(1, Math.abs(this.speed) / 10) : 0;
     // squash on landing, stretch on take-off (looked up from grounded changes so guests see it too)
     if (this.grounded && this._air) this.squash = 1;
@@ -242,7 +246,7 @@ export class Kart {
     this.group.visible = !this.out && !(this.ghost > 0 && Math.floor(t * 12) % 2 === 0);
     this.marker.position.y = 4.2 + Math.sin(t * 4 + this.idx) * 0.2;
     this.marker.rotation.y += dt * 2;
-    this.marker.visible = !this.isBot;
+    this.marker.visible = !this.isBot || !!this.teamMark;
     this.blob.visible = !this.out && this.y > -2;
     this.blob.position.set(this.x, 0.04, this.z);
     this.blob.scale.setScalar(this.scale * Math.max(0.4, 1 - Math.max(0, this.y) * 0.12));
