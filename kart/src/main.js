@@ -692,7 +692,9 @@ function startAttract() {
   clearKarts();
   for (let i = 0; i < 5; i++) game.karts.push(new Kart(scene, i, CPU_NAMES[i], true, CLASS_IDS[i % CLASS_IDS.length]));
   game.botSkill = 0.8;
-  const pool = MODES.filter((m) => m !== BombMode);
+  // one endless star-chase scene per visit: switching scenes on the title screen loaded a new track,
+  // textures and lighting every 40 s, which showed up as freezes while the menu was just sitting there
+  const pool = MODES.filter((m) => ['star', 'frost', 'skystar', 'neon'].includes(m.info.id));
   loadMode(pool[Math.floor(Math.random() * pool.length)]);
   game.mode.spawn(game.karts);
   game.karts.forEach((k) => { k.handicapMul = 0.9; k.crown.visible = false; });
@@ -1116,7 +1118,7 @@ function simulate(dt, first = true) {
     if (game.state !== 'finish') m.update(dt, game.karts, simTime);
     else for (const k of game.karts) if (!k.out && m.finishCollide) m.finishCollide(k);
     if (game.state === 'play' && m.isOver()) finishRound();
-    if (game.attract && (m.isOver() || m.time > 40)) startAttract();
+    if (game.attract && m.duration && m.timeLeft < 20) m.duration += 60; // the menu race never ends
   } else if (m) {
     for (const k of game.karts) k.syncMesh(dt, simTime);
     m.track.animate(simTime, dt);
