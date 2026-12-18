@@ -18,6 +18,7 @@ ap.add_argument('--fps', type=float, default=30)
 ap.add_argument('--model', default='pose_landmarker_heavy.task')
 ap.add_argument('--start', type=float, default=0); ap.add_argument('--end', type=float, default=0)
 ap.add_argument('--height', type=int, default=0, help='downscale frames to this height first (0 = keep)')
+ap.add_argument('--xmax', type=float, default=1.0, help='ignore people whose hips are right of this (0..1), e.g. someone else in the room')
 a = ap.parse_args()
 
 probe = json.loads(subprocess.check_output(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height:stream_side_data=rotation:stream_tags=rotate', '-of', 'json', a.video]))
@@ -37,17 +38,25 @@ cmd += ['-vf', f'fps={a.fps},scale={w}:{h}', '-f', 'rawvideo', '-pix_fmt', 'rgb2
 proc = subprocess.Popen(cmd, stdout=subprocess.PIPE)
 
 opts = vision.PoseLandmarkerOptions(base_options=mpt.BaseOptions(model_asset_path=a.model), running_mode=vision.RunningMode.VIDEO,
-                                    num_poses=1, min_pose_detection_confidence=0.5, min_pose_presence_confidence=0.5, min_tracking_confidence=0.5)
+                                    num_poses=1 if a.xmax >= 1 else 3, min_pose_detection_confidence=0.5, min_pose_presence_confidence=0.5, min_tracking_confidence=0.5)
 frames = []
 with vision.PoseLandmarker.create_from_options(opts) as lm:
-    i = 0
+    i = 0; last = None
     while True:
         buf = proc.stdout.read(w * h * 3)
         if len(buf) < w * h * 3: break
         img = mp.Image(image_format=mp.ImageFormat.SRGB, data=np.frombuffer(buf, np.uint8).reshape(h, w, 3))
         r = lm.detect_for_video(img, int(i * 1000 / a.fps))
+        pick = None
         if r.pose_world_landmarks:
-            wl, il = r.pose_world_landmarks[0], r.pose_landmarks[0]
+            # the performer: hips left of --xmax, and nearest to where they were last frame
+            cand = [k for k, il in enumerate(r.pose_landmarks) if (il[23].x + il[24].x) / 2 < a.xmax]
+            if cand:
+                hx = lambda k: ((r.pose_landmarks[k][23].x + r.pose_landmarks[k][24].x) / 2, (r.pose_landmarks[k][23].y + r.pose_landmarks[k][24].y) / 2)
+                pick = min(cand, key=lambda k: (hx(k)[0] - last[0]) ** 2 + (hx(k)[1] - last[1]) ** 2) if last else cand[0]
+                last = hx(pick)
+        if pick is not None:
+            wl, il = r.pose_world_landmarks[pick], r.pose_landmarks[pick]
             frames.append({'world': [[round(p.x, 4), round(p.y, 4), round(p.z, 4), round(p.visibility or 0, 3)] for p in wl],
                            'img': [[round(p.x, 4), round(p.y, 4), round(p.z, 4)] for p in il]})
         else:

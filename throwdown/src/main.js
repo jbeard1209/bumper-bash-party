@@ -1,7 +1,8 @@
 // Throwdown: a 1v1 fighting game starring your own recorded moves.
 import * as THREE from 'three';
 import { Renderer, ARENAS, isTouch } from './render.js';
-import { FighterView, SKIN_TONES, HAIR_COLORS, GEAR_COLORS, HAIR_STYLES, loadBody, loadClipSet } from './fighter.js';
+import { FighterView, SKIN_TONES, HAIR_COLORS, GEAR_COLORS, HAIR_STYLES, OUTFITS, loadBody, loadClipSet } from './fighter.js';
+const CLOTH_COLORS = ['#b4b6b8', '#2b2d31', '#f2f0ea', '#ebe6d8', '#f6a3c3', '#2f4a7a', '#6b8f5e', '#b23a3a'];
 import { Fight, TICK, ROUND_TIME, ROUNDS_TO_WIN, MOVES, STYLES } from './sim.js';
 import { makeCPU, LEVELS } from './ai.js';
 import { readPlayer, endFrame, keyPressed, touch, KEY_HELP, MOVE_HELP, PAD_HELP, padCount } from './input.js';
@@ -25,8 +26,9 @@ const ctl = new ControlsPanel(isTouch ? { top: 96, right: 10 } : { bottom: 14, r
 // Each fighter uses a moves file: p1 / p2 are made from your own videos (tools/pose), standin is the keyframed set.
 export const MOVESETS = { p1: 'Recorded moves 1', p2: 'Recorded moves 2', standin: 'Stand-in moves', 'standin-sp': 'Stand-in moves (southpaw)' };
 const DEFAULTS = [
-  { name: sharedName() || 'Player 1', body: 'male', skin: SKIN_TONES[0], hairStyle: 'swept', hair: HAIR_COLORS[1], gloves: '#e8173c', gear: '#111318', moves: 'p1', style: 'balanced' },
-  { name: 'Player 2', body: 'female', skin: SKIN_TONES[1], hairStyle: 'ponytail', hair: HAIR_COLORS[3], gloves: '#1f6dff', gear: '#ff5aa5', moves: 'p2', style: 'balanced' },
+  // the two recorded fighters wear what they filmed in: a grey tee and light trousers; a pink long-sleeve top and cream trousers
+  { name: sharedName() || 'Player 1', body: 'male', skin: SKIN_TONES[0], hairStyle: 'swept', hair: HAIR_COLORS[1], gloves: '#e8173c', gear: '#111318', moves: 'p1', style: 'balanced', outfit: 'tee', top: '#b4b6b8', pants: '#ebe6d8' },
+  { name: 'Player 2', body: 'female', skin: SKIN_TONES[1], hairStyle: 'long', hair: HAIR_COLORS[5], gloves: '#1f6dff', gear: '#ff5aa5', moves: 'p2', style: 'balanced', outfit: 'longsleeve', top: '#f6a3c3', pants: '#efe7d3' },
 ];
 // original pro fighters, each with their own style (pickable for either corner)
 const PROS = [
@@ -37,7 +39,11 @@ const PROS = [
 ];
 const allFighters = () => [roster[0], roster[1], ...PROS];
 function loadRoster() {
-  try { const r = JSON.parse(localStorage.getItem('td-roster')); if (Array.isArray(r) && r.length === 2) return r.map((f, i) => ({ ...DEFAULTS[i], ...f })); } catch { /* fresh */ }
+  try {
+    const r = JSON.parse(localStorage.getItem('td-roster'));
+    // rosters saved before outfits existed take the new recorded look (clothes and hair) as well
+    if (Array.isArray(r) && r.length === 2) return r.map((f, i) => (f.outfit ? { ...DEFAULTS[i], ...f } : { ...DEFAULTS[i], ...f, outfit: DEFAULTS[i].outfit, hairStyle: DEFAULTS[i].hairStyle, hair: DEFAULTS[i].hair }));
+  } catch { /* fresh */ }
   return DEFAULTS.map((f) => ({ ...f }));
 }
 const roster = loadRoster();
@@ -330,7 +336,8 @@ const GO = {
       <div class="opt"><span>Hair</span><div class="seg wrap">${Object.entries(HAIR_STYLES).map(([k, v]) => `<button class="${f.hairStyle === k ? 'on' : ''}" data-a="look" data-k="hairStyle" data-v="${k}">${v}</button>`).join('')}</div></div>
       <div class="opt"><span>Hair colour</span>${sw('hair', HAIR_COLORS)}</div>
       <div class="opt"><span>Gloves</span>${sw('gloves', GEAR_COLORS)}</div>
-      <div class="opt"><span>Shorts &amp; top</span>${sw('gear', GEAR_COLORS)}</div>
+      <div class="opt"><span>Outfit</span><div class="seg wrap">${Object.entries(OUTFITS).map(([k, v]) => `<button class="${(f.outfit || 'fight') === k ? 'on' : ''}" data-a="look" data-k="outfit" data-v="${k}">${v}</button>`).join('')}</div></div>
+      ${(f.outfit || 'fight') === 'fight' ? `<div class="opt"><span>Shorts &amp; top</span>${sw('gear', GEAR_COLORS)}</div>` : `<div class="opt"><span>Top</span>${sw('top', CLOTH_COLORS)}</div><div class="opt"><span>Trousers</span>${sw('pants', CLOTH_COLORS)}</div>`}
       <div class="opt"><span>Moves</span><div class="seg wrap">${Object.entries(MOVESETS).map(([k, v]) => `<button class="${f.moves === k ? 'on' : ''}" data-a="look" data-k="moves" data-v="${k}">${v}</button>`).join('')}</div></div>
       <div class="opt"><span>Style</span><div class="seg wrap">${Object.entries(STYLES).map(([k, v]) => `<button class="${(f.style || 'balanced') === k ? 'on' : ''}" data-a="look" data-k="style" data-v="${k}" title="${v.blurb}">${v.name}</button>`).join('')}</div></div>
       <p class="note">Moves come from the videos you record. Anything not recorded yet uses a stand-in move in your stance.</p>
@@ -399,7 +406,7 @@ const ACT = {
   async look(el) {
     const i = +(screen.dataset.fi || 0); const f = roster[i];
     f[el.dataset.k] = el.dataset.v; saveRoster();
-    if (el.dataset.k === 'body' || el.dataset.k === 'hairStyle' || el.dataset.k === 'moves' || el.dataset.k === 'gloves' || el.dataset.k === 'hair') await setLooks(roster[0], roster[1]);
+    if (el.dataset.k === 'body' || el.dataset.k === 'outfit' || el.dataset.k === 'hairStyle' || el.dataset.k === 'moves' || el.dataset.k === 'gloves' || el.dataset.k === 'hair') await setLooks(roster[0], roster[1]);
     else app.views[i].setLook(f);
     GO.fighters({ dataset: { i } });
   },
@@ -433,6 +440,7 @@ function sanitizeLook(l = {}) {
   return {
     name: String(l.name || 'Guest').replace(/[<>]/g, '').slice(0, 14), body: pick(l.body, ['male', 'female'], 'male'), skin: hex(l.skin, SKIN_TONES[2]),
     hairStyle: pick(l.hairStyle, Object.keys(HAIR_STYLES), 'short'), hair: hex(l.hair, HAIR_COLORS[3]), gloves: hex(l.gloves, '#1f6dff'), gear: hex(l.gear, '#111318'), moves: pick(l.moves, Object.keys(MOVESETS), 'standin'), style: pick(l.style, Object.keys(STYLES), 'balanced'),
+    outfit: pick(l.outfit, Object.keys(OUTFITS), 'fight'), top: hex(l.top, '#8e9196'), pants: hex(l.pants, '#ebe6d8'),
   };
 }
 async function hostStart() {
