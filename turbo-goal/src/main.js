@@ -496,7 +496,7 @@ function refreshKeyStrips(force) {
   keysSig = sig;
   sig.split(',').forEach((k, i) => {
     const box = pvs[i] && pvs[i].querySelector('.pkeys');
-    if (box) box.innerHTML = (STRIP[k] || []).map(([key, what]) => `<span><kbd>${key}</kbd>${what}</span>`).join('');
+    if (box) box.innerHTML = (STRIP[k] || []).map(([key, what]) => `<span>${key.split(' / ').map((x) => `<kbd>${x}</kbd>`).join('<i class="kor">or</i>')}${what}</span>`).join('');
   });
 }
 
@@ -810,7 +810,7 @@ function helpScreen(back, tab = 'kb') {
         ${step(3, 'Jump', '<kbd>Space</kbd>', 'Jumps straight up. Hold for higher. Your car always stays wheels-down in the air.')}
         ${step(4, 'Dash', '<kbd>Space</kbd> + <kbd>W</kbd>', 'Jump, then hold a direction and tap Space again for a burst of speed. Great for power shots. No direction = double jump.')}
         ${step(5, 'Fly', '<kbd>Space</kbd> <kbd>Shift</kbd> <kbd>S</kbd>', 'Jump, then hold boost to fly. Hold S to climb, W to dive, A and D to turn.')}
-        ${step(6, 'Powerslide', '<kbd>Ctrl</kbd>', 'Hold it to drift around tight turns.')}
+        ${step(6, 'Powerslide', '<kbd>C</kbd> or <kbd>Option</kbd>', 'Hold it to drift around tight turns.')}
       </div>
       <div class="htabs">${Object.entries(tabs).map(([k, [n]]) => `<button class="chip ${tab === k ? 'on' : ''}" data-a="tab" data-t="${k}">${n}</button>`).join('')}</div>
       <table class="hkeys">${rows(tabs[tab][1])}</table>
@@ -820,7 +820,7 @@ function helpScreen(back, tab = 'kb') {
         <div>💥 <b>Demolish</b>: hit an opponent at full speed (when your car trails light) to knock them out for 3 seconds.</div>
         <div>🔥 <b>Behind?</b> Your team gets extra boost and harder hits until you catch up.</div>
         <div>🧤 <b>Defend</b>: if you're the last one back, stay between the ball and your goal.</div>
-        <div>⏸️ <b>Esc</b> pauses, <b>N</b> mutes. During a replay, press jump to skip it.</div>
+        <div>⏸️ <b>Esc</b> or <b>P</b> pauses, <b>N</b> mutes. During a replay, press jump to skip it.</div>
       </div>
       <div class="row center"><button class="btn primary big" data-a="back">Got it, let's play</button></div>
     </div>`, { back, tab: (b) => helpScreen(back, b.dataset.t) });
@@ -994,7 +994,7 @@ function clientStep(dt) {
   if (!s.roster || !s.frame) { view.render(); return; }
   const inp = readInput(0, 1);
   if (inp.cam) { rigs[0].ballCam = !rigs[0].ballCam; toast(rigs[0].ballCam ? 'Ball cam ON' : 'Ball cam OFF'); }
-  if (keyPressedAny(['Escape'])) { if (screen.classList.contains('show')) closeScreen(); else clientMenu(); }
+  if (keyPressedAny(['Escape', 'KeyP'])) { if (screen.classList.contains('show')) closeScreen(); else clientMenu(); }
   s.client.sendControls(inp, dt);
   // interpolate ~90 ms behind the newest snapshot
   const t = performance.now() - 90;
@@ -1083,7 +1083,7 @@ function keyName(what) {
   const pad = navigator.getGamepads && [...navigator.getGamepads()].some((p) => p && p.connected);
   if (hasTouch) return { jump: 'JUMP', boost: 'BOOST', fwd: 'stick up', back: 'stick down', slide: 'SLIDE' }[what];
   if (pad) return { jump: 'A', boost: 'B', fwd: 'RT', back: 'stick back', slide: 'X' }[what];
-  return { jump: 'Space', boost: 'Shift', fwd: 'W', back: 'S', slide: 'Ctrl' }[what];
+  return { jump: 'Space', boost: 'Shift', fwd: 'W', back: 'S', slide: 'C' }[what];
 }
 const K = (w) => `<kbd>${keyName(w)}</kbd>`;
 function makeTips() {

@@ -8,7 +8,8 @@ window.addEventListener('keydown', (e) => {
   keys.add(e.code); pressedKeys.add(e.code);
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code) && document.activeElement?.tagName !== 'INPUT') e.preventDefault();
 });
-window.addEventListener('keyup', (e) => keys.delete(e.code));
+// macOS sends no keyup for keys let go while Cmd is held, so they'd stay stuck down: clear on Cmd up
+window.addEventListener('keyup', (e) => { keys.delete(e.code); if (e.key === 'Meta') keys.clear(); });
 window.addEventListener('blur', () => keys.clear());
 
 export const SCHEMES = {
@@ -38,7 +39,7 @@ export const KEY_HELP = {
 
 // the always-on controls card (shared/controls.js): [keys, action] per control scheme
 export const CONTROL_ROWS = {
-  solo: [['W A S D / Arrows', 'move'], ['Space', 'jump'], ['J / F', 'attack'], ['K / G', 'heavy'], ['L / H', 'special'], ['↑ + special', 'recover'], ['Shift', 'guard / dodge'], ['Esc', 'pause']],
+  solo: [['W A S D / Arrows', 'move'], ['Space', 'jump'], ['J / F', 'attack'], ['K / G', 'heavy'], ['L / H', 'special'], ['↑ + special', 'recover'], ['Shift', 'guard / dodge'], ['Esc / P', 'pause']],
   kb1: [['W A S D', 'move'], ['Space', 'jump'], ['F', 'attack'], ['G', 'heavy'], ['H', 'special'], ['L-Shift', 'guard']],
   kb2: [['Arrows', 'move'], ['I', 'jump'], ['K', 'attack'], ['L', 'heavy'], [';', 'special'], ['J', 'guard']],
   pad: [['L stick / D-pad', 'move'], ['A', 'jump'], ['X', 'attack'], ['Y / R stick', 'heavy'], ['B', 'special'], ['↑ + B', 'recover'], ['LB / RB', 'guard'], ['Start', 'pause']],

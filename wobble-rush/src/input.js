@@ -14,7 +14,8 @@ export function initInput(canvas) {
     down.add(e.code); lastDevice = 'keys';
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
   });
-  addEventListener('keyup', (e) => down.delete(e.code));
+  // macOS sends no keyup for keys let go while Cmd is held, so they'd stay stuck down: clear on Cmd up
+  addEventListener('keyup', (e) => { down.delete(e.code); if (e.key === 'Meta') down.clear(); });
   addEventListener('blur', () => down.clear());
   let drag = false;
   canvas.addEventListener('mousedown', (e) => { drag = true; if (e.button === 0 && !isTouch && document.body.classList.contains('ingame')) canvas.requestPointerLock?.(); });

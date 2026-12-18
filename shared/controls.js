@@ -88,7 +88,7 @@ export class ControlsPanel {
   }
   block(p) {
     const rows = this.rowsFor(p).map(([k, a]) => {
-      const chips = String(k).split(' / ').map((x) => `<kbd>${esc(x)}</kbd>`).join('<i>/</i>');
+      const chips = String(k).split(' / ').map((x) => `<kbd>${esc(x)}</kbd>`).join('<i>or</i>');
       return `<div class="ctl-r"><span class="ctl-k">${chips}</span><span class="ctl-a">${esc(a)}</span></div>`;
     }).join('');
     const z = hudScale() === 1 ? '' : `zoom:${hudScale()};`;
