@@ -7,7 +7,6 @@ import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
-import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { guardContext } from '../../shared/glguard.js';
 import { buildArena, THEMES, TEAM_COLORS } from './arenaview.js';
 import { CarView, glowTex } from './cars.js';
@@ -37,30 +36,6 @@ class MultiViewPass extends Pass {
     readBuffer.viewport.set(0, 0, W, H);
     readBuffer.scissor.set(0, 0, W, H);
     readBuffer.scissorTest = false;
-  }
-}
-
-// Replaces NaN/Inf pixels before bloom. Apple GPUs (Safari) can produce a stray NaN or
-// half-float overflow in the HDR buffer; the bloom blur then smears it across every pixel and
-// the whole screen turns black. Clamping here keeps one bad pixel from blacking out the frame.
-class SanitizePass extends Pass {
-  constructor() {
-    super();
-    this.mat = new THREE.ShaderMaterial({
-      uniforms: { tDiffuse: { value: null } },
-      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
-        void main(){ vec4 c = texture2D(tDiffuse, vUv);
-          if (any(isnan(c)) || any(isinf(c)) || !(c.r + c.g + c.b + c.a < 1e5)) c = vec4(0.0, 0.0, 0.0, 1.0);
-          gl_FragColor = clamp(c, vec4(0.0), vec4(256.0)); }`,
-      depthTest: false, depthWrite: false, toneMapped: false,
-    });
-    this.quad = new FullScreenQuad(this.mat);
-  }
-  render(renderer, writeBuffer, readBuffer) {
-    this.mat.uniforms.tDiffuse.value = readBuffer.texture;
-    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
-    this.quad.render(renderer);
   }
 }
 
@@ -223,7 +198,7 @@ export class View {
     this.quality = quality;
     const hi = quality === 'high', lo = quality === 'low';
     const r = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-    r.setPixelRatio(Math.min(window.devicePixelRatio, hi ? 2 : lo ? 1 : 1.5));
+    r.setPixelRatio(Math.min(window.devicePixelRatio, hi ? 2 : lo ? 1 : 1.25)); // Balanced: 1.25 keeps Retina Macs at a steady 60
     r.shadowMap.enabled = !lo;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
     r.outputColorSpace = THREE.SRGBColorSpace;
@@ -253,7 +228,6 @@ export class View {
     this.composer = new EffectComposer(r, rt);
     this.mvp = new MultiViewPass(this.scene, this.views);
     this.composer.addPass(this.mvp);
-    this.composer.addPass(new SanitizePass());
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.5, 1.15);
     this.bloom.enabled = !lo;
     this.composer.addPass(this.bloom);
@@ -723,39 +697,45 @@ export class View {
       return true;
     });
   }
-  // Hit and goal flashes reuse a fixed pool of point lights. Adding or removing a light changes
-  // the light count, which makes three.js recompile the shader of every lit material in the
-  // scene. Chrome hides that, but Safari stalls on it for seconds and can drop the WebGL
-  // context, which is what turned the screen black on big hits and goals.
+  // Hit and goal flashes are additive glow sprites, not lights. Every point light in the scene is
+  // paid for on every lit pixel of every frame (and adding one rebuilds every shader), which
+  // was a big part of the frame cost on Retina Macs.
   flash(x, y, z, col, power, dur) {
     power *= flashScale();
     if (!this.flashPool) {
       this.flashPool = [];
-      for (let i = 0; i < 4; i++) {
-        const L = new THREE.PointLight(0xffffff, 0, 50, 2);
-        L.userData = { t: 1, dur: 1, power: 0 };
-        this.scene.add(L);
-        this.flashPool.push(L);
+      for (let i = 0; i < 6; i++) {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false }));
+        sp.visible = false;
+        sp.userData = { t: 1, dur: 1, size: 1 };
+        this.scene.add(sp);
+        this.flashPool.push(sp);
       }
       this.anims.push((dt) => {
-        for (const L of this.flashPool) {
-          const u = L.userData;
-          if (u.t >= u.dur) { L.intensity = 0; continue; }
+        for (const sp of this.flashPool) {
+          const u = sp.userData;
+          if (!sp.visible) continue;
           u.t += dt;
-          const k = Math.min(1, u.t / u.dur);
-          L.intensity = u.power * (1 - k) * (1 - k);
+          const k = u.t / u.dur;
+          if (k >= 1) { sp.visible = false; continue; }
+          sp.material.opacity = (1 - k) * (1 - k);
+          sp.scale.setScalar(u.size * (0.7 + 0.5 * k));
         }
         return true; // the pool lives as long as the view
       });
     }
-    // take a free light, or the one closest to fading out
-    let L = this.flashPool[0];
-    for (const c of this.flashPool) if (c.intensity < L.intensity) L = c;
-    L.position.set(x, y, z);
-    L.color.set(col);
-    L.intensity = power;
-    L.userData.t = 0; L.userData.dur = dur; L.userData.power = power;
+    if (power <= 0 || dur <= 0) return;
+    // take a free sprite, or the one furthest through its fade
+    let sp = this.flashPool.find((c) => !c.visible);
+    if (!sp) sp = this.flashPool.reduce((a, c) => (c.userData.t / c.userData.dur > a.userData.t / a.userData.dur ? c : a));
+    sp.position.set(x, y, z);
+    sp.material.color.set(col).multiplyScalar(1.6);
+    sp.userData.t = 0; sp.userData.dur = dur; sp.userData.size = Math.min(26, 5 + Math.sqrt(power) * 0.7);
+    sp.scale.setScalar(sp.userData.size * 0.7);
+    sp.material.opacity = 1;
+    sp.visible = true;
   }
+
 
   shock(x, y, z, col, size = 14) {
     const m = new THREE.Mesh(this.shockGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));

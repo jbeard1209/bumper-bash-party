@@ -20,6 +20,8 @@ const DJUMP_V = 6.2;
 const DODGE_V = 10.5;
 const DODGE_T = 0.6;
 const FLIP_WINDOW = 1.5;
+const AIR_TURN = 3.2; // rad/s heading change in the air
+const AIR_LEVEL = 9; // how fast the car settles wheels-down in the air
 export const BOOST_USE = 33;
 const STICKY = 6;
 
@@ -180,10 +182,12 @@ export class Car {
       this.vel.addScaledVector(n, -STICKY * dt);
       // jump
       if (inp.jumpPressed) {
-        this.vel.addScaledVector(n, JUMP_V);
+        // straight up off the floor; off a wall or the ceiling, push away from the surface
+        const jn = n.y > 0.7 ? Y : n;
+        this.vel.addScaledVector(jn, JUMP_V);
         this.grounded = false; this.jumped = true; this.hasFlip = true; this.airT = 0;
         this.jumpHold = JUMP_HOLD_T; this.groundLock = 0.12;
-        this._jumpN = (this._jumpN || new Vector3()).copy(n);
+        this._jumpN = (this._jumpN || new Vector3()).copy(jn);
         if (events) events.push(['jump', this.id]);
       }
       // slow on a steep wall: fall off
@@ -199,49 +203,46 @@ export class Car {
         if (inp.jump) this.vel.addScaledVector(this._jumpN, JUMP_HOLD_ACC * dt);
         this.jumpHold = inp.jump ? this.jumpHold - dt : 0;
       }
-      // second jump: dodge (with a direction) or double jump
-      if (inp.jumpPressed && this.hasFlip && this.airT < FLIP_WINDOW && this.jumpHold <= 0 && this.turtleT <= 0) {
+      // In the air the car always stays wheels-down: no flips, no rolling onto the roof or a
+      // side. Steer turns the heading; jumping again gives a burst of speed instead of a flip.
+      const hf = flatHeading(this, _hf);
+      const hr = _hr.set(-hf.z, 0, hf.x); // car's right on the horizontal plane
+      // second jump: dash (with a direction) or double jump
+      if (inp.jumpPressed && this.hasFlip && this.airT < FLIP_WINDOW && this.jumpHold <= 0) {
         this.hasFlip = false;
         const sx = inp.steer, sy = inp.throttle;
         if (Math.hypot(sx, sy) > 0.4) {
-          // dodge direction in the car's frame, flattened
-          _v.copy(fwd).multiplyScalar(sy).addScaledVector(rt, sx);
-          _v.addScaledVector(up, -_v.dot(up));
-          if (_v.lengthSq() < 1e-4) _v.copy(fwd);
-          _v.normalize();
+          _v.copy(hf).multiplyScalar(sy).addScaledVector(hr, sx).normalize();
           this.vel.addScaledVector(_v, DODGE_V);
           if (this.vel.y < 0) this.vel.y *= 0.2;
-          _v2.crossVectors(up, _v).normalize();
-          this.angVel.copy(_v2).multiplyScalar((Math.PI * 2) / DODGE_T);
-          this.flipT = DODGE_T;
+          this.vel.y += 1.5;
+          this.flipT = 0.25; // a short dash window (hits a bit harder, no boost during it)
           if (events) events.push(['dodge', this.id]);
         } else {
-          this.vel.addScaledVector(up, DJUMP_V);
+          if (this.vel.y < 0) this.vel.y *= 0.3;
+          this.vel.y += DJUMP_V;
           if (events) events.push(['djump', this.id]);
         }
       }
-      // air control
-      if (this.flipT > 0) {
-        this.flipT -= dt;
-        if (this.flipT <= 0) this.angVel.multiplyScalar(0.15);
-      } else {
-        _q2.copy(this.quat).invert();
-        _v.copy(this.angVel).applyQuaternion(_q2); // local angular velocity
-        let roll = inp.roll;
-        let yaw = inp.yaw;
-        if (inp.slide && Math.abs(roll) < 0.1) { roll = yaw; yaw = 0; } // hold slide to air-roll
-        const tx = inp.pitch * 5.4, ty = -yaw * 4.4, tz = roll * 6.2;
-        const k = Math.min(1, 10 * dt);
-        _v.x += (tx - _v.x) * k; _v.y += (ty - _v.y) * k; _v.z += (tz - _v.z) * k;
-        this.angVel.copy(_v).applyQuaternion(this.quat);
+      if (this.flipT > 0) this.flipT -= dt;
+      // heading: steer (or yaw from a stick / bot) turns the car
+      const yawIn = Math.abs(inp.yaw) > Math.abs(inp.steer) ? inp.yaw : inp.steer;
+      this.heading = Math.atan2(hf.x, hf.z) - yawIn * AIR_TURN * dt;
+      // boost in the air flies: forward, aimed up or down with the pitch input (S climbs, W dives)
+      const aim = clamp(0.3 - inp.pitch * 0.75, -0.45, 1.05);
+      if (this.boosting) {
+        _v.set(Math.sin(this.heading), 0, Math.cos(this.heading)).multiplyScalar(Math.cos(aim));
+        _v.y = Math.sin(aim);
+        this.vel.addScaledVector(_v, BOOST_ACC * dt);
       }
-      if (this.boosting) this.vel.addScaledVector(fwd, BOOST_ACC * dt);
       this.vel.y -= G * grav * dt;
-      const w = this.angVel.length();
-      if (w > 1e-5) {
-        _q.setFromAxisAngle(_v.copy(this.angVel).multiplyScalar(1 / w), w * dt);
-        this.quat.premultiply(_q).normalize();
-      }
+      // settle toward wheels-down at the heading, nose tilted a little while flying
+      const tilt = this.boosting ? aim * 0.45 : clamp(this.vel.y * 0.012, -0.12, 0.12);
+      _q.setFromAxisAngle(Y, this.heading);
+      _q2.setFromAxisAngle(X, -tilt);
+      _q.multiply(_q2);
+      this.quat.slerp(_q, 1 - Math.exp(-AIR_LEVEL * dt)).normalize();
+      this.angVel.set(0, 0, 0);
     }
     const sp = this.vel.length();
     const cap = this.boosting ? BOOST_MAX + 1 : Math.max(BOOST_MAX, sp - 20 * dt); // allow slight overspeed after hits
@@ -314,24 +315,25 @@ export class Car {
     if (touching) {
       if (this.flipT <= 0) this.angVel.multiplyScalar(0.85);
       this.turtleT += dt;
-      // stuck on the roof/side: hop and roll back onto the wheels
-      if ((this.turtleT > 0.35 || this.input.jumpPressed) && this.vel.length() < 8 && this.flipT <= 0) {
-        const n = this.normal;
-        const upn = this.up(_up);
-        _v2.crossVectors(upn, n);
-        if (_v2.lengthSq() < 1e-4) _v2.copy(this.forward(_fw));
-        _v2.normalize();
-        const ang = Math.acos(clamp(upn.dot(n), -1, 1));
-        this.vel.addScaledVector(n, 4.5);
-        this.angVel.copy(_v2).multiplyScalar(ang / 0.42);
-        this.flipT = 0.42;
+      // wedged against a wall or resting on the body: hop clear (the air code turns the car
+      // back onto its wheels)
+      if ((this.turtleT > 0.35 || this.input.jumpPressed) && this.vel.length() < 8) {
+        this.vel.addScaledVector(this.normal, 4.5);
         this.turtleT = -0.5;
         this.hasFlip = false;
       }
     }
   }
 }
-const _fw = new Vector3(), _up = new Vector3(), _rt = new Vector3();
+const _fw = new Vector3(), _up = new Vector3(), _rt = new Vector3(), _hf = new Vector3(), _hr = new Vector3();
+// the car's heading on the horizontal plane (works when the nose points up a wall too)
+function flatHeading(car, out) {
+  car.forward(out); out.y = 0;
+  if (out.lengthSq() < 0.09) { car.up(out); out.y = 0; } // nose straight up or down: use the roof
+  if (out.lengthSq() < 0.01) { out.copy(car.vel); out.y = 0; }
+  if (out.lengthSq() < 1e-6) out.set(0, 0, 1);
+  return out.normalize();
+}
 const _qi = new Quaternion();
 
 // ------------------------------------------------------------------ collisions

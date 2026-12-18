@@ -376,10 +376,8 @@ function buildGoal(A, team, theme) {
   const backNet = new THREE.Mesh(new THREE.PlaneGeometry(2 * A.goalW, A.goalH), netMat);
   backNet.position.set(0, A.goalH / 2, s * (A.hz + depth - 0.4));
   g.add(backNet);
-  // light inside the goal
-  const pl = new THREE.PointLight(col, 18, 16, 2);
-  pl.position.set(0, A.goalH * 0.7, s * (A.hz + depth * 0.5));
-  g.add(pl);
+  // (no point light inside the goal: the glowing frame, net and bloom carry the colour, and a
+  // light here costs every lit pixel on screen)
   return g;
 }
 
@@ -481,7 +479,7 @@ function buildStands(A, theme) {
   group.add(bowl);
 
   // crowd: instanced fans on every step
-  const fanGeo = new THREE.CapsuleGeometry(0.32, 0.55, 3, 8);
+  const fanGeo = new THREE.CapsuleGeometry(0.32, 0.55, 1, 6); // low-poly: thousands of fans, seen from far away
   fanGeo.translate(0, 0.6, 0);
   const fanMat = new THREE.MeshStandardMaterial({ roughness: 0.75 });
   const uni = { uTime: { value: 0 }, uCheer: { value: 0 }, uCheerSide: { value: 0 }, uWave: { value: 99 } };

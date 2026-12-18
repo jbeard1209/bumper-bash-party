@@ -356,8 +356,13 @@ export class BotBrain {
       want.y += 0.25 * Math.min(1, dist / 15);
       want.normalize();
       this.orient(want, dt, true);
-      const fwd = c.forward(_v2);
-      inp.boost = fwd.dot(want) > 0.75 && c.boost > 0 && t > 0.1;
+      // air boost climbs at (0.3 - pitch * 0.75) rad: pick the pitch that flies at the target
+      const elev = Math.atan2(want.y, Math.hypot(want.x, want.z));
+      inp.pitch = clamp((0.3 - elev) / 0.75, -1, 1);
+      // cars stay level in the air and boost flies along the heading, so line up the heading
+      const fwd = c.forward(_v2); fwd.y = 0; fwd.normalize();
+      const wf = Math.hypot(want.x, want.z) || 1;
+      inp.boost = (fwd.x * want.x + fwd.z * want.z) / wf > 0.8 && c.boost > 0 && t > 0.1;
       if (dist < ball.r + 2.2 && c.hasFlip && t > 0.4) { inp.jumpPressed = true; inp.throttle = 1; this.seq = 'aerialdone'; this.jumpT = 0; }
       if (t > 3.2 || (c.grounded && t > 0.4) || c.boost <= 0 && t > 1.2) this.seq = null;
     } else if (this.seq === 'aerialdone') {

@@ -11,10 +11,17 @@ const KEYS = [
 ];
 
 export const HELP = [
-  [['Drive / tilt', 'W A S D'], ['Jump (twice = flip)', 'Space or right mouse'], ['Boost', 'Shift or left mouse'], ['Powerslide / air roll', 'Ctrl or C'], ['Roll in air', 'Q / E'], ['Ball cam on/off', 'F']],
-  [['Drive / tilt', 'Arrow keys'], ['Jump (twice = flip)', '. (period)'], ['Boost', '/ or Right Shift'], ['Powerslide / air roll', ', (comma)'], ['Roll in air', 'K / L'], ['Ball cam on/off', 'M']],
+  [['Drive and steer', 'W A S D'], ['Jump (again with a direction = speed dash)', 'Space or right mouse'], ['Boost', 'Shift or left mouse'], ['Fly: boost in the air, S climbs, W dives', 'S or W'], ['Powerslide', 'Ctrl or C'], ['Ball cam on/off', 'F']],
+  [['Drive and steer', 'Arrow keys'], ['Jump (again with a direction = speed dash)', '. (period)'], ['Boost', '/ or Right Shift'], ['Fly: boost in the air, Down climbs, Up dives', 'Down or Up'], ['Powerslide', ', (comma)'], ['Ball cam on/off', 'M']],
 ];
-export const PAD_HELP = [['Drive', 'RT / LT'], ['Steer / tilt', 'Left stick'], ['Jump', 'A'], ['Boost', 'B'], ['Powerslide / air roll', 'X'], ['Ball cam', 'Y'], ['Roll', 'LB / RB']];
+export const PAD_HELP = [['Gas / brake', 'RT / LT'], ['Steer (in the air: stick back climbs)', 'Left stick'], ['Jump (again with a direction = dash)', 'A'], ['Boost', 'B'], ['Powerslide', 'X'], ['Ball cam', 'Y']];
+// compact always-on control strip, one per local player: [keys, action]
+export const STRIP = {
+  kb0: [['W A S D', 'drive'], ['Space', 'jump'], ['Space ×2 + dir', 'dash'], ['Shift', 'boost'], ['S / W', 'fly up / down'], ['Ctrl', 'slide'], ['F', 'cam']],
+  kb0solo: [['W A S D', 'drive'], ['Space / RMB', 'jump'], ['Space ×2 + dir', 'dash'], ['Shift / LMB', 'boost'], ['S / W', 'fly up / down'], ['Ctrl', 'slide'], ['F', 'cam']],
+  kb1: [['Arrows', 'drive'], ['.', 'jump'], ['. ×2 + dir', 'dash'], ['/', 'boost'], ['↓ / ↑', 'fly up / down'], [',', 'slide'], ['M', 'cam']],
+  pad: [['RT / LT', 'gas / brake'], ['Stick', 'steer'], ['A', 'jump'], ['A ×2 + stick', 'dash'], ['B', 'boost'], ['X', 'slide'], ['Y', 'cam']],
+};
 
 const down = new Set();
 const pressed = new Set();
