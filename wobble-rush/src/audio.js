@@ -51,6 +51,7 @@ export function sfx(name, near = 1) {
     case 'smash': noise(0.45, 3000, 200, 0.4 * k, 0.6); tone('sawtooth', 120, 40, 0.3, 0.12 * k); break;
     case 'thud': tone('sine', 90, 45, 0.2, 0.4 * k); noise(0.1, 400, 120, 0.2 * k); break;
     case 'splash': noise(0.5, 1800, 200, 0.35 * k, 0.7, 0, 'lowpass'); tone('sine', 300, 90, 0.35, 0.12 * k); break;
+    case 'rattle': for (let i = 0; i < 4; i++) tone('square', 210 + i * 12, 190, 0.035, 0.05 * k, i * 0.07); noise(0.3, 1400, 700, 0.06 * k, 1); break;
     case 'tile': tone('triangle', 880 + Math.random() * 200, 700, 0.06, 0.06 * k); break;
     case 'steal': [0, 0.06, 0.12].forEach((w, i) => tone('triangle', 660 * (1 + i * 0.26), 700 * (1 + i * 0.26), 0.12, 0.16, w)); break;
     case 'lost': tone('triangle', 500, 250, 0.35, 0.18); break;

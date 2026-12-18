@@ -423,6 +423,8 @@ function stepGame(dt) {
   S.tick(dt);
   for (const e of S.world.events) { handleEvent(e, false); if (S.authority && app.net && ['finish', 'out', 'smash', 'thud', 'steal', 'crown', 'splash', 'whack', 'boing', 'tile', 'jump'].includes(e.type)) S.netEvents.push({ type: e.type, id: e.id, x: +e.x.toFixed(1), y: +e.y.toFixed(1), z: +e.z.toFixed(1), rank: e.rank, from: e.from }); }
   S.world.events.length = 0;
+  // the tile you're standing on starts to shake: rattle, so you hear it even when not looking down
+  for (const p of app.locals) { const g = p.ground; if (g && g.glow && g.glow(S.world.t) > 0 && S.world.t - (g.rattleT ?? -9) > 1.5) { g.rattleT = S.world.t; sfx('rattle'); } }
   if (S.phase !== before || app.lastPhase !== S.phase) onPhase(S.phase);
   // network
   app.sendT -= dt;
