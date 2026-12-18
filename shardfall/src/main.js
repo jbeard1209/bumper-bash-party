@@ -3,7 +3,8 @@ import { HEROES, HERO_IDS, MODES, MODE_IDS, MAPS, mapsForMode, RULES, THEMES, he
 import { Game } from './sim.js';
 import { BotBrain } from './bots.js';
 import { Renderer, loadAssets, heroPortraits, isTouch } from './render.js';
-import { initInput, readScheme, endFrame, buildTouch, setTouchSuper, SCHEMES, keyPressed, padCount, padIndexFor } from './input.js';
+import { initInput, readScheme, endFrame, buildTouch, setTouchSuper, SCHEMES, CONTROL_ROWS, keyPressed, padCount, padIndexFor } from './input.js';
+import { ControlsPanel } from '../../shared/controls.js';
 import { comfortControls, rumble, HitStop, onLeave, applyHudScale } from '../../shared/feel.js';
 import { makeResGovernor } from '../../shared/perf.js';
 import { awardsHTML, best, recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
@@ -41,6 +42,7 @@ const saveSettings = () => store.set('settings', S.settings);
 
 let R = null, portraits = {};
 let match = null;      // current match
+const ctlPanel = new ControlsPanel();
 let attract = null;    // background bot match behind the menus
 
 // ======================= boot =======================
@@ -153,6 +155,7 @@ function clearMatch() {
   if (!match) return;
   $('#labels').innerHTML = '';
   match = null;
+  ctlPanel.show(false);
   document.body.classList.remove('playing');
   $('#hud').classList.add('hidden');
 }
@@ -480,7 +483,12 @@ function buildHud() {
     ${match.locals.map((l) => { const p = g.byId(l.id); const H = HEROES[p.hero]; return `<div class="bhero"><img src="${portraits[p.hero]}"><div><b>${esc(p.name)} · ${H.name}</b><div class="bmoves"><span class="tag">Attack</span>${H.attack.name} <span class="tag sup">★ Super</span>${H.super.name}: ${esc(H.super.desc)}</div><div class="bkeys">${keyChips(SCHEMES[l.scheme].help)}</div></div></div>`; }).join('')}
     <div class="btip">${g.mode === 'ball' ? 'With the ball: Attack kicks it, ★ Super is a power kick that smashes walls. Knock the carrier out (or hit them with a Super) to win it back.' : 'Hits charge your ★ Super. Hide in bushes. Stand still out of a fight to heal.'}</div>`;
   brief.classList.remove('show'); void brief.offsetWidth; brief.classList.add('show');
-  $('#hud-help').textContent = isTouch ? '' : match.locals.map((l) => SCHEMES[l.scheme].help).join('   |   ') + '   ·   Esc menu';
+  $('#hud-help').textContent = '';
+  // always-visible controls card, one block per player on this device
+  const two = match.locals.length > 1;
+  ctlPanel.setOffset(isTouch ? { top: 8, bottom: null } : { bottom: 10 });
+  ctlPanel.set(match.locals.map((l) => { const p = g.byId(l.id); return { label: two ? (p ? p.name : '') : '', color: p ? HEROES[p.hero].color : null, rows: CONTROL_ROWS[l.scheme] || CONTROL_ROWS.mouse }; }));
+  ctlPanel.show(true);
 }
 
 let hudT = 0;
