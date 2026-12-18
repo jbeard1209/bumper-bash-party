@@ -17,6 +17,7 @@ A fast, gritty tactical first-person arena shooter that runs in any modern brows
 - **XP and levels** saved in your browser, shown next to your name.
 - **Aim down sights:** every gun zooms when you press Q (tap to toggle or hold; AIM on touch): tighter spread, slower walk. Nothing uses right-click. The Longshot Rail gets a full 6x scope with a range finder and breathing sway (crouch to steady it).
 - **Spawn protection:** you can't be hurt for a moment after spawning, or until you fire. You never spawn where a living enemy can see you, and for 20 s after you spawn no enemy can spawn close to you or anywhere behind you.
+- **Lean:** hold Z or X to peek left or right around a corner (D-pad on a controller). Only your head and shoulders show, and that's all they can hit.
 - **Movement:** grounded and tactical: walk 4.8 m/s, sprint 6.0 m/s, a short hop with a pause after each landing (no jump-spam).
 - **Graphics:** realistic look: animated soldier characters with team visors and armbands, detailed procedural guns with working sights, baked concrete/brick/metal/wood textures, city and town surroundings, photo skies and image lighting, impact sparks and bullet decals. Low / Medium / High in Settings; the game lowers resolution on its own if frames drop.
 - **Sound you can play by:** layered gunshots, footsteps for every player panned left/right by direction, bullet cracks, mechanical reloads. Music drops lower during matches.
@@ -26,7 +27,7 @@ A fast, gritty tactical first-person arena shooter that runs in any modern brows
 ## Controls
 A controls card stays in the top-right corner during matches (H hides it).
 
-WASD move · mouse/trackpad look · Click shoot · Q aim / scope (tap or hold) · R reload · Shift sprint · C crouch · Space jump · F or 1/2 or one scroll swipe swap · G grenade · E dash · Tab scores · Esc pause · Space/Return on results = play again
+WASD move · mouse/trackpad look · Click shoot · Q aim / scope (tap or hold) · R reload · Shift sprint · C crouch · Z / X lean · Space jump · F or 1/2 or one scroll swipe swap · G grenade · E dash · Tab scores · Esc pause · Space/Return on results = play again
 
 ## Credits
 - Soldier character: "Vanguard" by Mixamo, via the three.js examples (Soldier.glb).
