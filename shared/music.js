@@ -99,6 +99,8 @@ const DRUMS = {
   chipnoise(V, t, v) { noiseHit(V, t, v * 0.35, { type: 'bandpass', f: 4000, q: 0.5, dec: 0.025 }); },
   chipkick(V, t, v) { tonePerc(V, t, v * 0.5, 220, 50, 0.06, 'p25', 0.05); },
   woodblock(V, t, v) { tonePerc(V, t, v * 0.4, 1100, 1050, 0.03, 'sine', 0.02); tonePerc(V, t, v * 0.15, 2700, 2600, 0.015, 'sine', 0.02); },
+  perc(V, t, v, P) { const k = P.tune || 1; tonePerc(V, t, v * 0.45, 420 * k, 360 * k, 0.05, 'sine', 0.03); noiseHit(V, t, v * 0.15, { type: 'bandpass', f: 3500 * k, q: 2, dec: 0.015 }); },
+  conga(V, t, v, P) { const k = P.tune || 1; tonePerc(V, t, v * 0.55, 260 * k, 210 * k, 0.07, 'sine', 0.04); noiseHit(V, t, v * 0.1, { type: 'bandpass', f: 1800, q: 2, dec: 0.01 }); },
   whistle(V, t, v) { const e = t + 0.25, o = osc(V, 'sine', 2600, t, e), g = gainEnv(V, t, 0.01, v * 0.08, 0.1, 0.8, 0.12, 0.05); vib(V, o, t, e, 60, 28, 0); o.connect(g); g.connect(V.out); },
 };
 
@@ -116,6 +118,14 @@ const INSTR = {
   wobble(V, t, m, d, v, P) { const e = t + d + 0.3, f = mtof(m), os = [osc(V, 'sawtooth', f, t, e, -8), osc(V, 'square', f, t, e, 8)], fl = lp(V, 600, 6), g = gainEnv(V, t, 0.005, v * 0.38, 0.2, 0.95, d, 0.05), s = osc(V, 'sine', f, t, e); for (const o of os) o.connect(fl); fl.connect(g); s.connect(g); g.connect(V.out);
     const l = V.ctx.createOscillator(), lg = V.ctx.createGain(); l.type = 'triangle'; l.frequency.value = (P.wob || 2) * V.bps; lg.gain.value = 1100; l.connect(lg); lg.connect(fl.frequency); fl.frequency.value = 1000; l.start(t); l.stop(e); },
   upright(V, t, m, d, v, P) { const e = t + d + 0.4, o = osc(V, 'triangle', mtof(m), t, e), s = osc(V, 'sine', mtof(m) * 2, t, e), g = gainEnv(V, t, 0.005, v * 0.75, 0.25, 0.35, d, 0.08), sg = V.ctx.createGain(); sg.gain.setValueAtTime(0.25, t); sg.gain.setTargetAtTime(0, t, 0.05); o.connect(g); s.connect(sg); sg.connect(g); g.connect(V.out); },
+  // trap 808: long sine with drive, a punchy pitch drop, and a glide from the previous note when they touch
+  '808'(V, t, m, d, v, P) {
+    const e = t + d + 0.5, f = mtof(m), o = osc(V, 'sine', f, t, e), pre = V.ctx.createGain(), w = shaper(V, P.dist ? 'hard' : 'soft'), g = gainEnv(V, t, 0.004, v * 0.8, 0.6, P.sus ?? 0.7, d, 0.12);
+    const from = P._glideFrom ? mtof(P._glideFrom) : f * 1.9;
+    o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(f, t + (P._glideFrom ? 0.07 : 0.03));
+    pre.gain.value = P.dist ? 2.2 : 1.3; o.connect(pre); pre.connect(w); w.connect(g); g.connect(V.out);
+    noiseHit(V, t, v * 0.12, { type: 'lowpass', f: 1200, dec: 0.008 });
+  },
   chipbass(V, t, m, d, v) { const e = t + d + 0.1, o = osc(V, 'triangle', mtof(m), t, e), g = gainEnv(V, t, 0.002, v * 0.8, 0.1, 1, d * 0.9, 0.01); o.connect(g); g.connect(V.out); },
 
   // ---- chords / keys
@@ -134,6 +144,8 @@ const INSTR = {
   clav(V, t, m, d, v) { const e = t + 0.4, o = osc(V, 'p25', mtof(m), t, e), fl = lp(V, 1400, 3, 'bandpass'), g = V.ctx.createGain(); g.gain.setValueAtTime(v * 0.25, t); g.gain.setTargetAtTime(0, t + 0.002, 0.06); o.connect(fl); fl.connect(g); g.connect(V.out); },
   harpsi(V, t, m, d, v) { const e = t + 1, f = mtof(m), o = osc(V, 'sawtooth', f, t, e), o2 = osc(V, 'square', f * 2, t, e), fl = lp(V, 700, 0.7, 'highpass'), g = V.ctx.createGain(); g.gain.setValueAtTime(v * 0.06, t); g.gain.setTargetAtTime(0, t + 0.002, 0.25); o.connect(fl); o2.connect(fl); fl.connect(g); g.connect(V.out); },
   bell(V, t, m, d, v) { const e = t + 2.2, f = mtof(m), c = osc(V, 'sine', f, t, e), mo = osc(V, 'sine', f * 3.5, t, e), mg = V.ctx.createGain(), g = V.ctx.createGain(); mg.gain.setValueAtTime(f * 1.6, t); mg.gain.setTargetAtTime(0, t, 0.4); mo.connect(mg); mg.connect(c.frequency); g.gain.setValueAtTime(v * 0.12, t); g.gain.setTargetAtTime(0, t + 0.002, 0.5); c.connect(g); g.connect(V.out); },
+  glock(V, t, m, d, v) { const e = t + 1.4, f = mtof(m), g = V.ctx.createGain(); g.gain.setValueAtTime(v * 0.16, t); g.gain.setTargetAtTime(0, t + 0.002, 0.3); const o = osc(V, 'sine', f, t, e), o2 = osc(V, 'sine', f * 2.76, t, e), g2 = V.ctx.createGain(); g2.gain.setValueAtTime(0.35, t); g2.gain.setTargetAtTime(0, t, 0.05); o.connect(g); o2.connect(g2); g2.connect(g); g.connect(V.out); },
+  keys(V, t, m, d, v) { const e = t + 1.6, f = mtof(m), g = V.ctx.createGain(), fl = lp(V, 2400); g.gain.setValueAtTime(v * 0.14, t); g.gain.setTargetAtTime(0, t + 0.003, 0.45); [[1, 1], [2, 0.4], [3, 0.15]].forEach(([h, a]) => { const o = osc(V, h === 1 ? 'triangle' : 'sine', f * h, t, e), og = V.ctx.createGain(); og.gain.value = a; o.connect(og); og.connect(fl); }); fl.connect(g); g.connect(V.out); },
   chip(V, t, m, d, v, P) { const e = t + d + 0.1, o = osc(V, P.duty || 'p25', mtof(m), t, e), g = gainEnv(V, t, 0.002, v * 0.075, 0.1, 0.65, d * 0.9, 0.02); if (P.vib) vib(V, o, t, e, 18, 6, 0.12); o.connect(g); g.connect(V.out); },
 
   // ---- leads
@@ -149,10 +161,10 @@ const INSTR = {
 export const VOICES = Object.keys(INSTR).concat(Object.keys(DRUMS));
 // Mix trims per instrument, balanced from offline renders (bass and kick sit under the lead).
 const LEVEL = {
-  sub: 0.42, reese: 0.42, wobble: 0.38, slap: 0.62, pluckbass: 0.6, tuba: 0.65, upright: 0.85, chipbass: 0.45, acid: 0.85,
-  boom: 0.5, kick: 0.9, stomp: 0.85,
-  lead: 2.6, supersaw: 2.6, flute: 1.2, brass: 1.9, guitar: 2.0, talk: 1.5, whistle: 2.0, bell: 1.4, chip: 4, steel: 1.3,
-  hat: 1.5, ohat: 1.4, shaker: 1.6, ride: 1.5, snare: 1.4, clap: 1.9, rim: 1.5, cowbell: 1.3, snap: 1.5, woodblock: 1.2, chipnoise: 1.5, chipkick: 2.5,
+  sub: 0.42, '808': 0.5, glock: 1.3, keys: 1.4, perc: 1.4, conga: 1.2, reese: 0.42, wobble: 0.38, slap: 0.62, pluckbass: 0.6, tuba: 0.65, upright: 0.85, chipbass: 0.45, acid: 0.85,
+  boom: 0.38, kick: 0.9, stomp: 0.85,
+  lead: 2.6, supersaw: 2.6, flute: 1.2, brass: 1.9, guitar: 2.0, talk: 1.5, whistle: 2.0, bell: 1.4, chip: 5, steel: 1.3,
+  hat: 2, ohat: 1.6, shaker: 1.6, ride: 1.5, snare: 1.4, clap: 2.4, rim: 1.5, cowbell: 1.3, snap: 3.2, woodblock: 1.2, chipnoise: 1.5, chipkick: 2.5,
   stab: 1.3, power: 1.6, skank: 2.4, clav: 3.0, harpsi: 2.0, strings: 1.3, choir: 1.2, organ: 1.2,
 };
 
@@ -318,7 +330,11 @@ export function createMusic(ctx, dest, { volume = 1 } = {}) {
         if (doFill && s16 >= 12 && T.fill !== false && T.d === song.fill) { DRUMS[T.d](V, t, 0.5 + (s16 - 12) * 0.15, T); continue; }
         if (doFill && s16 >= 12 && (T.d === 'kick' || T.d === 'hat') && T.keep !== true) continue;
         if (!p) continue;
-        const ch2 = p[C.step % p.length], v = velOf(ch2);
+        const ch2 = p[C.step % p.length];
+        // hi-hat rolls: r = two hits, t = three, q = four inside one 16th
+        const roll = ch2 === 'r' ? 2 : ch2 === 't' ? 3 : ch2 === 'q' ? 4 : 0;
+        if (roll) { for (let k = 0; k < roll; k++) DRUMS[T.d](V, t + k * spb / roll, 0.55 + 0.25 * (k / roll), T); continue; }
+        const v = velOf(ch2);
         if (v) {
           DRUMS[T.d](V, t + hum(), v * (0.92 + Math.random() * 0.12), T);
           if (T.d === 'kick' || T.d === 'boom' || T.d === 'stomp') duckAt(t, beat);
@@ -337,7 +353,9 @@ export function createMusic(ctx, dest, { volume = 1 } = {}) {
         else if (c === 'o') m = base + triad[0] + 12;
         else { const k = +c; if (Number.isNaN(k)) continue; const tones = T.seventh ? [...triad, seventh] : triad; m = base + tones[k % tones.length] + 12 * Math.floor(k / tones.length); }
         if (T.b) { while (m > key + 12 * (T.oct ?? -2) + 14) m -= 12; while (m < (T.low ?? 28)) m += 12; }
+        T._glideFrom = T.glide && T._lastEnd != null && t - T._lastEnd < spb * 0.6 && T._lastM !== m ? T._lastM : null;
         INSTR[T.b || T.a](V, t + hum(), m, len * spb * (T.legato ?? 0.92), (T.v ?? 0.9) * (0.9 + Math.random() * 0.15), T);
+        T._lastM = m; T._lastEnd = t + len * spb;
       } else if (T.c) {
         if (!p) continue;
         const i = C.step % p.length, c = p[i];
