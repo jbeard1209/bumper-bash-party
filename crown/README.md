@@ -1,39 +1,62 @@
 # Crown Snatch
 
-Original real-time strategy duel for 2 commanders (vs CPU, couch on one screen, or online).
-Replaced Gambit Rush; this is version 2 (Dec 18), rebuilt so you never move anything yourself.
+Original live strategy game for 2 to 6 players (vs CPU, couch on one screen, or online).
+Replaced Gambit Rush. This is version 3 (Dec 18): fully live, slow enough to think.
 
-**The idea:** you are the commander. Pick a card, pick a tile on your side, and that piece walks
-out and thinks for itself. A crown drops in the middle on a timer. A Pawn or Queen grabs it and
-walks it home by the safest road, then kneels at your throne for 1.2 s to score. First to 3 crowns
-wins, or break the enemy throne. Energy fills over time (double in the last minute), so *when*
-you play matters as much as *what* and *where*.
+**The idea:** every square on the board belongs to whoever's pieces cover it. A square two
+players both cover is contested (striped) and nobody can drop there; squares nobody covers are
+neutral. You only drop pieces on your home squares (round your throne) or on ground you own, so
+you build a chain of territory outward. Pieces then act on their own: marchers walk their lane,
+guards stay put, everyone strikes what is in their zone.
 
-Chess gives the pieces and the positional thinking (lines of attack, screens, forks around the
-carrier, knights leaping walls). Card battlers give the deck of 8 / hand of 4, energy tempo and
-timing. Pieces show their minds: dotted lines show who each piece hunts, a gold line shows the
-carrier's road home. Catch-up: +15 % energy per crown behind.
+**Objective:** the crown sits on one shrine at a time. It starts in the centre, then alternates
+between the centre and an outer shrine (every outer shrine once per lap), moving every 45 s. The
+next shrine glows 12 s ahead. Own the crown's square alone to fill your meter. First to 100 wins
+(Quick 60, Long 150), or be the last throne standing, or have the fullest meter when time runs out.
+
+Every piece needs 1 s to load before it claims or fights. You choose its facing when you drop it
+(press and drag), and you can turn a piece later for 1 energy. Catch-up: +5 % energy per 10
+meter points behind the leader (max +30 %).
 
 ## Pieces
-Pawn (grabs + carries), Knight (leaps in L shapes, hunts the carrier), Bishop (ranged 3),
-Rook (slow tank that marches on the throne), Thief (steals the crown on touch, can't pick it
-off the ground), Queen (carrier that fights), Tower (stationary for 25 s), Wall (3 blocks for
-20 s), Powder Keg (3x3 blast after 1 s), Frost (freeze 3x3 for 3 s).
+| Piece | Cost | What it does |
+|---|---|---|
+| Scout | 1 | Marches, strikes the 3 squares ahead |
+| Lancer | 3 | Marches, stabs up to 2 ahead |
+| Hopper | 3 | Jumps 2 at a time over anything, strikes the 4 corners |
+| Archer | 3 | Stays, shoots up to 4 ahead. Fragile |
+| Warden | 3 | Stays, tough, guards all 8 squares round it |
+| Banner | 3 | Stays, never fights, claims every square within 2 |
+| Ram | 4 | Marches straight on, ignores shrines, hits thrones for 5 |
+| Champion | 6 | Turns to face the nearest enemy, guards all round and 2 ahead. One at a time |
+| Wall | 1 | Blocks a square and lines of fire for 25 s |
+| Frost | 2 | Freezes enemy pieces in a 3x3 for 4 s |
+| Powder Keg | 3 | 4 damage in a 3x3 after 1.2 s |
+
+Marchers stop on shrines and walk round rocks. Decks are 8 cards (a card can be in twice), you hold 4.
+
+## Boards
+2 players: 15x9 field. 3, 5 and 6: round boards. 4: a cushion-shaped quad with a throne on each
+side. Shrines are the centre plus one between each pair of neighbouring seats. The board is turned
+so your own throne is always nearest you.
 
 ## Files
 - `src/sim.js` rules, pure (no DOM / three), deterministic per seed, clone() for look-ahead, snapshots for online
-- `src/ai.js` commanders: Chill and Normal are rule bots, Sharp plays a few seconds ahead in a copy of the match (spread over frames)
-- `src/render.js` three.js view: instanced tiles + overlay, pooled FX, 2D label layer, shaders warmed on load
-- `src/main.js` menus, HUD, click/drag/keys deploy, local / couch / online loop
-- `src/input.js` keyboard halves and gamepads (cursor, pick, place). Mouse and touch are in main.js. No right-click.
-- `src/net.js` PeerJS rooms via `shared/netkit.js` (host runs the match, 20 Hz snapshots, guest sees the board turned)
-- `tests/balance.mjs` headless commander-vs-commander matches
+- `src/ai.js` commanders: Chill is a rule bot, Normal and Sharp play the match forward in copies (spread over frames); Sharp models its opponents as rule bots
+- `src/render.js` three.js view: instanced tiles + territory overlay, pieces whose gold parts point where they strike, 2D label layer, shaders warmed on load
+- `src/main.js` menus, HUD, click / drag / keys / pads, local, couch and online loop
+- `src/input.js` keyboard halves and gamepads. Mouse and touch are in main.js. No right-click.
+- `src/net.js` PeerJS rooms via `shared/netkit.js` (host runs the match, 20 Hz snapshots, up to 5 guests)
+- `tests/balance.mjs` headless CPU-vs-CPU matches (ladder, seat fairness, spam decks)
 
-## Design research and tests
-The first version (a crown wearer you ran around with) was too twitchy. For v2 the rules were
-tuned with headless bot matches until planning beat reflex-free spam:
-- a look-ahead commander beats one-card spam decks (pawn 88 %, knight, queen, rook 100 %)
-- deeper look-ahead (7 s) beats shallow (2 s) 88 %, and beats a rule bot that ignores timing 88 %
-- CPU ladder: Sharp beats Normal, Normal beats Chill ~77 %, Chill beats random
-Tuning that came out of it: smaller deploy zones (crown 3 tiles away), slower carriers, a 1.2 s
-crowning kneel (time to answer), Thief can't pick up loose crowns, cheaper Knight/Queen stats.
+## How the rules were chosen (headless bot matches)
+- Objective: land share as the score snowballed (0 % comebacks). Fixed shrines gave few lead
+  changes. A moving crown gave the most lead changes and 50-80 % comebacks, so it won.
+- Facing matters: Sharp beats a copy of itself that never chooses facing 12-4.
+- Spam: Sharp beats one-card decks of Scout, Ram, Warden, and a greedy Champion/Ram/Lancer/Warden
+  deck. Champion spam beat everything until the Champion became one-at-a-time.
+- CPU ladder (2 players, final rules): Sharp beats Chill 22-6 and Normal 9-5; Normal beats Chill 20-8.
+- Fairness: an even-strength clash now trades blows in the same instant (no first-mover edge),
+  marchers walk round rocks, and seeds are hashed (deck shuffles were biased by seat). Seats are
+  even at 2-5 players; at 6 the bottom seat still wins a little more often in bot games.
+- Crown fill rate grows with the number of seats so 4-6 player matches finish in about 6-8 minutes.
