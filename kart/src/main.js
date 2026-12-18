@@ -9,7 +9,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { Kart, collideKarts, laneX, DASH_COST, ZAP_COST, CLASSES, CLASS_IDS } from './kart.js';
-import { MODES, StarMode, BombMode, BOLT_MATS } from './modes.js';
+import { MODES, StarMode, BombMode, BOLT_MATS, PracticeMode, PRACTICE_STEPS } from './modes.js';
 import { itemShowcase } from './track.js';
 import { makeSky, makeHills, Particles } from './world.js';
 import { hasTaunt, hasPose, getPose, playTaunt, recordTaunt, recordPose, clearTaunt, clearPose, Puppet, showPodium } from './record.js';
@@ -350,6 +350,7 @@ function warmShaders() {
 }
 
 function startMatch() {
+  game.practice = false;
   try { localStorage.setItem('bbp-settings', JSON.stringify(settings)); } catch (e) { /* storage may be off */ }
   clearKarts();
   let idx = 0;
@@ -372,6 +373,54 @@ function startMatch() {
   game.botSkill = BOT_LEVELS[settings.bots].skill;
   game.round = 0; game.playlist = []; game.lastRoundRank = new Map(); game.lastMode = null;
   nextRound();
+}
+
+// a guided solo round with three easy CPUs: no clock, no score, one move at a time
+function startPractice() {
+  stopAttract();
+  clearKarts();
+  game.practice = true;
+  const me = new Kart(scene, 0, settings.names[0] || 'Player 1', false, settings.classes[0]); me.slot = 0;
+  game.karts.push(me);
+  const names = [...CPU_NAMES].sort(() => Math.random() - 0.5);
+  for (let i = 0; i < 3; i++) game.karts.push(new Kart(scene, i + 1, names[i], true, CLASS_IDS[(i + 1) % CLASS_IDS.length]));
+  game.target = 999; game.botSkill = BOT_LEVELS.easy.skill;
+  game.round = 1; game.playlist = []; game.lastRoundRank = new Map(); game.lastMode = PracticeMode;
+  loadMode(PracticeMode);
+  game.mode.spawn(game.karts);
+  for (const k of game.karts) { k.crown.visible = false; k.hasCrown = false; k.underdog = 0; k.handicapMul = k.isBot ? 0.85 : 1; }
+  game.matchPoint = [];
+  game.state = 'intro';
+  hudEl.classList.add('hidden');
+  startMusic(PracticeMode.info.theme.music, 0.15);
+  showIntro(PracticeMode);
+}
+const COACH = {
+  keys: { go: 'Hold <kbd>W</kbd> to drive', lane: 'Tap <kbd>A</kbd> or <kbd>D</kbd> to change lanes (try it twice)', jump: 'Press <kbd>Space</kbd> to jump. Hop over low walls and oil', trick: 'Air trick: jump, then quickly press <kbd>Space</kbd> again. Finish the spin before you land for a boost', dash: 'Press <kbd>E</kbd> or <kbd>Left Shift</kbd> to ⚡ Dash. It smashes through barriers', stuck: 'Stuck? Change lanes with <kbd>A</kbd> <kbd>D</kbd>, jump with <kbd>Space</kbd>, or press <kbd>E</kbd> to Dash through', grab: 'Now grab the glowing ⭐ star up ahead!', hold: 'Hold the star! You score every second you carry it', steal: 'Star knocked loose! When a CPU grabs it, steal it back: ram them, bash them from the side, or get close and press <kbd>E</kbd> to Zap', done: '🎉 You know every move. Nice driving!' },
+  touch: { go: 'Your kart drives by itself. Hold BRAKE to slow down, let go to speed up', lane: 'Swipe left or right to change lanes (try it twice)', jump: 'Tap or swipe up to jump. Hop over low walls and oil', trick: 'Air trick: jump, then quickly tap again. Finish the spin before you land for a boost', dash: 'Press ⚡ to Dash. It smashes through barriers', stuck: 'Stuck? Swipe to change lanes, tap to jump, or press ⚡ to Dash through', grab: 'Now grab the glowing ⭐ star up ahead!', hold: 'Hold the star! You score every second you carry it', steal: 'Star knocked loose! When a CPU grabs it, steal it back: ram them, bash them from the side, or get close and press ⚡ to Zap', done: '🎉 You know every move. Nice driving!' },
+};
+function coachText(id) {
+  const pad = navigator.getGamepads && navigator.getGamepads()[0];
+  let t = (touch.enabled ? COACH.touch : COACH.keys)[id] || '';
+  if (pad && !touch.enabled) t = t.replace(/<kbd>W<\/kbd>/, '<kbd>W</kbd> / <kbd>RT</kbd>').replace(/<kbd>Space<\/kbd>/g, '<kbd>Space</kbd> / <kbd>A</kbd>').replace(/<kbd>E<\/kbd>( or <kbd>Left Shift<\/kbd>)?/g, '<kbd>E</kbd> / <kbd>X</kbd>');
+  return t;
+}
+function showPracticeDone() {
+  game.state = 'results';
+  hudEl.classList.add('hidden');
+  screenEl.className = 'clear';
+  screenEl.innerHTML = `
+    <div class="panel">
+      <div class="modeicon">🎓</div>
+      <h2>Practice complete!</h2>
+      <div class="howto">You can drive, change lanes, jump, flip, Dash, grab the star and steal it back. In a real match every round has a twist, and whoever has the most points at the end wins.</div>
+      <button id="b-go">Play a match</button>
+      <button class="alt" id="b-again">Practice again</button>
+      <button class="alt" id="b-menu">Main menu</button>
+    </div>`;
+  $('b-go').onclick = () => { startMusic('menu'); showSetup(); };
+  $('b-again').onclick = startPractice;
+  $('b-menu').onclick = () => { startMusic('menu'); showMenu(); };
 }
 
 function nextModeClass() {
@@ -413,7 +462,7 @@ function nextRound() {
   showIntro(M);
 }
 
-function finishRound() { game.state = 'finish'; game.finishT = 1.8; center('FINISH!'); sfx.win(); }
+function finishRound() { game.state = 'finish'; game.finishT = 1.8; center(game.practice ? 'DONE!' : 'FINISH!'); sfx.win(); }
 
 function scoreRound() {
   const ranking = roundRanking();
@@ -465,22 +514,24 @@ function showMenu() {
         <div class="fe-tagline">Grab the star. Hold the star. Don’t lose the star.</div>
         <div class="fe-menu">
           <button class="fe-item primary" id="b-play">Play<small>1–10 RACERS</small></button>
+          <button class="fe-item" id="b-practice">Practice<small>LEARN THE MOVES</small></button>
           <button class="fe-item" id="b-online">Play online<small>ROOM CODE</small></button>
-          <button class="fe-item" id="b-how">How to play</button>
         </div>
       </div>
-      <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>W</kbd> go <kbd>A</kbd><kbd>D</kbd> lanes <kbd>Space</kbd> jump <kbd>E</kbd> action <kbd>M</kbd> mute <kbd>Esc</kbd> pause</span></div>
+      <div class="fe-bl"><a class="fe-back" href="../">← All games</a><button class="fe-back" id="b-how" style="font:inherit;font-weight:900;border:0;cursor:pointer;margin-left:8px">How to play</button><span class="fe-sp"></span><span class="fe-keys"><kbd>W</kbd> go <kbd>A</kbd><kbd>D</kbd> lanes <kbd>Space</kbd> jump <kbd>E</kbd> action <kbd>M</kbd> mute <kbd>Esc</kbd> pause</span></div>
     </div>` : `
     <div class="panel">
       <h1 class="logo">BUMPER BASH<br>PARTY</h1>
       <div class="sub">Grab the star, hold the star, don't lose the star. A kart party for up to 10 racers: friends, online players and CPU karts. Whoever holds the star scores. Everyone else is hunting them.</div>
       <button id="b-play">▶ Play</button>
+      <button id="b-practice">🎓 Practice</button>
       <button id="b-online">🌐 Play online</button>
       <button class="alt" id="b-how">How to play</button>
       <div class="tip" style="margin-top:10px">Go, change lanes, jump, and one ⚡ Action button · <kbd>M</kbd> mute · <kbd>Esc</kbd> pause</div>
     </div>`;
   $('b-play').onclick = () => { initAudio(); startMusic('menu'); showSetup(); };
   $('b-how').onclick = () => { initAudio(); startMusic('menu'); showHowTo(); };
+  $('b-practice').onclick = () => { initAudio(); startPractice(); };
   $('b-online').onclick = () => { initAudio(); startMusic('menu'); showOnline(); };
   endOnline();
   startAttract();
@@ -607,7 +658,7 @@ function showIntro(M) {
   screenEl.className = 'clear';
   screenEl.innerHTML = `
     <div class="panel">
-      <div class="tip">Round ${game.round}${mult > 1 ? ` · <b style="color:#ffd43b">×${mult} points!</b>` : ''}</div>
+      <div class="tip">${game.practice ? 'Practice' : `Round ${game.round}`}${mult > 1 ? ` · <b style="color:#ffd43b">×${mult} points!</b>` : ''}</div>
       <div class="modeicon">${info.icon}</div>
       <h2>${info.name}</h2>
       <div class="howto">${info.howto}</div>
@@ -713,6 +764,10 @@ function updateHUD(dt) {
   if (hudTimer > 0) return;
   hudTimer = 0.1;
   const m = game.mode;
+  const coach = $('hud-coach'), pid = m instanceof PracticeMode ? m.stepId : null;
+  coach.classList.toggle('hidden', !pid);
+  if (pid) { setHTML(coach, `${pid === 'done' ? '' : `<b>${m.step + 1}/${PRACTICE_STEPS.length}</b> `}${m.stuckT > 1.5 && pid !== 'go' ? coachText('stuck') : coachText(pid)}`); if (coach.__step !== pid) { coach.__step = pid; coach.classList.remove('pop'); void coach.offsetWidth; coach.classList.add('pop'); } }
+  hudEl.classList.toggle('practice', !!pid);
   setText($('hud-mode'), `${m.constructor.info.icon} ${m.constructor.info.name}`);
   const tl = game.role === 'client' ? (game.snap && game.snap.tl) : m.timeLeft;
   const tEl = $('hud-timer');
@@ -741,7 +796,7 @@ function updateHUD(dt) {
     return `<div class="pcard ${k.isBot ? 'bot' : ''}" style="--c:${k.css}">
       <div class="name">${k.isBot ? '🤖' : ''}${k.remote ? '🌐' : ''}${esc(k.name)}${k === game.myKart ? ' (you)' : ''}</div>
       <div class="rs"></div>
-      <div class="ms">★ ${k.matchScore} / ${game.target}</div>
+      ${game.practice ? '' : `<div class="ms">★ ${k.matchScore} / ${game.target}</div>`}
       <div class="energy ${act}"><i></i><span>${act === 'zap' ? '⚡ ZAP/DASH' : act === 'dash' ? '⚡ DASH' : ''}</span></div>
       <div class="tags">${tags.join('')}</div>
       ${fx ? `<div class="item">${fx}</div>` : ''}
@@ -1154,7 +1209,7 @@ function tick(dt) {
   }
   if (game.state === 'finish') {
     game.finishT -= dt;
-    if (game.finishT <= 0) { center('', false); showResults(scoreRound()); }
+    if (game.finishT <= 0) { center('', false); if (game.practice) showPracticeDone(); else showResults(scoreRound()); }
   }
   // slow frames must not slow the game down (that made the 3-2-1 take 9 seconds): step the
   // simulation in small pieces so the game clock always keeps up with the real one

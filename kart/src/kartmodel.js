@@ -121,11 +121,36 @@ const SHAPES = {
   },
 };
 
+// Each racer also gets their own helmet look (by player slot), so two karts of the same class
+// and similar paint still read as different people. Merged into the body: no extra draw calls.
+const HY = 1.8, HZ = -0.3; // helmet centre
+const cone = (r, h, n = 10) => new THREE.ConeGeometry(r, h, n);
+export const LOOKS = [
+  { name: 'Classic', parts: (P, A) => [part(box(0.16, 0.05, 0.9), A, 0, HY + 0.43, HZ, -0.05)] },
+  { name: 'Mohawk', parts: (P, A) => [0, 1, 2, 3].map((i) => part(box(0.13, 0.3 + (i === 1 || i === 2 ? 0.1 : 0), 0.18), A, 0, HY + 0.5, HZ + 0.27 - i * 0.2, -0.3 + i * 0.2)) },
+  { name: 'Cat ears', parts: (P, A) => [-1, 1].flatMap((sx) => [part(cone(0.17, 0.4, 4), P, sx * 0.25, HY + 0.42, HZ - 0.05, 0, Math.PI / 4, -sx * 0.35), part(cone(0.08, 0.2, 4), A, sx * 0.25, HY + 0.42, HZ + 0.01, 0, Math.PI / 4, -sx * 0.35)]) },
+  { name: 'Horns', parts: (P, A) => [-1, 1].map((sx) => part(cone(0.09, 0.42, 8), WHITE, sx * 0.4, HY + 0.3, HZ, 0, 0, -sx * 0.7)) },
+  { name: 'Antenna', parts: (P, A) => [part(cyl(0.025, 0.025, 0.5, 6), STEEL, 0, HY + 0.65, HZ), part(new THREE.SphereGeometry(0.11, 10, 8), A, 0, HY + 0.92, HZ)] },
+  { name: 'Spikes', parts: (P, A) => [-1, 0, 1].map((i) => part(cone(0.1, 0.34, 6), A, i * 0.2, HY + 0.47 - Math.abs(i) * 0.04, HZ - 0.06, -0.25, 0, -i * 0.35)) },
+  { name: 'Goggles', parts: (P, A) => [part(new THREE.TorusGeometry(0.44, 0.05, 6, 24), DARK, 0, HY + 0.05, HZ, Math.PI / 2), ...[-1, 1].map((sx) => part(cyl(0.11, 0.11, 0.08, 12), A, sx * 0.17, HY + 0.24, HZ + 0.3, Math.PI / 2 - 0.4))] },
+  { name: 'Bunny', parts: (P, A) => [-1, 1].map((sx) => part(new THREE.CapsuleGeometry(0.07, 0.42, 3, 8), A, sx * 0.15, HY + 0.62, HZ - 0.08, -0.15, 0, -sx * 0.18)) },
+  { name: 'Halo', parts: (P, A) => [part(new THREE.TorusGeometry(0.3, 0.045, 6, 24), 0xffe066, 0, HY + 0.68, HZ, Math.PI / 2)] },
+  { name: 'Flag', parts: (P, A) => [part(cyl(0.02, 0.02, 0.7, 6), STEEL, 0.32, HY + 0.6, HZ - 0.2), part(box(0.03, 0.2, 0.3), A, 0.32, HY + 0.85, HZ - 0.36)] },
+];
+// a bright second colour that stands out from the paint
+function accent(P) {
+  const c = new THREE.Color(P), hsl = {};
+  c.getHSL(hsl);
+  if (hsl.s < 0.2) return 0xff3d6e;
+  return new THREE.Color().setHSL((hsl.h + 0.5) % 1, 0.85, hsl.l > 0.6 ? 0.45 : 0.62).getHex();
+}
+
 const cache = new Map();
-function geometryFor(cls, color) {
-  const key = cls + ':' + color;
+function geometryFor(cls, color, look = 0) {
+  const key = cls + ':' + color + ':' + look;
   if (cache.has(key)) return cache.get(key);
   const s = (SHAPES[cls] || SHAPES.allround)(color);
+  s.parts.push(...LOOKS[look % LOOKS.length].parts(color, accent(color)));
   const body = mergeGeometries(s.parts);
   s.parts.forEach((g) => g.dispose());
   const out = { body, front: axle(s.front.r, s.front.w, s.front.x, s.rim), back: axle(s.back.r, s.back.w, s.back.x, s.rim), spec: s };
@@ -135,8 +160,8 @@ function geometryFor(cls, color) {
 }
 
 // returns { group, wheels, roofY, rearZ } for a kart of this class and paint colour
-export function buildKartModel(cls, color) {
-  const G = geometryFor(cls, color);
+export function buildKartModel(cls, color, look = 0) {
+  const G = geometryFor(cls, color, look);
   const group = new THREE.Group();
   const body = new THREE.Mesh(G.body, MAT);
   body.castShadow = true;
