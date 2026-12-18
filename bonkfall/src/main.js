@@ -11,6 +11,7 @@ import { initAudio, sfx, startMusic, stopMusic, setMuted, isMuted, setMusic, set
 import { makeTension } from '../../shared/tension.js';
 import { Host, Client } from './net.js';
 import { ControlsPanel } from '../../shared/controls.js';
+import { continueKey } from '../../shared/continuekey.js';
 import { comfortControls, rumble, onLeave, applyHudScale } from '../../shared/feel.js';
 import { makeResGovernor } from '../../shared/perf.js';
 import { awardsHTML, best, recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
@@ -727,6 +728,8 @@ onLeave(() => { if (game && game.kind === 'local' && !game.loading && !overT && 
 window.addEventListener('keydown', (e) => { if (e.code === 'Escape' || e.code === 'KeyP') togglePause(); if (e.code === 'KeyM') { setMuted(!isMuted()); toast(isMuted() ? 'Sound off' : 'Sound on', 1000); } });
 window.addEventListener('pointerdown', () => { initAudio(); menuMusic(); }, { once: true });
 window.addEventListener('keydown', () => { initAudio(); menuMusic(); }, { once: true });
+// Space / Return presses the main button on the results and pause screens
+continueKey({ active: () => !!game && game.kind !== 'demo' && !!screenEl.firstChild, root: () => screenEl });
 
 // gamepad "press A to join" on character select
 let padSeen = {};

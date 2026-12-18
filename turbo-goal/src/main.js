@@ -9,6 +9,7 @@ import { TEAM_HEX } from './arenaview.js';
 import { readInput, endFrame, setupTouch, showTouch, HELP, PAD_HELP, STRIP, bindMouse, anyMenuPress, padIndexFor } from './input.js';
 import { comfortControls, rumble, HitStop, onLeave, applyHudScale } from '../../shared/feel.js';
 import { makeResGovernor } from '../../shared/perf.js';
+import { continueKey } from '../../shared/continuekey.js';
 import { awardsHTML, best, recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
 import * as audio from './audio.js';
 import { makeTension } from '../../shared/tension.js';
@@ -1128,6 +1129,8 @@ document.addEventListener('pointerdown', () => { audio.initAudio(); if (!S) audi
 if (location.hash.startsWith('#join-')) { startAttract(); onlineScreen(); } else titleScreen();
 requestAnimationFrame(frame);
 void anyMenuPress;
+// Space / Return presses the main button on the end-of-match and pause screens
+continueKey({ active: () => !!S && screen.classList.contains('show'), root: () => screen });
 
 // test hooks (used by automated screenshots)
 window.__tg = {

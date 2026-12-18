@@ -849,6 +849,7 @@ export class Renderer {
     this.syncBall(view, dt, locals);
     this.ensureStorm(view);
     this.updateObjective(view, dt);
+    this.updateHitArrows(dt);
     // expanding rings
     for (let i = this.rings.length - 1; i >= 0; i--) {
       const r = this.rings[i]; r.t += dt; const f = r.t / r.T;
@@ -1023,10 +1024,17 @@ export class Renderer {
           }));
           const disc = new THREE.Mesh(new THREE.CircleGeometry(a.r, 48), mat); disc.rotation.x = -Math.PI / 2; disc.position.y = 0.05; g.add(disc); g.userData.mat = mat;
         }
+        // enemy ground effects get a pulsing red rim so you can see they hurt
+        if (a.team != null && this.localTeams && this.localTeams.size && !this.localTeams.has(a.team)) {
+          const haz = new THREE.Mesh(new THREE.RingGeometry(a.r - 0.26, a.r + 0.04, 64), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff1a1a').multiplyScalar(1.5), transparent: true, opacity: 0.9, depthWrite: false, toneMapped: false }));
+          haz.rotation.x = -Math.PI / 2; haz.position.y = 0.06; g.add(haz); g.userData.haz = haz;
+          if (a.kind === 'totem') g.traverse((o) => { if (o.isMesh && o.geometry.type === 'CircleGeometry') { o.material.color.set('#ff2020'); o.material.opacity = 0.2; } if (o.isMesh && o.geometry.type === 'RingGeometry' && o !== haz) o.visible = false; });
+        }
         g.position.set(this.wx(a.x), 0, this.wz(a.y));
         this.arena.add(g); m = { g }; this.areaMeshes.set(a.id, m);
       }
       if (m.g.userData.mat) m.g.userData.mat.uniforms.uTime.value = this.clock;
+      if (m.g.userData.haz) m.g.userData.haz.material.opacity = 0.75 + Math.sin(this.clock * 8) * 0.25;
       if (m.g.userData.orb) { m.g.userData.orb.position.y = 1.25 + Math.sin(this.clock * 3) * 0.08; m.g.userData.orb.rotation.y += 0.05; if (Math.random() < 0.3) this.particles.emit(m.g.position.x + (Math.random() - 0.5) * a.r * 1.6, 0.1, m.g.position.z + (Math.random() - 0.5) * a.r * 1.6, 0, 1.1, 0, new THREE.Color('#7f7'), 0.16, 0.8); }
     }
     for (const [id, m] of this.areaMeshes) if (!seen.has(id)) { this.arena.remove(m.g); disposeDeep(m.g); this.areaMeshes.delete(id); }
@@ -1039,13 +1047,13 @@ export class Renderer {
       let m = this.turretMeshes.get(t.id);
       if (!m) {
         const g = new THREE.Group();
-        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.4, 0.35, 10), stdMat('#c7d0dc', { metalness: 0.5, roughness: 0.3 })); base.position.y = 0.17; base.castShadow = true;
+        const base = new THREE.Mesh(cached('g:tbase', () => new THREE.CylinderGeometry(0.32, 0.4, 0.35, 10)), cached('m:tbase', () => stdMat('#c7d0dc', { metalness: 0.5, roughness: 0.3 }))); base.position.y = 0.17; base.castShadow = true;
         const head = new THREE.Group(); head.position.y = 0.5;
-        const body = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 12), stdMat('#ff5aa8', { roughness: 0.3 })); body.castShadow = true;
-        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 0.45, 8), stdMat('#333')); barrel.rotation.z = Math.PI / 2; barrel.position.x = 0.25;
-        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.07, 10, 8), glowMat('#ff8ac7', 2.5)); eye.position.set(0.16, 0.1, 0);
+        const body = new THREE.Mesh(cached('g:tbody', () => new THREE.SphereGeometry(0.24, 16, 12)), cached('m:tbody', () => stdMat('#ff5aa8', { roughness: 0.3 }))); body.castShadow = true;
+        const barrel = new THREE.Mesh(cached('g:tbarrel', () => new THREE.CylinderGeometry(0.05, 0.06, 0.45, 8)), cached('m:tbarrel', () => stdMat('#333'))); barrel.rotation.z = Math.PI / 2; barrel.position.x = 0.25;
+        const eye = new THREE.Mesh(cached('g:teye', () => new THREE.SphereGeometry(0.07, 10, 8)), cached('m:teye', () => glowMat('#ff8ac7', 2.5))); eye.position.set(0.16, 0.1, 0);
         head.add(body, barrel, eye);
-        const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.5, 32), new THREE.MeshBasicMaterial({ color: view.teams ? TEAM_COL[t.team] : '#ff8ac7', transparent: true, opacity: 0.8, depthWrite: false }));
+        const ring = new THREE.Mesh(cached('g:tring', () => new THREE.RingGeometry(0.42, 0.5, 32)), new THREE.MeshBasicMaterial({ color: view.teams ? TEAM_COL[t.team] : '#ff8ac7', transparent: true, opacity: 0.8, depthWrite: false }));
         ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03;
         g.add(base, head, ring); g.userData.head = head;
         g.position.set(this.wx(t.x), 0, this.wz(t.y)); this.arena.add(g);
@@ -1059,7 +1067,7 @@ export class Renderer {
       m.hp.style.width = (t.hp / t.maxHp * 100) + '%';
       m.label.style.setProperty('--team', view.teams ? '#' + TEAM_COL[t.team].getHexString() : '#ff8ac7');
     }
-    for (const [id, m] of this.turretMeshes) if (!seen.has(id)) { this.arena.remove(m.g); m.label.remove(); this.turretMeshes.delete(id); }
+    for (const [id, m] of this.turretMeshes) if (!seen.has(id)) { this.arena.remove(m.g); disposeDeep(m.g); m.label.remove(); this.turretMeshes.delete(id); }
   }
 
   syncPickups(view) {
@@ -1217,6 +1225,39 @@ export class Renderer {
     this.arena.add(m);
     return m;
   }
+  // A red chevron on the ground around a local hero, pointing at whatever just hurt them
+  // (a shooter, a bomb's thrower or an enemy totem/whirlpool), so damage never comes from nowhere.
+  hitArrow(pid, sx, sy, n) {
+    if (!this.hitArrows) {
+      const sh = new THREE.Shape(); sh.moveTo(0.5, 0); sh.lineTo(0, 0.42); sh.lineTo(0, 0.22); sh.lineTo(0.26, 0); sh.lineTo(0, -0.22); sh.lineTo(0, -0.42); sh.closePath();
+      const geo = new THREE.ShapeGeometry(sh); geo.rotateX(-Math.PI / 2); SHARED.add(geo);
+      this.hitArrows = [];
+      for (let i = 0; i < 6; i++) {
+        const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff1a1a').multiplyScalar(1.6), transparent: true, opacity: 0, depthWrite: false, depthTest: false, toneMapped: false });
+        const m = new THREE.Mesh(geo, mat); m.position.set(1.15, 0.16, 0); m.renderOrder = 5;
+        const pivot = new THREE.Group(); pivot.add(m); pivot.visible = false; this.scene.add(pivot);
+        this.hitArrows.push({ pivot, m, pid: -1, t: 9, a: 0, k: 1 });
+      }
+    }
+    const v = this.heroes.get(pid); if (!v) return;
+    const a = Math.atan2(this.wz(sy) - v.g.position.z, this.wx(sx) - v.g.position.x);
+    // reuse an arrow already pointing about the same way, else the oldest one
+    let slot = this.hitArrows.find((h) => h.pid === pid && h.t < 0.9 && Math.abs(Math.atan2(Math.sin(h.a - a), Math.cos(h.a - a))) < 0.5);
+    if (!slot) slot = this.hitArrows.reduce((o, h) => (h.t > o.t ? h : o));
+    slot.pid = pid; slot.t = 0; slot.a = a; slot.k = Math.min(2.1, 1.5 + n / 1500);
+  }
+  updateHitArrows(dt) {
+    if (!this.hitArrows) return;
+    for (const h of this.hitArrows) {
+      h.t += dt; const v = this.heroes.get(h.pid);
+      const on = h.t < 0.9 && v && v.g.visible; h.pivot.visible = !!on; if (!on) continue;
+      h.pivot.position.copy(v.g.position); h.pivot.rotation.y = -h.a;
+      const pop = h.t < 0.08 ? h.t / 0.08 : 1;
+      h.m.scale.setScalar(h.k * (0.7 + 0.3 * pop)); h.m.position.x = 1.05 + 0.3 * pop;
+      h.m.material.opacity = 0.95 * Math.min(1, (0.9 - h.t) / 0.4);
+    }
+  }
+
   ring(x, z, color, r, T) {
     const m = this.pooled('g:fxring', () => new THREE.RingGeometry(0.85, 1, 48));
     m.material.color.copy(color).multiplyScalar(1.8); m.position.set(x, 0.12, z);
