@@ -80,6 +80,21 @@ export const WK = {
   app: { q: 'social media', re: R('social media|social network|messaging app|instant messaging|microblogging|video-sharing|photo-sharing') },
   fastfood: { q: 'fast food restaurant', re: R('fast food|fast-food|quick service|restaurant chain|fast casual') },
   cocktail: { q: 'cocktail', re: R('cocktail|mixed drink') },
+  job: { q: 'occupation', re: R('occupation|profession|\\bjob\\b|\\btrade\\b|worker|person who|someone who|one who|employment|tradesperson|craftsman|vocation') },
+  furniture: { q: 'furniture', re: R('furniture|\\bchair\\b|\\btable\\b|\\bdesk\\b|\\bcabinet\\b|\\bsofa\\b|\\bstool\\b|\\bbench\\b|\\bbed\\b|\\bcouch\\b|\\bchest\\b') },
+  kitchen: { q: 'kitchen utensil', re: R('kitchen|utensil|cookware|cooking|\\bcook\\b|culinary|food preparation|bakeware|\\bappliance\\b') },
+  tool: { q: 'tool', re: R('\\btools?\\b|hand tool|power tool|instrument used|device used|implement') },
+  clothing: { q: 'garment', re: R('garment|clothing|\\bclothes\\b|\\bworn\\b|apparel|\\bdress\\b|\\bshirt\\b|\\bcoat\\b|\\bjacket\\b|\\btrousers\\b|headwear|footwear|underwear|\\brobe\\b') },
+  hat: { q: 'hat', re: R('\\bhats?\\b|\\bcap\\b|headwear|headgear|headdress|bonnet') },
+  shoe: { q: 'shoe', re: R('\\bshoes?\\b|footwear|\\bboots?\\b|sandal|slipper') },
+  fabric: { q: 'fabric', re: R('fabric|textile|\\bcloth\\b|\\bweave\\b|woven|\\bfibre\\b|\\bfiber\\b|\\byarn\\b') },
+  vehicle: { q: 'vehicle', re: R('vehicle|\\bcar\\b|\\bboat\\b|\\bship\\b|aircraft|\\bcarriage\\b|\\bcart\\b|bicycle|tricycle|motorcycle|\\btruck\\b|\\bwagon\\b|\\bsled\\b|\\bsledge\\b|\\bvessel\\b|\\btrain\\b|locomotive') },
+  organ: { q: 'anatomy', re: R('anatomy|anatomical|human body|\\borgans?\\b|\\bgland\\b|\\bmuscle\\b|\\bbone\\b|\\bnerve\\b|\\bartery\\b|\\bvein\\b|tissue|\\bpart of the\\b') },
+  shape: { q: 'shape geometry', re: R('\\bshape\\b|geometry|geometric|polygon|polyhedron|\\bcurve\\b|\\bsolid\\b|\\bfigure\\b|polytope|\\bsurface\\b') },
+  unit: { q: 'unit of measurement', re: R('\\bunit\\b|units of|measurement|measure of') },
+  phobia: { q: 'phobia', re: R('phobia|\\bfear\\b|aversion') },
+  room: { q: 'room', re: R('\\broom\\b|\\bchamber\\b|\\bspace\\b in a|\\bhall\\b|parlour|parlor') },
+  sportsgear: { q: 'sports equipment', re: R('sports equipment|equipment|\\bball\\b|\\bbat\\b|\\bracket\\b|\\bracquet\\b|\\bstick\\b|\\bclub\\b|protective gear|\\bused in\\b|\\bused to\\b') },
 };
 const SKIP = /disambiguation|topic referred to by the same term|wikimedia list article/i;
 const nrm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s*\(.*?\)\s*/g, ' ').replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
