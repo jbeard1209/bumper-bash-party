@@ -75,6 +75,7 @@ const ZONE_PIC = {
   scout: [[1, -1], [1, 0], [1, 1]], lancer: [[1, 0], [2, 0]], hopper: [[1, 1], [-1, 1], [1, -1], [-1, -1]],
   archer: [[1, 0], [2, 0], [3, 0], [4, 0]], warden: [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]],
   banner: (() => { const o = []; for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) if (x || y) o.push([x, y]); return o; })(),
+  keg: [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]], frost: [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]],
   ram: [[1, 0]], champion: [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1], [2, 0]], wall: [],
 };
 const MOVE_PIC = { scout: 'march', lancer: 'march', ram: 'march', champion: 'march', hopper: 'hop' };
@@ -84,14 +85,15 @@ function zonePic(id, cls = 'pat') {
   let s = `<svg class="${cls}" viewBox="0 0 ${n * c} ${n * c}">`;
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) s += `<rect x="${x * c + 0.5}" y="${y * c + 0.5}" width="${c - 1}" height="${c - 1}" rx="2" fill="rgba(255,255,255,.08)"/>`;
   for (const [dx, dy] of z) { const x = o + dx, y = oy + dy; if (x >= 0 && x < n) s += `<rect x="${x * c + 0.5}" y="${y * c + 0.5}" width="${c - 1}" height="${c - 1}" rx="2" fill="#ff7a8f"/>`; }
-  s += `<rect x="${o * c + 1.5}" y="${oy * c + 1.5}" width="${c - 3}" height="${c - 3}" rx="3" fill="#ffc83d"/>`;
+  if (CARDS[id].kind !== 'spell') s += `<rect x="${o * c + 1.5}" y="${oy * c + 1.5}" width="${c - 3}" height="${c - 3}" rx="3" fill="#ffc83d"/>`;
   if (MOVE_PIC[id]) s += `<path d="M${o * c + 3} ${oy * c + 5}h4l-1.5 -2M${o * c + 7} ${oy * c + 5}l-1.5 2" stroke="#3a1d00" stroke-width="1.2" fill="none"/>`;
   return s + '</svg>';
 }
 function cardHTML(id, side, cls = '', hint = '') {
   const C = CARDS[id];
   const art = C.kind === 'spell' ? `<span class="spell ${id}">${SPELL_ICON[id]}</span>` : `<img alt="" src="${view.cardArt(id, side)}">`;
-  return `<div class="card ${cls}" data-id="${id}" style="--tc:${TEAM[side].css}"><span class="cost">${C.cost}</span>${art}<span class="nm">${esc(C.name)}</span>${hint ? `<kbd class="hk">${esc(hint)}</kbd>` : ''}<span class="fill"></span></div>`;
+  const zp = /slot|big/.test(cls) && ZONE_PIC[id] && ZONE_PIC[id].length ? `<span class="zp">${zonePic(id, 'zpic')}</span>` : '';
+  return `<div class="card ${cls}" data-id="${id}" style="--tc:${TEAM[side].css}"><span class="cost">${C.cost}</span>${zp}${art}<span class="nm">${esc(C.name)}</span>${hint ? `<kbd class="hk">${esc(hint)}</kbd>` : ''}<span class="fill"></span></div>`;
 }
 function statLine(id) {
   const C = CARDS[id];
@@ -126,13 +128,13 @@ function showTitle() {
           <button class="fe-item primary" data-act="cpu">Play<small>VS CPU · ${S.foes + 1} PLAYERS · ${esc(LEVEL_LABEL[S.level].toUpperCase())}</small></button>
           <button class="fe-item" data-act="couch">Couch<small>2 TO 4 ON ONE SCREEN</small></button>
           <div class="fe-pair"><button class="fe-item" data-act="host">Host online</button><button class="fe-item" data-act="join">Join code</button></div>
-          <button class="fe-item" data-act="deck">Deck<small>${avgCost(S.deck)} AVG COST</small></button>
-          <div class="fe-pair"><button class="fe-item" data-act="how">How to play</button><button class="fe-item" data-act="set">Settings</button></div>
+          <div class="fe-pair"><button class="fe-item" data-act="tut">Tutorial</button><button class="fe-item" data-act="how">How to play</button></div>
+          <div class="fe-pair"><button class="fe-item" data-act="deck">Deck</button><button class="fe-item" data-act="set">Settings</button></div>
         </div>
       </div>
       <div class="fe-tr">${nameCard()}</div>
       <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys">Click a card, then a square · drag to aim · <kbd>Esc</kbd> pause</span></div>
-    </div>` : `<div class="panel"><h1>Crown Snatch</h1><div class="row"><button class="btn go" data-act="cpu">Play</button><button class="btn" data-act="couch">Couch</button><button class="btn" data-act="host">Host</button><button class="btn" data-act="join">Join</button><button class="btn" data-act="deck">Deck</button><button class="btn" data-act="how">How to play</button></div></div>`);
+    </div>` : `<div class="panel"><h1>Crown Snatch</h1><div class="row"><button class="btn go" data-act="cpu">Play</button><button class="btn" data-act="couch">Couch</button><button class="btn" data-act="host">Host</button><button class="btn" data-act="join">Join</button><button class="btn" data-act="deck">Deck</button><button class="btn" data-act="tut">Tutorial</button><button class="btn" data-act="how">How to play</button></div></div>`);
   if (B) B.fit($('.fe-title .fe-logo'));
   bindName();
   $('#screen').querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => {
@@ -144,9 +146,10 @@ function showTitle() {
     if (a === 'join') showJoin();
     if (a === 'deck') showDeck();
     if (a === 'how') showHow();
+    if (a === 'tut') startTutorial();
     if (a === 'set') showSettings();
   }));
-  if (!S.seen) { const hb = $('[data-act=how]'); if (hb) { hb.classList.add('new'); hb.innerHTML = 'How to play<small>ALL NEW · START HERE</small>'; } }
+  if (!ls('cs_tut')) { const hb = $('[data-act=tut]'); if (hb) { hb.classList.add('new'); hb.innerHTML = 'Tutorial<small>NEW</small>'; } }
 }
 function nameCard() { return `<label class="namecard"><small>Your name</small><input id="nm" maxlength="14" placeholder="Player" value="${esc(S.name)}"></label>`; }
 function bindName() { const n = $('#nm'); if (n) n.addEventListener('change', () => { S.name = n.value.trim().slice(0, 14); save('cs_name', S.name); setSharedName(S.name); }); }
@@ -231,11 +234,13 @@ function showHow() {
       <li><b>Aim:</b> press on a square and drag the way the piece should face, then let go. A plain click uses the facing shown. <kbd>Q</kbd>/<kbd>E</kbd> or a two-finger scroll turns it too.</li>
       <li><b>Turn a piece</b> you already have: click it, then click the way it should face (1 energy).</li>
       <li>A new piece powers up for ${RULES.load}s before it acts or claims ground, and it can be hit while it does.</li>
+      <li>The small grid on each card shows what the piece covers (gold = the piece, facing right). Arrows on the ground show where a marching piece steps next.</li>
       <li>Hover any piece to see the squares it covers. Behind on the meter? Your energy charges faster.</li>
     </ul>
     <div class="howcards">${CARD_IDS.map((id) => `<div class="hc">${cardHTML(id, 0, 'mini')}${zonePic(id)}<p><b>${esc(CARDS[id].name)}</b> ${esc(CARDS[id].blurb)}<br><small>${esc(statLine(id))}</small></p></div>`).join('')}</div>
-    <div class="row"><button class="btn go big" data-back>Got it</button></div></div>`);
+    <div class="row"><button class="btn ghost big" id="htut">Play the tutorial</button><button class="btn go big" data-back>Got it</button></div></div>`);
   $('[data-back]').addEventListener('click', () => { sfx('click'); showTitle(); });
+  $('#htut').addEventListener('click', () => { sfx('click'); startTutorial(); });
 }
 function showSettings() {
   screen(`<div class="panel"><h2>Settings</h2>
@@ -467,7 +472,7 @@ function flashHand(l, msg) {
 function stopMatch() {
   if (S.host) { S.host.close(); S.host = null; }
   if (S.client) { S.client.close(); S.client = null; }
-  S.m = null; S.cpus = []; S.locals = []; S.over = false; S.paused = false; S.drag = null;
+  S.m = null; S.cpus = []; S.locals = []; S.over = false; S.paused = false; S.drag = null; S.tut = null; tutPanel(null);
   $('#pause').classList.add('hidden');
 }
 const mkLocal = (m, seat, binding) => {
@@ -603,6 +608,7 @@ function guestData(d) {
 function handleEvent(e) {
   const m = S.m; if (!m) return;
   view.onEvent(e, m);
+  if (S.tut) tutEvent(e, m);
   const mine = (s) => S.locals.some((l) => l.seat === s);
   const solo = S.locals.length === 1;
   const who = (s) => `<span style="color:${TEAM[s].css}">${solo && mine(s) ? 'You' : esc(m.p[s].name)}</span>`;
@@ -634,6 +640,7 @@ function handleEvent(e) {
   }
 }
 function hintOnce(key, text) {
+  if (S.tut) return;
   const k = 'cs3_hint_' + key;
   if (ls(k)) return;
   save(k, '1');
@@ -747,8 +754,60 @@ function hoverUnit(m) {
   const l = pointerOwner(); if (!l || !l.mouse || l.onBoard === false || l.armed) return 0;
   const o = m.occ[m.idx(l.cx, l.cy)]; return o > 0 ? o : 0;
 }
+// ---------------------------------------------------------------- tutorial: a guided first match
+const T_GLYPH = { click: TOUCHY ? 'Tap' : 'Click', Click: TOUCHY ? 'Tap' : 'Click' };
+const TUT = [
+  { h: 'Drop your first piece', p: () => `${T_GLYPH.Click} a card in your hand, then ${T_GLYPH.click} a glowing square next to your throne.`, done: (m, p) => p.played >= 1 },
+  { h: 'Paint the board', p: () => 'Your piece claims the squares it covers: they turn your colour after its 1 s load-up. Now drop a piece on that new ground, outside your home.', done: (m, p, T) => T.away },
+  { h: 'Choose a facing', p: () => 'Facing is half the game. Press on a square, drag the way the piece should face, then let go. The gold spear or bow shows where it strikes.', done: (m, p, T) => T.aimed },
+  { h: 'Turn a piece', p: () => `${T_GLYPH.Click} one of your pieces on the board, then ${T_GLYPH.click} the way it should face. Turning costs 1 energy.`, done: (m, p, T) => T.turned },
+  { h: 'Take the crown', p: () => 'The crown is landing on a gold shrine. Own that square (your pieces cover it and nobody else’s do) to fill your meter. Get to 10.', done: (m, p) => p.meter >= 10 },
+  { h: 'Now for real', p: () => 'A rival joins. The crown moves every 45 s and the next shrine glows first. Fill your meter to 40 to win. Arrows on the ground show where marching pieces walk next.', done: () => false },
+];
+function startTutorial() {
+  initAudio(); S.couch = false;
+  const was = { foes: S.foes, len: S.len }; S.foes = 1;
+  startLocal({ seed: 4242, len: 'standard' }); S.foes = was.foes;
+  const m = S.m; S.cpus = []; m.goal = 40; m.time = 900;
+  S.players[1].name = m.p[1].name = 'Rival';
+  S.tut = { i: 0, away: false, aimed: false, turned: false, shown: -1, t: 0 };
+  S.scoreKey = '';
+}
+function tutPanel(T) {
+  let el = $('#tut');
+  if (!T) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'tut'; document.body.appendChild(el); }
+  const st = TUT[T.i];
+  el.innerHTML = `<div class="tk">Tutorial · ${T.i + 1} of ${TUT.length}</div><h3>${esc(st.h)}</h3><p>${esc(st.p())}</p><div class="tdots">${TUT.map((_, k) => `<i class="${k < T.i ? 'ok' : k === T.i ? 'on' : ''}"></i>`).join('')}</div><button class="tx">Skip tutorial</button>`;
+  el.querySelector('.tx').addEventListener('click', () => { sfx('click'); save('cs_tut', '1'); showTitle(); });
+}
+function tutStep(m) {
+  const T = S.tut, l = S.locals[0]; if (!T || !l) return;
+  const p = m.p[l.seat];
+  if (T.shown !== T.i) { T.shown = T.i; tutPanel(T); }
+  if (T.i < 5) {
+    p.en = Math.max(p.en, 7);                       // no waiting for energy while learning
+    m.p[1].meter = 0;
+    if (T.i < 4) { m.crown.live = false; m.crown.t = 30; } // the crown waits until step 5
+  }
+  if (T.i === 4 && !T.crownSet) { T.crownSet = true; m.crown.live = false; m.crown.t = 3; }
+  if (TUT[T.i].done(m, p, T)) {
+    sfx('pickup'); T.i++;
+    if (T.i === 5) { S.cpus = [makeCpu(m, 1, 'easy')]; save('cs_tut', '1'); toast('Nice! You know everything you need. Good luck.'); }
+  }
+}
+function tutEvent(e, m) {
+  const T = S.tut; if (!T || !S.locals[0]) return;
+  const seat = S.locals[0].seat;
+  if (e.e === 'turn' && e.side === seat) T.turned = true;
+  if (e.e === 'spawn' && e.side === seat) {
+    if (!m.b.home[seat][m.idx(e.x, e.y)]) T.away = true;
+    if (T.i === 2 && e.f != null && e.f !== m.b.face[seat]) T.aimed = true;
+  }
+}
 // tips the first time each thing comes up
 function coach(m) {
+  if (S.tut) { tutStep(m); return; }
   if (!S.hintT || S.locals.length !== 1 || S.role === 'guest') return;
   const l = S.locals[0], p = m.p[l.seat];
   if (m.t > 2 && !S.said.a) { S.said.a = 1; hintOnce('drop', 'Click a card, then a square in your colour. Press and drag on the square to choose which way the piece faces.'); }

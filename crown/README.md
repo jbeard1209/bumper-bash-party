@@ -56,7 +56,12 @@ so your own throne is always nearest you.
 - Spam: Sharp beats one-card decks of Scout, Ram, Warden, and a greedy Champion/Ram/Lancer/Warden
   deck. Champion spam beat everything until the Champion became one-at-a-time.
 - CPU ladder (2 players, final rules): Sharp beats Chill 22-6 and Normal 9-5; Normal beats Chill 20-8.
-- Fairness: an even-strength clash now trades blows in the same instant (no first-mover edge),
-  marchers walk round rocks, and seeds are hashed (deck shuffles were biased by seat). Seats are
-  even at 2-5 players; at 6 the bottom seat still wins a little more often in bot games.
+- Fairness: an even-strength clash trades blows in the same instant (no first-mover edge),
+  seeds are hashed (deck shuffles were biased by seat), marchers step round rocks toward the
+  middle (a rule that once depended on piece numbers favoured the bottom seat), CPU tie-breaks
+  never depend on scan or shrine order, and the 6-seat board keeps the 8 straight lines out of
+  the centre clear (straight-facing seats had an open road, diagonal ones hit rocks). Checked
+  with 60-120 Chill-vs-Chill games per seat count: every seat lands near an equal share.
+- Readability: each hand card shows a little grid of what it covers; marching pieces show a
+  walk arrow on the square they step to next. A 6-step Tutorial plays out in a real match.
 - Crown fill rate grows with the number of seats so 4-6 player matches finish in about 6-8 minutes.

@@ -250,3 +250,19 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: r
 svg.pat { width: 44px; height: 44px; flex: none; }
 .pc svg.pat { position: absolute; right: 8px; bottom: 8px; width: 34px; height: 34px; opacity: .9; }
 .hc svg.pat { width: 40px; height: 40px; }
+
+/* zone picture on hand cards: what the piece covers, at a glance (facing right, gold = the piece) */
+.card .zp { position: absolute; right: 3px; top: 3px; z-index: 2; width: 26px; height: 26px; padding: 2px; border-radius: 7px; background: rgba(20,10,40,.72); }
+.card .zp svg { display: block; width: 100%; height: 100%; }
+.card .hk { right: auto; left: 3px; top: 30px; }
+.card.big .zp { width: 30px; height: 30px; }
+@media (max-width: 760px), (max-height: 520px) { .card .zp { width: 20px; height: 20px; padding: 1px; } .card .hk { display: none; } }
+
+/* tutorial card */
+#tut { position: fixed; left: 14px; bottom: 14px; z-index: 35; pointer-events: none; width: min(320px, 44vw); padding: 12px 14px 12px; border-radius: 16px; background: rgba(16,10,40,.9); border: 2px solid var(--gold, #ffc83d); box-shadow: 0 10px 30px rgba(0,0,0,.35); animation: annin .3s; }
+#tut .tk { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #ffc83d; }
+#tut h3 { margin: 4px 0 6px; font-size: 19px; }
+#tut p { margin: 0 0 10px; font-size: 14px; line-height: 1.4; }
+#tut .tdots { display: flex; gap: 5px; margin-bottom: 8px; } #tut .tdots i { width: 22px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.2); } #tut .tdots i.ok { background: #46d39a; } #tut .tdots i.on { background: #ffc83d; }
+#tut .tx { pointer-events: auto; background: none; border: 0; color: rgba(255,255,255,.6); font: inherit; font-size: 12px; cursor: pointer; padding: 0; text-decoration: underline; }
+@media (max-width: 760px), (max-height: 520px) { #tut { top: 58px; bottom: auto; left: 6px; width: min(260px, 60vw); padding: 8px 10px; } #tut h3 { font-size: 15px; margin: 2px 0 4px; } #tut p { font-size: 12px; margin-bottom: 6px; } }
