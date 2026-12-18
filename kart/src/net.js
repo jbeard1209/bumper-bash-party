@@ -1,22 +1,9 @@
 // Online play over WebRTC (PeerJS). One player hosts: their browser runs the real
 // game, and everyone else sends their controls and draws what the host sends back.
 
+import { openRoom, joinRoom, keepAlive, isPing } from '../../shared/netkit.js';
+
 const PREFIX = 'bumperbashparty-';
-// Uses the free public PeerJS server by default. Set window.BBP_PEER_OPTS to use your own.
-const peerOpts = () => ({ debug: 0, ...(window.BBP_PEER_OPTS || {}) });
-let peerLib = null;
-
-function loadPeerJS() {
-  if (peerLib) return Promise.resolve(peerLib);
-  return new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = '../vendor/peerjs.min.js';
-    s.onload = () => { peerLib = window.peerjs.Peer; resolve(peerLib); };
-    s.onerror = () => reject(new Error('Could not load the networking library.'));
-    document.head.appendChild(s);
-  });
-}
-
 export function makeCode() {
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let c = '';
@@ -36,23 +23,20 @@ export class Host {
     this.locked = false;
   }
   async start() {
-    const Peer = await loadPeerJS();
-    return new Promise((resolve, reject) => {
-      this.peer = new Peer(PREFIX + this.code, peerOpts());
-      this.peer.on('open', () => { this.open = true; resolve(this.code); });
-      this.peer.on('error', (e) => { if (!this.open) reject(e); else console.warn('peer error', e); });
-      this.peer.on('connection', (conn) => this.accept(conn));
-    });
+    const { peer, code } = await openRoom({ prefix: PREFIX, code: this.code, makeCode, onConnection: (conn) => this.accept(conn), peerOpts: window.BBP_PEER_OPTS });
+    this.peer = peer; this.code = code; this.open = true;
+    return code;
   }
   accept(conn) {
     conn.on('open', () => {
       if (this.locked || this.clients.size >= 9) { conn.send({ t: 'full' }); setTimeout(() => conn.close(), 500); return; }
       this.clients.set(conn.peer, { conn, name: 'Guest', ctl: blankCtl(), kart: null });
+      keepAlive(conn);
       conn.send({ t: 'welcome' });
     });
     conn.on('data', (d) => {
       const c = this.clients.get(conn.peer);
-      if (!c || !d) return;
+      if (!c || !d || isPing(d)) return;
       if (d.t === 'hello') { c.name = String(d.name || 'Guest').slice(0, 12); c.cls = typeof d.cls === 'string' ? d.cls.slice(0, 12) : 'allround'; this.onLobby(); }
       if (d.t === 'ctl') {
         const n = d.c;
@@ -94,21 +78,13 @@ export class Client {
     this.sendT = 0;
   }
   async join(code, name, cls = "allround") {
-    const Peer = await loadPeerJS();
     code = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
-    return new Promise((resolve, reject) => {
-      this.peer = new Peer(peerOpts());
-      let done = false;
-      const fail = (msg) => { if (!done) { done = true; reject(new Error(msg)); } };
-      setTimeout(() => fail('Could not reach that game. Check the code and try again.'), 12000);
-      this.peer.on('error', (e) => fail(e.type === 'peer-unavailable' ? `No game found with code ${code}.` : 'Connection problem: ' + (e.type || e.message)));
-      this.peer.on('open', () => {
-        this.conn = this.peer.connect(PREFIX + code, { serialization: 'json' });
-        this.conn.on('open', () => { done = true; this.conn.send({ t: 'hello', name, cls }); resolve(); });
-        this.conn.on('data', (d) => this.onMessage(d));
-        this.conn.on('close', () => this.onClose());
-      });
-    });
+    const { peer, conn } = await joinRoom({ prefix: PREFIX, code, peerOpts: window.BBP_PEER_OPTS, noun: 'game', reliable: false });
+    this.peer = peer; this.conn = conn;
+    keepAlive(conn);
+    conn.on('data', (d) => { if (!isPing(d)) this.onMessage(d); });
+    conn.on('close', () => this.onClose());
+    conn.send({ t: 'hello', name, cls });
   }
   // merge this frame's controls; send at ~30 Hz
   sendControls(c, dt) {
