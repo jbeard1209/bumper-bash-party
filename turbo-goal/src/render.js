@@ -625,6 +625,17 @@ export class View {
   }
 
   // ---------- effects
+  // dust ring kicked up by a car jumping off or landing on the floor (pooled smoke particles)
+  dustPuff(x, y, z, strength = 1) {
+    if (y > 2.5) return; // only on the floor
+    const n = Math.round(5 + 5 * Math.min(1, strength));
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + Math.random() * 0.5;
+      const sp = 3 + Math.random() * 3 * strength;
+      this.smoke.emit(x + Math.cos(a) * 0.8, 0.25, z + Math.sin(a) * 0.8, Math.cos(a) * sp, 0.6 + Math.random(), Math.sin(a) * sp, _dustC, 0.7, 0.55, { grow: 2.4, drag: 3, alpha: 0.3 });
+    }
+  }
+
   // a ball near (x,y,z) squashes along (nx,ny,nz): amount 0..1
   squashBall(x, y, z, nx, ny, nz, amount) {
     let best = -1, bd = 1e9;
