@@ -141,6 +141,29 @@ def bounds(p, before=0.45, after=0.7):
     while e < hi and act[e] > quiet * 1.6: e += 1
     return max(lo, s - int(0.08 * fps)), min(hi, e + int(0.1 * fps))
 
+# tight cuts for strikes: from the guard, out, and back to the guard, following the striking limb
+guardReach = {sd: np.percentile(fwdReach(sd), 35) for sd in ('l', 'r')}
+def limbBounds(e):
+    p = e['peak']; kind, sd = e['limb'].split('_')
+    if kind == 'hand':
+        curve = fwdReach(sd); base = guardReach[sd]; top = curve[p]
+        thr = base + 0.18 * (top - base)
+    else:
+        curve = K(sd + '_ankle')[:, 1] - ground; base = np.percentile(curve, 30); top = curve[p]
+        thr = base + 0.12 * (top - base)
+    lo, hi = max(0, p - int(0.45 * fps)), min(n - 1, p + int(0.6 * fps))
+    s0 = p
+    while s0 > lo and curve[s0] > thr: s0 -= 1
+    e1 = p
+    while e1 < hi and curve[e1] > thr: e1 += 1
+    a, b = max(0, s0 - int(0.1 * fps)), min(n - 1, e1 + int(0.12 * fps))
+    # never run into the next strike (combos) or start inside the previous one
+    for o in events:
+        if o is e or not o['limb'] or o['limb'] == e['limb']: continue
+        if p < o['peak'] < b + int(0.2 * fps): b = min(b, o['peak'] - int(0.22 * fps))
+        if a - int(0.2 * fps) < o['peak'] < p: a = max(a, o['peak'] + int(0.15 * fps))
+    return a, max(b, p + int(0.12 * fps))
+
 forced = {}
 for part in filter(None, a.at.split(',')):
     k, v = part.split('='); forced[k] = float(v)
@@ -151,10 +174,13 @@ for e in events:
     if only and k not in only: continue
     if e['kind'] == 'block': s0, s1 = e['span']; e['t0'], e['t1'] = max(0, s0 - int(0.25 * fps)), min(n - 1, s0 + int(0.6 * fps)); e['impact'] = int(0.25 * fps)
     elif e['kind'] == 'duck': e['t0'], e['t1'] = bounds(e['peak'], 0.5, 0.6); e['impact'] = e['peak'] - e['t0']
-    else: e['t0'], e['t1'] = bounds(e['peak']); e['impact'] = e['peak'] - e['t0']
+    else: e['t0'], e['t1'] = limbBounds(e); e['impact'] = e['peak'] - e['t0']
     names = ['l_shoulder', 'r_shoulder', 'l_hip', 'r_hip'] + ([e['limb'].replace('hand', 'wrist').split('_')[1] + '_' + e['limb'].replace('hand', 'wrist').split('_')[0]] if e['limb'] else [])
     e['vis'] = vis(e['t0'], e['t1'] + 1, ['l_shoulder', 'r_shoulder', 'l_hip', 'r_hip', 'l_wrist', 'r_wrist', 'l_ankle', 'r_ankle'])
     e['score'] = e['vis'] * (0.6 + e['power'])
+    if e['limb']:
+        near = [o for o in events if o is not e and o['limb'] and abs(o['peak'] - e['peak']) < 0.6 * fps]
+        e['score'] *= 0.35 if near else 1.0
     if k in forced: e['score'] = 1e6 - abs(T0 + e['peak'] / fps - forced[k]) * 1000
     if k not in best or e['score'] > best[k]['score']: best[k] = e
 
@@ -176,10 +202,13 @@ if bestT:
 
 # ---- moves cut by hand (video seconds): falls, get-ups, steps, taunts...
 for part in filter(None, a.span.split(',')):
-    k, v = part.split('='); s0, s1 = (float(x) for x in v.split('-'))
+    # NAME=T0-T1, or NAME=T0-T1@IMPACT:LIMB for a strike (e.g. uppercut=53.2-54.0@53.62:hand_l)
+    k, v = part.split('='); imp = limb = None
+    if '@' in v: v, extra = v.split('@'); ti, limb = extra.split(':'); imp = float(ti)
+    s0, s1 = (float(x) for x in v.split('-'))
     i0, i1 = max(0, int((s0 - T0) * fps)), min(n - 1, int((s1 - T0) * fps))
     loop = k in ('walkF', 'walkB')
-    best[k] = dict(kind=k, t0=i0, t1=i1, loop=loop, impact=None, limb='', vis=vis(i0, i1 + 1, ['l_hip', 'r_hip', 'l_shoulder', 'r_shoulder']), peak=i0)
+    best[k] = dict(kind=k, t0=i0, t1=i1, loop=loop, impact=(int((imp - T0) * fps) - i0) if imp is not None else None, limb=limb or '', vis=vis(i0, i1 + 1, ['l_hip', 'r_hip', 'l_shoulder', 'r_shoulder']), peak=i0)
 
 def lm(i, A=C):
     out = {}

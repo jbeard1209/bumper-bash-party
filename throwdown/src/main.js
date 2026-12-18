@@ -1,8 +1,9 @@
 // Throwdown: a 1v1 fighting game starring your own recorded moves.
 import * as THREE from 'three';
 import { Renderer, ARENAS, isTouch } from './render.js';
-import { FighterView, SKIN_TONES, HAIR_COLORS, GEAR_COLORS, HAIR_STYLES, loadBody, loadClipSet } from './fighter.js';
-import { Fight, TICK, ROUND_TIME, ROUNDS_TO_WIN, MOVES, STYLES } from './sim.js';
+import { FighterView, SKIN_TONES, HAIR_COLORS, GEAR_COLORS, HAIR_STYLES, OUTFITS, loadBody, loadClipSet } from './fighter.js';
+const CLOTH_COLORS = ['#b4b6b8', '#2b2d31', '#f2f0ea', '#ebe6d8', '#f8b4cd', '#2f4a7a', '#6b8f5e', '#b23a3a'];
+import { Fight, TICK, ROUND_TIME, ROUNDS_TO_WIN, MOVES, STYLES, TRAITS } from './sim.js';
 import { makeCPU, LEVELS } from './ai.js';
 import { readPlayer, endFrame, keyPressed, touch, KEY_HELP, MOVE_HELP, PAD_HELP, padCount } from './input.js';
 import { initAudio, sfx, playMusic, stopMusic, crowd, setVolumes, vol } from './audio.js';
@@ -25,8 +26,9 @@ const ctl = new ControlsPanel(isTouch ? { top: 96, right: 10 } : { bottom: 14, r
 // Each fighter uses a moves file: p1 / p2 are made from your own videos (tools/pose), standin is the keyframed set.
 export const MOVESETS = { p1: 'Recorded moves 1', p2: 'Recorded moves 2', standin: 'Stand-in moves', 'standin-sp': 'Stand-in moves (southpaw)' };
 const DEFAULTS = [
-  { name: sharedName() || 'Player 1', body: 'male', skin: SKIN_TONES[0], hairStyle: 'swept', hair: HAIR_COLORS[1], gloves: '#e8173c', gear: '#111318', moves: 'p1', style: 'balanced' },
-  { name: 'Player 2', body: 'female', skin: SKIN_TONES[1], hairStyle: 'ponytail', hair: HAIR_COLORS[3], gloves: '#1f6dff', gear: '#ff5aa5', moves: 'p2', style: 'balanced' },
+  // the two recorded fighters wear what they filmed in: a grey tee and light trousers; a pink long-sleeve top and cream trousers
+  { name: sharedName() || 'Player 1', body: 'male', skin: SKIN_TONES[0], hairStyle: 'swept', hair: HAIR_COLORS[1], gloves: '#e8173c', gear: '#111318', moves: 'p1', style: 'balanced', outfit: 'tee', top: '#b4b6b8', pants: '#ebe6d8' },
+  { name: 'Player 2', body: 'female', skin: SKIN_TONES[1], hairStyle: 'long', hair: HAIR_COLORS[5], gloves: '#1f6dff', gear: '#ff5aa5', moves: 'p2', style: 'balanced', outfit: 'longsleeve', top: '#f8b4cd', pants: '#efe7d3' },
 ];
 // original pro fighters, each with their own style (pickable for either corner)
 const PROS = [
@@ -37,7 +39,11 @@ const PROS = [
 ];
 const allFighters = () => [roster[0], roster[1], ...PROS];
 function loadRoster() {
-  try { const r = JSON.parse(localStorage.getItem('td-roster')); if (Array.isArray(r) && r.length === 2) return r.map((f, i) => ({ ...DEFAULTS[i], ...f })); } catch { /* fresh */ }
+  try {
+    const r = JSON.parse(localStorage.getItem('td-roster'));
+    // rosters saved before outfits existed take the new recorded look (clothes and hair) as well
+    if (Array.isArray(r) && r.length === 2) return r.map((f, i) => (f.outfit ? { ...DEFAULTS[i], ...f } : { ...DEFAULTS[i], ...f, outfit: DEFAULTS[i].outfit, hairStyle: DEFAULTS[i].hairStyle, hair: DEFAULTS[i].hair }));
+  } catch { /* fresh */ }
   return DEFAULTS.map((f) => ({ ...f }));
 }
 const roster = loadRoster();
@@ -152,7 +158,7 @@ function handleEvents(events) {
 function startFight({ kind, cpu = [false, true], net = null, role = null }) {
   app.kind = kind; app.net = net; app.role = role;
   app.cpu = cpu.map((c, i) => (c ? makeCPU(app.level, 1 + i * 17 + (Date.now() & 255)) : null));
-  app.fight = new Fight({ p1: { name: app.looks[0].name, cpu: cpu[0], style: app.looks[0].style }, p2: { name: app.looks[1].name, cpu: cpu[1], style: app.looks[1].style } });
+  app.fight = new Fight({ p1: { name: app.looks[0].name, cpu: cpu[0], style: app.looks[0].style, moves: app.looks[0].moves }, p2: { name: app.looks[1].name, cpu: cpu[1], style: app.looks[1].style, moves: app.looks[1].moves } });
   app.mode = 'fight'; app.paused = false; app.camMode = 'intro'; R.camT = 0; app.acc = 0; trails[0] = trails[1] = 100;
   screen.innerHTML = ''; screen.classList.add('hidden');
   buildHUD(); hud.classList.remove('hidden'); document.body.classList.add('ingame');
@@ -303,7 +309,7 @@ const GO = {
     const corner = (i, label) => { const f = pick(i), st = STYLES[f.style] || STYLES.balanced;
       return `<div class="corner c${i}"><small>${label}</small>
         <div class="cyc"><button class="btn ghost sm" data-a="cycle" data-i="${i}" data-d="-1" aria-label="Previous fighter">◀</button><b>${esc(f.name)}</b><button class="btn ghost sm" data-a="cycle" data-i="${i}" data-d="1" aria-label="Next fighter">▶</button></div>
-        <span>${f.nick ? '“' + esc(f.nick) + '” · ' : ''}${st.name}</span><em>${st.blurb}</em></div>`; };
+        <span>${f.nick ? '“' + esc(f.nick) + '” · ' : ''}${st.name}${TRAITS[f.moves] ? ' · ' + TRAITS[f.moves].name : ''}</span><em>${TRAITS[f.moves] ? TRAITS[f.moves].blurb : st.blurb}</em></div>`; };
     const pads = padCount();
     show(`<div class="panel setup"><h2>${kind === 'cpu' ? 'Fight the computer' : 'Two players'}</h2>
       <div class="vs">
@@ -330,7 +336,8 @@ const GO = {
       <div class="opt"><span>Hair</span><div class="seg wrap">${Object.entries(HAIR_STYLES).map(([k, v]) => `<button class="${f.hairStyle === k ? 'on' : ''}" data-a="look" data-k="hairStyle" data-v="${k}">${v}</button>`).join('')}</div></div>
       <div class="opt"><span>Hair colour</span>${sw('hair', HAIR_COLORS)}</div>
       <div class="opt"><span>Gloves</span>${sw('gloves', GEAR_COLORS)}</div>
-      <div class="opt"><span>Shorts &amp; top</span>${sw('gear', GEAR_COLORS)}</div>
+      <div class="opt"><span>Outfit</span><div class="seg wrap">${Object.entries(OUTFITS).map(([k, v]) => `<button class="${(f.outfit || 'fight') === k ? 'on' : ''}" data-a="look" data-k="outfit" data-v="${k}">${v}</button>`).join('')}</div></div>
+      ${(f.outfit || 'fight') === 'fight' ? `<div class="opt"><span>Shorts &amp; top</span>${sw('gear', GEAR_COLORS)}</div>` : `<div class="opt"><span>Top</span>${sw('top', CLOTH_COLORS)}</div><div class="opt"><span>Trousers</span>${sw('pants', CLOTH_COLORS)}</div>`}
       <div class="opt"><span>Moves</span><div class="seg wrap">${Object.entries(MOVESETS).map(([k, v]) => `<button class="${f.moves === k ? 'on' : ''}" data-a="look" data-k="moves" data-v="${k}">${v}</button>`).join('')}</div></div>
       <div class="opt"><span>Style</span><div class="seg wrap">${Object.entries(STYLES).map(([k, v]) => `<button class="${(f.style || 'balanced') === k ? 'on' : ''}" data-a="look" data-k="style" data-v="${k}" title="${v.blurb}">${v.name}</button>`).join('')}</div></div>
       <p class="note">Moves come from the videos you record. Anything not recorded yet uses a stand-in move in your stance.</p>
@@ -399,7 +406,7 @@ const ACT = {
   async look(el) {
     const i = +(screen.dataset.fi || 0); const f = roster[i];
     f[el.dataset.k] = el.dataset.v; saveRoster();
-    if (el.dataset.k === 'body' || el.dataset.k === 'hairStyle' || el.dataset.k === 'moves' || el.dataset.k === 'gloves' || el.dataset.k === 'hair') await setLooks(roster[0], roster[1]);
+    if (el.dataset.k === 'body' || el.dataset.k === 'outfit' || el.dataset.k === 'hairStyle' || el.dataset.k === 'moves' || el.dataset.k === 'gloves' || el.dataset.k === 'hair') await setLooks(roster[0], roster[1]);
     else app.views[i].setLook(f);
     GO.fighters({ dataset: { i } });
   },
@@ -433,6 +440,7 @@ function sanitizeLook(l = {}) {
   return {
     name: String(l.name || 'Guest').replace(/[<>]/g, '').slice(0, 14), body: pick(l.body, ['male', 'female'], 'male'), skin: hex(l.skin, SKIN_TONES[2]),
     hairStyle: pick(l.hairStyle, Object.keys(HAIR_STYLES), 'short'), hair: hex(l.hair, HAIR_COLORS[3]), gloves: hex(l.gloves, '#1f6dff'), gear: hex(l.gear, '#111318'), moves: pick(l.moves, Object.keys(MOVESETS), 'standin'), style: pick(l.style, Object.keys(STYLES), 'balanced'),
+    outfit: pick(l.outfit, Object.keys(OUTFITS), 'fight'), top: hex(l.top, '#8e9196'), pants: hex(l.pants, '#ebe6d8'),
   };
 }
 async function hostStart() {
@@ -510,6 +518,6 @@ async function boot() {
   await GO.title();
   requestAnimationFrame(frame);
   // test hook (playwright): window.__td
-  window.__td = { app, R, ACT, GO, startFight, step: (n = 1, inp) => { for (let k = 0; k < n; k++) { app.fight.step(inp || inputsFor(app.fight)); handleEvents(app.fight.events.splice(0)); } } };
+  window.__td = { app, R, ACT, GO, startFight, setLooks, allFighters, step: (n = 1, inp) => { for (let k = 0; k < n; k++) { app.fight.step(inp || inputsFor(app.fight)); handleEvents(app.fight.events.splice(0)); } } };
 }
 boot().catch((e) => { console.error(e); const l = document.getElementById('loading'); if (l) l.textContent = 'Could not load the game: ' + e.message; });

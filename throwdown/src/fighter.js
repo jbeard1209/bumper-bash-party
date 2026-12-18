@@ -26,16 +26,28 @@ export const HAIR_STYLES = { bald: 'Bald', buzz: 'Buzz cut', short: 'Short', swe
 const shared = { skinRef: new THREE.Color('#b77a56').convertSRGBToLinear() };
 
 // ---------------------------------------------------------------- materials
+// Bind-pose landmarks of each body (metres, mesh space: +Y up, +Z forward, arms straight out along X)
+const FIT = {
+  male: { shorts: [0.56, 1.03], top: [9, 9], hem: 0.975, waist: 1.005, neck: 1.475, armY: 1.455, shoulder: 0.17, tee: 0.35, long: 0.69, ankle: 0.1 },
+  female: { shorts: [0.6, 1.0], top: [1.11, 1.37], hem: 1.06, waist: 1.075, neck: 1.43, armY: 1.418, shoulder: 0.14, tee: 0.29, long: 0.615, ankle: 0.09 },
+};
+// Outfits: 'fight' = MMA shorts (+ sports top on the female body) in the gear colour; 'tee' and
+// 'longsleeve' = street clothes (a top, long trousers, trainers), for fighters who should wear what
+// they recorded in.
+export const OUTFITS = { fight: 'Fight gear', tee: 'T-shirt + trousers', longsleeve: 'Long sleeves + trousers' };
 function bodyMaterial(src, look) {
   const m = src.clone();
   m.metalness = 0; m.metalnessMap = null; m.roughness = 1;
   m.userData.look = { skin: new THREE.Color(look.skin).convertSRGBToLinear(), gear: new THREE.Color(look.gear).convertSRGBToLinear() };
-  // fight gear painted over the bind pose (mesh space: +Y up, +Z forward, arms out along X):
-  // MMA shorts for everyone, plus a sports top on the female body
-  const fem = look.body === 'female';
+  const F = FIT[look.body] || FIT.male, mode = look.outfit === 'tee' ? 1 : look.outfit === 'longsleeve' ? 2 : 0;
+  const lin = (c, d) => new THREE.Color(c || d).convertSRGBToLinear();
   const u = { uSkin: { value: new THREE.Vector3() }, uGear: { value: new THREE.Color() },
-    uShorts: { value: fem ? new THREE.Vector2(0.6, 1.0) : new THREE.Vector2(0.56, 1.03) },
-    uTop: { value: fem ? new THREE.Vector2(1.11, 1.37) : new THREE.Vector2(9, 9) } };
+    uShorts: { value: new THREE.Vector2(...F.shorts) }, uTop: { value: mode ? new THREE.Vector2(9, 9) : new THREE.Vector2(...F.top) },
+    uMode: { value: mode }, uTopC: { value: lin(look.top, '#8e9196') }, uPantsC: { value: lin(look.pants, '#ebe5d6') }, uShoeC: { value: lin(look.shoes, '#f3f3f1') },
+    // hem, waist, neck, arm height
+    uFit: { value: new THREE.Vector4(F.hem, F.waist, F.neck, F.armY) },
+    // shoulder, sleeve end, ankle, female (v-neck)
+    uFit2: { value: new THREE.Vector4(F.shoulder, mode === 2 ? F.long : F.tee, F.ankle, look.body === 'female' ? 1 : 0) } };
   const sk = m.userData.look.skin; u.uSkin.value.set(sk.r, sk.g, sk.b);
   u.uGear.value.copy(m.userData.look.gear);
   m.onBeforeCompile = (sh) => {
@@ -44,29 +56,55 @@ function bodyMaterial(src, look) {
       .replace('#include <common>', '#include <common>\nvarying vec3 vRest;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 uSkin; uniform vec3 uGear; uniform vec2 uShorts; uniform vec2 uTop; varying vec3 vRest;')
+      .replace('#include <common>', '#include <common>\nuniform vec3 uSkin; uniform vec3 uGear; uniform vec2 uShorts; uniform vec2 uTop; uniform float uMode; uniform vec3 uTopC; uniform vec3 uPantsC; uniform vec3 uShoeC; uniform vec4 uFit; uniform vec4 uFit2; varying vec3 vRest; float clothAmt = 0.0;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         { float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
           float cloth = 1.0 - smoothstep(0.085, 0.115, lum);
           // keep the texture's shading detail (muscle tone, lips) but take the colour from the chosen skin tone
           vec3 skin = uSkin * clamp(lum / 0.215, 0.4, 1.4);
-          vec3 gear = uGear * clamp(lum / 0.035, 0.5, 1.5);
-          float body = 1.0 - smoothstep(0.3, 0.33, abs(vRest.x));
-          float shorts = smoothstep(uShorts.x - 0.006, uShorts.x + 0.006, vRest.y) * (1.0 - smoothstep(uShorts.y - 0.006, uShorts.y + 0.006, vRest.y)) * body;
-          float top = smoothstep(uTop.x - 0.005, uTop.x + 0.005, vRest.y) * (1.0 - smoothstep(uTop.y - 0.005, uTop.y + 0.005, vRest.y)) * (1.0 - smoothstep(0.17, 0.19, abs(vRest.x)));
-          // racerback straps up to the shoulders
-          float ax = abs(vRest.x);
-          top = max(top, step(uTop.y - 0.01, vRest.y) * step(vRest.y, uTop.y + 0.09) * smoothstep(0.045, 0.055, ax) * (1.0 - smoothstep(0.085, 0.095, ax)));
-          float gearMask = max(cloth, max(shorts, top));
-          // shading for painted gear: keep the body's shape, darken in creases
-          vec3 fabric = uGear * (0.55 + 0.6 * clamp(lum / 0.3, 0.0, 1.0));
-          vec3 paint = mix(gear, fabric, max(shorts, top) * (1.0 - cloth));
-          // waistband and hem trim
-          float band = shorts * (step(uShorts.y - 0.035, vRest.y) + step(vRest.y, uShorts.x + 0.018));
-          paint = mix(paint, mix(paint, vec3(0.92), 0.65), clamp(band, 0.0, 1.0));
-          diffuseColor.rgb = mix(skin, paint, gearMask); }`);
+          vec3 col = skin;
+          float ax = abs(vRest.x), y = vRest.y;
+          float body = 1.0 - smoothstep(0.3, 0.33, ax);
+          // soft fabric light: the body's big shapes show through, the fine muscle detail doesn't
+          float fl = 0.6 + 0.5 * clamp(lum / 0.3, 0.0, 1.0);
+          if (uMode < 0.5) {
+            vec3 gear = uGear * clamp(lum / 0.035, 0.5, 1.5);
+            float shorts = smoothstep(uShorts.x - 0.006, uShorts.x + 0.006, y) * (1.0 - smoothstep(uShorts.y - 0.006, uShorts.y + 0.006, y)) * body;
+            float top = smoothstep(uTop.x - 0.005, uTop.x + 0.005, y) * (1.0 - smoothstep(uTop.y - 0.005, uTop.y + 0.005, y)) * (1.0 - smoothstep(0.17, 0.19, ax));
+            // racerback straps up to the shoulders
+            top = max(top, step(uTop.y - 0.01, y) * step(y, uTop.y + 0.09) * smoothstep(0.045, 0.055, ax) * (1.0 - smoothstep(0.085, 0.095, ax)));
+            float gearMask = max(cloth, max(shorts, top));
+            vec3 paint = mix(gear, uGear * fl, max(shorts, top) * (1.0 - cloth));
+            float band = shorts * (step(uShorts.y - 0.035, y) + step(vRest.y, uShorts.x + 0.018));
+            paint = mix(paint, mix(paint, vec3(0.92), 0.65), clamp(band, 0.0, 1.0));
+            col = mix(skin, paint, gearMask);
+          } else {
+            // trousers: ankle to waist
+            float legs = smoothstep(uFit2.z - 0.008, uFit2.z + 0.004, y) * (1.0 - smoothstep(uFit.y - 0.006, uFit.y + 0.006, y)) * body;
+            // top: torso from the hem to the neck, plus sleeves along the arms
+            float torso = smoothstep(uFit.x - 0.006, uFit.x + 0.006, y) * (1.0 - smoothstep(uFit.z - 0.008, uFit.z + 0.004, y)) * (1.0 - smoothstep(uFit2.x + 0.04, uFit2.x + 0.06, ax));
+            float arm = (1.0 - smoothstep(0.085, 0.1, abs(y - uFit.w))) * step(uFit2.x - 0.02, ax) * (1.0 - smoothstep(uFit2.y - 0.006, uFit2.y + 0.006, ax));
+            float shirt = max(torso, arm);
+            // crew neck: a little lower at the front than the back
+            shirt *= 1.0 - step(0.0, vRest.z) * smoothstep(uFit.z - 0.035 + ax * 0.5 - 0.004, uFit.z - 0.035 + ax * 0.5 + 0.004, y) * (1.0 - smoothstep(0.08, 0.1, ax));
+            float shoe = 1.0 - smoothstep(uFit2.z - 0.008, uFit2.z + 0.004, y);
+            // cuffs and the hem get a slightly darker seam
+            float seam = shirt * (1.0 - smoothstep(0.0, 0.012, abs(y - uFit.x))) + arm * (1.0 - smoothstep(0.0, 0.012, abs(ax - uFit2.y)));
+            // a loose top: flat, soft light with gentle folds instead of the body's muscle detail
+            float folds = 0.94 + 0.06 * sin(vRest.y * 70.0 + sin(vRest.x * 23.0) * 2.0);
+            vec3 top = uTopC * (0.86 + 0.2 * clamp(lum / 0.3, 0.0, 1.0)) * folds * (1.0 - 0.2 * clamp(seam, 0.0, 1.0));
+            vec3 pants = uPantsC * (0.66 + 0.42 * clamp(lum / 0.3, 0.0, 1.0));
+            vec3 shoes = uShoeC * (0.75 + 0.3 * clamp(lum / 0.3, 0.0, 1.0));
+            shoes = mix(shoes, vec3(0.32, 0.33, 0.35), 1.0 - smoothstep(0.018, 0.026, y)); // rubber sole
+            col = mix(skin, pants, max(legs, cloth * (1.0 - shirt)));
+            col = mix(col, top, shirt);
+            col = mix(col, shoes, shoe);
+            clothAmt = max(max(shirt, legs), shoe);
+          }
+          diffuseColor.rgb = col; }`)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, clothAmt * 0.85));');
   };
-  m.customProgramCacheKey = () => 'td-body2';
+  m.customProgramCacheKey = () => 'td-body3';
   m.userData.uniforms = u;
   return m;
 }
@@ -199,6 +237,8 @@ export class FighterView {
         const sk = new THREE.Color(look.skin).convertSRGBToLinear();
         m.userData.uniforms.uSkin.value.set(sk.r, sk.g, sk.b);
         m.userData.uniforms.uGear.value.set(look.gear).convertSRGBToLinear();
+        if (look.top) m.userData.uniforms.uTopC.value.set(look.top).convertSRGBToLinear();
+        if (look.pants) m.userData.uniforms.uPantsC.value.set(look.pants).convertSRGBToLinear();
       }
     }
   }

@@ -34,7 +34,9 @@ small { font-size: 0.75em; opacity: 0.75; }
 
 /* ---------- panels / screens ---------- */
 #screen { position: fixed; inset: 0; display: none; z-index: 20; overflow: auto; padding: 24px; }
-#screen.show { display: flex; align-items: center; justify-content: center; flex-direction: column; }
+#screen.show { display: flex; align-items: center; justify-content: flex-start; flex-direction: column; }
+/* centred when it fits, scrollable from the top when it doesn't (small laptop screens) */
+#screen.show > :first-child { margin-top: auto; } #screen.show > :last-child { margin-bottom: auto; }
 #screen.home { background: radial-gradient(ellipse at center, rgba(27,20,64,0) 30%, rgba(27,20,64,.55) 100%); }
 #screen.lobby, #screen.how, #screen.results { background: rgba(18, 12, 44, 0.45); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
 .panel { background: var(--panel); border: 3px solid #0d0922; border-radius: 22px; padding: 18px 20px; box-shadow: 0 10px 0 rgba(13,9,34,.6), inset 0 2px 0 rgba(255,255,255,.12); }
@@ -294,3 +296,35 @@ body.playing #touch { display: block; }
 .htable-ov .panel { background: #1b1440; }
 /* the always-on controls card sits top right on touch screens: the kill feed goes under it */
 @media (pointer: coarse) { body.playing #feed { top: 84px; } }
+
+/* ranked ladder */
+.panel.ladder { max-width: 620px; width: 100%; display: flex; flex-direction: column; gap: 12px; }
+.lrank { display: flex; gap: 14px; align-items: center; background: rgba(0,0,0,.22); border: 2px solid var(--rc); border-radius: 16px; padding: 10px 14px; }
+.lbadge { font-size: 46px; line-height: 1; filter: drop-shadow(0 3px 0 rgba(0,0,0,.4)); }
+.lrinfo { flex: 1; }
+.lrname { font-size: 26px; color: var(--rc); text-shadow: 0 2px 0 #0d0922; }
+.lbar { height: 12px; border-radius: 6px; background: rgba(255,255,255,.12); overflow: hidden; margin: 6px 0 4px; }
+.lbar i { display: block; height: 100%; background: var(--rc); border-radius: 6px; }
+.lpts { font-family: system-ui, sans-serif; font-size: 13px; color: #dfe3ff; }
+.ltiers { display: flex; justify-content: space-between; font-size: 24px; padding: 0 8px; }
+.ltiers span { opacity: .3; filter: grayscale(1); }
+.ltiers span.on { opacity: 1; filter: none; }
+.lstats { display: flex; flex-wrap: wrap; gap: 6px 16px; font-family: system-ui, sans-serif; font-size: 14px; color: #dfe3ff; }
+.lstats b { color: #fff; }
+.lnext { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; background: rgba(0,0,0,.18); border-radius: 14px; padding: 10px 12px; }
+.lnhero { display: flex; gap: 10px; align-items: center; }
+.lnhero img { width: 64px; height: 64px; border-radius: 12px; cursor: pointer; background: rgba(255,255,255,.08); }
+.lnmode { flex: 1; min-width: 200px; }
+.lnm { font-size: 22px; }
+.lnmap { font-family: system-ui, sans-serif; font-size: 14px; color: #dfe3ff; }
+.lresult { margin: 6px auto; max-width: 520px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; }
+.lresult .lrank { flex: 1; padding: 6px 12px; text-align: left; }
+.lresult .lbadge { font-size: 32px; }
+.lresult .lrname { font-size: 19px; }
+.lresult .lbar { margin: 3px 0 2px; height: 9px; }
+.ldelta { font-size: 26px; }
+.ldelta.pos { color: #69ff8a; } .ldelta.neg { color: #ff7a7a; }
+.lpromo { font-size: 18px; color: #ffd43b; width: 100%; text-align: center; }
+.lpromo.dim { font-size: 14px; color: #dfe3ff; font-family: system-ui, sans-serif; }
+.lresult.up .lrank { animation: lpop .6s ease-out 2; }
+@keyframes lpop { 50% { transform: scale(1.05); } }

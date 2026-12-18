@@ -11,6 +11,12 @@ and every point lifts your rocket 10 km. A perfect 7-prompt launch reaches 7,000
 - **Pass & play**: 2-8 players on one device take turns on the same prompts. Whoever is last gets +5 s on their turn.
 - **Play online**: 2-8 players on their own devices (PeerJS via `shared/netkit.js`, `src/net.js`). The host picks 7 prompts; everyone plays them at once, checks their own answers and sends each result, so every screen shows a live race. Rematch or back to the room lobby when all are done; joins are refused mid-game. No appeals online or in pass & play. Test with a local PeerServer and `window.LS_PEER_OPTS`.
 
+## Options and extras
+- **Hard mode** (title chip, Quick picker, Pass & play, online host): Liftoff-tier answers don't count. Never in Today's launch.
+- **Steal mode** (Pass & play, online): an answer counts once per prompt; later players get "Taken". Online, the host keeps the first claim on each answer.
+- **Daily duel** (online topic list, "Today's launch"): everyone plays today's 7 prompts. With Hard and Steal off it counts as your daily if you haven't played it.
+- **Badges** (`src/badges.js`): 17 goals, checked after each game; shown on the summary and the stats page.
+
 ## Tiers
 Liftoff 10 · Trick Shot 15 (the "clever" pick lots of people reach for) · Cloud Nine 30 · Stratosphere 60 · Orbit 85 · Moonshot 100.
 

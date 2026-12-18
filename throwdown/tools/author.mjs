@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { THREE, loadRig, decodeClipNode } from './rig.mjs';
 import { makeRetargeter } from './retarget.mjs';
 import { encodeClip, BONES } from './clipformat.mjs';
+import { keepOut } from './pose/clean.mjs';
 
 const here = new URL('.', import.meta.url).pathname;
 const hinges = JSON.parse(fs.readFileSync(here + 'hinges.json'));
@@ -46,7 +47,16 @@ function landmarks(P) {
   L.nose = head.clone().addScaledVector(hf, 0.11); L.l_ear = head.clone().addScaledVector(hx, 0.075); L.r_ear = head.clone().addScaledVector(hx, -0.075);
   const pelvisRel = (w) => w.clone().add(v(P.px, 0, P.pz));
   for (const [s, w, pole] of [['l', P.lw, P.lPole], ['r', P.rw, P.rPole]]) {
-    const { elbow, wrist } = ik(L[s + '_shoulder'], pelvisRel(w), UPPER, LOWER, L[s + '_shoulder'].clone().add(pole));
+    let T = pelvisRel(w), sol;
+    // the glove sits past the wrist: if it would end up inside the body, move the whole hand out
+    for (let it = 0; it < 4; it++) {
+      sol = ik(L[s + '_shoulder'], T, UPPER, LOWER, L[s + '_shoulder'].clone().add(pole));
+      const hand = sol.wrist.clone().addScaledVector(sol.wrist.clone().sub(sol.elbow).normalize(), 0.09);
+      const push = keepOut(hand, hipC, up, sx).sub(hand);
+      if (push.lengthSq() < 1e-6) break;
+      T = T.clone().add(push);
+    }
+    const { elbow, wrist } = sol;
     L[s + '_elbow'] = elbow; L[s + '_wrist'] = wrist; L[s + '_hand'] = wrist.clone().addScaledVector(wrist.clone().sub(elbow).normalize(), 0.09);
   }
   for (const [s, a, pole, toe] of [['l', P.la, P.lkPole, P.lToe], ['r', P.ra, P.rkPole, P.rToe]]) {
@@ -61,10 +71,29 @@ function lerpP(a, b, t) {
   for (const k in a) o[k] = a[k] instanceof THREE.Vector3 ? a[k].clone().lerp(b[k], t) : a[k] + (b[k] - a[k]) * t;
   return o;
 }
-const S = (over = {}) => { const o = { ...STANCE }; for (const k in over) o[k] = over[k]; return o; };
+let BASE = STANCE; // the guard every stand-in starts and ends in (replaced by a fighter's own guard)
+const S = (over = {}) => { const o = { ...BASE }; for (const k in over) o[k] = over[k]; return o; };
+// A fighter's recorded guard (cleaned landmarks, orthodox frame) -> stance parameters
+export function stanceFromGuard(g) {
+  const hipC = g.l_hip.clone().add(g.r_hip).multiplyScalar(0.5), off = v(hipC.x, 0, hipC.z);
+  const yawOf = (a, b) => { const d = a.clone().sub(b); return Math.atan2(-d.z, d.x); };
+  const shC = g.l_shoulder.clone().add(g.r_shoulder).multiplyScalar(0.5), upv = shC.clone().sub(hipC);
+  const floor = Math.min(g.l_ankle.y, g.r_ankle.y) - 0.09; // ankles sit ~9 cm above the floor
+  return { ...STANCE,
+    crouch: THREE.MathUtils.clamp(0.95 - (hipC.y - floor), 0, 0.2), hipYaw: yawOf(g.l_hip, g.r_hip), shYaw: yawOf(g.l_shoulder, g.r_shoulder),
+    lean: Math.atan2(upv.z, upv.y), side: Math.atan2(upv.x, upv.y),
+    lw: g.l_wrist.clone().sub(off).setY(g.l_wrist.y - floor), rw: g.r_wrist.clone().sub(off).setY(g.r_wrist.y - floor),
+    la: g.l_ankle.clone().sub(off).setY(0.09), ra: g.r_ankle.clone().sub(off).setY(0.09),
+    lToe: g.l_toe.clone().sub(g.l_ankle).setY(-0.07), rToe: g.r_toe.clone().sub(g.r_ankle).setY(-0.07),
+    // elbows point where theirs do in the guard (not the generic flared-up stance elbows)
+    lPole: g.l_elbow.clone().sub(g.l_shoulder.clone().add(g.l_wrist).multiplyScalar(0.5)).normalize(),
+    rPole: g.r_elbow.clone().sub(g.r_shoulder.clone().add(g.r_wrist).multiplyScalar(0.5)).normalize(),
+    lkPole: g.l_knee.clone().sub(g.l_hip.clone().add(g.l_ankle).multiplyScalar(0.5)).normalize(),
+    rkPole: g.r_knee.clone().sub(g.r_hip.clone().add(g.r_ankle).multiplyScalar(0.5)).normalize() };
+}
 // keys: [[time, overrides], ...]; ends where it starts unless the last key says otherwise
 function animate(keys, { loop = false } = {}) {
-  const T = keys[keys.length - 1][0], n = Math.round(T * FPS) + 1, poses = keys.map(([t, o]) => [t, S(o)]), out = [];
+  const T = keys[keys.length - 1][0], n = Math.round(T * FPS) + 1, poses = keys.map(([t, o]) => [t, S(typeof o === 'function' ? o(BASE) : o)]), out = [];
   for (let f = 0; f < n; f++) {
     const t = Math.min(T, f / FPS);
     let i = 0; while (i < poses.length - 2 && poses[i + 1][0] <= t) i++;
@@ -74,6 +103,10 @@ function animate(keys, { loop = false } = {}) {
   return out;
 }
 const G = STANCE;
+const SHELL = (B) => ({
+  lw: v(0.085, Math.max(B.lw.y, B.rw.y) + 0.07, Math.min(B.lw.z, 0.2)), rw: v(-0.085, Math.max(B.lw.y, B.rw.y) + 0.07, Math.min(B.rw.z + 0.04, 0.18)),
+  lPole: v(0.25, -1, 0.15), rPole: v(-0.25, -1, 0.15), crouch: B.crouch + 0.03, lean: B.lean + 0.1, headPitch: 0.3,
+});
 const MOVES = {
   idle: { loop: true, keys: [[0, {}], [0.45, { crouch: 0.1, lw: v(0.11, 1.40, 0.33), rw: v(-0.07, 1.44, 0.15), shYaw: -0.5 }], [0.9, {}]] },
   walkF: { loop: true, keys: [[0, {}], [0.2, { la: v(0.13, 0.15, 0.36), pz: 0.05, crouch: 0.09 }], [0.4, { la: v(0.13, 0.09, 0.30), ra: v(-0.16, 0.14, -0.14), pz: 0.06 }], [0.6, {}]] },
@@ -85,11 +118,13 @@ const MOVES = {
   frontKick: { impact: 0.22, limb: 'foot_l', keys: [[0, {}], [0.12, { la: v(0.1, 0.72, 0.4), lkPole: v(0, 0.6, 1), lToe: v(0, -0.2, 1), lean: -0.12, crouch: 0.04, hipYaw: -0.3, lw: v(0.14, 1.38, 0.26) }], [0.22, { la: v(0.06, 1.12, 1.0), lkPole: v(0, 1, 0.3), lToe: v(0, 0.75, 0.65), lean: -0.28, crouch: 0.03, hipYaw: -0.25, lw: v(0.16, 1.32, 0.2), rw: v(-0.1, 1.44, 0.1), ra: v(-0.16, 0.1, -0.28), rToe: v(-0.3, -0.07, 0.9) }], [0.32, { la: v(0.06, 1.06, 0.95), lkPole: v(0, 1, 0.3), lToe: v(0, 0.75, 0.65), lean: -0.25, hipYaw: -0.25 }], [0.44, { la: v(0.1, 0.65, 0.4), lToe: v(0, -0.2, 1), lean: -0.08 }], [0.6, {}]] },
   roundhouse: { impact: 0.3, limb: 'foot_r', keys: [[0, {}], [0.12, { ra: v(-0.08, 0.62, 0.05), rkPole: v(-0.5, 0.7, 0.6), hipYaw: 0.25, shYaw: -0.15, lean: -0.05, lToe: v(0.7, -0.07, 0.4), la: v(0.12, 0.1, 0.2) }], [0.22, { ra: v(-0.02, 1.15, 0.45), rkPole: v(-0.2, 1, 0.3), rToe: v(0.6, 0.3, 0.6), hipYaw: 0.95, shYaw: 0.2, side: 0.35, lean: -0.1, la: v(0.1, 0.1, 0.18), lToe: v(0.9, -0.07, -0.4), rw: v(-0.35, 1.2, -0.2), rPole: v(-0.3, -0.3, -0.5), headYaw: -0.25 }], [0.3, { ra: v(0.12, 1.62, 0.84), rkPole: v(0, 1, 0), rToe: v(1, 0.15, 0.1), hipYaw: 1.4, shYaw: 0.45, side: 0.55, lean: -0.12, crouch: 0.03, la: v(0.1, 0.1, 0.16), lToe: v(0.9, -0.07, -0.5), rw: v(-0.45, 1.05, -0.3), rPole: v(-0.3, -0.2, -0.5), lw: v(0.12, 1.5, 0.22), headYaw: -0.45 }], [0.38, { ra: v(0.18, 1.56, 0.78), rkPole: v(0, 1, 0), rToe: v(1, 0.15, 0.1), hipYaw: 1.45, shYaw: 0.5, side: 0.5, lean: -0.12, la: v(0.1, 0.1, 0.16), lToe: v(0.9, -0.07, -0.5), rw: v(-0.45, 1.05, -0.3), lw: v(0.12, 1.5, 0.22), headYaw: -0.45 }], [0.52, { ra: v(-0.05, 0.75, 0.15), rkPole: v(-0.5, 0.7, 0.6), hipYaw: 0.5, shYaw: 0, side: 0.15 }], [0.72, {}]] },
   lowKick: { impact: 0.2, limb: 'foot_r', keys: [[0, {}], [0.1, { ra: v(-0.1, 0.35, 0.0), rkPole: v(-0.6, 0.5, 0.6), hipYaw: 0.2 }], [0.2, { ra: v(0.08, 0.5, 0.8), rkPole: v(-0.1, 1, 0.2), rToe: v(1, 0.1, 0.3), hipYaw: 1.05, shYaw: 0.15, side: 0.2, lean: -0.05, la: v(0.11, 0.1, 0.2), lToe: v(0.85, -0.07, -0.3), rw: v(-0.35, 1.2, -0.15), rPole: v(-0.3, -0.3, -0.5) }], [0.28, { ra: v(0.1, 0.48, 0.75), rkPole: v(-0.1, 1, 0.2), rToe: v(1, 0.1, 0.3), hipYaw: 1.05, shYaw: 0.15, side: 0.2, la: v(0.11, 0.1, 0.2), lToe: v(0.85, -0.07, -0.3), rw: v(-0.35, 1.2, -0.15) }], [0.48, {}]] },
-  block: { hold: 0.12, keys: [[0, {}], [0.12, { lw: v(0.1, 1.58, 0.24), rw: v(-0.07, 1.6, 0.22), lPole: v(0.2, -0.6, 0.4), rPole: v(-0.2, -0.6, 0.4), crouch: 0.1, lean: 0.14, headPitch: 0.35, shYaw: -0.35 }], [0.6, { lw: v(0.1, 1.57, 0.24), rw: v(-0.07, 1.59, 0.22), lPole: v(0.2, -0.6, 0.4), rPole: v(-0.2, -0.6, 0.4), crouch: 0.11, lean: 0.15, headPitch: 0.35, shYaw: -0.33 }]] },
+  // the shell: both gloves pulled up and in to the temples from the fighter's own guard, elbows
+  // tucked down over the body, chin down (built from BASE so a high guard and a low guard each look right)
+  block: { hold: 0.12, keys: [[0, {}], [0.12, SHELL], [0.6, (B) => ({ ...SHELL(B), crouch: B.crouch + 0.04 })]] },
   duck: { hold: 0.14, keys: [[0, {}], [0.14, { crouch: 0.3, lean: 0.42, side: 0.12, headPitch: 0.1, lw: v(0.12, 1.18, 0.46), rw: v(-0.04, 1.2, 0.38), la: v(0.15, 0.09, 0.28), ra: v(-0.18, 0.09, -0.26) }], [0.6, { crouch: 0.31, lean: 0.43, side: 0.1, headPitch: 0.1, lw: v(0.12, 1.17, 0.46), rw: v(-0.04, 1.19, 0.38), la: v(0.15, 0.09, 0.28), ra: v(-0.18, 0.09, -0.26) }]] },
   hitHead: { keys: [[0, {}], [0.07, { lean: -0.3, shYaw: -0.1, headYaw: -0.5, headPitch: -0.45, side: -0.12, lw: v(0.28, 1.32, 0.22), rw: v(-0.2, 1.35, 0.1), pz: -0.05 }], [0.18, { lean: -0.2, headYaw: -0.3, headPitch: -0.25, lw: v(0.22, 1.35, 0.25), rw: v(-0.15, 1.38, 0.12), pz: -0.05 }], [0.42, {}]] },
   hitBody: { keys: [[0, {}], [0.08, { lean: 0.45, crouch: 0.14, headPitch: 0.4, lw: v(0.12, 1.12, 0.22), rw: v(-0.08, 1.12, 0.2), pz: -0.04, lPole: v(0.4, -0.3, 0), rPole: v(-0.4, -0.3, 0) }], [0.22, { lean: 0.35, crouch: 0.12, headPitch: 0.3, lw: v(0.12, 1.18, 0.24), rw: v(-0.08, 1.18, 0.22), pz: -0.04 }], [0.46, {}]] },
-  blockHit: { keys: [[0, { lw: v(0.1, 1.58, 0.24), rw: v(-0.07, 1.6, 0.22), lPole: v(0.2, -0.6, 0.4), rPole: v(-0.2, -0.6, 0.4), crouch: 0.1, lean: 0.14, headPitch: 0.35, shYaw: -0.35 }], [0.06, { lw: v(0.1, 1.58, 0.16), rw: v(-0.07, 1.6, 0.14), lPole: v(0.2, -0.6, 0.4), rPole: v(-0.2, -0.6, 0.4), crouch: 0.12, lean: 0.0, headPitch: 0.3, shYaw: -0.35, pz: -0.06 }], [0.25, { lw: v(0.1, 1.58, 0.24), rw: v(-0.07, 1.6, 0.22), lPole: v(0.2, -0.6, 0.4), rPole: v(-0.2, -0.6, 0.4), crouch: 0.1, lean: 0.14, headPitch: 0.35, shYaw: -0.35 }]] },
+  blockHit: { keys: [[0, SHELL], [0.06, (B) => ({ ...SHELL(B), pz: -0.07, lean: B.lean - 0.06, crouch: B.crouch + 0.05 })], [0.25, SHELL]] },
   victory: { loop: true, keys: [[0, { lw: v(0.3, 2.0, 0.1), rw: v(-0.3, 2.0, 0.1), lPole: v(1, 0, 0), rPole: v(-1, 0, 0), hipYaw: 0, shYaw: 0, headYaw: 0, headPitch: -0.3, crouch: 0.02, lean: -0.05, la: v(0.16, 0.09, 0.1), ra: v(-0.16, 0.09, -0.1), lToe: v(0.2, -0.07, 1), rToe: v(-0.2, -0.07, 1) }], [0.35, { lw: v(0.34, 2.05, 0.05), rw: v(-0.34, 2.05, 0.05), lPole: v(1, 0, 0), rPole: v(-1, 0, 0), hipYaw: 0, shYaw: 0.08, headYaw: 0, headPitch: -0.4, crouch: 0.07, lean: -0.08, la: v(0.16, 0.09, 0.1), ra: v(-0.16, 0.09, -0.1), lToe: v(0.2, -0.07, 1), rToe: v(-0.2, -0.07, 1) }], [0.7, { lw: v(0.3, 2.0, 0.1), rw: v(-0.3, 2.0, 0.1), lPole: v(1, 0, 0), rPole: v(-1, 0, 0), hipYaw: 0, shYaw: 0, headYaw: 0, headPitch: -0.3, crouch: 0.02, lean: -0.05, la: v(0.16, 0.09, 0.1), ra: v(-0.16, 0.09, -0.1), lToe: v(0.2, -0.07, 1), rToe: v(-0.2, -0.07, 1) }]] },
   taunt: { keys: [[0, {}], [0.25, { lw: v(0.55, 1.3, 0.3), rw: v(-0.55, 1.3, 0.1), lPole: v(0.5, -0.5, -0.5), rPole: v(-0.5, -0.5, -0.5), shYaw: -0.1, lean: -0.12, headPitch: -0.2, crouch: 0.04 }], [0.5, { lw: v(0.5, 1.45, 0.42), rw: v(-0.55, 1.3, 0.1), lPole: v(0.5, -0.5, -0.5), rPole: v(-0.5, -0.5, -0.5), shYaw: -0.1, lean: -0.12, headPitch: -0.2, crouch: 0.04 }], [0.75, { lw: v(0.55, 1.3, 0.3), rw: v(-0.55, 1.3, 0.1), lPole: v(0.5, -0.5, -0.5), rPole: v(-0.5, -0.5, -0.5), shYaw: -0.1, lean: -0.12, headPitch: -0.2, crouch: 0.04 }], [1.0, { lw: v(0.5, 1.45, 0.42), rw: v(-0.55, 1.3, 0.1), lPole: v(0.5, -0.5, -0.5), rPole: v(-0.5, -0.5, -0.5), shYaw: -0.1, lean: -0.12, headPitch: -0.2, crouch: 0.04 }], [1.4, {}]] },
 };
@@ -130,7 +165,8 @@ export function mirrorLandmarks(L) {
   return o;
 }
 
-export function buildStandIns({ mirror = false, only = null } = {}) {
+export function buildStandIns({ mirror = false, only = null, guard = null } = {}) {
+  BASE = guard ? stanceFromGuard(guard) : STANCE;
   const rt = makeRetargeter({ rig: loadRig(), hinges });
   const out = { fps: FPS, bones: BONES, clips: {} };
   for (const [name, m] of Object.entries(MOVES)) {

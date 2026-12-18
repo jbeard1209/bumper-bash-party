@@ -80,7 +80,7 @@ export function makeRetargeter({ rig = loadRig(), hinges }) {
         let Dh = deltaQ(restHeadX, restHeadUp, hx, hup);
         // keep the head within a natural range of the chest
         const rel = Dc.clone().invert().multiply(Dh), ang = 2 * Math.acos(Math.min(1, Math.abs(rel.w)));
-        if (ang > 1.0) Dh = Dc.clone().slerp(Dh, 1.0 / ang);
+        if (ang > 0.6) Dh = Dc.clone().slerp(Dh, 0.6 / ang);
         rig.setWorldQuat('neck_01', Dc.clone().slerp(Dh, 0.4).multiply(rig.restWorldQ.neck_01));
         rig.setWorldQuat('Head', Dh.clone().multiply(rig.restWorldQ.Head));
       } else {

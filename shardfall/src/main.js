@@ -15,6 +15,7 @@ import { makeEdgeMarkers } from '../../shared/markers.js';
 import { startPadMenu } from '../../shared/padmenu.js';
 import { continueKey } from '../../shared/continuekey.js';
 import { Host, Client } from './net.js';
+import { TIERS, freshLadder, rankOf, ladderBotLevel, nextLadderMatch, applyResult, skillAt } from './ladder.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
@@ -138,7 +139,7 @@ function startMatch(setup, opts = {}) {
     g, setup, guest, localIds, locals,
     brains: guest ? [] : g.players.filter((p) => !p.human).map((p) => new BotBrain(g, p)),
     guestInputs: new Map(), acc: 0, netT: 0, evBuf: [], over: false, endShown: false, startT: performance.now(),
-    paused: false, lastSuperReady: new Map(),
+    paused: false, lastSuperReady: new Map(), ladder: opts.ladder || null,
   };
   if (guest) { match.snapTime = 0; match.predict = new Map(); }
   R.buildArena(g);
@@ -630,6 +631,12 @@ function onMatchOver() {
   }
   // head-to-head between the people on this device (not for online guests)
   if (!m.guest) recordResult('shardfall', lp.map((p) => ({ name: p.name, won: p.team === w })));
+  if (m.ladder && lp.length === 1) {
+    const L = ladderStore(), me = lp[0];
+    const top = [...g.players].sort((a, b) => mvpScore(b, g) - mvpScore(a, g))[0];
+    m.ladder.res = applyResult(L, w < 0 ? 'draw' : me.team === w ? 'win' : 'loss', top === me);
+    store.set('ladder', L);
+  }
   setTimeout(() => showResults(title, color), 2800);
 }
 
@@ -659,16 +666,18 @@ function showResults(title, color) {
       <table class="board"><tr><th></th><th>Player</th><th>KOs</th><th>Downs</th><th>Damage</th><th>Healing</th></tr>
       ${rows.map((p) => `<tr class="${match.localIds.has(p.id) ? 'me' : ''}"><td><img src="${portraits[p.hero]}"></td><td><span class="dot" style="background:${g.def.teams ? TEAM_HEX[p.team] : '#888'}"></span>${esc(p.name)}${p.human ? '' : ' <small>bot</small>'}</td><td>${p.kills}</td><td>${p.deaths}</td><td>${Math.round(p.damage).toLocaleString()}</td><td>${Math.round(p.healing || 0).toLocaleString()}</td></tr>`).join('')}
       </table>
+      ${ladderCardHTML()}
       ${series.length > 1 ? `<div class="series">Series: ${series.map(([n, w]) => `<b>${esc(n)}</b> ${w}`).join(' · ')}${S.lastResult && S.lastResult.losers.length ? ' · <span class="udtag">Underdog bonus next match: ' + S.lastResult.losers.map(esc).join(', ') + '</span>' : ''}</div>` : ''}
       <div class="row">
-        ${isLocal ? '<button class="btn big go" id="again">Play again</button><button class="btn" id="tolobby">Change heroes / mode</button>' : '<div class="wait">Waiting for the host to start the next match…</div>'}
+        ${match.ladder ? '<button class="btn big go" id="again">Next ranked match</button><button class="btn" id="tolobby">Ladder</button>' : isLocal ? '<button class="btn big go" id="again">Play again</button><button class="btn" id="tolobby">Change heroes / mode</button>' : '<div class="wait">Waiting for the host to start the next match…</div>'}
         <button class="btn ghost" id="tohome">Main menu</button>
       </div>
       ${awards}${rivalry ? `<div style="text-align:center">${rivalry}</div>` : ''}
     </div>`;
   if (isLocal) {
-    $('#again').onclick = () => { sfx('click'); launch(); };
-    $('#tolobby').onclick = () => { sfx('click'); clearMatch(); startAttract(); showLobby(); };
+    const lad = match.ladder;
+    $('#again').onclick = () => { sfx('click'); if (lad) startLadderMatch(); else launch(); };
+    $('#tolobby').onclick = () => { sfx('click'); clearMatch(); startAttract(); if (lad) showLadder(); else showLobby(); };
   }
   $('#tohome').onclick = () => { sfx('click'); leaveOnline(); clearMatch(); startAttract(); showHome(); };
 }
@@ -698,19 +707,20 @@ function showHome() {
         ${welcomeHTML()}
         <div class="fe-menu">
           <button class="fe-item primary" id="h-play">Play<small>1–10 PLAYERS</small></button>
+          <button class="fe-item" id="h-ladder">🏆 Ranked ladder<small>${ladderTag()}</small></button>
           <button class="fe-item" id="h-surprise">🎲 Surprise me<small>RANDOM MODE + MAP</small></button>
-          <button class="fe-item" id="h-host">Host online<small>INVITE FRIENDS</small></button>
-          <button class="fe-item" id="h-join">Join with code</button>
+          <div class="fe-pair"><button class="fe-item" id="h-host">Host online</button><button class="fe-item" id="h-join">Join with code</button></div>
           <button class="fe-item" id="h-heroes">Heroes<small>8 ROBOTS</small></button>
           <div class="fe-pair"><button class="fe-item" id="h-how">How to play</button><button class="fe-item" id="h-set">Settings</button></div>
         </div>
       </div>
-      <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>WASD</kbd> move <kbd>Mouse</kbd> aim <kbd>Click</kbd> attack <kbd>Space</kbd> dodge</span></div>
+      <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>WASD</kbd> move <kbd>Mouse</kbd> aim <kbd>Click</kbd> attack <kbd>Space</kbd> super <kbd>Shift</kbd> dodge</span></div>
     </div>` : `
     <div class="logo"><div class="crystal"></div><h1>BOLT BRAWL</h1><div class="tag">Robot arena brawler · 1 to 10 players</div></div>
     ${welcomeHTML()}
     <div class="homebtns">
       <button class="btn big go" id="h-play">▶ Play</button>
+      <button class="btn big" id="h-ladder">🏆 Ranked ladder</button>
       <button class="btn big" id="h-surprise">🎲 Surprise me</button>
       <button class="btn big" id="h-host">🌐 Host online</button>
       <button class="btn big" id="h-join">🔗 Join with code</button>
@@ -735,6 +745,7 @@ function showHome() {
   $('#h-host').onclick = () => { sfx('click'); hostOnline(); };
   $('#h-join').onclick = () => { sfx('click'); showJoin(); };
   $('#h-heroes').onclick = () => { sfx('click'); showHeroes(); };
+  $('#h-ladder').onclick = () => { sfx('click'); leaveOnline(); S.role = 'local'; showLadder(); };
   $('#h-how').onclick = () => { sfx('click'); showHow(); };
   $('#h-set').onclick = () => { sfx('click'); showSettings(); };
 }
@@ -813,7 +824,7 @@ function mapThumb(id) {
   const m = MAPS[id], th = THEMES[m.theme], c = document.createElement('canvas'), s = 4;
   c.width = m.w * s; c.height = m.h * s;
   const x = c.getContext('2d');
-  const col = { '.': th.grassA, '#': th.wall, X: '#8792a2', '*': th.bush, '~': th.water, C: '#a77dff', a: '#3d8bff', b: '#ff4d5e', S: th.grassA, M: '#c77dff', G: '#ffffff' };
+  const col = { '.': th.grassA, '#': th.wall, X: '#8792a2', '*': th.bush, '~': th.water, C: '#a77dff', a: '#3d8bff', b: '#ff4d5e', S: th.grassA, M: '#c77dff', G: '#ffffff', K: '#ffd23f' };
   for (let j = 0; j < m.h; j++) for (let i = 0; i < m.w; i++) { const ch = m.rows[j][i]; x.fillStyle = ch === '.' && (i + j) % 2 ? th.grassB : (col[ch] || th.grassA); x.fillRect(i * s, j * s, s, s); }
   return c.toDataURL();
 }
@@ -897,6 +908,73 @@ function launch() {
     }
   }
   startMatch(setup);
+}
+
+// ======================= ranked ladder =======================
+function ladderStore() { const L = store.get('ladder', null); return L && typeof L.pts === 'number' ? L : freshLadder(); }
+function ladderTag() { const r = rankOf(ladderStore().pts); return `${r.icon} ${r.full.toUpperCase()}`; }
+function rankBarHTML(pts) {
+  const r = rankOf(pts);
+  return `<div class="lrank" style="--rc:${r.color}"><div class="lbadge">${r.icon}</div><div class="lrinfo"><div class="lrname">${r.full}</div>
+    <div class="lbar"><i style="width:${Math.round(Math.min(1, r.frac) * 100)}%"></i></div>
+    <div class="lpts">${Math.round(pts)} pts${r.next ? ` · ${r.next - Math.round(pts)} to ${rankOf(r.next).full}` : ' · top rank'}</div></div></div>`;
+}
+function showLadder() {
+  const L = ladderStore();
+  if (!S.ladderPick || S.ladderPick.mode === L.lastMode && L.played) S.ladderPick = nextLadderMatch(L);
+  const pick = S.ladderPick, me = S.locals[0], sk = skillAt(L.pts);
+  const botWord = sk < 0.45 ? 'Easy' : sk < 0.7 ? 'Medium' : sk < 0.95 ? 'Hard' : 'Expert';
+  const scr = $('#screen'); scr.className = 'show lobby ladderscr';
+  scr.innerHTML = `
+    <div class="panel ladder">
+      <div class="ptitle">🏆 Ranked ladder</div>
+      ${rankBarHTML(L.pts)}
+      <div class="ltiers">${TIERS.map((t, i) => `<span class="${rankOf(L.pts).tier >= i ? 'on' : ''}" style="--rc:${t.color}" title="${t.name}">${t.icon}</span>`).join('')}</div>
+      <div class="lstats"><span><b>${L.played}</b> played</span><span><b>${L.wins}</b> wins</span><span><b>${L.streak}</b> win streak</span><span>Best <b>${rankOf(L.best).full}</b></span></div>
+      <div class="lnext">
+        <div class="lnhero"><img src="${portraits[me.hero]}" id="ld-hero"><div><div class="phero">${HEROES[me.hero].name}</div><button class="btn small" id="ld-pick">Change hero</button></div></div>
+        <div class="lnmode"><div class="lnm">${MODES[pick.mode].icon} ${MODES[pick.mode].name}</div><div class="lnmap">on ${MAPS[pick.map].name} · ${MODES[pick.mode].teams ? '3 vs 3' : '6 robots'} · ${botWord} bots</div></div>
+      </div>
+      <div class="hint small">Win to climb: +30, more on a win streak, +5 for MVP. A loss costs 20, but you never drop out of a tier once you reach it. Bots get sharper as you rise. Each match is a different mode.</div>
+      <div class="row"><button class="btn big go" id="ld-go">Play ranked match</button><button class="btn" id="ld-skip">Different mode</button><button class="btn ghost" id="ld-back">Back</button></div>
+    </div>`;
+  $('#ld-go').onclick = () => { sfx('click'); startLadderMatch(); };
+  $('#ld-skip').onclick = () => { sfx('click'); S.ladderPick = nextLadderMatch({ ...L, lastMode: pick.mode }); showLadder(); };
+  $('#ld-back').onclick = () => { sfx('click'); showHome(); };
+  const pickHero = () => heroPicker(me.hero, (h) => { me.hero = h; saveLocals(); showLadder(); });
+  $('#ld-pick').onclick = () => { sfx('click'); pickHero(); };
+  $('#ld-hero').onclick = pickHero;
+}
+function startLadderMatch(again) {
+  const L = ladderStore();
+  const pick = again || S.ladderPick || nextLadderMatch(L);
+  S.ladderPick = null;
+  if (!again) { L.lastMode = pick.mode; store.set('ladder', L); }
+  ladderBotLevel(L.pts);
+  const def = MODES[pick.mode], me = S.locals[0];
+  const names = [...BOT_NAMES].sort(() => Math.random() - 0.5);
+  const players = [{ id: 1, name: me.name || 'Player 1', hero: me.hero, team: 0, human: true, local: 0 }];
+  let id = 2;
+  if (def.teams) {
+    for (let t = 0; t < 2; t++) {
+      const taken = new Set(players.filter((p) => p.team === t).map((p) => p.hero));
+      const pool = HERO_IDS.filter((h) => !taken.has(h)).sort(() => Math.random() - 0.5);
+      for (let k = players.filter((p) => p.team === t).length; k < 3; k++) players.push({ id: id++, name: names[id % names.length], hero: pool.pop(), team: t, botLevel: 'ladder' });
+    }
+  } else {
+    const pool = HERO_IDS.filter((h) => h !== me.hero).sort(() => Math.random() - 0.5);
+    for (let k = 1; k < 6; k++) players.push({ id: id++, name: names[id % names.length], hero: pool.pop(), team: k, botLevel: 'ladder' });
+  }
+  startMatch({ mode: pick.mode, map: pick.map, players }, { ladder: { pick } });
+}
+function ladderCardHTML() {
+  const lad = match && match.ladder; if (!lad || !lad.res) return '';
+  const r = lad.res, d = r.delta;
+  return `<div class="lresult ${r.promoted ? 'up' : ''}">
+    <div class="ldelta ${d > 0 ? 'pos' : d < 0 ? 'neg' : ''}">${d > 0 ? '+' : ''}${d} pts</div>
+    ${rankBarHTML(r.after)}
+    ${r.promoted ? `<div class="lpromo">Ranked up to ${r.to.icon} ${r.to.full}!</div>` : r.protectedDrop ? `<div class="lpromo dim">Tier protection: you stay in ${r.to.name}.</div>` : ''}
+  </div>`;
 }
 
 function showHeroes() {
@@ -1125,7 +1203,7 @@ function loop(now) {
 
 // pause menu buttons
 $('#p-resume').onclick = () => togglePause();
-$('#p-restart').onclick = () => { if (S.role !== 'local') return; $('#pause').classList.add('hidden'); clearMatch(); launch(); };
+$('#p-restart').onclick = () => { if (S.role !== 'local') return; $('#pause').classList.add('hidden'); const lad = match && match.ladder; clearMatch(); if (lad) startLadderMatch(lad.pick); else launch(); };
 $('#p-quit').onclick = () => { $('#pause').classList.add('hidden'); if (S.role === 'guest') leaveOnline(); clearMatch(); startAttract(); if (S.role === 'host') showLobby(); else showHome(); };
 
 // debugging / tests

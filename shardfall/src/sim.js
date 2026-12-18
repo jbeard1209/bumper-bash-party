@@ -117,6 +117,7 @@ export class Game {
       const c = g.t[j * g.w + i];
       if (c === 'a' || c === 'b' || c === 'S') { this.spawns[c].push({ x: i + 0.5, y: j + 0.5 }); g.t[j * g.w + i] = '.'; }
       if (c === 'M') { this.center = { x: i + 0.5, y: j + 0.5 }; g.t[j * g.w + i] = '.'; }
+      if (c === 'K') { (this.coreSpots = this.coreSpots || [null, null])[i < g.w / 2 ? 0 : 1] = { x: i + 0.5, y: j + 0.5 }; g.t[j * g.w + i] = '.'; }
       if (c === 'G') { (this.goalTiles = this.goalTiles || [[], []])[i < g.w / 2 ? 0 : 1].push({ i, j }); g.t[j * g.w + i] = '.'; }
     }
     // goals: goal[t] is the mouth team t defends
@@ -174,6 +175,7 @@ export class Game {
     this.coreShield = 4; // can't be hit for the first few seconds
     const avg = (l) => ({ x: l.reduce((a, q) => a + q.x, 0) / l.length, y: l.reduce((a, q) => a + q.y, 0) / l.length });
     [this.spawns.a, this.spawns.b].forEach((list, team) => {
+      if (this.coreSpots && this.coreSpots[team]) { const hp = RULES.coreHp, c = this.coreSpots[team]; this.turrets.push({ id: nid(), core: true, owner: null, team, x: c.x, y: c.y, r: 0.85, hp, maxHp: hp, t: 1e9, fireT: 0, aim: 0, dmg: 0, rate: 0, reach: 0 }); return; }
       const sp = avg(list), want = { x: sp.x + (this.center.x - sp.x) * 0.3, y: sp.y + (this.center.y - sp.y) * 0.3 };
       let best = want, bd = 1e9;
       for (let j = 1; j < this.grid.h - 1; j++) for (let i = 1; i < this.grid.w - 1; i++) {

@@ -397,3 +397,28 @@ button.statrow { border: 0; background: none; padding: 0; cursor: pointer; text-
 .tsel span { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
 .tsel select { font: 800 16px var(--font); color: var(--ink); background: var(--card2); border: 0; border-radius: 12px; padding: 9px 12px; box-shadow: 0 0 0 2px var(--line) inset; }
 @media (max-width: 560px) { .topics { grid-template-columns: repeat(2, 1fr); } .topic.mixed { grid-column: 1 / -1; } .topic .tn { font-size: 14px; } }
+
+/* ---------------------------------------------------------------- modes: hard, steal, badges */
+.chip.hot { background: linear-gradient(90deg, #ff6a3d, #ff3d8a); color: #fff; }
+.tag { font-weight: 900; font-size: 12px; padding: 3px 8px; border-radius: 999px; color: #fff; white-space: nowrap; }
+.tag.hard { background: linear-gradient(90deg, #ff6a3d, #ff3d8a); }
+.tag.steal { background: linear-gradient(90deg, #7a5cff, #3fa7ff); }
+.opts { display: grid; gap: 6px; margin: 8px 0 4px; }
+.chk.opt { display: flex; align-items: baseline; gap: 8px; font-weight: 800; flex-wrap: wrap; }
+.chk.opt small { color: var(--muted); font-weight: 700; }
+.sub.small { font-size: 14px; }
+.mchip.taken, .tchip.taken { background: #7a5cff; color: #fff; }
+.mchip.obvious, .tchip.obvious { background: #ff6a3d; color: #fff; }
+.newbadges { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin: 10px 0; }
+.newbadges h4 { width: 100%; margin: 0; text-align: center; font-size: 13px; text-transform: uppercase; letter-spacing: .1em; color: #ff4f9a; }
+.badge-card { display: grid; justify-items: center; gap: 2px; min-width: 120px; max-width: 170px; padding: 10px 12px; border-radius: 16px; background: linear-gradient(160deg, rgba(255, 210, 63, .25), rgba(255, 79, 154, .18)); box-shadow: 0 0 0 2px #ffd23f inset; text-align: center; animation: badgeIn .6s cubic-bezier(.2, 1.5, .4, 1) var(--d) both; }
+.badge-card .bi, .bg .bi { font-size: 30px; line-height: 1.1; }
+.badge-card small { color: var(--ink2); font-size: 12px; }
+@keyframes badgeIn { from { transform: scale(.3) rotate(-12deg); opacity: 0; } to { transform: none; opacity: 1; } }
+.bgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; margin: 8px 0 16px; }
+.bg { display: grid; justify-items: center; gap: 2px; padding: 10px 8px; border-radius: 14px; background: var(--card2); text-align: center; opacity: .55; filter: grayscale(1); }
+.bg.got { opacity: 1; filter: none; box-shadow: 0 0 0 2px #ffd23f inset; }
+.bg b { font-size: 14px; }
+.bg small { color: var(--muted); font-size: 11.5px; line-height: 1.3; }
+.statsp h3 small { color: var(--muted); font-size: 14px; font-weight: 800; }
+@media (prefers-reduced-motion: reduce) { .badge-card { animation: none; } }
