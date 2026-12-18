@@ -53,6 +53,17 @@ body:not(.touch) #hud-players.v1 { justify-content: flex-start; }
 .tag.mp { background: #ff6b6b; color: #fff; }
 .tag.boost { background: #74c0fc; color: #062a4a; }
 
+#hud-coach {
+  position: absolute; top: 64px; left: 50%; transform: translateX(-50%); max-width: min(720px, 92vw);
+  background: rgba(30, 16, 60, .86); border: 3px solid #69db7c; border-radius: 16px;
+  padding: 6px 16px; font-size: 20px; font-weight: 700; text-align: center; line-height: 1.35;
+  box-shadow: 0 4px 0 rgba(0,0,0,.35);
+}
+#hud-coach b { color: #69db7c; margin-right: 4px; }
+#hud-coach kbd { font-size: 16px; }
+#hud-coach.pop { animation: coachIn .35s ease-out; }
+@keyframes coachIn { from { transform: translateX(-50%) scale(.85); opacity: 0; } to { transform: translateX(-50%) scale(1); opacity: 1; } }
+#hud.practice #hud-toast { top: 175px; }
 #hud-center {
   position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%);
   font-size: 110px; font-weight: 800; text-shadow: 0 6px 0 #3b1c6e, 0 0 30px rgba(0,0,0,.4);
@@ -203,6 +214,8 @@ button.small { font-size: 14px; padding: 2px 10px; }
   #hud-timer { min-width: 48px; }
   #hud-center { font-size: 64px; }
   #hud-toast { top: 40px; }
+  #hud-coach { top: 40px; font-size: 15px; padding: 4px 10px; }
+  #hud.practice #hud-toast { top: 110px; }
   .toast { font-size: 14px; }
   body.touch #hud-players { top: 40px; justify-content: flex-start; gap: 6px; padding: 0 8px; }
   .pcard { min-width: 0; padding: 1px 8px 3px; border-width: 2px; border-radius: 12px; }

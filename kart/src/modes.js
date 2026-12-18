@@ -500,7 +500,7 @@ export class StarMode extends Mode {
         s.z += Math.min(20, s.looseT * 12) * dt;
         let grabber = null, bd = 1e9;
         for (const k of karts) {
-          if (k.out || k.falling || this.holderStar(k)) continue;
+          if (k.out || k.falling || k.noGrab || this.holderStar(k)) continue;
           const d = Math.abs(k.z - s.z);
           if (d < 2.6 && Math.abs(k.x - s.x) < 2.2 && k.y < 4 && d < bd) { bd = d; grabber = k; }
         }
@@ -1060,6 +1060,86 @@ export class TeamStarMode extends StarMode {
     for (const k of this.game.karts) { k.teamMark = false; if (k.marker && k.marker.userData.c0 !== undefined) { k.marker.material.color.setHex(k.marker.userData.c0); delete k.marker.userData.c0; } }
     super.dispose();
   }
+}
+
+// ---------------------------------------------------------------- practice
+// A guided solo round: one step at a time (drive, lanes, jump, trick, dash, grab, hold, steal back).
+// No clock and no score. The CPUs only start fighting for the star at the last step.
+export const PRACTICE_STEPS = ['go', 'lane', 'jump', 'trick', 'dash', 'grab', 'hold', 'steal'];
+export class PracticeMode extends StarMode {
+  static info = {
+    ...StarMode.info, id: 'practice', name: 'Practice', icon: '🎓',
+    howto: 'Learn the moves one at a time, with no clock and no score. Follow the hint at the top of the screen. Press Esc any time to quit.',
+    tip: 'The CPUs go easy on you until the last step.',
+  };
+  constructor(game, seed) {
+    super(game, seed);
+    this.noDouble = true;
+    this.step = 0; this.stepT = 0; this.doneT = -1;
+    this.laneMoves = 0; this.tricks = 0; this.botHad = false;
+  }
+  get timeLeft() { return null; }
+  isOver() { return this.doneT === 0; }
+  get player() { return this.game.karts.find((k) => !k.isBot); }
+  get stepId() { return PRACTICE_STEPS[this.step] || 'done'; }
+  spawn(karts) {
+    super.spawn(karts);
+    for (const k of karts) if (k.isBot) { k.noGrab = true; k.z -= 8; }
+  }
+  onTrick(k, n) { super.onTrick(k, n); if (n > 0 && !k.isBot) this.tricks++; }
+  onBump(back, front, rel, attacker) { if (attacker && attacker.isBot && this.stepId !== 'steal') return; super.onBump(back, front, rel, attacker); }
+  botWantsZap(k) { return this.stepId === 'steal' && super.botWantsZap(k); }
+  advance() {
+    const p = this.player;
+    this.step++; this.stepT = 0;
+    sfx.item();
+    if (p) { this.game.popText && this.game.popText(p, 'NICE! ✓'); this.game.particles.emit(p.x, 2, p.z, 0x69db7c, 14, 5); }
+    const id = this.stepId;
+    if (id === 'dash' && p) p.energy = Math.max(p.energy, DASH_COST + 10);
+    if (id === 'steal' && p) {
+      // the star gets knocked loose; a CPU picks it up and you take it back
+      const s = this.stars[0];
+      this.toss(s, p.x, p.z, s.y, p.z + 14);
+      p.noGrab = true;
+      p.energy = Math.max(p.energy, ZAP_COST + 5);
+      for (const k of this.game.karts) if (k.isBot) { k.noGrab = false; k.z = Math.max(k.z, p.z - 4); }
+    }
+    if (id === 'done') this.doneT = 2.5;
+  }
+  modeUpdate(dt, karts, t) {
+    const p = this.player;
+    super.modeUpdate(dt, karts, t);
+    if (!p) return;
+    this.stepT += dt;
+    if (p.lane !== this.lastLane) { if (this.lastLane !== undefined) this.laneMoves++; this.lastLane = p.lane; }
+    const s = this.stars[0];
+    // until it's time to grab the star, it waits further down the road
+    if (this.step < PRACTICE_STEPS.indexOf('grab') && s.state === 'loose') s.z = Math.max(s.z, p.z + 70);
+    if (s.state === 'loose') s.looseT = 0; // and it doesn't run away while you learn
+    // not getting anywhere (parked, or pushing against a barrier): the hint says how to get past
+    const moved = p.z - (this.prevZ ?? p.z); this.prevZ = p.z;
+    this.stuckT = moved < dt * 3 && p.stun <= 0 && !p.falling ? (this.stuckT || 0) + dt : 0;
+    if (this.doneT > 0) { this.doneT = Math.max(0, this.doneT - dt); return; }
+    const held = this.holderStar(p);
+    let ok = false;
+    switch (this.stepId) {
+      case 'go': ok = p.speed > 14; break;
+      case 'lane': ok = this.laneMoves >= 2; break;
+      case 'jump': ok = p.y > 1.2; break;
+      case 'trick': ok = this.tricks > 0; break;
+      case 'dash': ok = p.dashT > 0; if (p.energy < DASH_COST) p.energy = DASH_COST + 5; break;
+      case 'grab': ok = !!held; break;
+      case 'hold': ok = this.score(p) >= 5; break;
+      case 'steal':
+        if (s.holder && s.holder.isBot) { this.botHad = true; p.noGrab = false; }
+        if (this.stepT > 6) p.noGrab = false;
+        ok = !!held && (this.botHad || this.stepT > 6);
+        break;
+    }
+    if (ok && this.stepT > 0.6) this.advance();
+  }
+  hudText(k) { return k.isBot ? '' : `${Math.min(this.step, PRACTICE_STEPS.length)}/${PRACTICE_STEPS.length}`; }
+  standing(k) { return k.isBot ? 0 : 1; }
 }
 
 export const STAR_MODES = [StarMode, FrostStarMode, SkyStarMode, NeonStarMode, RoyaleStarMode, TeamStarMode];

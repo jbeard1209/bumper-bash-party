@@ -31,6 +31,10 @@ Gamepads work too: stick to steer, RT to go, A to jump, X to use Action.
 
 **Between rounds:** Space or Return presses Ready, Next round, Rematch and Resume.
 
+**Practice:** pick Practice on the title screen for a guided solo run: drive, change lanes, jump, air trick, Dash, grab the star, hold it, then steal it back from a CPU. No clock, no score.
+
+Every racer also gets their own helmet look (mohawk, cat ears, horns, antenna, halo and more), so karts of the same type are easy to tell apart.
+
 **Barriers are solid.** Hop the low red-and-white walls. The tall purple towers can't be jumped, so steer around them or Dash through. Rainbow **?** boxes give a power-up right away: 🚀 Turbo, 🛡️ Shield, 🧲 Magnet, ⚡ Full charge, 🦖 Mega, ☄️ Comet.
 
 ## Pick a ride

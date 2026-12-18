@@ -77,7 +77,7 @@ export class Kart {
     g.add(body);
     const c = this.color;
     const cls = CLASSES[this.cls] || CLASSES.allround;
-    const km = buildKartModel(this.cls, c);
+    const km = buildKartModel(this.cls, c, this.idx);
     body.add(km.group);
     this.wheels = km.wheels;
     this.roofY = km.roofY;
