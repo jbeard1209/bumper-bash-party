@@ -1,6 +1,27 @@
 // Other words people really type for a listed answer. One line each: "Listed answer = alias, alias".
 // The alias scores exactly like the listed answer (and is shown as it).
 export default {
+statecap: `Oklahoma City = okc
+Indianapolis = indy`,
+bone: `Carpal = wrist bone, wrist bones
+Tarsal = ankle bones, foot bones
+Vertebra = lumbar, lumbar vertebra, cervical, cervical vertebra, thoracic, thoracic vertebra, spinal bone, spine bone`,
+greekgod: `Hymenaeus = hymenaios
+Aphrodite = ourania, aphrodite urania`,
+colour: `Burgundy = wine, wine red
+Beige = sand, sandy
+Ivory = pearl, pearl white
+Black = ebony, onyx, jet
+Brown = coffee, cocoa, espresso, hazel
+Yellow = sunflower, sunflower yellow
+Amber = honey, butterscotch
+Plum = grape
+Lilac = amethyst
+Burgundy = garnet`,
+painter: `Francis Bacon = bacon
+William Blake = blake
+Jacques-Louis David = david
+Joshua Reynolds = reynolds`,
 bird: `Robin = robin redbreast, american robin, european robin
 Swift = swiftlet`,
 veg: `Bean sprouts = sprouts, beansprouts, mung bean sprouts
@@ -116,6 +137,11 @@ Saxophone = alto sax, tenor sax, baritone sax, soprano sax, alto saxophone, teno
 
 // Extra known-wrong answers, same format as the bank's w lines.
 export const WRONG = {
+capital: `Not the capital: Israel's capital is Jerusalem (most embassies are in Tel Aviv) = tel aviv
+Not the capital: Poland's capital is Warsaw = krakow, cracow, gdansk
+Capital of Somaliland, which most countries don't recognise = hargeisa`,
+greekgod: `A mortal king (a judge of the dead), not a god = minos`,
+painter: `A sculptor or pop artist, not mainly a painter = koons, kaws`,
 veg: `A mix of vegetables, not one = greens, microgreens, mixed veg, stir fry`,
 olympic: `Not an Olympic sport = horse racing, powerlifting, rafting, white water rafting, bodyboarding, cheer, roller derby, motocross, rodeo, horse racing, jet ski, water skiing, wakeboarding, mountaineering, triathalon swimming
 Only at the Paralympics, not the Olympics = boccia, goalball, wheelchair rugby, sitting volleyball, wheelchair basketball, blind football`,
