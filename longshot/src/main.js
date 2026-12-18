@@ -2,6 +2,7 @@
 // rare ones send your rocket into orbit. Every point lifts you 10 km.
 import { BANK } from './bank.js';
 import { TIERS, MISS_SQ, check, compile, deeper, gem, norm, setDictionary } from './match.js';
+import { WK, APPEAL_PTS, appeal } from './appeal.js';
 import { createSky } from './sky.js';
 import { sfx, unlock, setMusic, setSound, soundOn, musicLevel } from './audio.js';
 import { ControlsPanel } from '../../shared/controls.js';
@@ -18,15 +19,41 @@ const B = window.BRAND;
 
 // ---------------------------------------------------------------- saved stats (this browser only)
 const SKEY = 'longshot.stats.v1';
-function loadStats() { try { return { bestDive: 0, bestEndless: 0, daily: null, streak: 0, lastDaily: '', launches: 0, moonshots: 0, ...(JSON.parse(localStorage.getItem(SKEY)) || {}) }; } catch { return { bestDive: 0, bestEndless: 0, daily: null, streak: 0, lastDaily: '', launches: 0, moonshots: 0 }; } }
+const STATS0 = () => ({ bestDive: 0, bestEndless: 0, daily: null, streak: 0, bestStreak: 0, lastDaily: '', launches: 0, moonshots: 0, history: [], seen: {}, log: [], appeals: [] });
+function loadStats() { let s; try { s = { ...STATS0(), ...(JSON.parse(localStorage.getItem(SKEY)) || {}) }; } catch { s = STATS0(); } return s; }
 const stats = loadStats();
-const saveStats = () => { try { localStorage.setItem(SKEY, JSON.stringify(stats)); } catch { /* private mode */ } };
+// games saved before history existed: keep today's daily in it
+if (!stats.history.length && stats.daily) stats.history.push({ id: 'd' + stats.daily.date, date: stats.daily.date, mode: 'daily', no: stats.daily.no, pts: stats.daily.points, sq: (stats.daily.rounds || []).map((r) => (r.tier ? TIERS[r.tier - 1].sq : MISS_SQ)).join(''), tiers: (stats.daily.rounds || []).map((r) => r.tier) });
+stats.bestStreak = Math.max(stats.bestStreak || 0, stats.streak || 0);
+const saveStats = () => {
+  if (stats.log.length > 600) stats.log.splice(0, stats.log.length - 600);
+  if (stats.history.length > 400) stats.history.splice(0, stats.history.length - 400);
+  try { localStorage.setItem(SKEY, JSON.stringify(stats)); } catch { /* private mode */ }
+};
 
 // ---------------------------------------------------------------- dates and seeds
 const dkey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 function dailyNo(d = new Date()) { return Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(2026, 0, 1)) / 864e5) + 1; }
 function seeded(str) { let h = 2166136261; for (const c of str) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return () => { h += 0x6d2b79f5; let t = h; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 function pick(n, rnd = Math.random) { const a = BANK.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a.slice(0, n); }
+// A day's launch draws from the bank as it stood that day, so appending prompts never changes
+// a launch that already happened. When you append prompts, add [first date, new bank size] here.
+const DAILY_POOL = [['2026-01-01', 38], ['2026-12-19', 151]];
+function dailyFor(date) {
+  let n = DAILY_POOL[0][1];
+  for (const [d, size] of DAILY_POOL) if (date >= d) n = Math.min(size, BANK.length);
+  const rnd = seeded('longshot-' + date), a = BANK.slice(0, n);
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a.slice(0, PROMPTS);
+}
+// Quick, Endless and Pass & play: never today's daily prompts, and the ones you saw longest ago first
+function pickFresh(n) {
+  const todays = new Set(dailyFor(dkey()).map((P) => P.id));
+  const seen = stats.seen || {};
+  const pool = pick(BANK.length).filter((P) => !todays.has(P.id));
+  pool.sort((a, b) => (seen[a.id] || '').localeCompare(seen[b.id] || ''));
+  return pool.slice(0, n);
+}
 const yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return dkey(d); };
 
 // ---------------------------------------------------------------- altitude names
@@ -107,18 +134,19 @@ function title() {
     <div class="modes">
       <button class="mode daily ${done ? 'done' : ''}" data-mode="daily">
         <span class="mi">📅</span><span class="mt">Today’s launch <small>#${no}</small></span>
-        <span class="md">${done ? `Done: <b>${fmt(stats.daily.points)} pts</b>, ${fmt(stats.daily.points * KM_PER_PT)} km up. Tap to see it.` : 'Seven prompts, the same for everyone all day.'}</span>
+        <span class="md">${done ? `Done: <b>${fmt(stats.daily.points)} pts</b>. Tap to see it. Next launch in ${nextLaunchIn()}.` : 'Seven prompts, the same for everyone all day.'}</span>
       </button>
       <button class="mode" data-mode="quick"><span class="mi">⚡</span><span class="mt">Quick launch</span><span class="md">Seven random prompts, any time.</span></button>
       <button class="mode" data-mode="endless"><span class="mi">♾️</span><span class="mt">Endless climb</span><span class="md">Three fuel cells. A miss costs one, a Moonshot gives one back.</span></button>
       <button class="mode party" data-mode="party"><span class="mi">👥</span><span class="mt">Pass &amp; play</span><span class="md">2 to 8 players on one device. Same prompts, take turns, highest climb wins.</span></button>
     </div>
-    <div class="statrow">
-      <span class="stat"><b>${fmt(stats.bestDive * KM_PER_PT)}</b> km best launch</span>
-      <span class="stat"><b>${fmt(stats.bestEndless * KM_PER_PT)}</b> km best endless</span>
+    <button class="statrow" id="statsBtn" aria-label="Your stats">
+      <span class="stat"><b>${fmt(stats.bestDive)}</b> pts best launch</span>
+      <span class="stat"><b>${avgFor('daily')}</b> daily avg</span>
       <span class="stat"><b>${streak}</b> day streak</span>
       <span class="stat"><b>${stats.moonshots}</b> Moonshots</span>
-    </div>
+      <span class="stat more">📊 All stats ›</span>
+    </button>
     <details class="how">
       <summary>How to play</summary>
       <ul>
@@ -126,13 +154,17 @@ function title() {
         <li>Wrong answers just cost time. Keep trying until the clock runs out, or pass.</li>
         <li>The rarer your answer, the more points. Every point lifts your rocket <b>10 km</b>.</li>
         <li>Small typos are fixed for you (“Canbera” counts as Canberra). A different real word is judged as typed.</li>
-        <li>When an answer doesn’t count you always see why.</li>
+        <li>Everyday words count too: “running” is Athletics, “rifle” is Shooting.</li>
+        <li>When an answer doesn’t count you always see why. If it’s real but not on our list, it goes to <b>appeals</b> at the end: Wikipedia checks it, and a real one wins +${APPEAL_PTS}.</li>
+        <li>Extra words never add points: “Spotted Dalmatian” scores as Dalmatian. A real, rarer kind that’s on the list (“Golden eagle”) scores its own, higher tier.</li>
+        <li>After each prompt you see every answer on the list, rarest first.</li>
       </ul>
       <div class="tierlist">${TIERS.slice().reverse().map((t) => `<div class="tl" style="--tc:${t.color}"><span class="sq">${t.sq}</span><b>${t.name}</b><span class="pts">${t.pts}</span><small>${t.blurb}</small></div>`).join('')}</div>
     </details>
   </div>`, 'scr-title');
   if (B) requestAnimationFrame(() => B.fit($('.fe-logo')));
   screen.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => { unlock(); sfx.click(); startMode(b.dataset.mode); }));
+  $('#statsBtn').onclick = () => { sfx.click(); statsScreen(); };
   $('#snd').onclick = () => { setSound(!soundOn()); unlock(); $('#snd').textContent = soundOn() ? '🔊' : '🔇'; };
   $('#theme').onclick = () => { themePref = { auto: 'light', light: 'dark', dark: 'auto' }[themePref]; localStorage.setItem(THKEY, themePref); applyTheme(); title(); };
 }
@@ -142,15 +174,16 @@ function startMode(mode) {
   if (mode === 'daily') {
     const today = dkey();
     if (stats.daily && stats.daily.date === today && stats.daily.rounds) return replayDaily();
-    return begin({ mode, prompts: pick(PROMPTS, seeded('longshot-' + today)), players: [{ name: 'You' }] });
+    return begin({ mode, prompts: dailyFor(today), players: [{ name: 'You' }] });
   }
-  if (mode === 'quick') return begin({ mode, prompts: pick(PROMPTS), players: [{ name: 'You' }] });
-  if (mode === 'endless') return begin({ mode, prompts: pick(BANK.length), players: [{ name: 'You' }] });
+  if (mode === 'quick') return begin({ mode, prompts: pickFresh(PROMPTS), players: [{ name: 'You' }] });
+  if (mode === 'endless') return begin({ mode, prompts: pickFresh(BANK.length), players: [{ name: 'You' }] });
   if (mode === 'party') return partySetup();
 }
 
-function begin({ mode, prompts, players, rerun }) {
-  S = { mode, prompts, i: 0, turn: 0, order: [], rerun: !!rerun, date: dkey(), no: dailyNo(),
+function begin({ mode, prompts, players, rerun, archive }) {
+  const ad = archive ? new Date(archive + 'T12:00:00') : null;
+  S = { mode, prompts, i: 0, turn: 0, order: [], rerun: !!rerun, archive: archive || null, date: archive || dkey(), no: dailyNo(ad || new Date()),
     players: players.map((p, k) => ({ name: p.name, color: PCOL[k % PCOL.length], pts: 0, rounds: [] })), fuel: FUEL };
   S.order = S.players.map((_, k) => k);
   setAlt(0, true);
@@ -195,7 +228,7 @@ function partySetup() {
       const seen = {}; for (let k = 0; k < list.length; k++) { const b = list[k]; let c = 2; while (seen[list[k].toLowerCase()]) list[k] = b + ' ' + c++; seen[list[k].toLowerCase()] = 1; }
       try { localStorage.setItem('longshot.party', JSON.stringify(list)); } catch { /* */ }
       if (list[0] && !/^player \d+$/i.test(list[0])) setSharedName(list[0]);
-      const prompts = $('#pdaily').checked ? pick(PROMPTS, seeded('longshot-' + dkey())) : pick(PROMPTS);
+      const prompts = $('#pdaily').checked ? dailyFor(dkey()) : pickFresh(PROMPTS);
       begin({ mode: 'party', prompts, players: list.map((name) => ({ name })) });
     };
   };
@@ -237,6 +270,7 @@ function handoff() {
 // ================================================================= ROUND
 function playRound(P) {
   compile(P);
+  if (S.mode !== 'party' || S.turn === 0) { stats.seen[P.id] = dkey(); saveStats(); }
   showGauge(true);
   const p = S.players[S.cur];
   const extra = underdog(S.cur) ? UNDERDOG_S : 0;
@@ -246,7 +280,7 @@ function playRound(P) {
     ? `<span class="prog">Prompt ${S.i + 1}</span><span class="fuel" aria-label="${S.fuel} fuel cells">${'<i class="on"></i>'.repeat(S.fuel)}${'<i></i>'.repeat(FUEL - S.fuel)}</span>`
     : `<span class="prog">${S.mode === 'daily' ? `Launch #${S.no} · ` : ''}${S.i + 1} / ${S.prompts.length}</span><span class="dots">${S.prompts.map((_, k) => `<i class="${k < S.i ? 'past' : k === S.i ? 'now' : ''}">${k < S.i ? sqFor(p.rounds[k]) : ''}</i>`).join('')}</span>`;
   render(`<div class="round">
-    <div class="rhead">${S.mode === 'party' ? `<span class="pl" style="--pc:${p.color}"><span class="dot"></span>${esc(p.name)}</span>` : ''}${head}<span class="sp"></span><span class="alt"><b>${fmt(p.pts * KM_PER_PT)}</b> km</span></div>
+    <div class="rhead">${S.mode === 'party' ? `<span class="pl" style="--pc:${p.color}"><span class="dot"></span>${esc(p.name)}</span>` : ''}${head}<span class="sp"></span><span class="score" title="Total points"><b>${fmt(p.pts)}</b> pts</span><span class="alt">${fmt(p.pts * KM_PER_PT)} km</span></div>
     <section class="prompt" aria-label="Prompt">
       <div class="clock"><i></i></div>
       <div class="pk">${S.mode === 'party' ? esc(p.name) + ', name' : 'Name'}</div>
@@ -303,7 +337,13 @@ function startTimer() {
 }
 function stopTimer() { if (timer) cancelAnimationFrame(timer); timer = null; }
 
-const KIND_LABEL = { wrong: 'Wrong', unknown: 'Not on the list', tried: 'Already tried' };
+const KIND_LABEL = { wrong: 'Wrong', unknown: 'Not on the answer list', unclear: 'Unclear spelling', tried: 'Already tried' };
+const appealable = (P) => !!WK[P.id];
+function logAnswer(P, raw, res) {
+  if (S.rerun) return;
+  stats.log.push({ d: dkey(), m: S.mode, p: P.id, a: String(raw).slice(0, 40), r: res.kind === 'hit' ? 'T' + res.tier + (res.typo ? '~' + res.answer.name : '') + (res.kindOf ? '<' + res.kindOf : '') : res.kind === 'wrong' ? 'wrong' : 'unlisted' });
+  saveStats();
+}
 function submit(text) {
   const R = S && S.round; if (!R || R.over) return;
   const inp = $('#ans');
@@ -315,9 +355,12 @@ function submit(text) {
   inp.value = '';
   if (R.tried.has(tryKey) || R.tried.has('u:' + key)) { feedback('tried', raw, 'You already tried that one.'); sfx.again(); return; }
   R.tried.add(tryKey); R.tried.add('u:' + key);
+  if (res.kind !== 'empty') logAnswer(R.P, raw, res);
   if (res.kind === 'hit') { R.hit = res; finishRound('hit'); return; }
   if (res.kind === 'empty') return;
-  const miss = { kind: res.kind, name: res.name, reason: res.reason };
+  if (res.kind === 'unknown' && !res.ambiguous) res.reason = appealable(R.P) && S.mode !== 'party' ? 'Not on the answer list. If it’s a real one, it goes to appeals at the end of the game.' : (appealable(R.P) ? 'Not on the answer list.' : 'Not on the answer list, and this list is complete.');
+  if (res.ambiguous) res.kind = 'unclear';
+  const miss = { kind: res.kind, name: res.name, reason: res.reason, raw, appeal: res.kind === 'unknown' && !res.ambiguous && appealable(R.P) && S.mode !== 'party' };
   R.misses.push(miss);
   feedback(res.kind, res.name, res.reason);
   sfx.wrong();
@@ -353,6 +396,41 @@ function finishRound(outcome) {
   resultCard(rec, before, fuelMsg);
 }
 
+// the climb ladder: six coloured bands, the rocket flies up to the one the answer reached
+function ladderHTML(tier) {
+  return `<div class="ladder ${tier ? '' : 'nolift'}" style="--lv:${tier}" aria-label="${tier ? TIERS[tier - 1].name : 'No liftoff'}">
+    ${TIERS.slice().reverse().map((t) => `<div class="rung ${t.n <= tier ? 'lit' : ''} ${t.n === tier ? 'here' : ''}" style="--tc:${t.color};--d:${(t.n * 0.11).toFixed(2)}s"><span class="sq">${t.sq}</span><span class="nm">${t.name}</span><span class="p">+${t.pts}</span></div>`).join('')}
+    <div class="pad">Launch pad</div>
+    <div class="rkt">🚀</div>
+  </div>`;
+}
+// every listed answer for a prompt, rarest first; the ones given this game are highlighted
+function revealHTML(P, mine = {}, open = false) {
+  const C = compile(P);
+  const total = C.tiers.reduce((n, t) => n + t.length, 0);
+  return `<details class="reveal" ${open ? 'open' : ''}><summary>All ${fmt(total)} answers, by rarity</summary>
+    ${C.tiers.map((list, i) => ({ list, T: TIERS[i] })).filter((x) => x.list.length).reverse().map(({ list, T }) => {
+      const sorted = list.slice().sort((x, y) => (mine[y] ? 1 : 0) - (mine[x] ? 1 : 0) || x.localeCompare(y));
+      const LIM = 80, more = sorted.length > LIM;
+      const chip = (n) => `<span class="ans ${mine[n] ? 'mine' : ''}" ${mine[n] ? `title="${esc(mine[n])}"` : ''}>${esc(n)}${mine[n] && mine[n] !== 'You' ? ` <small>${esc(mine[n])}</small>` : ''}</span>`;
+      return `<div class="rt" style="--tc:${T.color}"><div class="rth"><span class="sq">${T.sq}</span><b>${T.name}</b> <span>${T.pts} pts · ${list.length}</span></div>
+        <div class="rtl">${sorted.slice(0, LIM).map(chip).join('')}${more ? `<button class="more" data-more>+ ${sorted.length - LIM} more</button><span class="rest" hidden>${sorted.slice(LIM).map(chip).join('')}</span>` : ''}</div></div>`;
+    }).join('')}
+  </details>`;
+}
+function wireReveal(root = screen) {
+  root.querySelectorAll('[data-more]').forEach((b) => b.onclick = () => { b.nextElementSibling.hidden = false; b.remove(); });
+}
+function mineFor(i, players) {
+  const m = {};
+  for (const p of players) { const r = p.rounds[i]; if (r && r.tier) m[r.kindOf || r.answer] = players.length > 1 ? p.name : 'You'; }
+  return m;
+}
+function flash(color) {
+  const f = document.createElement('div'); f.className = 'flash'; f.style.setProperty('--tc', color);
+  document.body.appendChild(f); setTimeout(() => f.remove(), 1200);
+}
+
 function resultCard(rec, beforeKm, fuelMsg) {
   const P = S.prompts[S.i];
   const p = S.players[S.cur];
@@ -362,24 +440,34 @@ function resultCard(rec, beforeKm, fuelMsg) {
   const g = gem(P);
   const head = T
     ? `<div class="badge" style="--tc:${T.color}"><span class="sq">${T.sq}</span><span class="tn">${T.name}</span><span class="tp">+${T.pts}</span></div>
-       <div class="your">${esc(rec.answer)}${rec.typo ? ' <small>(typo fixed)</small>' : ''}${rec.kindOf ? ` <small>(counted as a kind of ${esc(rec.kindOf)})</small>` : ''}</div>
-       <p class="blurb">${T.blurb}</p>
-       <div class="climb">+${fmt(T.pts * KM_PER_PT)} km · now ${fmt(p.pts * KM_PER_PT)} km, ${esc(zone(p.pts * KM_PER_PT))}</div>`
+       <div class="your">${esc(rec.answer)}${rec.typo ? ' <small>(typo fixed)</small>' : ''}${rec.kindOf ? ` <small>(scored as ${esc(rec.kindOf)}: extra words don’t add points)</small>` : ''}</div>
+       <p class="blurb">${T.blurb}</p>`
     : `<div class="badge miss"><span class="sq">${MISS_SQ}</span><span class="tn">${rec.outcome === 'timeout' ? 'Out of time' : 'Passed'}</span><span class="tp">+0</span></div>
-       <p class="blurb">No climb this time${beforeKm ? `. Still at ${fmt(beforeKm)} km.` : '.'}</p>`;
+       <p class="blurb">No liftoff this time.</p>`;
+  const total = `<div class="totals"><span class="tot"><b>${fmt(p.pts)}</b> pts total</span><span class="alt">${fmt(p.pts * KM_PER_PT)} km up · ${esc(zone(p.pts * KM_PER_PT))}</span></div>`;
   const missHTML = rec.misses.length ? `<div class="misses"><h4>Didn’t count</h4>${rec.misses.map((m) => `<div class="mrow"><span class="mchip ${m.kind}">${KIND_LABEL[m.kind]}</span> <b>${esc(m.name)}</b> <span>${esc(m.reason)}</span></div>`).join('')}</div>` : '';
   const last = isLastTurn();
-  render(`<div class="panel result">
+  const showReveal = S.mode !== 'party' || S.turn === S.players.length - 1;
+  render(`<div class="panel result ${T ? 'hit' : 'nohit'}" style="--tc:${T ? T.color : '#55536e'}">
     <div class="rq">${esc(P.q)}</div>
-    ${head}
-    ${fuelMsg ? `<div class="fuelmsg">${esc(fuelMsg)}</div>` : ''}
-    ${missHTML}
-    <div class="deeper"><h4>${rec.tier >= 5 ? 'Other deep picks' : 'Could have gone higher with'}</h4>
-      ${ex.filter((e) => e.name !== rec.answer).map((e) => `<span class="ex" style="--tc:${TIERS[e.tier - 1].color}">${TIERS[e.tier - 1].sq} ${esc(e.name)}</span>`).join('')}
-      ${rec.answer === g ? '' : `<span class="ex gem" style="--tc:${TIERS[5].color}">🌕 ${esc(g)} <small>the Moonshot</small></span>`}
+    <div class="rgrid">
+      ${ladderHTML(rec.tier)}
+      <div class="rmain">
+        ${head}
+        ${total}
+        ${fuelMsg ? `<div class="fuelmsg">${esc(fuelMsg)}</div>` : ''}
+      </div>
     </div>
     <button class="btn go big" id="next">${last ? 'See results' : S.mode === 'party' ? 'Next player' : 'Next prompt'} <kbd>Return</kbd></button>
+    ${missHTML}
+    ${showReveal ? revealHTML(P, mineFor(S.i, S.mode === 'party' ? S.players : [p]), true) : `<div class="deeper"><h4>${rec.tier >= 5 ? 'Other deep picks' : 'Could have gone higher with'}</h4>
+      ${ex.filter((e) => e.name !== rec.answer).map((e) => `<span class="ex" style="--tc:${TIERS[e.tier - 1].color}">${TIERS[e.tier - 1].sq} ${esc(e.name)}</span>`).join('')}
+      ${rec.answer === g || !compile(P).tiers[5].length ? '' : `<span class="ex gem" style="--tc:${TIERS[5].color}">🌕 ${esc(g)} <small>the Moonshot</small></span>`}
+    </div><p class="sub">The full answer list shows after everyone has played this prompt.</p>`}
   </div>`, 'scr-panel');
+  wireReveal();
+  requestAnimationFrame(() => requestAnimationFrame(() => { const l = $('.ladder'); if (l) l.classList.add('go'); }));
+  if (T) flash(T.color);
   const nb = $('#next');
   // a short guard so the Return that submitted the answer doesn't also skip this card
   nb.disabled = true; setTimeout(() => { nb.disabled = false; nb.focus({ preventScroll: true }); }, 450);
@@ -397,7 +485,7 @@ function advance() {
     if (S.turn >= S.players.length) { S.turn = 0; S.i++; }
   } else {
     S.i++;
-    if (S.mode === 'endless' && S.i >= S.prompts.length) { S.prompts = S.prompts.concat(pick(BANK.length)); }
+    if (S.mode === 'endless' && S.i >= S.prompts.length) { S.prompts = S.prompts.concat(pickFresh(BANK.length)); }
   }
   nextTurn();
 }
@@ -406,8 +494,8 @@ function advance() {
 function shareText(p) {
   const rows = p.rounds.map(sqFor).join('');
   const km = p.pts * KM_PER_PT;
-  const head = S.mode === 'daily' ? `Long Shot launch #${S.no} 🚀` : S.mode === 'endless' ? `Long Shot endless climb 🚀 (${p.rounds.length} prompts)` : 'Long Shot quick launch 🚀';
-  return `${head}\n${rows}\n${fmt(p.pts)} points, ${fmt(km)} km up\n${URL_SHARE}`;
+  const head = S.mode === 'daily' ? `Long Shot launch #${S.no}${S.archive ? ' (played later)' : ''} 🚀` : S.mode === 'endless' ? `Long Shot endless climb 🚀 (${p.rounds.length} prompts)` : 'Long Shot quick launch 🚀';
+  return `${head}\n${rows}\n${fmt(p.pts)} points${p.bonus ? ` (incl. +${p.bonus} appeals)` : ''}, ${fmt(km)} km up\n${URL_SHARE}`;
 }
 async function share(text) {
   try {
@@ -426,42 +514,115 @@ function roundsHTML(p) {
       <div class="rq"><span class="n">${k + 1}</span> ${esc(r.q)}</div>
       <div class="ra">${T ? `<span class="sq">${T.sq}</span> <b>${esc(r.answer)}</b> <span class="tn">${T.name} +${T.pts}</span>` : `<span class="sq">${MISS_SQ}</span> <b>${r.outcome === 'timeout' ? 'Out of time' : 'Passed'}</b>`}</div>
       ${(r.misses || []).map((m) => `<div class="rm"><span class="mchip ${m.kind}">${KIND_LABEL[m.kind]}</span> ${esc(m.name)}: ${esc(m.reason)}</div>`).join('')}
-      ${P ? `<div class="rg">Moonshot: ${esc(gem(P))}</div>` : ''}
+      ${P ? revealHTML(P, { [r.kindOf || r.answer]: 'You' }) : ''}
     </div>`;
   }).join('')}</div>`;
 }
+function nextLaunchIn() {
+  const n = new Date(); const m = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1);
+  const mins = Math.max(1, Math.round((m - n) / 60000));
+  return `${Math.floor(mins / 60)}h ${mins % 60}m`;
+}
+const modeName = (m) => ({ daily: 'Today’s launch', quick: 'Quick launch', endless: 'Endless climb', archive: 'Past launch', party: 'Pass & play' }[m] || m);
 function summary() {
   stopTimer(); controls?.show(false);
   musicLevel(0.32); setMusic('menu');
   if (S.mode === 'party') return partySummary();
-  const p = S.players[0], km = p.pts * KM_PER_PT;
+  const p = S.players[0];
+  p.bonus = 0;
   let note = '';
+  const saveMode = S.archive ? 'archive' : S.mode;
   if (!S.rerun) {
     stats.launches++;
     if (S.mode === 'endless') { if (p.pts > stats.bestEndless) { stats.bestEndless = p.pts; note = 'New best endless climb!'; } }
-    else if (p.pts > stats.bestDive) { stats.bestDive = p.pts; note = 'New best launch!'; }
-    if (S.mode === 'daily' && !(stats.daily && stats.daily.date === S.date)) {
-      stats.daily = { date: S.date, no: S.no, points: p.pts, rounds: p.rounds.map((r) => ({ pid: r.pid, q: r.q, tier: r.tier, pts: r.pts, answer: r.answer, outcome: r.outcome, misses: r.misses })) };
+    else if (!S.archive && p.pts > stats.bestDive) { stats.bestDive = p.pts; note = 'New best launch!'; }
+    if (S.mode === 'daily' && !S.archive && !(stats.daily && stats.daily.date === S.date)) {
+      stats.daily = { date: S.date, no: S.no, points: p.pts, rounds: p.rounds.map((r) => ({ pid: r.pid, q: r.q, tier: r.tier, pts: r.pts, answer: r.answer, kindOf: r.kindOf, outcome: r.outcome, misses: r.misses })) };
       stats.streak = stats.lastDaily === yesterday() ? stats.streak + 1 : stats.lastDaily === S.date ? stats.streak : 1;
+      stats.bestStreak = Math.max(stats.bestStreak || 0, stats.streak);
       stats.lastDaily = S.date;
     }
+    S.entry = { id: saveMode[0] + Date.now().toString(36), date: S.archive ? S.archive : dkey(), played: dkey(), mode: saveMode, no: S.mode === 'daily' ? S.no : undefined, pts: p.pts, sq: p.rounds.map(sqFor).join(''), tiers: p.rounds.map((r) => r.tier), pids: p.rounds.map((r) => r.pid) };
+    stats.history.push(S.entry);
     saveStats();
   }
-  setAlt(km);
+  setAlt(p.pts * KM_PER_PT);
   if (p.pts > 0) sfx.fanfare();
+  const cands = [];
+  p.rounds.forEach((r, i) => {
+    const P = S.prompts[i]; if (!P || !WK[P.id]) return;
+    const seen = new Set();
+    for (const m of r.misses || []) if (m.appeal && !seen.has(norm(m.raw || m.name))) { seen.add(norm(m.raw || m.name)); cands.push({ i, P, text: m.raw || m.name, kindOfTier: 0 }); }
+    if (r.kindOf) cands.push({ i, P, text: r.answer, kindOfTier: r.tier });
+  });
+  const kick = S.mode === 'daily' ? `Launch #${S.no}${S.archive ? ' · past launch' : ''}` : S.mode === 'endless' ? 'Endless climb' : 'Quick launch';
   render(`<div class="panel summary">
-    <div class="kicker">${S.mode === 'daily' ? `Launch #${S.no}` : S.mode === 'endless' ? 'Endless climb' : 'Quick launch'}${S.rerun ? ' · replay' : ''}</div>
-    <h2 class="band">${esc(band(km))}</h2>
-    <div class="big"><b>${fmt(km)}</b> km up <span>· ${fmt(p.pts)} points</span></div>
+    <div class="kicker">${kick}${S.rerun ? ' · replay' : ''}</div>
+    <h2 class="band">${esc(band(p.pts * KM_PER_PT))}</h2>
+    <div class="big"><b id="sumPts">${fmt(p.pts)}</b> points <span>· <span id="sumKm">${fmt(p.pts * KM_PER_PT)}</span> km up</span></div>
     ${note ? `<div class="note">🏆 ${note}</div>` : ''}
     <div class="squares" aria-label="Your launch">${p.rounds.map(sqFor).join('')}</div>
-    <div class="row"><button class="btn go" id="share">Share result</button><button class="btn" id="again">${S.mode === 'daily' ? 'Quick launch' : 'Play again'}</button><button class="btn ghost" id="home">Home</button></div>
+    ${statLine(saveMode, p.pts)}
+    ${S.mode === 'daily' && !S.archive ? `<div class="sub nextin">Next launch in <b>${nextLaunchIn()}</b></div>` : ''}
+    ${cands.length ? `<div class="appeals" id="appeals"><h4>⚖️ Appeals <small>answers that weren’t on our list get checked on Wikipedia. A real one wins <b>+${APPEAL_PTS}</b> (one per prompt)</small></h4>${cands.map((c, k) => `<div class="ap" data-k="${k}"><span class="st">⏳</span> <b>${esc(cap1(c.text))}</b> <span class="aq">${esc(c.P.q)}</span> <span class="why">Checking…</span></div>`).join('')}</div>` : ''}
+    <div class="row"><button class="btn go" id="share">Share result</button><button class="btn" id="again">${S.mode === 'daily' ? 'Quick launch' : 'Play again'}</button><button class="btn" id="stats">📊 Stats</button><button class="btn ghost" id="home">Home</button></div>
     ${roundsHTML(p)}
   </div>`, 'scr-panel');
+  wireReveal();
   $('#share').onclick = () => share(shareText(p));
   $('#again').onclick = () => startMode(S.mode === 'daily' ? 'quick' : S.mode);
+  $('#stats').onclick = statsScreen;
   $('#home').onclick = title;
   $('#share').focus({ preventScroll: true });
+  if (cands.length) runAppeals(cands, p);
+}
+const cap1 = (t) => String(t).trim().replace(/(^|\s)\S/g, (c) => c.toUpperCase());
+// how this game compares with your average for the mode
+function statLine(mode, pts) {
+  const h = stats.history.filter((e) => e.mode === mode);
+  if (h.length < 2) return '';
+  const avg = h.reduce((n, e) => n + e.pts, 0) / h.length;
+  const d = pts - avg;
+  return `<div class="statline">Your ${esc(modeName(mode).toLowerCase())} average: <b>${fmt(avg)} pts</b> over ${h.length} games · this one is <b class="${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '+' : '−'}${fmt(Math.abs(d))}</b></div>`;
+}
+async function runAppeals(cands, p) {
+  const won = new Set();
+  for (let k = 0; k < cands.length; k++) {
+    const c = cands[k];
+    const row = screen.querySelector(`.ap[data-k="${k}"]`); if (!row) return; // left the screen
+    let res;
+    try { res = await appeal(c.P, c.text); } catch { res = { ok: false, why: 'Couldn’t reach Wikipedia. Check your connection.' , net: true }; }
+    if (!row.isConnected) return;
+    if (res.ok) {
+      // Wikipedia treats it as something already on the list (a redirect like "Toy poodle" -> Poodle): no bonus
+      const same = check(c.P, res.title.replace(/\s*\(.*?\)\s*/g, ' ').trim());
+      if (same.kind === 'hit' && !same.kindOf) res = { ok: false, why: `Wikipedia treats it as ${same.answer.name}, which is already on the list.` };
+    }
+    if (res.ok && won.has(c.i)) res = { ok: false, why: 'Real, but this prompt already won an appeal.', title: res.title };
+    if (res.ok) {
+      won.add(c.i);
+      const bonus = Math.max(0, APPEAL_PTS - (c.kindOfTier ? TIERS[c.kindOfTier - 1].pts : 0));
+      row.classList.add('won');
+      row.querySelector('.st').textContent = '✅';
+      row.querySelector('.why').innerHTML = `Upheld: <a href="${res.url}" target="_blank" rel="noopener">${esc(res.title)}</a> ${bonus ? `<b>+${bonus}</b>` : '(already scored more)'}`;
+      if (bonus) {
+        p.pts += bonus; p.bonus += bonus;
+        $('#sumPts').textContent = fmt(p.pts); $('#sumKm').textContent = fmt(p.pts * KM_PER_PT);
+        setAlt(p.pts * KM_PER_PT); sfx.hit(4); sky.burst(TIERS[4].color, 30);
+        if (!S.rerun) {
+          if (S.entry) { S.entry.pts = p.pts; S.entry.bonus = p.bonus; }
+          if (S.mode === 'daily' && !S.archive && stats.daily && stats.daily.date === S.date) stats.daily.points = p.pts;
+          if (S.mode === 'endless') stats.bestEndless = Math.max(stats.bestEndless, p.pts); else if (!S.archive) stats.bestDive = Math.max(stats.bestDive, p.pts);
+        }
+      }
+      if (!S.rerun) stats.appeals.push({ d: dkey(), p: c.P.id, a: c.text, t: res.title });
+      saveStats();
+    } else {
+      row.classList.add('lost');
+      row.querySelector('.st').textContent = res.net ? '⚠️' : '❌';
+      row.querySelector('.why').textContent = res.why;
+    }
+  }
 }
 // today's launch already played: show it again, with the option of an unsaved replay
 function replayDaily() {
@@ -478,8 +639,9 @@ function replayDaily() {
     <div class="row"><button class="btn go" id="share">Share result</button><button class="btn" id="replay">Replay for fun</button><button class="btn ghost" id="home">Home</button></div>
     ${roundsHTML(p)}
   </div>`, 'scr-panel');
+  wireReveal();
   $('#share').onclick = () => share(shareText(p));
-  $('#replay').onclick = () => begin({ mode: 'daily', prompts: pick(PROMPTS, seeded('longshot-' + dkey())), players: [{ name: 'You' }], rerun: true });
+  $('#replay').onclick = () => begin({ mode: 'daily', prompts: dailyFor(dkey()), players: [{ name: 'You' }], rerun: true });
   $('#home').onclick = title;
 }
 function partySummary() {
@@ -497,10 +659,76 @@ function partySummary() {
     ${rivalryHTML('longshot', S.players.map((p) => p.name))}
     ${deepest.length ? `<div class="deeplist"><h4>Deepest picks</h4>${deepest.sort((a, b) => b.r.tier - a.r.tier).slice(0, 4).map(({ p, r }) => `<span class="ex" style="--tc:${TIERS[r.tier - 1].color}">${TIERS[r.tier - 1].sq} ${esc(r.answer)} <small>${esc(p.name)}</small></span>`).join('')}</div>` : ''}
     <div class="row"><button class="btn go" id="again">Rematch</button><button class="btn ghost" id="home">Home</button></div>
-    <div class="byprompt">${S.prompts.map((P, i) => `<div class="bp"><div class="rq"><span class="n">${i + 1}</span> ${esc(P.q)} <small>Moonshot: ${esc(gem(P))}</small></div>${S.players.map((p) => { const r = p.rounds[i]; const T = r && r.tier ? TIERS[r.tier - 1] : null; return `<div class="bpr" style="--pc:${p.color}"><span class="dot"></span><span class="nm">${esc(p.name)}</span> ${T ? `${T.sq} <b>${esc(r.answer)}</b> <small>${T.name}</small>` : `${MISS_SQ} <small>${r && r.outcome === 'timeout' ? 'out of time' : 'passed'}</small>`}</div>`; }).join('')}</div>`).join('')}</div>
+    <div class="byprompt">${S.prompts.map((P, i) => `<div class="bp"><div class="rq"><span class="n">${i + 1}</span> ${esc(P.q)} <small>Moonshot: ${esc(gem(P))}</small></div>${S.players.map((p) => { const r = p.rounds[i]; const T = r && r.tier ? TIERS[r.tier - 1] : null; return `<div class="bpr" style="--pc:${p.color}"><span class="dot"></span><span class="nm">${esc(p.name)}</span> ${T ? `${T.sq} <b>${esc(r.answer)}</b> <small>${T.name}</small>` : `${MISS_SQ} <small>${r && r.outcome === 'timeout' ? 'out of time' : 'passed'}</small>`}</div>`; }).join('')}${revealHTML(P, mineFor(i, S.players))}</div>`).join('')}</div>
   </div>`, 'scr-panel');
-  $('#again').onclick = () => begin({ mode: 'party', prompts: pick(PROMPTS), players: S.players.map((p) => ({ name: p.name })) });
+  wireReveal();
+  $('#again').onclick = () => begin({ mode: 'party', prompts: pickFresh(PROMPTS), players: S.players.map((p) => ({ name: p.name })) });
   $('#home').onclick = title;
+}
+
+// ================================================================= STATS
+function avgFor(mode) {
+  const h = stats.history.filter((e) => e.mode === mode);
+  return h.length ? fmt(h.reduce((n, e) => n + e.pts, 0) / h.length) : '–';
+}
+function statsScreen() {
+  stopTimer(); S = null; controls?.show(false); showGauge(false); setAlt(0);
+  const card = (mode, icon) => {
+    const h = stats.history.filter((e) => e.mode === mode);
+    const best = h.reduce((m, e) => Math.max(m, e.pts), 0);
+    const last5 = h.slice(-5);
+    return `<div class="scard"><div class="sh">${icon} ${esc(modeName(mode))}</div>
+      <div class="sbig"><b>${avgFor(mode)}</b><span>avg pts</span></div>
+      <div class="ssm"><span><b>${h.length}</b> played</span><span><b>${fmt(best)}</b> best</span>${last5.length ? `<span><b>${fmt(last5.reduce((n, e) => n + e.pts, 0) / last5.length)}</b> last ${last5.length}</span>` : ''}</div></div>`;
+  };
+  const streak = stats.lastDaily === dkey() || stats.lastDaily === yesterday() ? stats.streak : 0;
+  // calendar: the last five weeks of daily launches
+  const byDate = {}; for (const e of stats.history) if (e.mode === 'daily' || e.mode === 'archive') if (!byDate[e.date] || e.mode === 'daily') byDate[e.date] = e;
+  const days = []; const t = new Date();
+  for (let k = 34; k >= 0; k--) { const d = new Date(t.getFullYear(), t.getMonth(), t.getDate() - k); days.push(d); }
+  const lead = (days[0].getDay() + 6) % 7;
+  const shade = (pts) => (pts >= 400 ? 6 : pts >= 300 ? 5 : pts >= 200 ? 4 : pts >= 120 ? 3 : pts >= 60 ? 2 : 1);
+  const cal = `<div class="cal">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d) => `<span class="dow">${d}</span>`).join('')}${'<span></span>'.repeat(lead)}${days.map((d) => {
+    const k = dkey(d), e = byDate[k], no = dailyNo(d), pre = no < 1, today = k === dkey();
+    const T = e ? TIERS[shade(e.pts) - 1] : null;
+    return `<button class="day ${e ? 'played' : ''} ${today ? 'today' : ''} ${e && e.mode === 'archive' ? 'late' : ''}" ${pre ? 'disabled' : ''} data-date="${k}" style="${T ? `--tc:${T.color}` : ''}" title="${pre ? '' : `Launch #${no}${e ? `: ${e.pts} pts${e.mode === 'archive' ? ' (played later)' : ''}` : today ? ': today' : ': tap to play it'}`}">${d.getDate()}${e ? `<small>${e.pts}</small>` : ''}</button>`;
+  }).join('')}</div>`;
+  // which bands your answers reach
+  const tc = [0, 0, 0, 0, 0, 0, 0]; for (const e of stats.history) for (const x of e.tiers || []) tc[x || 0]++;
+  const tmax = Math.max(1, ...tc);
+  const dist = `<div class="dist">${TIERS.slice().reverse().map((T) => `<div class="dr" style="--tc:${T.color}"><span class="sq">${T.sq}</span><span class="nm">${T.name}</span><span class="bar"><i style="width:${(tc[T.n] / tmax * 100).toFixed(1)}%"></i></span><b>${tc[T.n]}</b></div>`).join('')}<div class="dr" style="--tc:#55536e"><span class="sq">${MISS_SQ}</span><span class="nm">Missed</span><span class="bar"><i style="width:${(tc[0] / tmax * 100).toFixed(1)}%"></i></span><b>${tc[0]}</b></div></div>`;
+  const recent = stats.history.slice(-15).reverse();
+  render(`<div class="panel statsp">
+    <div class="tophead"><button class="chip back" id="back">← Back</button></div>
+    <h2>Your stats</h2>
+    <div class="scards">${card('daily', '📅')}${card('quick', '⚡')}${card('endless', '♾️')}</div>
+    <div class="ssm wide"><span><b>${streak}</b> day streak</span><span><b>${stats.bestStreak || 0}</b> best streak</span><span><b>${stats.moonshots}</b> Moonshots</span><span><b>${stats.appeals.length}</b> appeals won</span><span><b>${stats.log.length}</b> answers typed</span></div>
+    <h3>Daily launches</h3>
+    <p class="sub">Tap a day you missed to play that launch. It goes in your history as a past launch and doesn’t touch your streak.</p>
+    ${cal}
+    <h3>How rare your answers are</h3>
+    ${dist}
+    <h3>Recent games</h3>
+    <div class="hist">${recent.length ? recent.map((e) => `<div class="hr"><span class="hd">${esc(e.date.slice(5).replace('-', '/'))}</span><span class="hm">${esc(modeName(e.mode))}${e.no ? ` #${e.no}` : ''}</span><span class="hs">${e.sq}</span><b>${fmt(e.pts)}</b></div>`).join('') : '<p class="sub">No games yet.</p>'}</div>
+    <h3>Answer log</h3>
+    <p class="sub">Every answer you’ve typed, with how it was judged. Copy it and paste it to whoever looks after the answer lists, so missing answers get added.</p>
+    <div class="row"><button class="btn" id="copyLog">Copy answer log (${stats.log.length})</button></div>
+  </div>`, 'scr-panel');
+  $('#back').onclick = title;
+  $('#copyLog').onclick = () => share(answerLog());
+  screen.querySelectorAll('.day[data-date]:not([disabled])').forEach((b) => b.onclick = () => {
+    const k = b.dataset.date;
+    if (k === dkey()) return startMode('daily');
+    const e = byDate[k];
+    if (e) { toast(`Launch #${dailyNo(new Date(k + 'T12:00:00'))}: ${e.pts} pts`); return; }
+    begin({ mode: 'daily', archive: k, prompts: dailyFor(k), players: [{ name: 'You' }] });
+  });
+}
+function answerLog() {
+  const q = (id) => (BANK.find((P) => P.id === id) || { q: id }).q;
+  const lines = stats.log.map((l) => `${l.d}\t${l.m}\t${q(l.p)}\t${l.a}\t${l.r}`);
+  const ap = stats.appeals.map((a) => `${a.d}\tappeal won\t${q(a.p)}\t${a.a}\t${a.t}`);
+  return `Long Shot answer log (date, mode, prompt, typed, result: T1-T6 tier, ~ typo fixed to, < scored as)\n${lines.join('\n')}${ap.length ? '\n\nAppeals won (should be added to the lists)\n' + ap.join('\n') : ''}`;
 }
 
 // ================================================================= keys

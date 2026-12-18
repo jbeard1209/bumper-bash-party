@@ -1,6 +1,6 @@
 // Answer matching for Long Shot. No network: everything is checked against the built-in lists.
 // Order: listed answer, known wrong answer, listed answer with a typo, known wrong answer with a typo,
-// "a kind of X" for open categories, otherwise "not on the list".
+// "a kind of X" for open categories (scores as X: extra words never add points), otherwise "not on the answer list".
 
 export const TIERS = [
   { n: 1, name: 'Liftoff', pts: 10, sq: '🟦', color: '#3fa7ff', blurb: 'The first answer on everyone’s lips.' },
@@ -35,7 +35,7 @@ function singulars(k) {
   const [, head, last] = m;
   if (last.length < 4) return out;
   if (/ies$/.test(last)) out.push(head + last.slice(0, -3) + 'y');
-  if (/(s|x|z|ch|sh|oe)es$/.test(last)) out.push(head + last.slice(0, -2));
+  if (/(s|x|z|ch|sh|o)es$/.test(last)) out.push(head + last.slice(0, -2));
   if (/s$/.test(last) && !/ss$/.test(last)) out.push(head + last.slice(0, -1));
   return out;
 }
@@ -131,6 +131,7 @@ export function compile(P) {
   if (P._c) return P._c;
   const strip = (P.strip || '').split(',').map((x) => x.trim()).filter(Boolean);
   const tiers = parseTiers(P.t);
+  while (tiers.length < 6) tiers.push([]);
   const answers = []; // {name, tier, keys:[]}
   const map = new Map(); // key -> answer
   const dupes = [];
@@ -145,6 +146,15 @@ export function compile(P) {
       answers.push(a);
     }
   });
+  // aliases: other words people really type for a listed answer ("running" -> Athletics)
+  for (const line of (P.al || '').split('\n')) {
+    const i = line.indexOf(' = '); if (i < 0) continue;
+    const a = map.get(norm(line.slice(0, i)));
+    if (!a) { dupes.push('alias target missing: ' + line.slice(0, i)); continue; }
+    for (const alt of line.slice(i + 3).split(',').map((x) => x.trim()).filter(Boolean)) {
+      for (const f of forms(alt, strip)) if (!map.has(f)) { map.set(f, a); a.keys.push(f); }
+    }
+  }
   const wrong = []; // {name, reason, keys}
   const wmap = new Map();
   for (const line of (P.w || '').split('\n')) {
@@ -182,7 +192,7 @@ export function check(P, raw) {
   const fz = allWords(fs[0]) ? null : fuzzy(C, fs);
   if (fz && fz.kind === 'hit') return { kind: 'hit', answer: fz.a, tier: fz.a.tier, typo: true };
   if (fz && fz.kind === 'wrong') return wrongRes(fz.w, raw);
-  if (fz && fz.kind === 'ambiguous') return { kind: 'unknown', name: cap(String(raw).trim()), reason: 'That spelling is close to more than one answer, so we can’t tell which you meant. Try typing it again.' };
+  if (fz && fz.kind === 'ambiguous') return { kind: 'unknown', ambiguous: true, name: cap(String(raw).trim()), reason: 'That spelling is close to more than one answer, so we can’t tell which you meant. Try typing it again.' };
   const k = fs[0];
   // 5. a kind of something we list ("bald eagle" -> eagle), for open categories
   if (P.kind) {
@@ -195,7 +205,7 @@ export function check(P, raw) {
       }
     }
   }
-  return { kind: 'unknown', name: cap(String(raw).trim()), reason: 'It might be right, but it isn’t on our list yet, so it can’t be checked.' };
+  return { kind: 'unknown', name: cap(String(raw).trim()), reason: 'Not on the answer list.' };
 }
 function wrongRes(w, raw) {
   return { kind: 'wrong', name: w.name, reason: w.reason.replace(/\{name\}/g, w.name) };
@@ -213,4 +223,5 @@ export function deeper(P, tier, n = 3, rnd = Math.random) {
   }
   return out.sort((a, b) => b.tier - a.tier).slice(0, n);
 }
-export function gem(P) { const C = compile(P); return C.tiers[5][0]; }
+// the rarest listed answer (closed lists like US states may have no Moonshot tier)
+export function gem(P) { const C = compile(P); for (let t = 5; t >= 0; t--) if (C.tiers[t].length) return C.tiers[t][0]; return ''; }

@@ -1,6 +1,15 @@
-// All prompts, in a stable order (the daily seed depends on this order: only ever append).
+// All prompts, in a stable order (the daily seed depends on this order: only ever append, then update DAILY_POOL in main.js).
 import b1 from './bank1.js';
 import b2 from './bank2.js';
 import b3 from './bank3.js';
 import b4 from './bank4.js';
-export const BANK = [...b1, ...b2, ...b3, ...b4];
+import b5 from './bank5.js';
+import b6 from './bank6.js';
+import b7 from './bank7.js';
+import b8 from './bank8.js';
+import b9 from './bank9.js';
+import b10 from './bank10.js';
+import b11 from './bank11.js';
+import AL, { WRONG } from './alias.js';
+export const BANK = [...b1, ...b2, ...b3, ...b4, ...b5, ...b6, ...b7, ...b8, ...b9, ...b10, ...b11];
+for (const P of BANK) { if (AL[P.id]) P.al = AL[P.id]; if (WRONG[P.id]) P.w = (P.w || '') + '\n' + WRONG[P.id]; }
