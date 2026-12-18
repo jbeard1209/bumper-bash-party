@@ -50,11 +50,24 @@ export class Show {
     // Hex Drop is the final every time: three floors of vanishing tiles make a great last-one-standing
     // showdown, but as an early round it just drags (the person asked to save it for the end).
     const surv = POOL.survival.filter((id) => id !== 'hex');
-    const plan = [pick(POOL.race), pick([...POOL.race, ...POOL.tag]), pick(surv), pick(POOL.race), pick([...surv, ...POOL.tag]), 'hex'];
+    this.slotPools = [POOL.race, [...POOL.race, ...POOL.tag], surv, POOL.race, [...surv, ...POOL.tag]];
+    const plan = this.slotPools.map((pool) => pick(pool)).concat('hex');
     this.used = [];
     return plan;
   }
+  // round voting: three choices for plan slot i that fit its round type and haven't been played yet
+  voteOptions(i) {
+    if (!this.plan || !this.slotPools || i >= this.slotPools.length) return null;
+    const played = this.plan.slice(0, i);
+    let pool = this.slotPools[i].filter((id) => !played.includes(id) && id !== this.plan[i]);
+    const out = [this.plan[i]];
+    while (out.length < 3 && pool.length) { const k = Math.floor(Math.random() * pool.length); out.push(pool[k]); pool = pool.filter((_, j) => j !== k); }
+    return out.sort(() => Math.random() - 0.5);
+  }
   alive() { return this.roster.filter((r) => r.alive); }
+  // Team up (couple mode): roster entries with the same team share points, are cut together and
+  // win the final together. Only Party Points uses it.
+  mates(id) { const r = this.roster.find((x) => x.id === id); return r && r.team ? this.roster.filter((x) => x.team === r.team).map((x) => x.id) : [id]; }
   // Party Points: how many to cut after this round (rounds 3, 4, 5), never below half the field or 2 players
   cutCount() {
     if (this.mode !== 'party' || !this.plan || ![2, 3, 4].includes(this.roundNo)) return 0;
@@ -227,8 +240,9 @@ export class Show {
       }
     } else if (R.type === 'survival') {
       for (const p of P) if (!p.out && p.y < R.killY) { p.out = true; p.hidden = true; this.outOrder.push(p.id); W.ev('out', p); }
-      const left = P.filter((p) => !p.out).length;
-      if (this.mode === 'knockout' ? left <= this.Q : left <= 1) return this.endRound();
+      const left = P.filter((p) => !p.out);
+      const oneTeam = left.length > 1 && left.every((p) => this.mates(left[0].id).includes(p.id));
+      if (this.mode === 'knockout' ? left.length <= this.Q : left.length <= 1 || oneTeam) return this.endRound();
     }
     if (R.type === 'final' && R.crown) {
       for (const p of P) if (!p.out && Math.hypot(p.x - R.crown.x, p.y + 0.9 - R.crown.y, p.z - R.crown.z) < 1.5) {
@@ -271,6 +285,8 @@ export class Show {
       const pts = this.mode !== 'party' ? 0 : dnf ? -DNF_PENALTY : Math.max(1, n - i) * mult + (q ? 2 : 0);
       return { id: p.id, place: i, q, pts, dnf };
     });
+    // teammates score the better of their two results
+    if (this.mode === 'party') for (const x of res) { const m = this.mates(x.id); if (m.length > 1) { const best = Math.max(...res.filter((y) => m.includes(y.id)).map((y) => y.pts)); x.team = x.pts !== best; x.pts = best; } }
     for (const x of res) {
       const r = this.roster.find((rr) => rr.id === x.id); if (!r) continue;
       r.score = Math.max(0, r.score + x.pts); r.last = x.place; r.crown = x.place === 0;
@@ -282,7 +298,15 @@ export class Show {
     const k = this.cutCount();
     if (k > 0) {
       const place = (r) => { const x = res.find((y) => y.id === r.id); return x ? x.place : 99; };
-      cut = [...this.alive()].sort((a, b) => a.score - b.score || a.wins - b.wins || place(b) - place(a)).slice(0, k).map((r) => r.id);
+      // a team counts as one place in the cut and goes out (or stays) together
+      const order = [...this.alive()].sort((a, b) => a.score - b.score || a.wins - b.wins || place(b) - place(a));
+      let units = 0;
+      for (const r of order) {
+        if (units >= k) break; if (cut.includes(r.id)) continue;
+        const ids = this.mates(r.id).filter((id) => this.alive().some((a) => a.id === id));
+        if (this.alive().length - cut.length - ids.length < 2) continue; // always leave a final to play
+        cut.push(...ids); units++;
+      }
       for (const r of this.roster) if (cut.includes(r.id)) { r.alive = false; r.cutAfter = this.roundNo + 1; }
     }
     let champ = null;
@@ -291,7 +315,8 @@ export class Show {
       if (this.mode === 'knockout') champ = this.winner !== null ? this.winner : res[0].id;
       else champ = res[0].id; // Party Points: the final's last one standing
     }
-    this.results = { round: R.id, res, champ, last, cut, scores: this.roster.map((r) => [r.id, r.score, r.alive ? 1 : 0, r.wins]) };
+    const champTeam = champ !== null && this.mates(champ).length > 1 ? this.mates(champ) : null;
+    this.results = { round: R.id, res, champ, champTeam, last, cut, scores: this.roster.map((r) => [r.id, r.score, r.alive ? 1 : 0, r.wins]) };
     for (const p of P) { const x = res.find((y) => y.id === p.id); p.qualified = x.q; }
     W.ev('roundover', null);
     this.setPhase('over');

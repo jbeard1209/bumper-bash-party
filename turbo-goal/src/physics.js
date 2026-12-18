@@ -4,7 +4,7 @@ import { Vector3, Quaternion } from 'three';
 
 export const G = 13;
 export const BALL_R = 1.9;
-export const CAR_HALF = new Vector3(0.9, 0.42, 1.42); // hitbox half sizes (x width, y height, z length), matches the body
+export const CAR_HALF = new Vector3(0.88, 0.4, 1.3); // hitbox half sizes (x width, y height, z length). Bots aim with these: a longer box made them score own goals
 export const RIDE = 0.58; // car centre height above the surface when driving
 export const THROTTLE_MAX = 23;
 export const BOOST_MAX = 38;
@@ -392,12 +392,12 @@ export function carBall(car, ball, hitScale, events, goalZ = null) {
   car.vel.addScaledVector(_hn, -J / CAR_MASS);
   let strength = -vn;
   if (car.hitCD <= 0) {
-    // extra "punch" so hits feel powerful. It goes half along the contact normal (where the
-    // ball touched the car) and half along car->ball with the vertical flattened, and its size
-    // follows how hard the two met, so glancing touches stay soft and square hits go far.
+    // extra "punch" so hits feel powerful: along car->ball with the vertical flattened (bots aim
+    // with this; bending it toward the contact normal made them score own goals). Its size follows
+    // how hard the two met, so glancing touches stay soft and square hits go far.
     _v.copy(ball.pos).sub(car.pos);
     _v.y *= 0.4;
-    _v.normalize().add(_v2.copy(_hn).setY(_hn.y * 0.7).normalize()).normalize();
+    _v.normalize();
     const rel = Math.min(0.7 * -vn + 0.3 * _rv.length(), 46);
     // gentle aim help for people (never bots): a shot already heading roughly at the goal
     // is bent up to 8 degrees toward its centre

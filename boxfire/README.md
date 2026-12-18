@@ -7,7 +7,7 @@ A fast, gritty tactical first-person arena shooter that runs in any modern brows
 ## What's in it
 - **Movement:** tactical pace like Siege: walk, crouch-walk, short hops, a quick sidestep dash and glowing launch pads. No bunny-hopping or slides.
 - **5 guns:** Pulse Rifle, Buzz SMG, Scatter Cannon, Longshot Rail (scope), Hand Cannon.
-- **5 modes:** Frenzy (free-for-all), Weapon Ladder (gun swaps every 2 kills), Hill Hold (king of the hill that moves), Squad Clash (teams; humans team up by default), Bot Siege (co-op: survive 10 waves of bots with shared lives).
+- **6 modes:** Frenzy (free-for-all), Weapon Ladder (gun swaps every 2 kills), Hill Hold (king of the hill that moves), Squad Clash (teams; humans team up by default), Defuse (Siege-style rounds, one life each: attackers plant a charge at the site in 3 s, defenders stop them or defuse it in 8 s; 30 s fuse; sides swap; first to 4), Bot Siege (co-op: survive 10 waves of bots with shared lives).
 - **5 arenas:** Sunbaked Plaza, Frostline Depot, Neon Heights, Canopy Ruins, and Random Remix (a new fair arena every match).
 - **Bots (0-9):** 5 skill levels, Rookie / Easy / Normal / Hard / Elite. They use real line of sight, hear gunfire, path-find, strafe, grab health and play the objective.
 - **Catch-up:** players behind become Underdogs (up to +30% damage, faster respawn). The leader wears a crown visible through walls and is worth 2 points in Frenzy.
@@ -17,6 +17,7 @@ A fast, gritty tactical first-person arena shooter that runs in any modern brows
 - **XP and levels** saved in your browser, shown next to your name.
 - **Aim down sights:** every gun zooms when you press Q (tap to toggle or hold; AIM on touch): tighter spread, slower walk. Nothing uses right-click. The Longshot Rail gets a full 6x scope with a range finder and breathing sway (crouch to steady it).
 - **Spawn protection:** you can't be hurt for a moment after spawning, or until you fire. You never spawn where a living enemy can see you, and for 20 s after you spawn no enemy can spawn close to you or anywhere behind you.
+- **Footsteps:** sprinting is loud (bots hear it ~26 m away), walking quieter (~12 m), crouch-walking silent.
 - **Lean:** hold Z or X to peek left or right around a corner (D-pad on a controller). Only your head and shoulders show, and that's all they can hit.
 - **Movement:** grounded and tactical: walk 4.8 m/s, sprint 6.0 m/s, a short hop with a pause after each landing (no jump-spam).
 - **Graphics:** realistic look: animated soldier characters with team visors and armbands, detailed procedural guns with working sights, baked concrete/brick/metal/wood textures, city and town surroundings, photo skies and image lighting, impact sparks and bullet decals. Low / Medium / High in Settings; the game lowers resolution on its own if frames drop.
