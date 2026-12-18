@@ -32,6 +32,7 @@ const S = {
   locals: store.get('locals', [{ name: 'Player 1', hero: 'nova', scheme: isTouch ? 'touch' : 'mouse' }]),
   settings: store.get('settings', { mode: 'shards', map: 'meadow', bots: 4, level: 'normal', humans: 'together' }),
   quality: store.get('quality', isTouch ? 'low' : 'high'),
+  autoAim: store.get('autoAim', false),
   role: 'local', net: null, guests: new Map(), myGuestHero: store.get('guestHero', 'tusk'),
   series: new Map(), lastResult: null,
 };
@@ -215,7 +216,7 @@ const STEP = 1 / 60;
 function updateMatch(dt) {
   const m = match, g = m.g;
   // read local controls
-  const raws = m.locals.map((l) => readScheme(l.scheme, (x, y) => R.screenToGame(x, y)));
+  const raws = m.locals.map((l) => readScheme(l.scheme, (x, y) => R.screenToGame(x, y), { autoAim: S.autoAim }));
   if (keyPressed('Escape') || keyPressed('KeyP')) togglePause();
   const guides = [];
   m.locals.forEach((l, i) => { const p = g.byId(l.id); guides.push(p ? guideFor(raws[i], p) : null); });
@@ -416,6 +417,12 @@ function handleEvent(e) {
     case 'dmg':
       if (e.n > 0) { buzz(e.id, Math.min(1, 0.2 + e.n / 2500), 70); buzz(e.by, e.sup ? 0.4 : 0.15, 35);
         if (mine(e.id)) sfx('hurt', { vol: 0.6 }); else if (mine(e.by)) sfx('hit');
+        if (mine(e.id)) {
+          if (e.sx != null && e.by !== e.id) R.hitArrow(e.id, e.sx, e.sy, e.n);
+          // name the less obvious damage sources once a match
+          const hint = e.storm ? "You're in the storm: head for the middle!" : e.area === 'totem' ? 'Enemy totem! Step out of the red circle' : e.area === 'whirlpool' ? 'Enemy whirlpool! Step out of the red circle' : null;
+          if (hint) { match.hints = match.hints || {}; const k = e.storm ? 'storm' : e.area; if (!match.hints[k]) { match.hints[k] = 1; toast(hint); } }
+        }
         if (mine(e.by) || mine(e.id) || e.sup) dmgNumber(e.x, e.y, e.n, mine(e.id) ? 'hurt' : e.sup ? 'sup' : 'deal');
       } else if (e.miss && mine(e.by)) dmgNumber(e.x, e.y, 0, 'miss');
       break;
@@ -439,7 +446,7 @@ function handleEvent(e) {
     case 'round': announce(e.winner >= 0 ? `${TEAM_NAMES[e.winner]} wins round ${e.round}` : `Round ${e.round}: draw`, '', 2.4, e.winner >= 0 ? TEAM_HEX[e.winner] : '#fff'); break;
     case 'roundStart': announce(`Round ${e.round}`, e.underdog >= 0 ? `${TEAM_NAMES[e.underdog]} gets a shield and super charge` : '', 2, '#fff'); break;
     case 'storm': announce('The storm is closing in!', 'Stay inside the circle', 2.2, '#c77dff'); break;
-    case 'underdog': toast(`⚡ Underdog boost: ${e.teams.map((t) => match.g.def.teams ? TEAM_NAMES[t] : (match.g.players.find((p) => p.team === t) || {}).name).join(', ')} hit harder and charge supers faster`); break;
+    case 'underdog': toast(`⚡ Underdog boost: ${e.teams.map((t) => match.g.def.teams ? TEAM_NAMES[t] : (match.g.players.find((p) => p.team === t) || {}).name).join(', ')} ${e.pct ? `+${e.pct}% damage, speed, toughness and super charge` : 'hit harder and charge supers faster'}`); break;
     case 'bounty': if (mine(e.id)) toast(`+${e.n} ⭐`); break;
     case 'out': { const lp = localPlayers(); if (lp.some((p) => p.team === e.team)) announce(`You placed #${e.place}`, 'Watching the rest of the match', 2.4); break; }
     case 'over': onMatchOver(); break;
@@ -879,8 +886,8 @@ function showHow() {
   scr.innerHTML = `<div class="panel howp">
     <div class="ptitle">How to play</div>
     <div class="howsteps">
-      <div><b>1 · Move and aim</b>${isTouch ? 'Left stick moves. Drag the right stick to aim and let go to shoot.' : 'WASD moves, the mouse aims, click attacks. Space dodges.'}</div>
-      <div><b>2 · Charge your ★ Super</b>Every hit fills your Super bar. When it glows, press ${isTouch ? 'the ★ button' : 'right-click or E'} for your hero's big move.</div>
+      <div><b>1 · Move and aim</b>${isTouch ? 'Left stick moves. Drag the right stick to aim and let go to shoot.' : 'WASD moves, the mouse aims, click attacks (or hold F to shoot the nearest enemy, no aiming). Shift dodges.'}</div>
+      <div><b>2 · Charge your ★ Super</b>Every hit fills your Super bar. When it glows, press ${isTouch ? 'the ★ button' : 'Space'} for your hero's big move.</div>
       <div><b>3 · Win the mode</b>Each mode has its own goal, shown at the top of the screen and when the match starts.</div>
     </div>
     <div class="howgrid">
@@ -899,12 +906,15 @@ function showSettings() {
   const scr = $('#screen'); scr.className = 'show how';
   scr.innerHTML = `<div class="panel setp"><div class="ptitle">Settings</div>
     <div class="opt"><span>Graphics</span><div class="seg"><button class="q ${S.quality === 'high' ? 'sel' : ''}" data-q="high">High (glow)</button><button class="q ${S.quality === 'low' ? 'sel' : ''}" data-q="low">Fast</button></div></div>
+    <div class="opt"><span>Auto-aim (mouse)</span><div class="seg"><button class="aa ${S.autoAim ? '' : 'sel'}" data-a="0">Off</button><button class="aa ${S.autoAim ? 'sel' : ''}" data-a="1">On</button></div></div>
+    <div class="hint small">Auto-aim on: Click and Space fire at the nearest enemy, no aiming. F always auto-shoots.</div>
     <div class="opt"><span>Sound effects</span><input type="range" min="0" max="1" step="0.05" id="v-sfx" value="${audioSettings.sfx}"></div>
     <div class="opt"><span>Music</span><input type="range" min="0" max="1" step="0.05" id="v-mus" value="${audioSettings.music}"></div>
     <div class="hint small">Graphics changes apply after a reload.</div>
     <div id="comfort"></div>
     <div class="row end"><button class="btn go" id="set-ok">Done</button></div></div>`;
   scr.querySelectorAll('.q').forEach((b) => b.onclick = () => { S.quality = b.dataset.q; store.set('quality', S.quality); showSettings(); });
+  scr.querySelectorAll('.aa').forEach((b) => b.onclick = () => { S.autoAim = b.dataset.a === '1'; store.set('autoAim', S.autoAim); showSettings(); });
   $('#comfort').replaceWith(comfortControls());
   $('#v-sfx').oninput = (e) => { audioSettings.sfx = +e.target.value; saveAudio(); };
   $('#v-mus').oninput = (e) => { audioSettings.music = +e.target.value; saveAudio(); };
@@ -1071,15 +1081,18 @@ function loop(now) {
   resGov.tick(now);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (!R) return;
-  if (match) {
-    updateMatch(S.role === 'local' ? stop.step(dt) : dt);
-    const lp = localPlayers();
-    R.sync(match.g, dt, lp);
-    R.updateCamera(focusPoints(), dt);
-    R.updateLabels(match.g, lp, match.localIds);
-    edgeMarks(match.g, lp);
-    updateHud(dt);
-  } else if (attract) updateAttract(dt);
+  // one bad frame must never freeze the game: log it and keep going
+  try {
+    if (match) {
+      updateMatch(S.role === 'local' ? stop.step(dt) : dt);
+      const lp = localPlayers();
+      R.sync(match.g, dt, lp);
+      R.updateCamera(focusPoints(), dt);
+      R.updateLabels(match.g, lp, match.localIds);
+      edgeMarks(match.g, lp);
+      updateHud(dt);
+    } else if (attract) updateAttract(dt);
+  } catch (err) { if (!loop.errs || loop.errs++ < 5) { loop.errs = loop.errs || 1; console.error(err); } }
   R.render();
   endFrame();
 }
@@ -1107,4 +1120,4 @@ startPadMenu({
 applyHudScale('#hud');
 
 // dynamic resolution: keeps the frame rate smooth on slower devices (shared comfort setting)
-const resGov = makeResGovernor({ renderer: () => R && R.r, composer: () => R && R.composer });
+const resGov = makeResGovernor({ renderer: () => R && R.r, composer: () => R && R.composer, bloom: () => R && R.bloom, shadows: true });

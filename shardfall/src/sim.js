@@ -145,10 +145,13 @@ export class Game {
   }
 
   hero(p) { return HEROES[p.hero]; }
-  dmgMult(p) { return (1 + p.cubes * RULES.cubeBonus) * (this.underdog.has(p.team) ? 1 + RULES.underdogDmg : 1) * this.modeMod(p).dmg; }
+  // Strike Ball catch-up: +5% damage, speed, toughness and super charge per goal behind (max +20%)
+  ballBoost(team) { if (this.mode !== 'ball' || !this.score) return 0; const d = this.score[1 - team] - this.score[team]; return d > 0 ? Math.min(4, d) * RULES.ballUnderdogPerGoal : 0; }
+  underdogMult(team) { return this.mode === 'ball' ? 1 + this.ballBoost(team) : this.underdog.has(team) ? 1 + RULES.underdogDmg : 1; }
+  dmgMult(p) { return (1 + p.cubes * RULES.cubeBonus) * this.underdogMult(p.team) * this.modeMod(p).dmg; }
   // per-mode hero tuning (Strike Ball favors brawlers, so long-range heroes get a little help there)
   modeMod(p) { const t = this.def.heroMods && this.def.heroMods[p.hero]; return { hp: (t && t.hp) || 1, dmg: (t && t.dmg) || 1, spd: (t && t.spd) || 1 }; }
-  speedOf(p) { return this.hero(p).speed * this.modeMod(p).spd * (p.slowT > 0 ? 0.6 : 1); }
+  speedOf(p) { return this.hero(p).speed * this.modeMod(p).spd * (1 + this.ballBoost(p.team)) * (p.slowT > 0 ? 0.6 : 1); }
 
   initMode() {
     const m = this.mode;
@@ -529,7 +532,7 @@ export class Game {
         if (!q.alive || q.team === pr.team || pr.hit.has(q.id) || q.leap) continue;
         if (hypot(q.x - pr.x, q.y - pr.y) < RULES.radius + pr.width) {
           pr.hit.add(q.id);
-          if (owner) this.damage(owner, q, pr.dmg, { sup: pr.sup, slow: pr.slow });
+          if (owner) this.damage(owner, q, pr.dmg, { sup: pr.sup, slow: pr.slow, from: { x: q.x - pr.vx, y: q.y - pr.vy } });
           this.emit({ e: 'phit', x: pr.x, y: pr.y, hero: pr.hero });
           if (!pr.pierce) return false;
         }
@@ -554,7 +557,7 @@ export class Game {
       if (!q.alive) continue;
       const d = hypot(q.x - pr.tx, q.y - pr.ty);
       if (d > pr.radius + RULES.radius) continue;
-      if (q.team !== pr.team) { if (owner) this.damage(owner, q, pr.dmg, { sup: pr.sup }); }
+      if (q.team !== pr.team) { if (owner) this.damage(owner, q, pr.dmg, { sup: pr.sup, from: { x: pr.sx, y: pr.sy } }); }
       else if (pr.heal && owner && q.hp < q.maxHp) this.heal(owner, q, pr.heal);
     }
     if (owner) this.hitTurretsNear(owner, pr.tx, pr.ty, pr.radius, pr.dmg);
@@ -573,7 +576,7 @@ export class Game {
   // ---------- damage ----------
   damage(src, q, amount, opts = {}) {
     if (!q.alive || q.invulnT > 0) { if (q.alive) this.emit({ e: 'dmg', id: q.id, x: q.x, y: q.y, n: 0, miss: true }); return; }
-    amount = Math.round(amount);
+    amount = Math.round(amount / (1 + this.ballBoost(q.team)));
     let a = amount;
     if (q.shield > 0) { const s = Math.min(q.shield, a); q.shield -= s; a -= s; }
     q.hp -= a; q.combatT = 0; q.hitT = 0.15; q.lastHitBy = src.id; q.lastHitT = this.time;
@@ -581,9 +584,10 @@ export class Game {
     src.combatT = 0; src.damage += amount;
     if (!opts.sup && !opts.turret) {
       const h = this.hero(src);
-      src.superCharge = Math.min(1, src.superCharge + amount / h.superCost * (this.underdog.has(src.team) ? 1 + RULES.underdogCharge : 1));
+      src.superCharge = Math.min(1, src.superCharge + amount / h.superCost * (this.mode === 'ball' ? 1 + this.ballBoost(src.team) : this.underdog.has(src.team) ? 1 + RULES.underdogCharge : 1));
     }
-    this.emit({ e: 'dmg', id: q.id, x: q.x, y: q.y, n: amount, by: src.id, sup: !!opts.sup });
+    const fr = opts.from || src; // where the hit came from, so the victim's screen can point at it
+    this.emit({ e: 'dmg', id: q.id, x: q.x, y: q.y, n: amount, by: src.id, sup: !!opts.sup, sx: Math.round(fr.x * 100) / 100, sy: Math.round(fr.y * 100) / 100, area: opts.area || undefined });
     if (q.hp <= 0) this.knockOut(q, src);
     else if (opts.sup && this.ball && this.ball.carrier === q.id) this.dropBall(q, 3);
   }
@@ -691,7 +695,7 @@ export class Game {
       const owner = this.byId(a.owner);
       for (const q of this.players) {
         if (!q.alive || hypot(q.x - a.x, q.y - a.y) > a.r + RULES.radius) continue;
-        if (q.team !== a.team) { if (owner && a.dmg) this.damage(owner, q, a.dmg * 0.5, { sup: true }); }
+        if (q.team !== a.team) { if (owner && a.dmg) this.damage(owner, q, a.dmg * 0.5, { sup: true, from: a, area: a.kind }); }
         else if (a.kind === 'totem' && owner) this.heal(owner, q, a.heal * 0.5);
       }
     }
@@ -973,9 +977,10 @@ export class Game {
         for (const p of alive) if (max - p.cubes >= 3) u.add(p.team);
       }
     }
-    const before = [...this.underdog].join(), after = [...u].join();
+    const key = [...u].join() + (m === 'ball' ? ':' + Math.abs(s[0] - s[1]) : '');
     this.underdog = u;
-    if (before !== after && u.size) this.emit({ e: 'underdog', teams: [...u] });
+    if (key !== this.underdogKey && u.size) this.emit({ e: 'underdog', teams: [...u], pct: m === 'ball' ? Math.round(this.ballBoost([...u][0]) * 100) : 0 });
+    this.underdogKey = key;
   }
 
   finish(winner, reason) {

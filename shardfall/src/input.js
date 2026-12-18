@@ -6,7 +6,7 @@ const pressed = new Set();
 let mouse = { x: innerWidth / 2, y: innerHeight / 2, l: false, r: false, lp: false, rp: false, moved: false };
 
 export const SCHEMES = {
-  mouse: { label: 'Mouse + WASD', help: 'WASD move · Mouse aim · Click attack · Right-click or E super · Space or Shift dodge' },
+  mouse: { label: 'Mouse + WASD', help: 'WASD move · Mouse aim · Click attack · F auto-shoot · Space super · Shift dodge' },
   keysL: { label: 'Keyboard left', help: 'WASD move · F attack · G super · Space dodge (auto-aim)' },
   keysR: { label: 'Keyboard right', help: 'Arrows move · . or Return attack · / or Right Shift super · , dodge (auto-aim)' },
   pad0: { label: 'Gamepad 1', help: 'Left stick move · Right stick aim · RT attack · LT super · A dodge' },
@@ -16,7 +16,7 @@ export const SCHEMES = {
 
 // the always-on controls card (shared/controls.js): [keys, action] per scheme
 export const CONTROL_ROWS = {
-  mouse: [['W A S D', 'move'], ['Mouse', 'aim'], ['Click (hold)', 'attack'], ['Right-click / E', '★ super'], ['Space / Shift', 'dodge'], ['Esc / P', 'pause']],
+  mouse: [['W A S D', 'move'], ['Mouse', 'aim'], ['Click', 'attack'], ['F', 'auto-shoot'], ['Space', '★ super'], ['Shift', 'dodge'], ['Esc / P', 'pause']],
   keysL: [['W A S D', 'move'], ['F', 'attack'], ['G', '★ super'], ['Space', 'dodge'], ['Esc / P', 'pause']],
   keysR: [['Arrows', 'move'], ['. / Return', 'attack'], ['/ / R-Shift', '★ super'], [',', 'dodge']],
   pad0: [['L stick', 'move'], ['R stick', 'aim'], ['RT', 'attack'], ['LT', '★ super'], ['A', 'dodge']],
@@ -55,15 +55,20 @@ const dz = (v, d = 0.18) => (Math.abs(v) < d ? 0 : (v - Math.sign(v) * d) / (1 -
 
 // Returns raw intent for a control scheme:
 // { mx, my, aim: null | {point:{x,y}} | {dir:{x,y,len}}, fire, sup, dodge, autoFire, autoSup, guide }
-export function readScheme(scheme, screenToGame) {
+export function readScheme(scheme, screenToGame, opts = {}) {
   const o = { mx: 0, my: 0, aim: null, fire: false, sup: false, dodge: false, auto: false, guide: null };
   if (scheme === 'mouse') {
     o.mx = axis(['KeyA'], ['KeyD']); o.my = axis(['KeyW'], ['KeyS']);
     const g = screenToGame(mouse.x, mouse.y);
     if (g) o.aim = { point: g };
-    o.fire = mouse.l; o.sup = mouse.r || down.has('KeyE') || down.has('KeyQ');
-    o.dodge = pressed.has('Space') || pressed.has('ShiftLeft');
-    o.guide = mouse.r || down.has('KeyE') || down.has('KeyQ') ? 'sup' : 'atk';
+    // one key per action: Space super (right-click and E still work), Shift dodge, F shoots the nearest enemy
+    const supKey = down.has('Space') || mouse.r || down.has('KeyE');
+    const autoShot = down.has('KeyF');
+    o.fire = mouse.l || autoShot; o.sup = supKey;
+    o.dodge = pressed.has('ShiftLeft') || pressed.has('ShiftRight');
+    o.guide = supKey ? 'sup' : 'atk';
+    if (autoShot && !mouse.l && !supKey) { o.aim = null; o.auto = true; o.guide = null; }
+    else if (opts.autoAim) { o.aim = null; o.auto = true; o.guide = null; }
   } else if (scheme === 'keysL') {
     o.mx = axis(['KeyA'], ['KeyD']); o.my = axis(['KeyW'], ['KeyS']);
     o.fire = down.has('KeyF'); o.sup = down.has('KeyG'); o.dodge = pressed.has('Space') || pressed.has('KeyH'); o.auto = true;
