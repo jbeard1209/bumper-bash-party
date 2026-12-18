@@ -80,6 +80,20 @@
         'Behind on points? You get a speed boost and start at the front.',
       ],
     },
+    gambit: {
+      title: 'Gambit Rush', lines: ['GAMBIT', 'RUSH'], kicker: 'Real-time chess battler',
+      tagline: 'Play cards. March your army. Topple the King.',
+      accent: '#ffb627', a: ['#ffffff', '#ffe2a8'], b: ['#ffd66b', '#b04dff'], ink: '#1d1240',
+      tips: [
+        'Pieces strike like chess pieces: knights hit in an L, bishops down diagonals.',
+        'Tap a card, then a square. Or drag the card straight onto the board.',
+        'Red dots show what a piece will strike from where you place it.',
+        'A pawn that reaches the far edge becomes a Queen.',
+        'Knock down a Tower and you can drop pieces deeper on that side.',
+        'Behind on crowns? Your Tempo refills 30% faster.',
+        'Stalemate freezes Towers too. Use it when your push reaches one.',
+      ],
+    },
   };
   const ids = Object.keys(G);
   // Which game is this page? The first folder in the path after the site root.

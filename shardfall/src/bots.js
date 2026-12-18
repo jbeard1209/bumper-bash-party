@@ -151,6 +151,7 @@ export class BotBrain {
       if (d > Math.max(h.attack.range + 7, ((HEROES[q.hero] && HEROES[q.hero].attack.range) || 0) + 2)) continue;
       let s = d + 3.5 * (q.hp / q.maxHp);
       if (q.shards) s -= Math.min(6, q.shards * 0.8);
+      if (g.ball && g.ball.carrier === q.id) s -= 5;
       if (g.mode === 'bounty') s -= (q.bounty - 2) * 0.6;
       if (q.human) s -= 0.3;
       if (this.target === q) s -= 1.2; // stickiness
@@ -182,7 +183,13 @@ export class BotBrain {
       if (dc > g.storm.r - 1.5) { this.mode = 'storm'; this.setGoal(g.center.x + (Math.random() - 0.5) * 2, g.center.y + (Math.random() - 0.5) * 2); return; }
     }
 
-    if (retreat) {
+    // Strike Ball: the carrier runs at the goal no matter what
+    if (g.mode === 'ball' && g.ball && g.ball.carrier === p.id) {
+      const G = g.goals[1 - p.team];
+      this.mode = 'carry'; this.setGoal(G.cx, clamp(p.y, G.y0 + 0.7, G.y1 - 0.7));
+      return;
+    }
+    if (retreat && !(g.mode === 'ball' && g.ball && g.ball.carrier == null && hypot(g.ball.x - p.x, g.ball.y - p.y) < 2.5)) {
       this.mode = 'retreat';
       const safe = this.safeSpot(visible);
       this.setGoal(safe.x, safe.y);
@@ -190,6 +197,7 @@ export class BotBrain {
     }
 
     const obj = this.objective(visible);
+    if (obj && obj.ball) { this.mode = 'objective'; this.setGoal(obj.x, obj.y, false); return; }
     // don't walk in alone against a crowd: wait for teammates
     const near = visible.filter((q) => hypot(q.x - p.x, q.y - p.y) < 8.5).length;
     const alliesWide = g.players.filter((q) => q !== p && q.alive && q.team === p.team && hypot(q.x - p.x, q.y - p.y) < 9).length;
@@ -255,6 +263,33 @@ export class BotBrain {
       if (p.shards >= 5) return { x: (myStart.x * 2 + g.center.x) / 3, y: (myStart.y * 2 + g.center.y) / 3, hold: true };
       const side = p.team === 0 ? -1.8 : 1.8;
       return { x: g.center.x + side + Math.sin(p.id * 7) * 0.8, y: g.center.y + Math.cos(p.id * 5) * 1.6, hold: true };
+    }
+    if (m === 'ball' && g.ball) {
+      const B = g.ball, myG = g.goals[p.team], enG = g.goals[1 - p.team];
+      if (B.carrier != null) {
+        const c = g.byId(B.carrier);
+        if (c && c.team === p.team) {
+          // run ahead of the carrier to clear the way and be open for a pass
+          const side = (p.id % 2 ? 1 : -1) * 2.2, ahead = this.preferredRange() > 4 ? -0.05 : 0.3;
+          return { x: c.x + (enG.cx - c.x) * ahead, y: clamp(c.y + side, 1, g.grid.h - 1), hold: true };
+        }
+        this.objectiveUrgent = true;
+        if (c) return { x: c.x, y: c.y };
+      }
+      // loose ball: the closest one or two of us go for it, the rest guard our goal
+      const myD = hypot(B.x - p.x, B.y - p.y);
+      let closer = 0;
+      for (const q of g.players) if (q !== p && q.alive && q.team === p.team && hypot(B.x - q.x, B.y - q.y) < myD) closer++;
+      const ranged = this.preferredRange() > 4;
+      if (closer === 0 || (closer === 1 && myD < (ranged ? 3 : 7))) { this.objectiveUrgent = true; return { x: B.x + B.vx * 0.3, y: B.y + B.vy * 0.3, ball: true }; }
+      if (ranged) {
+        // cover the scramble from range, on our goal's side of the ball
+        const dx = myG.cx - B.x, dy = myG.cy - B.y, l = hypot(dx, dy) || 1, r = Math.min(this.preferredRange(), 5.5);
+        this.objectiveUrgent = true;
+        return { x: B.x + dx / l * r + Math.sin(p.id * 5) * 1.5, y: B.y + dy / l * r + Math.cos(p.id * 3) * 1.5, hold: true };
+      }
+      const f = hypot(B.x - myG.cx, B.y - myG.cy) < 10 ? 0.35 : 0.55;
+      return { x: myG.cx + (B.x - myG.cx) * f, y: myG.cy + (B.y - myG.cy) * f, hold: true };
     }
     if (m === 'zone') {
       const a = p.id * 2.4 + g.time * 0.15;
@@ -373,6 +408,7 @@ export class BotBrain {
   aimAndShoot() {
     const g = this.g, p = this.p, h = this.h, o = this.out, lv = this.lv;
     o.tx = null; o.ty = null;
+    if (g.ball && g.ball.carrier === p.id) { this.carryBall(); return; }
     let t = this.target;
     if (t && !t.alive) t = this.target = null;
     if (t && !g.visibleTo(p.team, t)) t = null;
@@ -412,6 +448,36 @@ export class BotBrain {
       o.fire = !reserve || Math.random() < 0.12;
     }
     this.considerSuper(t, d, los);
+  }
+
+  // Strike Ball: shoot when the goal is open, pass when cornered
+  carryBall() {
+    const g = this.g, p = this.p, o = this.out, lv = this.lv, G = g.goals[1 - p.team];
+    const gy = clamp(p.y + gauss() * 0.6, G.y0 + 0.7, G.y1 - 0.7), gx = G.cx;
+    const d = hypot(gx - p.x, gy - p.y), clear = g.grid.los(p.x, p.y, gx, gy);
+    o.tx = gx; o.ty = gy;
+    // how crowded is the shooting lane?
+    let blocked = 0, pressure = 0;
+    for (const q of g.players) {
+      if (!q.alive || q.team === p.team) continue;
+      const qd = hypot(q.x - p.x, q.y - p.y); if (qd < 1.8) pressure++;
+      const t = ((q.x - p.x) * (gx - p.x) + (q.y - p.y) * (gy - p.y)) / (d * d);
+      if (t > 0 && t < 1 && Math.abs((q.x - p.x) * (gy - p.y) - (q.y - p.y) * (gx - p.x)) / d < 0.8) blocked++;
+    }
+    if (clear && d < (p.hp < p.maxHp * 0.4 && pressure ? 9 : 6.5) && (blocked === 0 || d < 2.5)) { o.fire = Math.random() < 0.4 + lv.smart * 0.6; return; }
+    if (clear && d < 10.5 && p.superCharge >= 1 && blocked === 0) { o.sup = true; return; }
+    if (pressure && lv.smart > 0.5) {
+      // pass to an open teammate who's nearer the goal
+      let best = null, bd = 1e9;
+      for (const q of g.players) {
+        if (q === p || !q.alive || q.team !== p.team) continue;
+        const qd = hypot(q.x - p.x, q.y - p.y), qg = hypot(gx - q.x, gy - q.y);
+        if (qd < 2 || qd > 7.5 || qg > d + 1 || !g.grid.los(p.x, p.y, q.x, q.y)) continue;
+        if (qg < bd) { bd = qg; best = q; }
+      }
+      if (best) { o.tx = best.x + best.vx * 0.4; o.ty = best.y + best.vy * 0.4; o.fire = true; return; }
+      if (clear && d < 9) o.fire = true;
+    }
   }
 
   considerSuper(t, d, los) {

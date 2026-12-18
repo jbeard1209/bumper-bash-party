@@ -25,10 +25,12 @@ Everyone also has a **dodge roll** with a split second of invulnerability, **3 a
 - **⭐ Bounty**: knockouts earn stars, and players on a streak are worth more.
 - **🔥 Hot Zone**: stand in the zone to fill your meter to 100%.
 - **🥊 Knockout**: no respawns, best of 3 rounds, the storm closes in.
+- **⚽ Strike Ball**: grab the ball and carry or kick it into the other team's goal. Attack kicks, Super is a power kick that smashes walls. First to 2 goals; overtime if tied.
 - **☠️ Showdown**: free-for-all (or duos), break boxes for power cubes, last one standing as the storm shrinks.
 
 ## Arenas
 - Team arenas: Sunny Meadow, Crystal Canyon, Lazy Lagoon, Bramble Maze, Frozen Fort, Dusk River.
+- Strike Ball pitches: Sunny Pitch, Splash Court (the ball rolls over water, players can't), Twilight Arena.
 - Showdown arenas: Sunken Ruins, Mushroom Grove, Frostbite Peaks.
 
 ## Comebacks
@@ -48,3 +50,6 @@ Plain JavaScript + three.js (shared `../vendor`), no build step. `src/sim.js` (r
 - Robot hero model: "RobotExpressive" by Tomás Laulhé (Quaternius), CC0, modified by Don McCurdy.
 - Grass, cloud, flag, blaster models and sound effects: Kenney Starter Kits, CC0.
 - Font: Lilita One (SIL Open Font License, see `assets/fonts/OFL.txt`).
+
+## Balance
+Hero numbers live in `src/data.js`. They're tuned with headless bot-vs-bot matches (`sim.js` + `bots.js` run in node): every hero should land between about 44% and 56% win rate across the team modes. Strike Ball has its own small per-hero tweaks (`MODES.ball.heroMods`) because getting to a loose ball first favors fast brawlers.

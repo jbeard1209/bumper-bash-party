@@ -11,6 +11,7 @@ import { loadGLB, loadClips, loadKit, Rig } from './assets.js';
 import { buildStage } from './stageviz.js';
 import { FX } from './fx.js';
 import { glowTex } from './textures.js';
+import { disposeDeep } from './gpu.js';
 import { GRAB, ITEM_MOVES } from './sim.js';
 
 // when the strike lands inside each animation (0..1), measured from the clips
@@ -84,7 +85,7 @@ class FighterViz {
     this.sq = 0; this.sqv = 0; this.lean = 0; this.idleT = 0; this.celebT = 0;
   }
 
-  dispose() { this.R.scene.remove(this.root); this.R.scene.remove(this.ring); }
+  dispose() { this.R.scene.remove(this.root); this.R.scene.remove(this.ring); disposeDeep(this.root); disposeDeep(this.ring); }
 
   clipFor(f) {
     // returns [clip, timeSeconds, blend]
@@ -263,8 +264,10 @@ function glowSprite(color, s) { const sp = new THREE.Sprite(new THREE.SpriteMate
 export class Renderer {
   constructor(container) {
     this.container = container;
-    const r = this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // antialias off: the composer renders the scene into its own target and only a full-screen
+    // quad reaches the canvas, so a multisampled canvas just costs memory and a resolve per frame
+    const r = this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0;
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
@@ -291,8 +294,11 @@ export class Renderer {
 
   setQuality(q) {
     this.quality = q;
-    this.renderer.setPixelRatio(q >= 2 ? Math.min(window.devicePixelRatio || 1, 2) : q === 1 ? Math.min(window.devicePixelRatio || 1, 1.25) : 0.75);
+    // High caps at 1.5x: on a Retina Mac 2x is 1.8x the pixels for every pass (scene, bloom,
+    // output), which Safari can't hold at 60 fps; the difference in sharpness is hard to see
+    this.renderer.setPixelRatio(q >= 2 ? Math.min(window.devicePixelRatio || 1, 1.5) : q === 1 ? Math.min(window.devicePixelRatio || 1, 1.1) : 0.75);
     this.renderer.shadowMap.enabled = q > 0;
+    if (this.stage) this.fitShadow();
     this.resize();
   }
 
@@ -332,17 +338,49 @@ export class Renderer {
     this.camPos.set(0, 6, 34);
     this.fx.clear();
     this.zoneMesh = null;
+    this.fitShadow();
+    await this.warmUp();
+    if (token !== this.setupToken) return false;
     return true;
+  }
+
+  fitShadow() {
+    const sun = this.stage.sun, size = this.quality >= 2 ? 2048 : 1024;
+    if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+  }
+
+  // Compile every shader this match can need while the loading screen is up. Otherwise the first
+  // bomb, item, trap or shield of a match compiles its shader mid-fight, and Safari stalls for
+  // a long moment on each one. Objects that start hidden are shown for the compile only.
+  async warmUp() {
+    const temp = [];
+    ['beam', 'laser', 'bomb', 'bone', 'axe', 'wave', 'orb'].forEach((k, i) => temp.push(this.makeProjMesh([-1 - i, k, 0, 0, 0, 0, 0.4, '#ffffff', 0])));
+    ['melon', 'pepper', 'feather', 'bubble', 'bomb', 'blaster', 'mallet'].forEach((k) => temp.push(this.makeItemMesh(k)));
+    this.updateTraps(['hands', 'snare', 'curse', 'smoke'].map((k, i) => [-100 - i, k, 0, -60, 0, 0, true, 1]), 0);
+    this.updateZone([0, -60, 4, null, false], 0);
+    const hidden = [];
+    this.scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+    const r = this.renderer, prev = r.getRenderTarget();
+    try {
+      // compile against the composer's target: programs for a render target differ from the canvas ones
+      r.setRenderTarget(this.composer.renderTarget1);
+      if (r.compileAsync) await r.compileAsync(this.scene, this.camera); else r.compile(this.scene, this.camera);
+    } catch (e) { console.warn('shader warm-up failed', e); }
+    r.setRenderTarget(prev);
+    for (const o of hidden) o.visible = false;
+    for (const m of temp) { this.scene.remove(m); disposeDeep(m, { materials: false }); }
+    this.updateTraps([], 0);
+    this.updateZone(null, 0);
   }
 
   clear() {
     for (const f of this.fighters) f.dispose();
     this.fighters = [];
-    for (const m of [...this.projMeshes.values(), ...this.itemMeshes.values(), ...this.trapMeshes.values()]) this.scene.remove(m);
+    for (const m of [...this.projMeshes.values(), ...this.itemMeshes.values(), ...this.trapMeshes.values()]) { this.scene.remove(m); disposeDeep(m); }
     this.projMeshes.clear(); this.itemMeshes.clear(); this.trapMeshes.clear();
     if (this.stage) { this.stage.dispose(); this.stage = null; }
-    if (this.zoneMesh) { this.scene.remove(this.zoneMesh); this.zoneMesh = null; }
-    for (const g of this.geyserMeshes || []) this.scene.remove(g);
+    if (this.zoneMesh) { this.scene.remove(this.zoneMesh); disposeDeep(this.zoneMesh); this.zoneMesh = null; }
+    for (const g of this.geyserMeshes || []) { this.scene.remove(g); disposeDeep(g); }
     this.geyserMeshes = [];
     this.scene.fog = null;
   }
@@ -458,7 +496,7 @@ export class Renderer {
       if (kind === 'beam' || kind === 'bolt' || kind === 'laser' || kind === 'knife') { if (Math.random() < 0.7) this.fx.add('glow', { x, y, z: 0.3, s0: 0.25, s1: 0, life: 0.2, color: p[7] }); }
       if (kind === 'bomb' && Math.random() < 0.5) this.fx.add('spark', { x: x + 0.1, y: y + 0.4, z: 0.4, vy: 1, s0: 0.3, s1: 0, life: 0.25, color: '#ffcc66' });
     }
-    for (const [id, m] of this.projMeshes) if (!seen.has(id)) { this.scene.remove(m); this.projMeshes.delete(id); }
+    for (const [id, m] of this.projMeshes) if (!seen.has(id)) { this.scene.remove(m); disposeDeep(m, { materials: false }); this.projMeshes.delete(id); }
   }
 
   makeItemMesh(kind) {
@@ -491,7 +529,7 @@ export class Renderer {
         m.position.set(x, y + 0.42 + Math.sin(time * 3 + id) * 0.08, 0.2); m.rotation.y = time * 1.6; m.scale.setScalar(1);
       }
     }
-    for (const [id, m] of this.itemMeshes) if (!seen.has(id)) { this.scene.remove(m); this.itemMeshes.delete(id); }
+    for (const [id, m] of this.itemMeshes) if (!seen.has(id)) { this.scene.remove(m); disposeDeep(m, { materials: false }); this.itemMeshes.delete(id); }
   }
 
   updateTraps(list, time) {
@@ -531,7 +569,7 @@ export class Renderer {
       if (kind === 'curse' && m.userData.rune) { m.userData.rune.rotation.y = time * 2; m.userData.rune.material.opacity = armed ? 0.5 + 0.3 * Math.sin(time * 6) : 0.2; }
       if (kind === 'smoke' && Math.random() < 0.35) this.fx.add('smoke', { x: x + (Math.random() - 0.5) * 1.2, y: y + 0.3, z: 0.5, vy: 0.6, s0: 0.6, s1: 1.4, life: 0.8, color: '#868e96', a0: 0.5 });
     }
-    for (const [id, m] of this.trapMeshes) if (!seen.has(id)) { this.scene.remove(m); this.trapMeshes.delete(id); }
+    for (const [id, m] of this.trapMeshes) if (!seen.has(id)) { this.scene.remove(m); disposeDeep(m, { materials: false }); this.trapMeshes.delete(id); }
   }
 
   updateHazards(view, time) {

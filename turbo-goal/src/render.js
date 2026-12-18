@@ -341,8 +341,22 @@ export class View {
       const env = await loadHDRI(this.pmrem, theme.hdri);
       if (this.theme !== theme) return;
       this.scene.environment = env.env;
+      await this.warmUp();
 
     } catch (e) { console.warn('HDRI failed', e); }
+  }
+
+  // Compile the arena's and cars' shaders while the loading screen is still up. A new arena's
+  // materials otherwise compile on the first frame of kickoff (about 11 programs), which Safari
+  // turns into a long freeze right as the match starts.
+  async warmUp() {
+    const r = this.renderer, prev = r.getRenderTarget();
+    try {
+      r.setRenderTarget(this.composer.renderTarget1); // programs for a render target differ from canvas ones
+      const cam = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
+      if (r.compileAsync) await r.compileAsync(this.scene, cam); else r.compile(this.scene, cam);
+    } catch (e) { console.warn('shader warm-up failed', e); }
+    r.setRenderTarget(prev);
   }
 
   rebuildEnv() {
@@ -375,7 +389,12 @@ export class View {
   }
 
   setCars(cars) {
-    for (const cv of this.carViews) { this.scene.remove(cv.view.group); if (cv.label) this.scene.remove(cv.label); for (const t of cv.trails) this.scene.remove(t.mesh); }
+    // free the old cars' GPU buffers and name-tag textures (they leaked every match before)
+    for (const cv of this.carViews) {
+      this.scene.remove(cv.view.group); disposeTree(cv.view.group, false);
+      if (cv.label) { this.scene.remove(cv.label); disposeTree(cv.label); }
+      for (const t of cv.trails) { this.scene.remove(t.mesh); disposeTree(t.mesh, false); }
+    }
     this.carViews = cars.map((c, i) => {
       const view = new CarView(c.body || 0, TEAM_COLORS[c.team], c.paint);
       this.scene.add(view.group);
@@ -860,10 +879,11 @@ function makeLabel(name, team, bot) {
 }
 function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 
-function disposeTree(o) {
+// maps = false keeps textures, for objects whose textures are cached and shared (car glow sprites)
+function disposeTree(o, maps = true) {
   o.traverse((n) => {
-    if (n.geometry) n.geometry.dispose();
-    if (n.material) { const ms = Array.isArray(n.material) ? n.material : [n.material]; for (const m of ms) { if (m.map) m.map.dispose(); m.dispose(); } }
+    if (n.geometry && !n.isSprite) n.geometry.dispose(); // sprites share one geometry
+    if (n.material) { const ms = Array.isArray(n.material) ? n.material : [n.material]; for (const m of ms) { if (maps && m.map) m.map.dispose(); m.dispose(); } }
   });
 }
 

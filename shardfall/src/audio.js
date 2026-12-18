@@ -76,6 +76,9 @@ export function sfx(name, opts = {}) {
     case 'win': [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.35, 'triangle', 0.15, 0, i * 0.12)); break;
     case 'lose': [392, 330, 262].forEach((f, i) => tone(f, 0.4, 'triangle', 0.13, 0, i * 0.16)); break;
     case 'spawn': tone(300, 0.25, 'sine', 0.1, 3); break;
+    case 'kick': noise(0.08, opts.power ? 0.5 : 0.3, 900, 0.7); tone(opts.power ? 140 : 190, 0.12, 'sine', 0.25); break;
+    case 'goal': noise(1.4, 0.35, 700, 0.4); [523, 659, 784, 1046, 1318].forEach((f, i) => tone(f, 0.3, 'square', 0.08, 0, i * 0.07)); break;
+    case 'whistle': tone(2100, 0.35, 'sine', 0.1, 1.04); tone(2350, 0.35, 'sine', 0.06, 1.04); break;
   }
 }
 
