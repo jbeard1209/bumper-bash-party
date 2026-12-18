@@ -8,8 +8,8 @@ const KEYSETS = [
 ];
 
 export const CONTROL_HELP = [
-  { go: '<kbd>W</kbd>', back: '<kbd>S</kbd>', dash: '<kbd>A</kbd> <kbd>D</kbd>', jump: '<kbd>Space</kbd>', action: '<kbd>E</kbd> or <kbd>Shift</kbd>' },
-  { go: '<kbd>↑</kbd>', back: '<kbd>↓</kbd>', dash: '<kbd>←</kbd> <kbd>→</kbd>', jump: '<kbd>Enter</kbd>', action: '<kbd>Right Shift</kbd> or <kbd>/</kbd>' },
+  { go: '<kbd>W</kbd>', back: '<kbd>S</kbd>', dash: '<kbd>A</kbd> <kbd>D</kbd>', jump: '<kbd>Space</kbd>', action: '<kbd>E</kbd> or <kbd>Left Shift</kbd>' },
+  { go: '<kbd>↑</kbd>', back: '<kbd>↓</kbd>', dash: '<kbd>←</kbd> <kbd>→</kbd>', jump: `<kbd>${/Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? 'Return' : 'Enter'}</kbd>`, action: '<kbd>Right Shift</kbd> or <kbd>/</kbd>' },
   null, null,
 ];
 
@@ -78,7 +78,7 @@ export function setupTouch() {
   const ui = document.createElement('div');
   ui.id = 'touch';
   ui.className = 'hidden';
-  ui.innerHTML = '<div id="t-swipe"><span>swipe ← → to dash · swipe ↑ or tap to jump</span></div><button id="t-action">⚡</button><button id="t-brake">BRAKE</button>';
+  ui.innerHTML = '<div id="t-swipe"><span>swipe ← → to change lane · swipe ↑ or tap to jump · tap again in the air to flip</span></div><button id="t-action">⚡</button><button id="t-brake">BRAKE</button>';
   document.body.appendChild(ui);
   const zone = ui.querySelector('#t-swipe');
   let sx = 0, sy = 0, st = 0, id = null, fired = false;

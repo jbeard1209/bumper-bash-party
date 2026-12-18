@@ -227,6 +227,14 @@ export class Track {
   }
 }
 
+// one of every road item, for compiling their shaders before a round starts
+export function itemShowcase() {
+  geos();
+  const g = new THREE.Group();
+  for (const type of ['wall', 'block', 'boost', 'ramp', 'oil', 'spark', 'item', 'roller']) g.add(itemMesh({ type, x: 0, z: 0 }));
+  return g;
+}
+
 function itemMesh(it) {
   let m;
   switch (it.type) {
