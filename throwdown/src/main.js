@@ -132,6 +132,7 @@ function handleEvents(events) {
         if (e.y > 1.3 || e.heavy) R.fx.spray(v.headPos(tmp2), app.fight ? app.fight.f[e.by].face : 1, e.heavy ? 1.4 : 0.8);
         sfx(e.heavy || e.counter ? 'heavy' : 'hit', e.heavy ? 1.2 : 1);
         R.shake = Math.max(R.shake, (e.heavy ? 1 : 0.55) * shakeScale()); R.zoom = Math.max(R.zoom, e.heavy ? 0.4 : 0.15);
+        if (app.fight) R.punch(app.fight.f[e.by].face, (e.heavy || e.counter ? 0.11 : 0.05) * shakeScale());
         rumble(e.heavy ? 0.8 : 0.4, e.heavy ? 160 : 90, app.kind === 'local' ? (e.who === 0 ? app.p1pad : app.p2pad) : 'all');
         if (e.counter) { callout2('COUNTER!', e.by); sfx('counter'); }
         else if (e.comboName) { callout2(e.comboName.toUpperCase() + '!', e.by, 0.9); crowd(0.7, 0.2); }
