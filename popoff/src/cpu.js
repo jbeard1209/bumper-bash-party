@@ -6,9 +6,9 @@ import { topicById } from './data.js';
 import { rng } from './game.js';
 
 export const LEVELS = {
-  easy: { label: 'Easy', top: 0.75, bottom: 0.04, think: [2200, 5200], cps: 4.5, slip: 0.18, rareBias: 0 },
-  normal: { label: 'Normal', top: 0.92, bottom: 0.16, think: [1300, 3800], cps: 6.5, slip: 0.1, rareBias: 0.3 },
-  hard: { label: 'Hard', top: 0.99, bottom: 0.45, think: [700, 2600], cps: 9, slip: 0.04, rareBias: 0.8 },
+  easy: { label: 'Easy', top: 0.75, bottom: 0.04, think: [2200, 5200], cps: 4.5, slip: 0.18, rareBias: 0, panic: 0.5 },
+  normal: { label: 'Normal', top: 0.92, bottom: 0.16, think: [1300, 3600], cps: 6, slip: 0.1, rareBias: 0.3, panic: 0.32 },
+  hard: { label: 'Hard', top: 0.99, bottom: 0.45, think: [900, 2600], cps: 7.5, slip: 0.04, rareBias: 0.5, panic: 0.2 },
 };
 
 function hash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
@@ -24,7 +24,7 @@ function knows(seed, level, topic, i) {
 
 // Plans a CPU turn: a list of { at (ms after the turn opens), text } typing steps ending in a submit.
 // game: the Game (or snapshot) for used answers; secs: the turn length.
-export function planTurn({ seed, level, topicId, used, secs, salt = 0 }) {
+export function planTurn({ seed, level, topicId, used, secs, pace = secs, salt = 0 }) {
   const L = LEVELS[level] || LEVELS.normal;
   const topic = topicById(topicId);
   const r = rng(hash(`${seed}|${topicId}|${used.length}|${salt}`));
@@ -36,6 +36,10 @@ export function planTurn({ seed, level, topicId, used, secs, salt = 0 }) {
   // thinking gets slower as the obvious answers go
   let t = L.think[0] + r() * (L.think[1] - L.think[0]);
   t *= 1 + fill * 1.6;
+  if (!used.length) t += 700; // a brand-new topic takes a moment to read
+  // short timers rattle everyone: below 6 seconds CPUs sometimes freeze up, like people do
+  const panic = pace < 6 ? L.panic * (6 - pace) / 3 : 0; // pace: the turn length without banked bonus
+  if (r() < panic) { steps.push({ at: secs * 600, text: '…' }); steps.push({ at: secs * 900, text: '' }); return steps; }
   const type = (word, from) => {
     let at = from;
     for (let k = 1; k <= word.length; k++) { at += (1000 / L.cps) * (0.6 + r() * 0.8); steps.push({ at, text: word.slice(0, k) }); }

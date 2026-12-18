@@ -4,7 +4,7 @@
 // whether the match runs here (local / host) or on a friend's device (guest), so all
 // players see exactly the same thing. DOM only, no WebGL: transforms and opacity for
 // animation, and the DOM is only touched when something actually changes.
-import { Game, PACES, T_INTRO, LAST_STAND, METER_MAX, defaultHearts, matcherFor } from './game.js';
+import { Game, PACES, LAST_STAND, PER_TOPIC, BANK_MAX, defaultHearts, matcherFor } from './game.js';
 import { topicById, TIERS, GROUPS } from './data.js';
 import { LEVELS, planTurn } from './cpu.js';
 import { initAudio, sfx, playMusic, musicRate, audioSettings, saveAudio } from './audio.js';
@@ -43,6 +43,14 @@ const S = {
   ui: {}, seen: load('po_seen', false), results: false,
 };
 if (!PACES[S.pace]) S.pace = 'normal';
+// topic groups added later start switched on for everyone who had every older group on
+if (!Array.isArray(S.groups)) S.groups = GROUPS.map((g) => g.id);
+if (!load('po_groups_v2', false)) {
+  if (['geo', 'nature', 'food', 'sports', 'pop', 'everyday'].every((g) => S.groups.includes(g))) for (const g of ['things', 'words']) if (!S.groups.includes(g)) S.groups.push(g);
+  save('po_groups_v2', 'true');
+}
+S.groups = S.groups.filter((g) => GROUPS.some((x) => x.id === g));
+if (!S.groups.length) S.groups = GROUPS.map((g) => g.id);
 if (!S.setup || !Array.isArray(S.setup) || !S.setup.length) S.setup = [{ id: 'p0', name: S.name || 'You', face: '🦊', color: COLORS[0], cpu: null }, { id: 'p1', name: 'Bubbles', face: '🐙', color: COLORS[1], cpu: 'normal' }];
 
 // ---------------------------------------------------------------- viewport: keep everything above the phone keyboard
@@ -191,9 +199,9 @@ function render() {
     tp.classList.remove('new'); void tp.offsetWidth; tp.classList.add('new');
     $('#chips').innerHTML = ''; U.chips = 0;
   }
-  const lapSecs = Math.max(PACES[v.pace].min, PACES[v.pace].base - PACES[v.pace].step * (v.round.lap - 1));
+  const lapSecs = v.secs;
   const atMin = lapSecs <= PACES[v.pace].min;
-  const toNext = v.round.lapLen - (v.round.turns % v.round.lapLen);
+  const toNext = v.lapLen - (v.streak % v.lapLen);
   const paceKey = `${lapSecs}|${atMin ? 'min' : toNext}`;
   if (U.pace !== paceKey) {
     U.pace = paceKey;
@@ -204,7 +212,7 @@ function render() {
 
   // seats
   const next = cur ? nextAlive(v, cur.id) : null;
-  const seatKey = v.players.map((p) => `${p.id}${p.hearts}${p.meter}${p.need}${p.out ? 'x' : ''}`).join() + '|' + (cur ? cur.id : '') + (next ? next.id : '') + v.phase;
+  const seatKey = v.players.map((p) => `${p.id}${p.hearts}${p.bank}${p.out ? 'x' : ''}`).join() + '|' + (cur ? cur.id : '') + (next ? next.id : '') + v.phase;
   if (U.seats !== seatKey) {
     U.seats = seatKey;
     const maxH = Math.max(...v.players.map((p) => p.hearts), 1);
@@ -212,9 +220,8 @@ function render() {
       const on = cur && p.id === cur.id && (v.phase === 'turn');
       const tag = p.out ? 'OUT' : on ? '' : (next && p.id === next.id && v.phase === 'turn') ? 'NEXT' : (v.phase === 'intro' && p.id === v.round.starter) ? 'STARTS' : '';
       const hearts = p.out ? '💥' : Array.from({ length: Math.max(maxH, p.hearts) }, (_, i) => `<i class="${i < p.hearts ? '' : 'gone'}">❤️</i>`).join('');
-      const meter = Math.min(1, p.meter / (p.need || METER_MAX));
       return `<div class="seat${on ? ' on' : ''}${p.out ? ' out' : ''}${(S.role !== 'local' && p.id === S.me) ? ' me' : ''}" data-id="${p.id}" style="--c:${p.color}" role="listitem">
-        <span class="fc">${p.face}</span><span class="who"><span class="nm">${esc(p.name)}</span><span class="hp">${hearts}</span><span class="mt" title="Bonus: rare answers fill this, full = a heart back"><b style="width:${(meter * 100).toFixed(0)}%"></b></span></span>${tag ? `<span class="tag">${tag}</span>` : ''}</div>`;
+        <span class="fc">${p.face}</span><span class="who"><span class="nm">${esc(p.name)}</span><span class="hp">${hearts}</span>${p.bank && !p.out ? `<span class="bk" title="Bonus seconds banked for this player's next turn">+${p.bank}s</span>` : ''}</span>${tag ? `<span class="tag">${tag}</span>` : ''}</div>`;
     }).join('');
     const a = $('#seats .seat.on') || $(`#seats .seat[data-id="${v.round.starter}"]`);
     if (a) { const s = $('#seats'); const left = a.offsetLeft - s.clientWidth / 2 + a.offsetWidth / 2; s.scrollTo({ left, behavior: 'smooth' }); }
@@ -228,7 +235,6 @@ function render() {
     whose = m ? (solo ? 'Your turn!' : `${esc(cur.name)}, you’re up!`) : `${esc(possessive(cur.name))} turn`;
     wcls = m ? 'mine' : '';
   } else if (v.phase === 'pop') { whose = 'POP!'; wcls = 'idle'; }
-  else if (v.phase === 'done') { whose = 'Topic used up!'; wcls = 'idle'; }
   else if (v.phase === 'over') { whose = 'Game over'; wcls = 'idle'; }
   if (U.whose !== whose + wcls) { U.whose = whose + wcls; const w = $('#whose'); w.innerHTML = whose; w.className = wcls; }
 
@@ -246,7 +252,7 @@ function render() {
     if (shake) sfx('squeak');
   } else if (v.phase === 'intro') {
     const st = v.players.find((p) => p.id === v.round.starter);
-    secsText = String(Math.round((st && st.hearts === 1 ? LAST_STAND : 0) + lapSecs)); scale = 0.6;
+    secsText = String(Math.round((st && st.hearts === 1 ? LAST_STAND : 0) + lapSecs + (st ? st.bank : 0))); scale = 0.6;
     if (st && U.pc !== st.color) { U.pc = st.color; app.style.setProperty('--pc', st.color); }
   } else gone = true;
   const faceNow = v.phase === 'intro' ? (v.players.find((p) => p.id === v.round.starter) || {}).face : cur && cur.face;
@@ -307,19 +313,19 @@ function render() {
       const st = v.players.find((p) => p.id === v.round.starter);
       setNote(st && mine(st.id, v) ? (humansHere(v).length > 1 ? `${esc(st.name)} goes first. Get ready!` : 'You go first. Get ready!') : `${esc(pName(v, v.round.starter))} goes first`, 'warn');
     } else if (v.phase === 'turn' && cur) {
-      if (open) setNote(`${cur.hearts === 1 ? `Last heart: +${LAST_STAND}s. ` : ''}Name ${articleFor(topic)} nobody has said · ${TOUCHY ? 'tap GO' : '<kbd>Return</kbd> to send'}`, 'good');
+      if (open) setNote(`${v.turn.bonus ? `<b>+${v.turn.bonus}s</b> bonus this turn. ` : ''}${cur.hearts === 1 ? `Last heart: +${LAST_STAND}s. ` : ''}Name ${articleFor(topic)} nobody has said · ${TOUCHY ? 'tap GO' : '<kbd>Return</kbd> to send'}`, 'good');
       else {
         const meNext = next && mine(next.id, v) && S.role !== 'local';
         setNote(meNext ? `🔒 ${esc(possessive(cur.name))} turn. You’re next, get ready!` : `🔒 ${esc(possessive(cur.name))} turn. Watch and wait.`, meNext ? 'warn' : '');
       }
     } else if (v.phase === 'pop') setNote('New topic coming…');
-    else if (v.phase === 'done') setNote('Everyone survived that one. New topic coming…', 'good');
     else setNote('');
   }
 }
 function articleFor(topic) {
   const n = topic.name;
   if (topic.letter) return `one starting with ${topic.letter}`;
+  if (topic.group === 'words') return 'a word';
   if (/^(US presidents|Famous painters|Superheroes|Greek gods)/.test(n)) return 'a name';
   return 'an answer';
 }
@@ -330,11 +336,12 @@ function topicCard(v, e) {
   const t = topicById(e.topicId);
   const st = v.players.find((p) => p.id === e.starter);
   clearTimeout(cardT);
-  const ms = T_INTRO - 250;
+  const ms = (e.dur || 2800) - 250;
   $('#card').innerHTML = `<div class="tc" style="--tc:${COLORS[e.n % COLORS.length]}">
-    <div class="k">${e.n === 1 ? 'First topic' : `New topic · #${e.n}`}</div>
+    <div class="k">${e.n === 1 ? 'First topic' : e.quick ? `Topic switch · #${e.n}` : `New topic · #${e.n}`}</div>
     <div class="em">${t.emoji}</div><h2>${esc(t.name)}</h2>
     <div class="sub">${st ? `<b>${esc(st.name)}</b> starts` : ''} · <b>${e.secs}s</b> per turn${t.letter ? ` · must start with <b>${t.letter}</b>` : ''}</div>
+    <div class="sub2">${t.hint ? esc(t.hint) + ' · ' : ''}switches after ${PER_TOPIC} answers</div>
     <div class="bar"><i style="animation-duration:${ms}ms"></i></div></div>`;
   cardT = setTimeout(() => { const c = $('#card .tc'); if (c) c.classList.add('out'); setTimeout(() => { if ($('#card .tc.out')) $('#card').innerHTML = ''; }, 380); }, ms);
 }
@@ -349,7 +356,7 @@ function onEvent(e) {
   const p = e.pid && v.players.find((x) => x.id === e.pid);
   switch (e.t) {
     case 'topic':
-      sfx('topic'); topicCard(v, e); S.live = { pid: null, text: '' }; musicRate(1);
+      sfx('topic'); topicCard(v, e); S.live = { pid: null, text: '' }; if (!e.quick) musicRate(1);
       if (e.n > 1) playMusic(e.n % 2);
       break;
     case 'turn': {
@@ -363,10 +370,12 @@ function onEvent(e) {
       const tier = TIERS.find((x) => x.id === e.tier);
       const fixed = e.via === 'typo' ? `<small>typo fixed: “${esc(e.typed)}”</small>` : '';
       const rare = e.tier === 'rare' || e.tier === 'deep';
-      flash(`<b>✓ ${esc(e.answer)}</b>${rare ? `${tier.name} +${tier.pts} bonus · ` : ''}${esc(p ? p.name : '')}${fixed}`, rare ? (e.tier === 'deep' ? 'pink' : 'gold') : 'good', 1100);
+      const mineOk = mine(e.pid, v) && humansHere(v).length <= 1;
+      const who = mineOk ? 'your' : esc(possessive(p ? p.name : ''));
+      const bon = e.bonus ? `${tier.name} <span class="plus">+${e.bonus}s</span> on ${who} next turn` : e.tier !== 'classic' ? `${tier.name} · bonus already full (${BANK_MAX}s max)` : esc(p ? p.name : '');
+      flash(`<b>✓ ${esc(e.answer)}</b>${bon}${fixed}`, e.bonus ? (e.tier === 'deep' ? 'pink' : 'gold') : 'good', e.bonus ? 1500 : 1100);
       sfx(rare ? 'rare' : 'ok', { up: Math.min(7, v.round.turns % 8) });
       const [x, y] = balloonCenter(); fx.sparkle(x, y, p ? p.color : '#fff', rare ? 26 : 12);
-      if (e.heart) { setTimeout(() => { sfx('heart'); flash(`<b>+1 ❤️</b>${esc(p.name)} filled the bonus bar!`, 'pink', 1500); }, 650); }
       if (mine(e.pid, v)) { $('#ans').value = ''; S.typed = ''; S.noteHold = 0; }
       break;
     }
@@ -387,7 +396,7 @@ function onEvent(e) {
       sfx('faster');
       flash(`<b>⏩ Faster!</b>${e.secs} seconds per turn now`, 'gold', 1500);
       { const pc = $('#pace'); pc.classList.remove('bump'); void pc.offsetWidth; pc.classList.add('bump'); }
-      musicRate(Math.min(1.18, 1 + (e.lap - 1) * 0.04));
+      musicRate(Math.min(1.18, 1 + e.level * 0.04));
       break;
     case 'pop': {
       sfx('pop'); rumble(0.8, 220, 'all');
@@ -398,9 +407,6 @@ function onEvent(e) {
       if (e.out) setTimeout(() => sfx('out'), 500);
       break;
     }
-    case 'done':
-      sfx('heart'); flash('<b>Topic used up!</b>Nobody pops. Fresh topic coming', 'good', 1800);
-      break;
     case 'left':
       flash(`<b>${esc(p ? p.name : 'A player')} left</b>`, 'bad', 1500);
       break;
@@ -483,7 +489,7 @@ function driveCpu() {
   const C = S.cpu;
   if (C.key !== key) {
     C.key = key; C.step = 0; C.text = ''; C.rejects = 0;
-    C.plan = planTurn({ seed: S.cpuSeed + p.id, level: p.cpu, topicId: g.round.topicId, used: g.round.used, secs: g.turn.dur / 1000 });
+    C.plan = planTurn({ seed: S.cpuSeed + p.id, level: p.cpu, topicId: g.round.topicId, used: g.round.used, secs: g.turn.dur / 1000, pace: g.lapSeconds() });
   }
   const tIn = S.now - g.turn.start;
   while (C.plan && C.step < C.plan.length && C.plan[C.step].at <= tIn) {
@@ -592,10 +598,10 @@ function quitToTitle() {
 // ---------------------------------------------------------------- menus
 function howHTML(short = false) {
   return `<div class="how">
-    <div><div class="i">🎈</div><b>One topic at a time</b><p>Take turns naming things that fit the topic at the top. Each answer counts once per topic, and everything said is listed.</p></div>
+    <div><div class="i">🎈</div><b>Quick-fire topics</b><p>Take turns naming things that fit the topic at the top. The topic switches every ${PER_TOPIC} answers, with a card so you always see it change.</p></div>
     <div><div class="i">⏱️</div><b>The number is your time</b><p>The seconds on the balloon are yours. Answer and it flies to the next player. You can only type on your turn.</p></div>
     <div><div class="i">💥</div><b>Pop = lose a heart</b><p>Run out and it pops: lose a heart, then a new topic starts with you. Turns get shorter in steps, and the top-right box always says when.</p></div>
-    ${short ? '' : `<div><div class="i">✨</div><b>Go rare, win hearts</b><p>Rare answers fill your bonus bar; fill it to win a heart back. Last heart? You get +${LAST_STAND}s per turn.</p></div>
+    ${short ? '' : `<div><div class="i">✨</div><b>Rare answers buy time</b><p>Less obvious answers bank +1 to +3 seconds for your next turn (up to +${BANK_MAX}s), shown by your name. Last heart? +${LAST_STAND}s per turn.</p></div>
     <div><div class="i">✍️</div><b>Typos are fine</b><p>Small slips like “Argentna” or “Chicgo” are fixed for you. Random guesses are not, and if it could be two answers we ask.</p></div>
     <div><div class="i">🏆</div><b>Last one floating wins</b><p>Lose all your hearts and you’re out. 2 to 10 players: same device, online, or against CPUs.</p></div>`}
   </div>`;
