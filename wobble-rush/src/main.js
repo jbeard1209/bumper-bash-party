@@ -208,7 +208,7 @@ function renderSetup() {
       <input class="pname" data-i="${i}" maxlength="12" value="${esc(p.name)}" />
       <div class="swatches">${COLORS.map(([n, c], k) => `<button class="sw ${p.color === k ? 'on' : ''}" title="${n}" style="--c:#${c.toString(16).padStart(6, '0')}" data-c="${k}" data-i="${i}"></button>`).join('')}</div>
       <div class="hatpick"><button data-h="-1" data-i="${i}">◀</button><span>${HATS[p.hat]}</span><button data-h="1" data-i="${i}">▶</button></div>
-      <div class="ctl muted small">${i === 0 ? (cfg.two ? 'WASD · Space · Shift' : isTouch ? 'Touch controls' : 'WASD/Arrows · Space · Shift') : 'Arrows · Enter · .' }${padCount() ? ' · or gamepad' : ''}</div>
+      <div class="ctl muted small">${i === 0 ? (cfg.two ? 'WASD · Space · Shift' : isTouch ? 'Touch controls' : 'WASD/Arrows · Space · Shift') : 'Arrows · Return · .' }${padCount() ? ' · or gamepad' : ''}</div>
     </div>`;
   };
   const guests = host ? [...app.net.host.clients.values()].filter((c) => c.id !== null) : [];
@@ -275,12 +275,12 @@ function startShow() {
 
 // always-visible controls card (bottom right of each player's view; top right under Pause on touch)
 const WR_CTL = {
-  solo: { keys: [['W A S D / Arrows', 'move'], ['Space', 'jump'], ['Shift', 'dive'], ['Mouse / Q E', 'camera'], ['Esc', 'pause']],
+  solo: { keys: [['W A S D / Arrows', 'move'], ['Space', 'jump'], ['Shift', 'dive'], ['Mouse / Q E', 'camera'], ['Esc / P', 'pause']],
     pad: [['L stick', 'move'], ['A', 'jump'], ['X / B', 'dive'], ['R stick', 'camera'], ['Start', 'pause']],
     touch: [['Left thumb', 'move'], ['JUMP', 'jump'], ['DIVE', 'dive'], ['Drag right', 'look']] },
   p1: { keys: [['W A S D', 'move'], ['Space', 'jump'], ['Shift / F', 'dive'], ['Q E', 'camera']],
     pad: [['L stick', 'move'], ['A', 'jump'], ['X / B', 'dive'], ['R stick', 'camera']] },
-  p2: { keys: [['Arrows', 'move'], ['Enter', 'jump'], ['. / R-Shift', 'dive'], [", / '", 'camera']],
+  p2: { keys: [['Arrows', 'move'], ['Return', 'jump'], ['. / R-Shift', 'dive'], [", / '", 'camera']],
     pad: [['L stick', 'move'], ['A', 'jump'], ['X / B', 'dive'], ['R stick', 'camera']] },
 };
 function setControlsPanel() {
@@ -357,7 +357,7 @@ function frame(now) {
   }
   const S = app.show;
   if (!S) { endFrame(); return; }
-  if (keyPressed('Escape') || padPressed(9)) togglePause();
+  if (keyPressed('Escape') || keyPressed('KeyP') || padPressed(9)) togglePause();
   if (!app.paused || (app.net)) {
     acc += dt;
     let n = 0;
@@ -575,7 +575,7 @@ function renderHudFrame() {
   for (let i = app.locals.length; i < 2; i++) setHTML(`#vbadge${i}`, '');
   hud.classList.toggle('split', app.views.length > 1);
   // hint during countdown
-  const hint = S.phase === 'count' ? (isTouch && lastDevice === 'touch' ? 'Left thumb: move · JUMP and DIVE buttons · drag right side to look' : app.locals.length > 1 ? 'P1: WASD · Space · Shift      P2: Arrows · Enter · .' : lastDevice === 'pad' ? 'Stick to move · A jump · X dive · right stick camera' : 'WASD move · Space jump · Shift dive · mouse camera (click)') : '';
+  const hint = S.phase === 'count' ? (isTouch && lastDevice === 'touch' ? 'Left thumb: move · JUMP and DIVE buttons · drag right side to look' : app.locals.length > 1 ? 'P1: WASD · Space · Shift      P2: Arrows · Return · .' : lastDevice === 'pad' ? 'Stick to move · A jump · X dive · right stick camera' : 'WASD move · Space jump · Shift dive · mouse camera (click)') : '';
   setHTML('#hud-hint', hint);
 }
 const htmlCache = {};
@@ -611,7 +611,7 @@ const ROUND_TIPS = {
 function controlChips() {
   const k = (keys, what) => `<span><kbd>${keys}</kbd>${what}</span>`;
   if (isTouch) return k('Left thumb', 'move') + k('JUMP', 'jump') + k('DIVE', 'dive') + k('Drag', 'camera');
-  if (cfg.two) return `<b>P1</b>${k('WASD', 'move')}${k('Space', 'jump')}${k('Shift', 'dive')} <b>P2</b>${k('Arrows', 'move')}${k('Enter', 'jump')}${k('.', 'dive')}`;
+  if (cfg.two) return `<b>P1</b>${k('WASD', 'move')}${k('Space', 'jump')}${k('Shift', 'dive')} <b>P2</b>${k('Arrows', 'move')}${k('Return', 'jump')}${k('.', 'dive')}`;
   return k('WASD', 'move') + k('Space', 'jump') + k('Shift', 'dive') + k('Mouse', 'camera') + (padCount() ? k('Gamepad', 'A jump · X dive') : '');
 }
 function showIntro() {

@@ -6,9 +6,9 @@ const pressed = new Set();
 let mouse = { x: innerWidth / 2, y: innerHeight / 2, l: false, r: false, lp: false, rp: false, moved: false };
 
 export const SCHEMES = {
-  mouse: { label: 'Mouse + WASD', help: 'WASD move · Mouse aim · Click attack · Right-click or E super · Space dodge' },
+  mouse: { label: 'Mouse + WASD', help: 'WASD move · Mouse aim · Click attack · Right-click or E super · Space or Shift dodge' },
   keysL: { label: 'Keyboard left', help: 'WASD move · F attack · G super · Space dodge (auto-aim)' },
-  keysR: { label: 'Keyboard right', help: 'Arrows move · . or Enter attack · / or Right Shift super · , dodge (auto-aim)' },
+  keysR: { label: 'Keyboard right', help: 'Arrows move · . or Return attack · / or Right Shift super · , dodge (auto-aim)' },
   pad0: { label: 'Gamepad 1', help: 'Left stick move · Right stick aim · RT attack · LT super · A dodge' },
   pad1: { label: 'Gamepad 2', help: 'Left stick move · Right stick aim · RT attack · LT super · A dodge' },
   touch: { label: 'Touch', help: 'Left stick move · Drag right stick to aim, let go to fire · Tap to auto-aim' },
@@ -16,9 +16,9 @@ export const SCHEMES = {
 
 // the always-on controls card (shared/controls.js): [keys, action] per scheme
 export const CONTROL_ROWS = {
-  mouse: [['W A S D', 'move'], ['Mouse', 'aim'], ['Click', 'attack'], ['R-click / E', '★ super'], ['Space', 'dodge'], ['Esc', 'pause']],
-  keysL: [['W A S D', 'move'], ['F', 'attack'], ['G', '★ super'], ['Space', 'dodge'], ['Esc', 'pause']],
-  keysR: [['Arrows', 'move'], ['. / Enter', 'attack'], ['/', '★ super'], [',', 'dodge']],
+  mouse: [['W A S D', 'move'], ['Mouse', 'aim'], ['Click (hold)', 'attack'], ['Right-click / E', '★ super'], ['Space / Shift', 'dodge'], ['Esc / P', 'pause']],
+  keysL: [['W A S D', 'move'], ['F', 'attack'], ['G', '★ super'], ['Space', 'dodge'], ['Esc / P', 'pause']],
+  keysR: [['Arrows', 'move'], ['. / Return', 'attack'], ['/ / R-Shift', '★ super'], [',', 'dodge']],
   pad0: [['L stick', 'move'], ['R stick', 'aim'], ['RT', 'attack'], ['LT', '★ super'], ['A', 'dodge']],
   pad1: [['L stick', 'move'], ['R stick', 'aim'], ['RT', 'attack'], ['LT', '★ super'], ['A', 'dodge']],
   // touch: the on-screen sticks and DODGE button already carry labels, so keep this short
@@ -32,15 +32,17 @@ export function initInput() {
     down.add(e.code);
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Slash', 'Tab'].includes(e.code)) e.preventDefault();
   });
-  addEventListener('keyup', (e) => down.delete(e.code));
+  // macOS sends no keyup for keys let go while Cmd is held, so they'd stay stuck down: clear on Cmd up
+  addEventListener('keyup', (e) => { down.delete(e.code); if (e.key === 'Meta') down.clear(); });
   addEventListener('blur', () => { down.clear(); mouse.l = mouse.r = false; });
   addEventListener('mousemove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.moved = true; });
   addEventListener('mousedown', (e) => {
     if (e.target && e.target.closest && e.target.closest('button, .menu, input, select, .panel')) return;
-    if (e.button === 0) { mouse.l = true; mouse.lp = true; }
-    if (e.button === 2) { mouse.r = true; mouse.rp = true; }
+    // Mac trackpads: Control-click is a right-click
+    if (e.button === 2 || (e.button === 0 && e.ctrlKey)) { mouse.r = true; mouse.rp = true; }
+    else if (e.button === 0) { mouse.l = true; mouse.lp = true; }
   });
-  addEventListener('mouseup', (e) => { if (e.button === 0) mouse.l = false; if (e.button === 2) mouse.r = false; });
+  addEventListener('mouseup', (e) => { if (e.button === 0) mouse.l = mouse.r = false; if (e.button === 2) mouse.r = false; });
   addEventListener('contextmenu', (e) => { if (document.body.classList.contains('playing')) e.preventDefault(); });
 }
 

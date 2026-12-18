@@ -2,7 +2,7 @@
 const KEYS = [
   {
     fwd: ['KeyW'], back: ['KeyS'], left: ['KeyA'], right: ['KeyD'], jump: ['Space'], boost: ['ShiftLeft'],
-    slide: ['ControlLeft', 'KeyC'], rollL: ['KeyQ'], rollR: ['KeyE'], cam: ['KeyF'],
+    slide: ['KeyC', 'AltLeft'], rollL: ['KeyQ'], rollR: ['KeyE'], cam: ['KeyF'],
   },
   {
     fwd: ['ArrowUp'], back: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], jump: ['Period', 'Numpad0'], boost: ['Slash', 'NumpadEnter', 'ShiftRight'],
@@ -11,16 +11,16 @@ const KEYS = [
 ];
 
 export const HELP = [
-  [['Drive and steer', 'W A S D'], ['Jump (again with a direction = speed dash)', 'Space or right mouse'], ['Boost', 'Shift or left mouse'], ['Fly: boost in the air, S climbs, W dives', 'S or W'], ['Powerslide', 'Ctrl or C'], ['Ball cam on/off', 'F']],
-  [['Drive and steer', 'Arrow keys'], ['Jump (again with a direction = speed dash)', '. (period)'], ['Boost', '/ or Right Shift'], ['Fly: boost in the air, Down climbs, Up dives', 'Down or Up'], ['Powerslide', ', (comma)'], ['Ball cam on/off', 'M']],
+  [['Drive and steer', 'W A S D'], ['Jump (again with a direction = speed dash)', 'Space or right-click'], ['Boost', 'Shift or click'], ['Fly: boost in the air, S climbs, W dives', 'S or W'], ['Powerslide', 'C or Option'], ['Air roll left / right', 'Q / E'], ['Ball cam on/off', 'F']],
+  [['Drive and steer', 'Arrow keys'], ['Jump (again with a direction = speed dash)', '. (period)'], ['Boost', '/ or Right Shift'], ['Fly: boost in the air, Down climbs, Up dives', 'Down or Up'], ['Powerslide', ', (comma)'], ['Air roll left / right', 'K / L'], ['Ball cam on/off', 'M']],
 ];
 export const PAD_HELP = [['Gas / brake', 'RT / LT'], ['Steer (in the air: stick back climbs)', 'Left stick'], ['Jump (again with a direction = dash)', 'A'], ['Boost', 'B'], ['Powerslide', 'X'], ['Ball cam', 'Y']];
 // compact always-on control strip, one per local player: [keys, action]
 export const STRIP = {
-  kb0: [['W A S D', 'drive'], ['Space', 'jump'], ['Space ×2 + dir', 'dash'], ['Shift', 'boost'], ['S / W', 'fly up / down'], ['Ctrl', 'slide'], ['F', 'cam']],
-  kb0solo: [['W A S D', 'drive'], ['Space / RMB', 'jump'], ['Space ×2 + dir', 'dash'], ['Shift / LMB', 'boost'], ['S / W', 'fly up / down'], ['Ctrl', 'slide'], ['F', 'cam']],
-  kb1: [['Arrows', 'drive'], ['.', 'jump'], ['. ×2 + dir', 'dash'], ['/', 'boost'], ['↓ / ↑', 'fly up / down'], [',', 'slide'], ['M', 'cam']],
-  pad: [['RT / LT', 'gas / brake'], ['Stick', 'steer'], ['A', 'jump'], ['A ×2 + stick', 'dash'], ['B', 'boost'], ['X', 'slide'], ['Y', 'cam']],
+  kb0: [['W A S D', 'drive'], ['Space', 'jump'], ['Space ×2 + dir', 'dash'], ['Shift', 'boost'], ['S', 'fly up'], ['W', 'fly down'], ['Q E', 'air roll'], ['C / Option', 'slide'], ['F', 'ball cam']],
+  kb0solo: [['W A S D', 'drive'], ['Space / Right-click', 'jump'], ['Space ×2 + dir', 'dash'], ['Shift / Click', 'boost'], ['S', 'fly up'], ['W', 'fly down'], ['Q E', 'air roll'], ['C / Option', 'slide'], ['F', 'ball cam']],
+  kb1: [['Arrows', 'drive'], ['.', 'jump'], ['. ×2 + dir', 'dash'], ['/ / R-Shift', 'boost'], ['↓', 'fly up'], ['↑', 'fly down'], ['K L', 'air roll'], [',', 'slide'], ['M', 'ball cam']],
+  pad: [['RT / LT', 'gas / brake'], ['Stick', 'steer'], ['A', 'jump'], ['A ×2 + stick', 'dash'], ['B', 'boost'], ['X', 'slide'], ['Y', 'ball cam']],
 };
 
 const down = new Set();
@@ -30,13 +30,16 @@ window.addEventListener('keydown', (e) => {
   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
   if (!down.has(e.code)) pressed.add(e.code);
   down.add(e.code);
-  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Slash', 'Tab', 'Period', 'Comma'].includes(e.code)) e.preventDefault();
+  if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Slash', 'Tab', 'Period', 'Comma', 'AltLeft'].includes(e.code)) e.preventDefault();
 });
-window.addEventListener('keyup', (e) => down.delete(e.code));
+// macOS sends no keyup for keys let go while Cmd is held, so they'd stay stuck down: clear on Cmd up
+window.addEventListener('keyup', (e) => { down.delete(e.code); if (e.key === 'Meta') down.clear(); });
 window.addEventListener('blur', () => { down.clear(); mouse.l = mouse.r = false; });
 export function bindMouse(el) {
-  el.addEventListener('mousedown', (e) => { if (e.button === 0) mouse.l = true; if (e.button === 2) { mouse.r = true; mouse.rPressed = true; } });
-  window.addEventListener('mouseup', (e) => { if (e.button === 0) mouse.l = false; if (e.button === 2) mouse.r = false; });
+  // Mac trackpads: Control-click is a right-click
+  const right = (e) => e.button === 2 || (e.button === 0 && e.ctrlKey);
+  el.addEventListener('mousedown', (e) => { if (right(e)) { mouse.r = true; mouse.rPressed = true; } else if (e.button === 0) mouse.l = true; });
+  window.addEventListener('mouseup', (e) => { if (e.button === 0) mouse.l = false; if (right(e) || e.button === 0) mouse.r = false; });
   el.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
