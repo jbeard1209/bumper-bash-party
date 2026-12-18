@@ -5,17 +5,17 @@ export const WEAPONS = {
   rifle: {
     name: 'Pulse Rifle', short: 'Rifle', desc: 'Full-auto all-rounder.',
     auto: true, rate: 9.5, dmg: 19, head: 1.6, pellets: 1, spread: 0.008, moveSpread: 0.03,
-    mag: 30, reload: 1.5, range: 120, recoil: 0.012, speed: 1, color: '#33d1ff', falloff: [30, 70, 0.6], zoom: 1.5, adsTime: 0.2,
+    mag: 30, reload: 1.5, range: 120, recoil: 0.012, speed: 1, color: '#33d1ff', falloff: [28, 62, 0.55], zoom: 1.5, adsTime: 0.2,
   },
   smg: {
     name: 'Buzz SMG', short: 'SMG', desc: 'Sprays fast, moves fastest.',
-    auto: true, rate: 15, dmg: 13, head: 1.4, pellets: 1, spread: 0.02, moveSpread: 0.03,
-    mag: 40, reload: 1.3, range: 80, recoil: 0.008, speed: 1.08, color: '#7dff6a', falloff: [18, 45, 0.55], zoom: 1.35, adsTime: 0.15,
+    auto: true, rate: 14, dmg: 14, head: 1.4, pellets: 1, spread: 0.02, moveSpread: 0.03,
+    mag: 40, reload: 1.3, range: 80, recoil: 0.008, speed: 1.08, color: '#7dff6a', falloff: [22, 52, 0.6], zoom: 1.35, adsTime: 0.15,
   },
   scatter: {
     name: 'Scatter Cannon', short: 'Scatter', desc: 'Close-range pellet blast.',
-    auto: false, rate: 1.6, dmg: 13, head: 1.3, pellets: 9, spread: 0.065, moveSpread: 0.01,
-    mag: 6, reload: 1.7, range: 45, recoil: 0.05, speed: 1.05, color: '#ffb23d', falloff: [10, 26, 0.4], zoom: 1.2, adsTime: 0.2, adsSpread: 0.8,
+    auto: false, rate: 1.8, dmg: 13, head: 1.3, pellets: 9, spread: 0.055, moveSpread: 0.01,
+    mag: 6, reload: 1.7, range: 45, recoil: 0.05, speed: 1.05, color: '#ffb23d', falloff: [14, 34, 0.5], zoom: 1.2, adsTime: 0.2, adsSpread: 0.8,
   },
   rail: {
     name: 'Longshot Rail', short: 'Rail', desc: 'Press Q for the 6x scope. Headshot = one hit.',
@@ -24,12 +24,12 @@ export const WEAPONS = {
   },
   cannon: {
     name: 'Hand Cannon', short: 'Cannon', desc: 'Slow, heavy pistol.',
-    auto: false, rate: 3.0, dmg: 40, head: 1.7, pellets: 1, spread: 0.004, moveSpread: 0.025,
+    auto: false, rate: 2.8, dmg: 40, head: 1.7, pellets: 1, spread: 0.004, moveSpread: 0.025,
     mag: 8, reload: 1.4, range: 100, recoil: 0.04, speed: 1.05, color: '#ffe14d', falloff: [25, 60, 0.6], zoom: 1.4, adsTime: 0.18,
   },
 };
 
-// everyone also carries this sidearm (press 2, Q or scroll to swap)
+// everyone also carries this sidearm (press F, 1 / 2 or scroll to swap)
 WEAPONS.pistol = {
   name: 'Snap Pistol', short: 'Pistol', desc: 'Quick backup sidearm.',
   auto: false, rate: 5.5, dmg: 24, head: 1.6, pellets: 1, spread: 0.006, moveSpread: 0.02,

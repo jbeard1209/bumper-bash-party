@@ -549,6 +549,12 @@ export class Renderer {
       m.visible = false; this.vmScene.add(m); this.shells.push({ m, life: 0 });
     }
     if (!this.ringPool) this.shockwave(0, -1000, 0, '#ffffff', 1, 0.001); // so their shaders are ready too
+    // a hidden stand-in soldier, kept for good: Bot Siege waves arrive mid-match, and the first
+    // soldier on screen used to compile its skinned shaders right then (a hitch as the wave lands)
+    if (!this.standby) {
+      const sb = makeSoldierAvatar({ id: -1, name: '', color: '#888888' });
+      if (sb) { setAvatarGun(sb, 'rifle'); sb.g.position.set(0, -1000, 0); sb.g.visible = false; sb.g.traverse((o) => { o.frustumCulled = false; }); this.scene.add(sb.g); this.standby = sb; }
+    }
     if (!this.sparkPool) this.impact(0, -1000, 0);
     const hidden = [];
     const show = (o) => o.traverse((c) => { if (!c.visible) { hidden.push(c); c.visible = true; } });
@@ -589,6 +595,13 @@ export class Renderer {
     // shadows: the arena is still, so only refresh them every few frames for moving players
     this.frameN++;
     if (this.frameN % SHADOW_EVERY[this.quality] === 0 || this.warm > 0) this.r.shadowMap.needsUpdate = true;
+    // for the warm-up frames the stand-in soldier is drawn for real (so the shadow and ambient-occlusion
+    // passes compile their versions too), shrunk to a speck sitting inside the camera's near plane: never seen
+    if (this.standby) {
+      const on = this.warm > 0;
+      this.standby.g.visible = on;
+      if (on) { this.standby.g.position.copy(cam.position); this.standby.g.scale.setScalar(0.004); }
+    }
     if (this.warm > 0) { this.warm--; this.warmUp(cam); }
     if (this.composer) {
       this.grade.uniforms.hurt.value = view.hurt || 0;

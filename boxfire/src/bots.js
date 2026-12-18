@@ -195,6 +195,11 @@ export function thinkBot(game, p, dt) {
       // out of ammo up close: pull the pistol instead of reloading
       if (p.slot === 0 && p.slots[1] && dist < 22) swap = 1; else reload = true;
     } else if (p.ammo < w.mag * 0.25 && dist > 25) reload = true;
+    // a shotgun is useless far away: use the pistol out there, switch back when they close in
+    if (swap === undefined && p.slots[0] === 'scatter' && p.slots[1] && p.reloadT <= 0) {
+      if (p.slot === 0 && dist > 30) swap = 1;
+      else if (p.slot === 1 && dist < 20) swap = 0;
+    }
     // grenade into a group or at someone camping mid-range
     if (p.nades > 0 && B.nadeT <= 0 && dist > 7 && dist < 22 && Math.random() < dt * 0.5 * L.jumpy) {
       nadeVel = lob(eye, T); B.nadeT = 6 + Math.random() * 6;
