@@ -33,7 +33,7 @@ meter points behind the leader (max +30 %).
 | Frost | 2 | Freezes enemy pieces in a 3x3 for 4 s |
 | Powder Keg | 3 | 4 damage in a 3x3 after 1.2 s |
 
-Marchers stop on shrines. Decks are 8 cards (a card can be in twice), you hold 4.
+Marchers stop on shrines and walk round rocks. Decks are 8 cards (a card can be in twice), you hold 4.
 
 ## Boards
 2 players: 15x9 field. 3, 5 and 6: round boards. 4: a cushion-shaped quad with a throne on each
@@ -55,5 +55,8 @@ so your own throne is always nearest you.
 - Facing matters: Sharp beats a copy of itself that never chooses facing 12-4.
 - Spam: Sharp beats one-card decks of Scout, Ram, Warden, and a greedy Champion/Ram/Lancer/Warden
   deck. Champion spam beat everything until the Champion became one-at-a-time.
-- CPU ladder (2 players): Sharp beats Chill 11-1 and Normal 8-4; Normal beats Chill 12-4.
+- CPU ladder (2 players, final rules): Sharp beats Chill 22-6 and Normal 9-5; Normal beats Chill 20-8.
+- Fairness: an even-strength clash now trades blows in the same instant (no first-mover edge),
+  marchers walk round rocks, and seeds are hashed (deck shuffles were biased by seat). Seats are
+  even at 2-5 players; at 6 the bottom seat still wins a little more often in bot games.
 - Crown fill rate grows with the number of seats so 4-6 player matches finish in about 6-8 minutes.

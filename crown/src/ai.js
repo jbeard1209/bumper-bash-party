@@ -7,7 +7,7 @@ import { CARDS, RULES, DIRS, cheb, dirTo, rng } from './sim.js';
 // noise: random error added to scores; save: how much it likes banking energy
 export const LEVELS = {
   easy:   { name: 'Chill',  think: 2.6, react: 0.8, horizon: 0,  cands: 0,  noise: 1, search: false },
-  normal: { name: 'Normal', think: 1.1, react: 0.4, horizon: 8,  cands: 12, noise: 0, search: true },
+  normal: { name: 'Normal', think: 1.4, react: 0.4, horizon: 8,  cands: 12, noise: 0, search: true, opp: 'rule' },
   hard:   { name: 'Sharp',  think: 0.7, react: 0.2, horizon: 10, cands: 22, noise: 0, search: true, opp: 'rule' },
 };
 export function makeCpu(m, side, level, opts = {}) {
