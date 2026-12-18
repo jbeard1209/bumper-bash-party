@@ -363,19 +363,24 @@ export class Game {
     return { a, d, x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d };
   }
 
+  // Auto-aim (F key, keyboard schemes, tap-to-shoot): the nearest enemy you can actually hit.
+  // Bolts need a clear line, lobs don't. Moving targets are led by solving where the shot and the
+  // target meet. If nobody is in range it still turns toward the nearest enemy you can see.
   autoAim(p, range, spec) {
-    let best = null, bd = 1e9;
     const lob = spec.type === 'lob' || spec.type === 'megabomb' || spec.type === 'totem' || spec.type === 'whirlpool' || spec.type === 'leap' || spec.type === 'turret';
+    let best = null, bd = 1e9, near = null, nd = 1e9;
     for (const q of this.players) {
       if (!q.alive || !this.enemies(p, q) || !this.visibleTo(p.team, q)) continue;
       const d = hypot(q.x - p.x, q.y - p.y);
-      if (d > range) continue;
-      const score = d - (lob ? 0 : (this.grid.los(p.x, p.y, q.x, q.y) ? 3 : 0)) + q.hp / q.maxHp;
+      const clear = lob || this.grid.los(p.x, p.y, q.x, q.y);
+      if (clear && d < nd) { nd = d; near = q; }
+      if (d > range + RULES.radius) continue;
+      const score = d + (clear ? 0 : 100); // nearest first; behind a wall only if nothing else
       if (score < bd) { bd = score; best = q; }
     }
     for (const t of this.turrets) {
       if (t.team === p.team) continue; const d = hypot(t.x - p.x, t.y - p.y);
-      if (d < range && d + 2 < bd) { bd = d + 2; best = t; }
+      if (d < range && (lob || this.grid.los(p.x, p.y, t.x, t.y)) && d + 1.5 < bd) { bd = d + 1.5; best = t; }
     }
     if (!best && this.mode === 'showdown') {
       // aim at the nearest power box
@@ -383,12 +388,26 @@ export class Game {
       for (const [i] of this.grid.crateHp) { const cx = i % this.grid.w + 0.5, cy = Math.floor(i / this.grid.w) + 0.5; const d = hypot(cx - p.x, cy - p.y); if (d < cd) { cd = d; bc = { x: cx, y: cy, vx: 0, vy: 0 }; } }
       best = bc;
     }
+    if (!best && near) best = near; // out of range: at least shoot toward them
     if (!best) return null;
     let tx = best.x, ty = best.y;
-    const speed = spec.speed || (spec.flight ? hypot(tx - p.x, ty - p.y) / spec.flight : 0);
-    if (speed && best.vx != null) { // lead the target a bit
-      const tt = hypot(tx - p.x, ty - p.y) / speed;
-      tx += (best.vx || 0) * tt * 0.6; ty += (best.vy || 0) * tt * 0.6;
+    let vx = best.vx || 0, vy = best.vy || 0;
+    const vl = hypot(vx, vy); if (vl > 4.5) { vx *= 4.5 / vl; vy *= 4.5 / vl; } // don't over-lead a dash or knockback
+    if (vx || vy) {
+      let t = 0;
+      if (spec.speed) {
+        // solve |D + V t| = s t for the first t > 0
+        const Dx = tx - p.x, Dy = ty - p.y, s = spec.speed;
+        const a = vx * vx + vy * vy - s * s, b = 2 * (Dx * vx + Dy * vy), c = Dx * Dx + Dy * Dy;
+        if (Math.abs(a) < 1e-6) t = b < 0 ? -c / b : 0;
+        else { const disc = b * b - 4 * a * c; if (disc >= 0) { const r1 = (-b - Math.sqrt(disc)) / (2 * a), r2 = (-b + Math.sqrt(disc)) / (2 * a); t = Math.min(...[r1, r2].filter((x) => x > 0), 9); if (t === 9) t = 0; } }
+        t = Math.min(t, (spec.range || 6) / s + 0.1);
+      } else if (spec.flight) {
+        // lobs land after a fixed time that depends on the throw distance (see fireLob); iterate once
+        const fl = (d) => spec.flight * (0.55 + 0.45 * clamp(d, 1, spec.range) / spec.range);
+        t = fl(hypot(tx - p.x, ty - p.y)); t = fl(hypot(tx + vx * t - p.x, ty + vy * t - p.y));
+      }
+      tx += vx * t; ty += vy * t;
     }
     const a = Math.atan2(ty - p.y, tx - p.x), d = clamp(hypot(tx - p.x, ty - p.y), 0.6, spec.range || 3);
     return { a, d, x: p.x + Math.cos(a) * d, y: p.y + Math.sin(a) * d };

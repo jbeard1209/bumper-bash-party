@@ -69,6 +69,7 @@ async function boot() {
   // auto-join from a link like ?room=ABCDE
   const room = new URLSearchParams(location.search).get('room');
   if (room) showJoin(room);
+  if (new URLSearchParams(location.search).has('bench')) import('./bench.js').then((m) => m.runBench(window.__sf));
 }
 
 // ======================= setup building =======================
@@ -1079,7 +1080,7 @@ function edgeMarks(g, lp) {
 let last = performance.now();
 function loop(now) {
   requestAnimationFrame(loop);
-  resGov.tick(now);
+  if (!window.__bench) resGov.tick(now);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (!R) return;
   // one bad frame must never freeze the game: log it and keep going
