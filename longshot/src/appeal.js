@@ -33,6 +33,15 @@ export const WK = {
   flower: { q: 'flower', re: R('flower|flowering plant|\\bgenus\\b of (flowering )?plants|ornamental plant|\\bperennial\\b|\\bshrub\\b') },
   pokemon: { q: 'Pokémon', re: R('pok[eé]mon') },
   olympic: { q: 'Olympic sport', re: R('olympic') },
+  hp: { q: 'Harry Potter', re: R('harry potter') },
+  starwars: { q: 'Star Wars', re: R('star wars') },
+  dinosaur: { q: 'dinosaur', re: R('dinosaur|theropod|sauropod|ornithopod|ceratopsian|hadrosaur|ankylosaur|stegosaur|pachycephalosaur') },
+  simpsons: { q: 'The Simpsons', re: R('simpsons') },
+  mario: { q: 'Mario', re: R('mario|nintendo') },
+  console: { q: 'video game console', re: R('video game console|game console|handheld|home console') },
+  app: { q: 'social media', re: R('social media|social network|messaging app|instant messaging|microblogging|video-sharing|photo-sharing') },
+  fastfood: { q: 'fast food restaurant', re: R('fast food|fast-food|quick service|restaurant chain|fast casual') },
+  cocktail: { q: 'cocktail', re: R('cocktail|mixed drink') },
 };
 const SKIP = /disambiguation|topic referred to by the same term|wikimedia list article/i;
 const nrm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s*\(.*?\)\s*/g, ' ').replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();

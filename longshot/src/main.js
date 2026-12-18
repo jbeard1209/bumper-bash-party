@@ -348,9 +348,9 @@ function submit(text) {
   if (res.kind !== 'empty') logAnswer(R.P, raw, res);
   if (res.kind === 'hit') { R.hit = res; finishRound('hit'); return; }
   if (res.kind === 'empty') return;
-  if (res.kind === 'unknown' && !res.ambiguous) res.reason = appealable(R.P) ? 'Not on the answer list. If it’s a real one, it goes to appeals at the end of the game.' : 'Not on the answer list, and this list is complete.';
+  if (res.kind === 'unknown' && !res.ambiguous) res.reason = appealable(R.P) && S.mode !== 'party' ? 'Not on the answer list. If it’s a real one, it goes to appeals at the end of the game.' : (appealable(R.P) ? 'Not on the answer list.' : 'Not on the answer list, and this list is complete.');
   if (res.ambiguous) res.kind = 'unclear';
-  const miss = { kind: res.kind, name: res.name, reason: res.reason, raw, appeal: res.kind === 'unknown' && !res.ambiguous && appealable(R.P) };
+  const miss = { kind: res.kind, name: res.name, reason: res.reason, raw, appeal: res.kind === 'unknown' && !res.ambiguous && appealable(R.P) && S.mode !== 'party' };
   R.misses.push(miss);
   feedback(res.kind, res.name, res.reason);
   sfx.wrong();
@@ -399,7 +399,7 @@ function revealHTML(P, mine = {}, open = false) {
   const C = compile(P);
   const total = C.tiers.reduce((n, t) => n + t.length, 0);
   return `<details class="reveal" ${open ? 'open' : ''}><summary>All ${fmt(total)} answers, by rarity</summary>
-    ${C.tiers.map((list, i) => ({ list, T: TIERS[i] })).reverse().map(({ list, T }) => {
+    ${C.tiers.map((list, i) => ({ list, T: TIERS[i] })).filter((x) => x.list.length).reverse().map(({ list, T }) => {
       const sorted = list.slice().sort((x, y) => (mine[y] ? 1 : 0) - (mine[x] ? 1 : 0) || x.localeCompare(y));
       const LIM = 80, more = sorted.length > LIM;
       const chip = (n) => `<span class="ans ${mine[n] ? 'mine' : ''}" ${mine[n] ? `title="${esc(mine[n])}"` : ''}>${esc(n)}${mine[n] && mine[n] !== 'You' ? ` <small>${esc(mine[n])}</small>` : ''}</span>`;
@@ -452,7 +452,7 @@ function resultCard(rec, beforeKm, fuelMsg) {
     ${missHTML}
     ${showReveal ? revealHTML(P, mineFor(S.i, S.mode === 'party' ? S.players : [p]), true) : `<div class="deeper"><h4>${rec.tier >= 5 ? 'Other deep picks' : 'Could have gone higher with'}</h4>
       ${ex.filter((e) => e.name !== rec.answer).map((e) => `<span class="ex" style="--tc:${TIERS[e.tier - 1].color}">${TIERS[e.tier - 1].sq} ${esc(e.name)}</span>`).join('')}
-      ${rec.answer === g ? '' : `<span class="ex gem" style="--tc:${TIERS[5].color}">🌕 ${esc(g)} <small>the Moonshot</small></span>`}
+      ${rec.answer === g || !compile(P).tiers[5].length ? '' : `<span class="ex gem" style="--tc:${TIERS[5].color}">🌕 ${esc(g)} <small>the Moonshot</small></span>`}
     </div><p class="sub">The full answer list shows after everyone has played this prompt.</p>`}
   </div>`, 'scr-panel');
   wireReveal();

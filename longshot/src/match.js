@@ -222,4 +222,5 @@ export function deeper(P, tier, n = 3, rnd = Math.random) {
   }
   return out.sort((a, b) => b.tier - a.tier).slice(0, n);
 }
-export function gem(P) { const C = compile(P); return C.tiers[5][0]; }
+// the rarest listed answer (closed lists like US states may have no Moonshot tier)
+export function gem(P) { const C = compile(P); for (let t = 5; t >= 0; t--) if (C.tiers[t].length) return C.tiers[t][0]; return ''; }
