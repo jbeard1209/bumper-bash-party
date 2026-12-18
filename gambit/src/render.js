@@ -328,11 +328,18 @@ export class View {
     band.position.y = -1.0; band.scale.z = 1.25; S.add(band);
     // file letters and rank numbers in the frame, a nod to a real chess board
     const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 1280;
-    const g2 = cv.getContext('2d'); g2.fillStyle = 'rgba(255,214,130,.9)'; g2.font = '900 46px Nunito, system-ui, sans-serif'; g2.textAlign = 'center'; g2.textBaseline = 'middle';
-    const px = (c) => ((c + 0.55) / (W + 1.1)) * 1024, pz = (r) => ((H - 1 - r + 0.55) / (H + 1.1)) * 1280;
-    for (let c = 0; c < W; c++) { g2.fillText('abcdefghi'[c], px(c), 1280 - 26); g2.fillText('abcdefghi'[c], px(c), 26); }
-    for (let r = 0; r < H; r++) { g2.fillText(String(r + 1), 24, pz(r)); g2.fillText(String(r + 1), 1000, pz(r)); }
+    // glyphs drawn upright for whichever side is watching (rotated in place for the top player)
+    this.drawLetters = (flip) => {
+      const g2 = cv.getContext('2d'); g2.clearRect(0, 0, 1024, 1280);
+      g2.fillStyle = 'rgba(255,214,130,.9)'; g2.font = '900 46px Nunito, system-ui, sans-serif'; g2.textAlign = 'center'; g2.textBaseline = 'middle';
+      const px = (c) => ((c + 0.55) / (W + 1.1)) * 1024, pz = (r) => ((H - 1 - r + 0.55) / (H + 1.1)) * 1280;
+      const put = (t, x, y) => { if (!flip) { g2.fillText(t, x, y); return; } g2.save(); g2.translate(x, y); g2.rotate(Math.PI); g2.fillText(t, 0, 0); g2.restore(); };
+      for (let c = 0; c < W; c++) { put('abcdefghi'[c], px(c), 1280 - 26); put('abcdefghi'[c], px(c), 26); }
+      for (let r = 0; r < H; r++) { put(String(r + 1), 24, pz(r)); put(String(r + 1), 1000, pz(r)); }
+    };
+    this.drawLetters(false);
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    this.letterTex = tex;
     const lab = new THREE.Mesh(new THREE.PlaneGeometry(W + 1.1, H + 1.1), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
     lab.rotation.x = -Math.PI / 2; lab.position.y = -0.125; S.add(lab); this.letters = lab;
     // banners on the four corners
@@ -409,7 +416,10 @@ export class View {
     this.camDist = Math.max(needW, needH) * 1.02;
     this.camElev = elev;
   }
-  setSide(side) { this.side = side; }
+  setSide(side) {
+    if (side !== this.side && this.drawLetters) { this.drawLetters(side === 1); this.letterTex.needsUpdate = true; }
+    this.side = side;
+  }
 
   cameraUpdate(dt) {
     this.time += dt;
