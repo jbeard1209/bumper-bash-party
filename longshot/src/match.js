@@ -145,6 +145,15 @@ export function compile(P) {
       answers.push(a);
     }
   });
+  // aliases: other words people really type for a listed answer ("running" -> Athletics)
+  for (const line of (P.al || '').split('\n')) {
+    const i = line.indexOf(' = '); if (i < 0) continue;
+    const a = map.get(norm(line.slice(0, i)));
+    if (!a) { dupes.push('alias target missing: ' + line.slice(0, i)); continue; }
+    for (const alt of line.slice(i + 3).split(',').map((x) => x.trim()).filter(Boolean)) {
+      for (const f of forms(alt, strip)) if (!map.has(f)) { map.set(f, a); a.keys.push(f); }
+    }
+  }
   const wrong = []; // {name, reason, keys}
   const wmap = new Map();
   for (const line of (P.w || '').split('\n')) {
