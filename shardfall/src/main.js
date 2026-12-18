@@ -357,7 +357,7 @@ function predictGuest(p, inp, dt) {
   }
   let vx, vy;
   if (m.dodge.t > 0) { m.dodge.t -= dt; const s = RULES.dodgeDist / RULES.dodgeTime; vx = m.dodge.dx * s; vy = m.dodge.dy * s; }
-  else { const s = h.speed * (p.slowT > 0 ? 0.6 : 1); vx = mx * s; vy = my * s; }
+  else { const s = m.g.speedOf ? m.g.speedOf(p) : h.speed * (p.slowT > 0 ? 0.6 : 1); vx = mx * s; vy = my * s; }
   const r = m.g.grid.move(p.x, p.y, vx * dt, vy * dt, RULES.radius);
   p.vx = (r.x - p.x) / dt; p.vy = (r.y - p.y) / dt; p.x = r.x; p.y = r.y;
   p.moving = ml > 0.1; p.dodgeT = m.dodge.t;
