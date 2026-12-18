@@ -28,7 +28,7 @@ const prof = [
   Object.assign({ name: 'Player 2', color: 1, hat: 2 }, store('wr_p2') || {}),
 ];
 const ctlPanel = new ControlsPanel(isTouch ? { top: 62, right: 12 } : { bottom: 14, right: 14 });
-const cfg = Object.assign({ bots: 6, skill: 'normal', show: 'party', two: false, quality: isTouch ? 'low' : 'high' }, store('wr_cfg') || {});
+const cfg = Object.assign({ bots: 6, skill: 'normal', show: 'party', round: 'sprint', two: false, quality: isTouch ? 'low' : 'high' }, store('wr_cfg') || {});
 prof[0].name = syncName(prof[0].name);
 const saveAll = () => { setSharedName(prof[0].name); store('wr_p1', prof[0]); store('wr_p2', prof[1]); store('wr_cfg', cfg); };
 
@@ -197,6 +197,11 @@ const GO = {
   next() { if (app.show && app.show.authority) advance(); },
 };
 
+// One Round: any round on its own (it plays as a final: last one standing / first over the line)
+const PICKABLE = ['sprint', 'doors', 'tilt', 'hammer', 'gates', 'wreck', 'hex', 'spin', 'boulder', 'yard', 'tails', 'summit'];
+// personal best race times, per round, on this device
+const bests = store('wr_best') || {};
+function bestLine(id) { return ROUNDS[id].type === 'race' || id === 'summit' ? (bests[id] ? `Your best: ${bests[id].toFixed(1)} s.` : 'No best time yet.') : ''; }
 function renderSetup() {
   app.mode = 'menu'; marks.update([]); ctlPanel.show(false);
   const host = app.net && app.net.kind === 'host';
@@ -221,12 +226,13 @@ function renderSetup() {
         ${guests.map((c) => `<div class="pcard guest"><div class="ptitle">Online</div><div class="gname" style="--c:#${COLORS[c.color % 12][1].toString(16).padStart(6, '0')}">${esc(c.name)}</div></div>`).join('')}
       </div>
       <div class="opts">
-        <div class="seg"><span>Show</span><button class="${cfg.show === 'party' ? 'on' : ''}" data-show="party">Party Points</button><button class="${cfg.show === 'knockout' ? 'on' : ''}" data-show="knockout">Knockout</button></div>
-        <p class="muted small">${cfg.show === 'party' ? '6 rounds. Score points by placing. The lowest totals are cut after rounds 3, 4 and 5, then the last one standing in the final wins the show.' : 'Miss the cut and you are out. Last one standing in the final wins.'}</p>
+        <div class="seg"><span>Show</span><button class="${cfg.show === 'party' ? 'on' : ''}" data-show="party">Party Points</button><button class="${cfg.show === 'knockout' ? 'on' : ''}" data-show="knockout">Knockout</button><button class="${cfg.show === 'single' ? 'on' : ''}" data-show="single">One Round</button></div>
+        ${cfg.show === 'single' ? `<div class="seg rpick"><span>Round</span>${PICKABLE.map((id) => `<button class="${cfg.round === id ? 'on' : ''}" data-round="${id}" title="${esc(ROUNDS[id].desc)}">${ROUNDS[id].icon} ${esc(ROUNDS[id].name)}</button>`).join('')}</div>` : ''}
+        <p class="muted small">${cfg.show === 'single' ? `Play just ${esc(ROUNDS[cfg.round].name)}: practise it, or settle a rematch. ${bestLine(cfg.round)}` : cfg.show === 'party' ? '6 rounds. Score points by placing. The lowest totals are cut after rounds 3, 4 and 5, then the last one standing in the final wins the show.' : 'Miss the cut and you are out. Last one standing in the final wins.'}</p>
         <label class="slider">CPU players <b id="botn">${cfg.bots}</b><input type="range" id="bots" min="0" max="${maxBots}" value="${cfg.bots}"></label>
         <div class="seg"><span>CPU skill</span>${['chill', 'normal', 'sharp'].map((s) => `<button class="${cfg.skill === s ? 'on' : ''}" data-skill="${s}">${s[0].toUpperCase() + s.slice(1)}</button>`).join('')}</div>
         ${cfg.show === 'knockout' && humans + cfg.bots < 4 ? '<p class="warn small">Knockout needs at least 4 players, so CPU players will fill in.</p>' : ''}
-        <div class="row"><button class="btn big primary" data-go="start">Start the show</button></div>
+        <div class="row"><button class="btn big primary" data-go="start">${cfg.show === 'single' ? 'Start the round' : 'Start the show'}</button></div>
         <button class="btn ghost" data-go="title">Back</button>
       </div>
     </div></div>`);
@@ -236,6 +242,7 @@ function renderSetup() {
   screen.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => { cfg.two = true; sfx('click'); saveAll(); refreshLobby(); renderSetup(); }));
   screen.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', () => { cfg.two = false; saveAll(); refreshLobby(); renderSetup(); }));
   screen.querySelectorAll('[data-show]').forEach((b) => b.addEventListener('click', () => { cfg.show = b.dataset.show; sfx('click'); saveAll(); renderSetup(); }));
+  screen.querySelectorAll('[data-round]').forEach((b) => b.addEventListener('click', () => { cfg.round = b.dataset.round; sfx('click'); saveAll(); renderSetup(); }));
   screen.querySelectorAll('[data-skill]').forEach((b) => b.addEventListener('click', () => { cfg.skill = b.dataset.skill; sfx('click'); saveAll(); renderSetup(); }));
   const bs = $('#bots'); bs.addEventListener('input', () => { cfg.bots = +bs.value; $('#botn').textContent = bs.value; saveAll(); });
 }
@@ -268,7 +275,8 @@ function startShow() {
     let h = Math.floor(Math.random() * HATS.length); if (usedH.has(h)) h = (h + 3) % HATS.length;
     add({ id: 20 + i, name: names[i], human: false, bot: cfg.skill, color: c, hat: h, owner: 'host' });
   }
-  app.show = new Show({ roster, mode: cfg.show, seed: (Math.random() * 1e9) | 0, authority: true, me: 'host' });
+  app.show = new Show({ roster, mode: cfg.show === 'single' ? 'party' : cfg.show, seed: (Math.random() * 1e9) | 0, authority: true, me: 'host' });
+  if (cfg.show === 'single') app.show.plan = [PICKABLE.includes(cfg.round) ? cfg.round : 'sprint'];
   if (window.__wrPlan) app.show.plan = window.__wrPlan;
   enterGame();
   const msg = app.show.startRound();
@@ -277,12 +285,12 @@ function startShow() {
 
 // always-visible controls card (bottom right of each player's view; top right under Pause on touch)
 const WR_CTL = {
-  solo: { keys: [['W A S D / Arrows', 'move'], ['Space', 'jump'], ['Shift', 'dive'], ['Mouse / Q E', 'camera'], ['Esc / P', 'pause']],
-    pad: [['L stick', 'move'], ['A', 'jump'], ['X / B', 'dive'], ['R stick', 'camera'], ['Start', 'pause']],
+  solo: { keys: [['W A S D / Arrows', 'move'], ['Space', 'jump'], ['Shift', 'dive'], ['Mouse / Q E', 'camera'], ['1 2 3 4', 'emote'], ['Esc / P', 'pause']],
+    pad: [['L stick', 'move'], ['A', 'jump'], ['X / B', 'dive'], ['R stick', 'camera'], ['Y', 'emote'], ['Start', 'pause']],
     touch: [['Left thumb', 'move'], ['JUMP', 'jump'], ['DIVE', 'dive'], ['Drag right', 'look']] },
-  p1: { keys: [['W A S D', 'move'], ['Space', 'jump'], ['Shift / F', 'dive'], ['Q E', 'camera']],
+  p1: { keys: [['W A S D', 'move'], ['Space', 'jump'], ['Shift / F', 'dive'], ['Q E', 'camera'], ['1 2 3 4', 'emote']],
     pad: [['L stick', 'move'], ['A', 'jump'], ['X / B', 'dive'], ['R stick', 'camera']] },
-  p2: { keys: [['Arrows', 'move'], ['Return', 'jump'], ['. / R-Shift', 'dive'], [", / '", 'camera']],
+  p2: { keys: [['Arrows', 'move'], ['Return', 'jump'], ['. / R-Shift', 'dive'], [", / '", 'camera'], ['7 8 9 0', 'emote']],
     pad: [['L stick', 'move'], ['A', 'jump'], ['X / B', 'dive'], ['R stick', 'camera']] },
 };
 function setControlsPanel() {
@@ -368,6 +376,13 @@ function frame(now) {
   const S = app.show;
   if (!S) { endFrame(); return; }
   if (keyPressed('Escape') || keyPressed('KeyP') || padPressed(9)) togglePause();
+  // emotes: P1 keys 1-4 (or Y on a pad), P2 keys 7-0
+  if (!app.paused) app.locals.forEach((p, i) => {
+    const keys = app.locals.length > 1 && i === 1 ? ['Digit7', 'Digit8', 'Digit9', 'Digit0'] : ['Digit1', 'Digit2', 'Digit3', 'Digit4'];
+    let e = keys.findIndex((k) => keyPressed(k)) + 1;
+    if (!e && i === 0 && padPressed(3)) e = ((p.emote || 0) % 4) + 1;
+    if (e) { p.emote = e; p.emoteT = 2.4; }
+  });
   if (!app.paused || (app.net)) {
     acc = snapAcc(acc + dt);
     let n = 0;
@@ -469,7 +484,13 @@ function handleEvent(e, remote) {
     case 'respawn': if (mine >= 0) sfx('respawn'); R.fx.puff(e.x, e.y + 0.5, e.z, 12, 0xffffff, 2, 0.6, 1); break;
     case 'finish':
       R.fx.confetti(e.x, e.y + 1, e.z, mine >= 0 ? 160 : 50);
-      if (mine >= 0) { sfx('qualify'); viewMsg(mine, `${ordinal(e.rank)}!`, 'good'); buzz(mine, 0.45, 120); } else sfx('boing', near * 0.5);
+      if (mine >= 0) {
+        sfx('qualify'); buzz(mine, 0.45, 120);
+        const id = S.R.id, tm = S.world.t, old = bests[id];
+        const pb = !old || tm < old - 0.05;
+        if (pb) { bests[id] = tm; store('wr_best', bests); }
+        viewMsg(mine, `${ordinal(e.rank)}! ${tm.toFixed(1)} s${pb ? (old ? ' · NEW BEST' : '') : ` · best ${old.toFixed(1)}`}`, 'good', 2.2);
+      } else sfx('boing', near * 0.5);
       feed(`${p ? p.name : '?'} finished ${ordinal(e.rank)}`);
       break;
     case 'out': sfx('out', mine >= 0 ? 1 : 0.25); feed(`${p ? p.name : '?'} is out`); if (mine >= 0) { viewMsg(mine, 'OUT!', 'bad'); buzz(mine, 1, 300); } break;
@@ -481,7 +502,11 @@ function handleEvent(e, remote) {
       feed(`${p ? p.name : '?'} stole ${from ? from.name : 'a'}'s tail`);
       break;
     }
-    case 'crown': sfx('crown'); R.fx.confetti(e.x, e.y + 2, e.z, 250, 1.4); feed(`${p ? p.name : '?'} grabbed the crown!`); break;
+    case 'crown': {
+      sfx('crown'); R.fx.confetti(e.x, e.y + 2, e.z, 250, 1.4); feed(`${p ? p.name : '?'} grabbed the crown!`);
+      if (mine >= 0) { const tm = S.world.t; if (!bests.summit || tm < bests.summit - 0.05) { bests.summit = tm; store('wr_best', bests); } }
+      break;
+    }
   }
 }
 const ordinal = (n) => n + (n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th');

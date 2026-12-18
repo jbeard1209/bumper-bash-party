@@ -81,6 +81,9 @@ kbd { display: inline-block; background: #f4eefc; border-radius: 7px; padding: 1
 .seg span { padding: 0 8px; font-size: 14px; color: var(--ink2); min-width: 76px; }
 .seg button { flex: 1; border: 0; background: transparent; border-radius: 12px; padding: 8px 6px; font: 900 15px var(--font); color: var(--ink2); cursor: pointer; }
 .seg button.on { background: #fff; color: var(--pink2); box-shadow: 0 3px 0 #e1d3f5; }
+.seg.rpick { flex-wrap: wrap; }
+.seg.rpick span { flex-basis: 100%; padding: 2px 8px; }
+.seg.rpick button { flex: 1 1 30%; font-size: 13px; padding: 6px 4px; white-space: nowrap; }
 .slider { display: flex; align-items: center; gap: 10px; font-weight: 900; }
 .slider b { min-width: 22px; color: var(--pink2); }
 input[type=range] { flex: 1; accent-color: var(--pink); }

@@ -147,7 +147,7 @@ export function mkPlayer(o) {
     input: { mx: 0, mz: 0, jump: false, dive: false },
     prevJump: false, prevDive: false,
     out: false, done: false, cp: 0, rank: 0, tail: false, tailCd: 0,
-    speedMul: 1, respawnT: 0, shield: 0, hidden: false, lastHit: 0, landV: 0, finishT: 0,
+    speedMul: 1, respawnT: 0, shield: 0, emote: 0, emoteT: 0, hidden: false, lastHit: 0, landV: 0, finishT: 0,
   }, o);
 }
 
