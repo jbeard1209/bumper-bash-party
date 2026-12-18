@@ -160,6 +160,26 @@ export function thinkBot(p, W, R, dt, others) {
     let a = (b.home === undefined ? (b.home = b.r() * 6.28) : b.home) + Math.sin(b.wander) * 0.4;
     for (const o of others) if (o !== p && !o.out && Math.hypot(o.x - p.x, o.z - p.z) < 1.6) { b.home += 0.5; break; }
     const rr = 4.4 + Math.sin(b.wander * 0.7) * 1.4; tx = Math.sin(a) * rr; tz = Math.cos(a) * rr; speedWish = 0.55;
+    // normal and sharp bots also look where the swinging/rolling things will be over the next
+    // second or so and move their spot out of the way (sharp looks further ahead and more often)
+    if (b.sight >= 8 && W.cols.some((c) => c.hazard && c.shape === 'sph')) {
+      b.spotT = (b.spotT || 0) - b.think;
+      if (b.spotT <= 0 || !b.spot) {
+        b.spotT = b.sight > 8 ? 0.3 : 0.8;
+        const haz = W.cols.filter((c) => c.hazard && c.active && c.motion && c.shape === 'sph'); // balls: bars are for jumping/ducking
+        const look = 1.1;
+        const bad = (x, z) => { let k = 0; for (let i = 1; i <= 6; i++) { const tt = W.t + (i / 6) * look; for (const c of haz) if (hits(predict(c, tt), x, p.y + 0.9, z, 1.1)) k += 7 - i; } return k; };
+        const cands = [[tx, tz], [p.x, p.z]];
+        for (let j = 0; j < 8; j++) { const aa = j * 0.785, r2 = 2.2; cands.push([p.x + Math.sin(aa) * r2, p.z + Math.cos(aa) * r2]); }
+        let bs = 1e9;
+        for (const [x, z] of cands) {
+          const edge = Math.max(0, Math.hypot(x, z) - 8) * 6;
+          const sc = bad(x, z) * 3 + edge + Math.hypot(x - tx, z - tz) * 0.3;
+          if (sc < bs) { bs = sc; b.spot = [x, z]; }
+        }
+      }
+      [tx, tz] = b.spot; speedWish = 0.75;
+    }
   }
   else if (mode === 'tag') ({ tx, tz, speedWish } = tagTarget(W, R, p, b, others));
   else {
@@ -195,7 +215,8 @@ export function thinkBot(p, W, R, dt, others) {
     const w = danger(W, p, b, haz, 0, 0, 0);
     if (w.cost + 2 < best.cost) { best = { a: base, cost: w.cost, d: w, cx: 0, cz: 0, wait: true }; b.waitT += b.think * 1.5; }
   }
-  const n = (b.r() - 0.5) * 2 * b.noise;
+  // in Tail Tag a perfectly straight line is easy to read and dive on, so even sharp bots weave a little
+  const n = (b.r() - 0.5) * 2 * (mode === 'tag' ? Math.max(b.noise, 0.2) : b.noise);
   const ha = best.a + n;
   if (best.wait) { inp.mx = 0; inp.mz = 0; } else { inp.mx = Math.sin(ha) * speedWish; inp.mz = Math.cos(ha) * speedWish; }
   const hx = best.wait ? Math.sin(base) : best.cx, hz = best.wait ? Math.cos(base) : best.cz;
