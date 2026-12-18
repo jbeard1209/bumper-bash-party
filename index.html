@@ -81,6 +81,9 @@
     #hero.swap #tagline { animation-delay: .06s; } #hero.swap #tags { animation-delay: .1s; } #hero.swap #blurb { animation-delay: .14s; }
     @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
     #actions { display: flex; align-items: center; gap: 14px; margin: 30px 0 0 8px; }
+    #play.locked { filter: grayscale(.85); opacity: .8; cursor: not-allowed; white-space: nowrap; }
+    #play.shake { animation: lockshake .35s; }
+    @keyframes lockshake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
     #play {
       position: relative; display: inline-flex; align-items: center; gap: 16px; height: 74px; padding: 0 46px 0 38px; border: 0; cursor: pointer;
       font-family: 'Lilita One', sans-serif; font-size: 38px; letter-spacing: .04em; color: #120a2a; text-decoration: none;
@@ -270,7 +273,7 @@
 
     // ---------------------------------------------------------------- data
     let games = [];
-    try { games = await (await fetch('games.json')).json(); } catch { games = B.ids.map((id) => ({ id, title: B.games[id].title, path: id + '/' })); }
+    try { games = await (await fetch('games.json', { cache: 'no-store' })).json(); } catch { games = B.ids.map((id) => ({ id, title: B.games[id].title, path: id + '/' })); }
     games = games.filter((g) => B.games[g.id]);
     const SEL_KEY = 'bbp.hub.sel';
     let sel = Math.max(0, games.findIndex((g) => g.id === localStorage.getItem(SEL_KEY)));
@@ -393,7 +396,7 @@
       <button class="card" role="option" data-i="${i}" style="--c:${B.games[g.id].accent}" aria-label="${esc(g.title)}">
         <img src="shared/art/${g.id}-sm.webp" alt="" loading="eager" decoding="async">
         <span class="no">${String(i + 1).padStart(2, '0')}</span>
-        <span class="nm">${esc(g.title.replace(/ Party$/, ''))}</span>
+        <span class="nm">${g.locked ? '🔒 ' : ''}${esc(g.title.replace(/ Party$/, ''))}</span>
       </button>`).join('');
     const cards = [...document.querySelectorAll('.card')];
     const prefetched = new Set();
@@ -417,7 +420,11 @@
       $('#tagline').textContent = b.tagline;
       $('#blurb').textContent = g.blurb || '';
       $('#tags').innerHTML = tagsFor(g).map((t) => `<span>${esc(t)}</span>`).join('');
-      $('#play').href = g.path; $('#play').setAttribute('aria-label', `Play ${g.title}`);
+      $('#play').href = g.path; $('#play').setAttribute('aria-label', g.locked ? `${g.title} is being upgraded` : `Play ${g.title}`);
+      // a game being reworked is locked (games.json "locked": true) until its changes are finished
+      $('#play').firstChild.textContent = g.locked ? 'UPGRADING' : 'PLAY';
+      $('#play').classList.toggle('locked', !!g.locked);
+      if (g.locked) $('#blurb').textContent = 'Being upgraded right now. Back soon!';
       const hero = $('#hero'), logo = $('#logo');
       hero.classList.remove('swap'); logo.classList.remove('swap'); void hero.offsetWidth;
       if (!opts.first) { hero.classList.add('swap'); logo.classList.add('swap'); }
@@ -440,6 +447,7 @@
     function launch() {
       if (launching) return; launching = true;
       const g = games[sel];
+      if (g.locked) { launching = false; sfx.toggle(); const p = $('#play'); p.classList.remove('shake'); void p.offsetWidth; p.classList.add('shake'); return; }
       sfx.go();
       if (music) { music.stop(); }
       try { sessionStorage.setItem('fe.launch', g.id); } catch { /* storage off */ }
