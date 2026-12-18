@@ -1,6 +1,7 @@
 // Everything you see: sky, goo sea, the course built from the physics colliders,
 // characters, particles, cameras (incl. split screen) and post effects.
 import * as THREE from 'three';
+import { guardContext } from '../../shared/glguard.js';
 import { shakeScale } from '../../shared/feel.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -25,6 +26,7 @@ export class Renderer {
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
     host.appendChild(r.domElement);
     this.canvas = r.domElement;
+    guardContext(r.domElement);
     const S = this.scene = new THREE.Scene();
     this.pmrem = new THREE.PMREMGenerator(r);
     this.roomEnv = this.pmrem.fromScene(new RoomEnvironment(), 0.04).texture;

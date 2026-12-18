@@ -7,6 +7,8 @@ import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { guardContext } from '../../shared/glguard.js';
 import { buildArena, THEMES, TEAM_COLORS } from './arenaview.js';
 import { CarView, glowTex } from './cars.js';
 import { GADGETS } from './game.js';
@@ -35,6 +37,30 @@ class MultiViewPass extends Pass {
     readBuffer.viewport.set(0, 0, W, H);
     readBuffer.scissor.set(0, 0, W, H);
     readBuffer.scissorTest = false;
+  }
+}
+
+// Replaces NaN/Inf pixels before bloom. Apple GPUs (Safari) can produce a stray NaN or
+// half-float overflow in the HDR buffer; the bloom blur then smears it across every pixel and
+// the whole screen turns black. Clamping here keeps one bad pixel from blacking out the frame.
+class SanitizePass extends Pass {
+  constructor() {
+    super();
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: { tDiffuse: { value: null } },
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+        void main(){ vec4 c = texture2D(tDiffuse, vUv);
+          if (any(isnan(c)) || any(isinf(c)) || !(c.r + c.g + c.b + c.a < 1e5)) c = vec4(0.0, 0.0, 0.0, 1.0);
+          gl_FragColor = clamp(c, vec4(0.0), vec4(256.0)); }`,
+      depthTest: false, depthWrite: false, toneMapped: false,
+    });
+    this.quad = new FullScreenQuad(this.mat);
+  }
+  render(renderer, writeBuffer, readBuffer) {
+    this.mat.uniforms.tDiffuse.value = readBuffer.texture;
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+    this.quad.render(renderer);
   }
 }
 
@@ -205,6 +231,9 @@ export class View {
     r.toneMappingExposure = 1;
     container.appendChild(r.domElement);
     this.renderer = r;
+    // if Safari drops the WebGL context, three.js rebuilds on restore; env maps made by
+    // PMREM live in render targets, so make them again
+    guardContext(r.domElement, { onRestore: () => this.rebuildEnv() });
     this.scene = new THREE.Scene();
     this.pmrem = new THREE.PMREMGenerator(r);
     this.studio = this.pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -224,6 +253,7 @@ export class View {
     this.composer = new EffectComposer(r, rt);
     this.mvp = new MultiViewPass(this.scene, this.views);
     this.composer.addPass(this.mvp);
+    this.composer.addPass(new SanitizePass());
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.5, 1.15);
     this.bloom.enabled = !lo;
     this.composer.addPass(this.bloom);
@@ -252,6 +282,7 @@ export class View {
     this.confetti.uni.uSoft.value = 0.9;
     this.scene.add(this.confetti.points);
     this.anims = [];
+    this.flash(0, 0, 0, 0xffffff, 0, 0); // build the flash-light pool before the first shader compile
     this.ringGeo = new THREE.RingGeometry(0.85, 1, 48);
     this.shockGeo = new THREE.SphereGeometry(1, 32, 16);
     this.debrisWheel = new THREE.CylinderGeometry(0.4, 0.4, 0.3, 16); this.debrisWheel.rotateZ(Math.PI / 2);
@@ -312,6 +343,16 @@ export class View {
       this.scene.environment = env.env;
 
     } catch (e) { console.warn('HDRI failed', e); }
+  }
+
+  rebuildEnv() {
+    this.studio = this.pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environment = this.studio;
+    for (const k in hdriCache) delete hdriCache[k];
+    const theme = this.theme;
+    if (!theme) return;
+    if (theme.bg === 'night' && this.scene.background) this.scene.background.needsUpdate = true;
+    loadHDRI(this.pmrem, theme.hdri).then((env) => { if (this.theme === theme) this.scene.environment = env.env; }).catch((e) => console.warn('HDRI failed', e));
   }
 
   setNightSky() {
@@ -663,14 +704,40 @@ export class View {
       return true;
     });
   }
+  // Hit and goal flashes reuse a fixed pool of point lights. Adding or removing a light changes
+  // the light count, which makes three.js recompile the shader of every lit material in the
+  // scene. Chrome hides that, but Safari stalls on it for seconds and can drop the WebGL
+  // context, which is what turned the screen black on big hits and goals.
   flash(x, y, z, col, power, dur) {
     power *= flashScale();
-    const L = new THREE.PointLight(col, power, 50, 2);
+    if (!this.flashPool) {
+      this.flashPool = [];
+      for (let i = 0; i < 4; i++) {
+        const L = new THREE.PointLight(0xffffff, 0, 50, 2);
+        L.userData = { t: 1, dur: 1, power: 0 };
+        this.scene.add(L);
+        this.flashPool.push(L);
+      }
+      this.anims.push((dt) => {
+        for (const L of this.flashPool) {
+          const u = L.userData;
+          if (u.t >= u.dur) { L.intensity = 0; continue; }
+          u.t += dt;
+          const k = Math.min(1, u.t / u.dur);
+          L.intensity = u.power * (1 - k) * (1 - k);
+        }
+        return true; // the pool lives as long as the view
+      });
+    }
+    // take a free light, or the one closest to fading out
+    let L = this.flashPool[0];
+    for (const c of this.flashPool) if (c.intensity < L.intensity) L = c;
     L.position.set(x, y, z);
-    this.scene.add(L);
-    let t = 0;
-    this.anims.push((dt) => { t += dt; const k = t / dur; if (k >= 1) { this.scene.remove(L); L.dispose(); return false; } L.intensity = power * (1 - k) * (1 - k); return true; });
+    L.color.set(col);
+    L.intensity = power;
+    L.userData.t = 0; L.userData.dur = dur; L.userData.power = power;
   }
+
   shock(x, y, z, col, size = 14) {
     const m = new THREE.Mesh(this.shockGeo, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     m.position.set(x, y, z);
