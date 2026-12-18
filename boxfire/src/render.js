@@ -154,7 +154,7 @@ export class Renderer {
 
   buildWorld(map) {
     if (this.world) { this.scene.remove(this.world); disposeTree(this.world); }
-    for (const a of this.avatars.values()) this.scene.remove(a.g);
+    for (const a of this.avatars.values()) { this.scene.remove(a.g); disposeTree(a.g); } // name tags and bone textures leaked every match
     this.avatars.clear();
     for (const d of this.decals) d.visible = false;
     const W = new THREE.Group();
@@ -353,7 +353,11 @@ export class Renderer {
       const k = Math.min(1, f.t / f.life);
       if (f.kind === 'ring') { f.ring.scale.setScalar(0.3 + k * f.size); f.ring.material.opacity = 1 - k; }
       if (f.kind === 'spark') { f.sp.scale.setScalar(0.28 + k * 0.3); f.sp.material.opacity = 1 - k; }
-      if (k >= 1) { for (const o of [f.ring, f.sp]) if (o) { this.scene.remove(o); disposeTree(o); } this.fx.splice(i, 1); }
+      // Free only the ring's geometry. Disposing the materials released their shader program
+      // whenever no other spark or ring was on screen, so the next bullet impact compiled it
+      // again: a shader compile on almost every hit, which Safari turns into a visible hitch.
+      // Sprites share one geometry, so they need nothing freed.
+      if (k >= 1) { if (f.ring) { this.scene.remove(f.ring); f.ring.geometry.dispose(); } if (f.sp) this.scene.remove(f.sp); this.fx.splice(i, 1); }
     }
   }
   hitFlash(id) { const a = this.avatars.get(id); if (a) a.flash = 1; }
@@ -760,7 +764,9 @@ function flashTex() {
 // free GPU memory. Shared materials (surfaces, guns) are kept unless they belong only to this object.
 function disposeTree(o, keepShared = false) {
   o.traverse((c) => {
-    if (c.geometry && !c.geometry.userData.shared) c.geometry.dispose();
+    if (c.isLight && c.dispose) c.dispose(); // frees a shadow-casting light's shadow map
+    if (c.isSkinnedMesh && c.skeleton) c.skeleton.dispose(); // per-avatar bone texture
+    if (c.geometry && !c.geometry.userData.shared && !c.isSprite) c.geometry.dispose(); // sprites share one geometry
     if (keepShared) return;
     if (c.material) (Array.isArray(c.material) ? c.material : [c.material]).forEach((m) => {
       if (m.userData.shared) return;
