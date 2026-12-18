@@ -121,7 +121,7 @@ export function buildPiece(kind, side, mats) {
     case 'bishop': {
       inner.add(mesh(G.bishop, M.body), mesh(G.ball, M.gold, 0.86));
       const r = mesh(G.ring, M.gold, 0.485); r.rotation.x = Math.PI / 2; r.scale.setScalar(0.95); inner.add(r);
-      const slit = mesh(new THREE.BoxGeometry(0.03, 0.15, 0.36), M.deep, 0.68); slit.rotation.z = 0.5; inner.add(slit);
+      const slit = mesh(G.slit ||= new THREE.BoxGeometry(0.03, 0.15, 0.36), M.deep, 0.68); slit.rotation.z = 0.5; inner.add(slit);
       const gm = mesh(G.gem, M.gem, 0.6); gm.position.z = 0.16; gm.scale.setScalar(0.6); inner.add(gm);
       break;
     }
@@ -158,19 +158,19 @@ export function buildPiece(kind, side, mats) {
       inner.scale.setScalar(1.3); break;
     }
     case 'trebuchet': {
-      const base = mesh(new RoundedBoxGeometry(0.7, 0.1, 0.7, 2, 0.03), WOOD, 0.05); inner.add(base);
+      const base = mesh(G.tbase ||= new RoundedBoxGeometry(0.7, 0.1, 0.7, 2, 0.03), WOOD, 0.05); inner.add(base);
       for (const x of [-0.25, 0.25]) { const p = mesh(G.post, WOOD, 0.35); p.position.x = x; p.rotation.z = x > 0 ? -0.12 : 0.12; inner.add(p); }
       const arm = new THREE.Group(); arm.position.y = 0.62; inner.add(arm);
       const beam = mesh(G.beam, WOOD); beam.scale.z = 1.1; arm.add(beam);
       const wgt = mesh(G.weight, M.body); wgt.position.set(0, -0.12, -0.42); arm.add(wgt);
-      const cup = mesh(new THREE.SphereGeometry(0.08, 12, 8), STONE); cup.position.set(0, 0.03, 0.5); arm.add(cup);
+      const cup = mesh(G.cup ||= new THREE.SphereGeometry(0.08, 12, 8), STONE); cup.position.set(0, 0.03, 0.5); arm.add(cup);
       g.userData.arm = arm; arm.rotation.x = -0.5;
-      const ax = mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.6, 8), M.gold, 0.62); ax.rotation.z = Math.PI / 2; inner.add(ax);
+      const ax = mesh(G.axle ||= new THREE.CylinderGeometry(0.03, 0.03, 0.6, 8), M.gold, 0.62); ax.rotation.z = Math.PI / 2; inner.add(ax);
       break;
     }
     case 'wall': {
       const w = mesh(GEO.wall, STONE, 0.25); inner.add(w);
-      const band = mesh(new THREE.BoxGeometry(0.92, 0.06, 0.44), M.body, 0.38); inner.add(band);
+      const band = mesh(G.wband ||= new THREE.BoxGeometry(0.92, 0.06, 0.44), M.body, 0.38); inner.add(band);
       break;
     }
   }
@@ -200,7 +200,7 @@ export function cardArt(renderer, kind, side) {
   const ctx = cv.getContext('2d'), img = ctx.createImageData(160, 160);
   for (let y = 0; y < 160; y++) img.data.set(px.subarray((159 - y) * 640, (160 - y) * 640), y * 640);
   ctx.putImageData(img, 0, 0);
-  rt.dispose(); pm.dispose();
+  rt.dispose(); scene.environment.dispose(); pm.dispose();
   return cv.toDataURL();
 }
 
@@ -576,13 +576,13 @@ export class View {
       case 'die': {
         const x = this.wx(e.c), z = this.wz(e.r), P = PIECES[e.kind];
         const big = P.struct;
-        this.shatter(x, big ? 0.8 : 0.4, z, TEAM[e.side].body, big ? 46 : 16, big ? 1.6 : 1);
+        this.shatter(x, big ? 0.8 : 0.4, z, TEAM[e.side].body, big ? 26 : 9, big ? 1.6 : 1);
         this.sparks.emit(x, 0.5, z, big ? 0xffd27a : TEAM[e.side].glow, big ? 60 : 16, big ? 3.5 : 2, 2.5, 0.16, 0.8);
         if (big) { this.shake(0.35, 0.6); this.ringFlash(x, z, 0xffd27a, 2.2); }
         break;
       }
       case 'comet': this.comet(e.c, e.r, e.delay, e.side); break;
-      case 'boom': { const x = this.wx(e.c), z = this.wz(e.r); this.sparks.emit(x, 0.4, z, 0xff8a2a, 80, 4.5, 3, 0.2, 0.9); this.sparks.emit(x, 0.4, z, 0xffe7a0, 40, 2.5, 4, 0.16, 0.7); this.ringFlash(x, z, 0xff9a40, 2.4); this.shake(0.4, 0.5); this.shatter(x, 0.3, z, 0x6a4a3a, 16, 1.4); break; }
+      case 'boom': { const x = this.wx(e.c), z = this.wz(e.r); this.sparks.emit(x, 0.4, z, 0xff8a2a, 80, 4.5, 3, 0.2, 0.9); this.sparks.emit(x, 0.4, z, 0xffe7a0, 40, 2.5, 4, 0.16, 0.7); this.ringFlash(x, z, 0xff9a40, 2.4); this.shake(0.4, 0.5); this.shatter(x, 0.3, z, 0x6a4a3a, 10, 1.4); break; }
       case 'thud': { const x = this.wx(e.c), z = this.wz(e.r); this.sparks.emit(x, 0.3, z, 0xc8c0b0, 24, 2, 1.5, 0.16, 0.6); this.ringFlash(x, z, 0xd8d0c0, 1.4); this.shake(0.12, 0.2); break; }
       case 'freeze': { const x = this.wx(e.c), z = this.wz(e.r); this.areaFlash(e.c, e.r, 0x9fdcff); this.sparks.emit(x, 0.6, z, 0xcff0ff, 60, 2.5, 2, 0.14, 1.0); break; }
       case 'rally': { const x = this.wx(e.c), z = this.wz(e.r); this.areaFlash(e.c, e.r, GOLD); this.ringFlash(x, z, GOLD, 2); for (let i = 0; i < 30; i++) this.sparks.emit(x + rand(1.4), 0.2, z + rand(1.4), GOLD, 1, 0.2, 3, 0.16, 1.2); break; }
@@ -634,7 +634,7 @@ export class View {
   shatter(x, y, z, color, n = 14, power = 1) {
     const geo = geos().chunk, mat = chunkMat(color);
     for (let i = 0; i < n; i++) {
-      const m = new THREE.Mesh(geo, mat); m.castShadow = true;
+      const m = new THREE.Mesh(geo, mat);
       m.position.set(x + rand(0.2), y + Math.random() * 0.4, z + rand(0.2));
       m.scale.setScalar(0.6 + Math.random() * (power > 1.2 ? 1.6 : 0.9));
       const a = Math.random() * Math.PI * 2, s = (1 + Math.random() * 2) * power;

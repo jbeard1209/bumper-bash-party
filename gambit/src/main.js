@@ -357,7 +357,7 @@ function tryPlay(c, r) {
   const id = curCard(); if (!id) return;
   const bd = board(); if (!bd) return;
   const sd = S.match ? S.match.sides[S.me] : mySide();
-  if (S.introT > 0) return;
+  if (S.role === 'guest' ? !(S.snap && S.snap.t > 0) : S.introT > 0) return;
   if (!bd.footprint(S.me, id, c, r)) {
     sfx('deny');
     const C = CARDS[id];
