@@ -55,7 +55,7 @@ function announce(text, kind = '', ms = 1400) {
   setTimeout(() => el.classList.add('out'), ms); setTimeout(() => el.remove(), ms + 450);
   while ($('#announce').children.length > 3) $('#announce').firstChild.remove();
 }
-function toast(text) { const el = document.createElement('div'); el.className = 'toast'; el.innerHTML = text; $('#toasts').appendChild(el); setTimeout(() => el.remove(), 3200); }
+function toast(text) { const el = document.createElement('div'); el.className = 'toast'; el.innerHTML = text; $('#toasts').appendChild(el); setTimeout(() => el.remove(), 4800); }
 function popText(x, y, text, color) {
   const el = document.createElement('div'); el.className = 'pop'; el.textContent = text; el.style.color = color;
   el.style.left = x + 'px'; el.style.top = y + 'px'; $('#labels').appendChild(el); setTimeout(() => el.remove(), 900);
@@ -460,12 +460,13 @@ function handleEvent(e) {
     case 'hit': { sfx('hit'); if (mine(e.s)) rumble(0.6, 160); const [x, y] = view.royalScreen(e.s, 1.6); popText(x, y, 'BONK', '#fff'); break; }
     case 'steal': {
       sfx(mine(e.s) ? 'steal' : 'lost');
+      if (mine(e.from)) hintOnce('lost', 'Snatch it back: stand near them and drop a piece (Space) so its strike covers where they can run.');
       if (mine(e.from)) rumble(0.9, 260);
       announce(`<span style="color:${TEAM[e.s].css}">${esc(m.c[e.s].name)}</span> snatched the crown!`, 'big');
       const [x, y] = view.royalScreen(e.s, 1.8); popText(x, y, 'SNATCH!', TEAM[e.s].css);
       break;
     }
-    case 'pickup': sfx('pickup'); announce(`<span style="color:${TEAM[e.s].css}">${esc(m.c[e.s].name)}</span> has the crown`); break;
+    case 'pickup': sfx('pickup'); if (mine(e.s)) hintOnce('hold', 'You have the crown! Keep moving: glowing tiles get struck on the beat.'); announce(`<span style="color:${TEAM[e.s].css}">${esc(m.c[e.s].name)}</span> has the crown`); break;
     case 'blink': sfx('blink'); break;
     case 'frost': sfx('frost'); break;
     case 'sudden': announce('Sudden crown! Next point wins', 'gold', 2200); sfx('warn'); break;
@@ -473,6 +474,12 @@ function handleEvent(e) {
   }
 }
 
+function hintOnce(key, text) {
+  const k = 'cs_hint_' + key;
+  if (localStorage.getItem(k)) return;
+  save(k, '1');
+  setTimeout(() => toast(text), 700);
+}
 // ---------------------------------------------------------------- end of match
 function endMatch(w) {
   if (S.over) return;

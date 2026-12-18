@@ -467,7 +467,11 @@ export class View {
       }
     }
     for (let i = 0; i < W * H; i++) {
-      if (fl[i] > 0) { const f = fl[i]; col[i * 4] = col[i * 4] * (1 - f) + (fc[i * 3] * 0.5 + 0.5) * f; col[i * 4 + 1] = col[i * 4 + 1] * (1 - f) + (fc[i * 3 + 1] * 0.5 + 0.5) * f; col[i * 4 + 2] = col[i * 4 + 2] * (1 - f) + (fc[i * 3 + 2] * 0.5 + 0.5) * f; col[i * 4 + 3] = Math.max(col[i * 4 + 3], f); sty[i] = 0; fl[i] = Math.max(0, f - dt * 3.2); }
+      if (fl[i] > 0) {
+        const f = fl[i], w = col[i * 4 + 3] > 0 ? f : 1, hot = Math.min(1, f * 1.6); // white-hot first, then the team colour
+        for (let c = 0; c < 3; c++) { const fcol = fc[i * 3 + c] + (1 - fc[i * 3 + c]) * hot * 0.75; col[i * 4 + c] = col[i * 4 + c] * (1 - w) + fcol * w; }
+        col[i * 4 + 3] = Math.max(col[i * 4 + 3], f); sty[i] = 0; fl[i] = Math.max(0, f - dt * 2.6);
+      }
     }
     this.ov.geometry.attributes.aCol.needsUpdate = true; this.ov.geometry.attributes.aSty.needsUpdate = true;
     // pools
