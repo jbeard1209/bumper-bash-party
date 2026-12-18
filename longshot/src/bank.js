@@ -5,6 +5,7 @@ import b3 from './bank3.js';
 import b4 from './bank4.js';
 import b5 from './bank5.js';
 import b6 from './bank6.js';
+import b7 from './bank7.js';
 import AL, { WRONG } from './alias.js';
-export const BANK = [...b1, ...b2, ...b3, ...b4, ...b5, ...b6];
+export const BANK = [...b1, ...b2, ...b3, ...b4, ...b5, ...b6, ...b7];
 for (const P of BANK) { if (AL[P.id]) P.al = AL[P.id]; if (WRONG[P.id]) P.w = (P.w || '') + '\n' + WRONG[P.id]; }
