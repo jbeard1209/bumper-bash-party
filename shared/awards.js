@@ -9,7 +9,7 @@ const KEY = 'bbp.rivalry.v1';
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || { pairs: {}, solo: {} }; } catch { return { pairs: {}, solo: {} }; } };
 const save = (d) => { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { /* private mode */ } };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const GAME_NAMES = { boxfire: 'Boxfire', shardfall: 'Bolt Brawl', 'wobble-rush': 'Wobble Rush', bonkfall: 'Bonkfall', 'turbo-goal': 'Turbo Goal', crown: 'Crown Snatch', longshot: 'Long Shot' };
+const GAME_NAMES = { boxfire: 'Boxfire', shardfall: 'Bolt Brawl', 'wobble-rush': 'Wobble Rush', bonkfall: 'Bonkfall', 'turbo-goal': 'Turbo Goal', crown: 'Crown Snatch', longshot: 'Long Shot', popoff: 'Pop Off' };
 
 let style = false;
 function css() {

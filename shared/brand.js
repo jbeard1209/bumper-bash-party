@@ -96,6 +96,19 @@
         'Pass and play: whoever is last gets 5 extra seconds on every turn.',
       ],
     },
+    popoff: {
+      title: 'Pop Off', lines: ['POP', 'OFF!'], kicker: 'Word party',
+      tagline: 'Name it before your balloon pops.',
+      accent: '#ff5fa2', a: ['#fff3a8', '#ffd43b'], b: ['#ffc2e2', '#ff5fa2'], ink: '#2a0d3e',
+      tips: [
+        'The number on the balloon is your time. Answer and it flies to the next player.',
+        'Each answer counts once per topic. Everything already said is listed under the balloon.',
+        'Small typos are fixed for you. Random guesses are not.',
+        'Rare answers fill your bonus bar. Fill it to win a heart back.',
+        'Turns get shorter in steps. The box at the top right says when the next step comes.',
+        'On your last heart you get 2 extra seconds every turn.',
+      ],
+    },
   };
   const ids = Object.keys(G);
   // Which game is this page? The first folder in the path after the site root.
