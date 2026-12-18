@@ -1,6 +1,7 @@
 // Bumper Bash Party: game flow, cameras, catch-up rules, HUD, menus and online play.
 import * as THREE from 'three';
 import { guardContext } from '../../shared/glguard.js';
+import { makeResGovernor } from '../../shared/perf.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
@@ -8,7 +9,6 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { Kart, collideKarts, laneX, DASH_COST, ZAP_COST, CLASSES, CLASS_IDS } from './kart.js';
-import { loadModels } from './assets.js';
 import { MODES, StarMode, BombMode } from './modes.js';
 import { makeSky, makeHills, Particles } from './world.js';
 import { hasTaunt, hasPose, getPose, playTaunt, recordTaunt, recordPose, clearTaunt, clearPose, Puppet, showPodium } from './record.js';
@@ -19,7 +19,8 @@ import { Host, Client } from './net.js';
 // ---------------------------------------------------------------- rendering
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 const isTouchDevice = matchMedia('(pointer: coarse)').matches;
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouchDevice ? 1.5 : 2));
+// Retina screens at full 2x cost 4x the pixels of 1x for little visible gain: cap at 1.5
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouchDevice ? 1.25 : 1.5));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -53,11 +54,14 @@ const hemi = new THREE.HemisphereLight(0xffffff, 0x8a7bb0, 1.1);
 scene.add(hemi);
 const sun = new THREE.DirectionalLight(0xffffff, 2.6);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(1024, 1024);
 Object.assign(sun.shadow.camera, { left: -40, right: 40, top: 70, bottom: -30, near: 1, far: 220 });
 sun.shadow.bias = -0.0006;
 sun.shadow.normalBias = 0.03;
 scene.add(sun, sun.target);
+// a fixed pool of point lights for star glows and the lava: the number of lights never changes,
+// because adding or removing a light makes the browser recompile every shader (a big hitch in Safari)
+const lightPool = [0, 1].map(() => { const l = new THREE.PointLight(0xffffff, 0, 18, 1.6); scene.add(l); return l; });
 
 const mainCam = new THREE.PerspectiveCamera(60, 1, 0.5, 900);
 const chaseCams = [];
@@ -84,9 +88,12 @@ class ViewsPass extends Pass {
     readBuffer.viewport.set(0, 0, readBuffer.width, readBuffer.height);
   }
 }
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: isTouchDevice ? 2 : 4 }));
+const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: isTouchDevice || renderer.getPixelRatio() > 1.2 ? 2 : 4 }));
 const viewsPass = new ViewsPass();
 const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.4, 1.15);
+// glow is soft and blurry anyway: compute it at half the usual size (a quarter of the cost)
+const bloomSetSize = bloom.setSize.bind(bloom);
+bloom.setSize = (w, h) => bloomSetSize(Math.max(1, Math.round(w / 2)), Math.max(1, Math.round(h / 2)));
 composer.addPass(viewsPass);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
@@ -125,7 +132,7 @@ if (PHONE && !settings.phone1) { settings.phone1 = true; settings.humans = 1; }
 if (settings.v !== 2) { settings.v = 2; if (settings.humans + settings.cpus < 6) settings.cpus = Math.max(settings.cpus, 6 - settings.humans); }
 
 const game = {
-  scene, karts: [], mode: null, particles: new Particles(scene), state: 'menu', round: 0,
+  scene, karts: [], mode: null, particles: new Particles(scene), state: 'menu', round: 0, lightPool,
   target: 18, botSkill: 0.72, playlist: [], lastRoundRank: new Map(),
   role: 'local', net: null, snap: null, myKart: null, clientLive: false,
   toast, giveItem, center, holos: [],
@@ -151,6 +158,7 @@ function updateHolos(dt) {
   game.holos = game.holos.filter((h) => h.life > 0);
 }
 window.__game = game;
+game.renderer = renderer; game.composer = composer; game.bloom = bloom; game.sun = sun;
 const isHostOnline = () => game.role === 'host' && game.net && !game.attract;
 game.netEvent = (...e) => { if (isHostOnline()) game.net.event(...e); };
 
@@ -247,7 +255,7 @@ function applyTheme(theme) {
   u.sunCol.value.set(theme.night ? 0x8070c0 : theme.sun);
   u.stars.value = theme.night ? 1 : 0;
   scene.fog.color.set(theme.fog);
-  scene.fog.near = theme.night ? 70 : 110; scene.fog.far = theme.night ? 260 : 340;
+  scene.fog.near = theme.night ? 60 : 90; scene.fog.far = theme.night ? 200 : 240;
   sun.color.set(theme.sun);
   sun.intensity = theme.sunI ?? (theme.night ? 1.2 : 2.6);
   hemi.intensity = theme.night ? 0.6 : 1.0;
@@ -255,6 +263,8 @@ function applyTheme(theme) {
   hemi.groundColor.set(theme.night ? 0x201040 : 0x8a7bb0);
   scene.environmentIntensity = theme.night ? 0.45 : 0.6;
   bloom.strength = theme.bloom ?? (theme.night ? 0.7 : 0.3);
+  // daytime rounds barely glow, so skip the glow pass there: it is one of the most expensive steps
+  bloom.enabled = !!theme.night;
   hills.visible = theme.hills !== undefined;
   if (hills.visible) hills.userData.mat.color.set(theme.hills);
   scene.environment = studioEnv;
@@ -268,6 +278,23 @@ function loadMode(ModeClass, seed) {
   game.mode = new ModeClass(game, seed);
   applyTheme(ModeClass.info.theme);
   chaseCams.length = 0;
+  warmShaders();
+}
+
+// Compile every shader this round can use now, while the intro card is up, instead of
+// mid-race the first time a shield, flame, crown or callout appears (that caused hitches).
+let warmSprite = null;
+function warmShaders() {
+  if (window.__noRender) return;
+  const hidden = [];
+  for (const k of game.karts) for (const o of [k.shieldMesh, k.aura, k.crown, ...k.flames]) if (!o.visible) { o.visible = true; hidden.push(o); }
+  if (!warmSprite) { warmSprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, fog: false })); }
+  scene.add(warmSprite);
+  // compile for the off-screen buffer the views draw into (it has its own shader variants)
+  try { renderer.setRenderTarget(composer.readBuffer); renderer.compile(scene, mainCam); } catch (e) { /* only an optimisation */ }
+  renderer.setRenderTarget(null);
+  scene.remove(warmSprite);
+  for (const o of hidden) o.visible = false;
 }
 
 function startMatch() {
@@ -419,7 +446,7 @@ function showHowTo() {
       <p><b>⚡ Energy:</b> the blue bar on your card fills up over time and when you grab blue sparks. Action does the smart thing: <b>Zap</b> (half a bar) if the star holder is just ahead of you, otherwise <b>Dash</b> (a third of a bar), a burst of speed that blasts you straight through barriers.</p>
       <p><b>The road:</b> barriers are solid! Hop the low red-and-white walls. The tall purple towers can't be jumped, so steer around them or Dash through. Arrow pads and ramps launch you. Rainbow ? boxes give a power-up right away: 🚀 Turbo, 🛡️ Shield, 🧲 Magnet, ⚡ Full charge, 🦖 Mega, ☄️ Comet.</p>
       <p><b>🤸 Air tricks:</b> press jump again while you're in the air to do a flip. Land it for a speed boost and energy. Land mid-flip and you wipe out! Close calls fill energy too: hop a wall, or skim right past one at speed.</p>
-      <p><b>🚙 Pick a ride:</b> All-rounder, 🏍️ Racer (fastest, but light), 🛻 Bruiser (heavy, wins every bump), 🔋 Techie (faster energy, longer Zaps), 🦘 Hopper (big jumps, bigger trick boosts).</p>
+      <p><b>🏎️ Pick a ride:</b> All-rounder, ⚡ Racer (fastest, but light), 🛡️ Bruiser (heavy, wins every bump), 🔋 Techie (faster energy, longer Zaps), 🦘 Hopper (big jumps, bigger trick boosts).</p>
       <p><b>Rounds:</b> Star Chase, Frosty Star (ice and snowballs), Sky Star (holes in the road), Neon Night (two stars), 👑 Star Royale (lowest score is knocked out every few seconds), plus party rounds Lava Escape and Hot Potato.</p>
       <p><b>Scoring:</b> you earn match points by place each round, and later rounds are worth more. Reach the target to get on <b style="color:#ff6b6b">MATCH POINT</b>, then win a round to win the match.</p>
       <p><b>Catch-up:</b> the leader's 👑 crown makes them 7% slower. Players who are behind get up to +14% speed, better power-ups, and a +3 comeback bonus for winning a round from last place.</p>
@@ -719,12 +746,13 @@ function clearView(cam, me) {
   for (const o of game.karts) {
     const block = me && o !== me && o.z < me.z - 1.2 && o.z > cam.position.z - 3 && Math.abs(o.x - cam.position.x) < 3.2;
     o.group.visible = o._vis && !block;
+    o.blob.visible = o._blobVis && !block;
   }
 }
 
 function render(dt) {
   updatePops(dt);
-  for (const k of game.karts) k._vis = k.group.visible;
+  for (const k of game.karts) { k._vis = k.group.visible; k._blobVis = k.blob.visible; }
   const W = window.innerWidth, H = window.innerHeight;
   const views = viewKarts();
   const list = [];
@@ -1004,8 +1032,10 @@ function simulate(dt) {
   updateHolos(dt);
 }
 
+const resGov = makeResGovernor({ renderer, composer });
 function loop(now) {
   requestAnimationFrame(loop);
+  resGov.tick(now);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   tick(dt);
@@ -1049,10 +1079,7 @@ window.addEventListener('pointerdown', () => { initAudio(); window.focus(); if (
 setupTouch();
 if (touch.enabled) document.body.classList.add('touch');
 const joinMatch = location.hash.match(/^#join-([A-Za-z0-9]{5})$/);
-screenEl.innerHTML = '<div class="panel"><h1 class="logo">BUMPER BASH<br>PARTY</h1><div class="sub" id="load-txt">Warming up the engines…</div></div>';
-loadModels((f) => { const el = $('load-txt'); if (el) el.textContent = `Warming up the engines… ${Math.round(f * 100)}%`; }).then(() => {
-  showMenu();
-  if (joinMatch) showJoin(joinMatch[1].toUpperCase());
-  game.loaded = true;
-});
+showMenu();
+if (joinMatch) showJoin(joinMatch[1].toUpperCase());
+game.loaded = true;
 if (!window.__manualLoop) requestAnimationFrame(loop);

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { LANES, LANE_W, laneX } from './kart.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mesh, toon, patternTexture, patternMat, speckleTexture } from './world.js';
 
 export const ROAD_W = LANES * LANE_W;
@@ -27,10 +28,10 @@ const shared = (geo) => { geo.userData.shared = true; return geo; };
 function geos() {
   if (G.ready) return G;
   G.ready = true;
-  G.wall = shared(new RoundedBoxGeometry(LANE_W - 0.35, OBST.wall.h, OBST.wall.hd * 2, 3, 0.18));
-  G.wallCap = shared(new RoundedBoxGeometry(LANE_W - 0.2, 0.16, OBST.wall.hd * 2 + 0.12, 2, 0.06));
-  G.block = shared(new RoundedBoxGeometry(LANE_W - 0.4, OBST.block.h / 2 - 0.04, OBST.block.hd * 2, 3, 0.22));
-  G.blockBand = shared(new RoundedBoxGeometry(LANE_W - 0.3, 0.14, OBST.block.hd * 2 + 0.1, 2, 0.05));
+  G.wall = shared(new RoundedBoxGeometry(LANE_W, OBST.wall.h, OBST.wall.hd * 2, 2, 0.06));
+  G.wallCap = shared(new THREE.BoxGeometry(LANE_W, 0.16, OBST.wall.hd * 2 + 0.12));
+  G.block = shared(new RoundedBoxGeometry(LANE_W, OBST.block.h, OBST.block.hd * 2, 2, 0.08));
+  G.blockBand = shared(new THREE.BoxGeometry(LANE_W, 0.14, OBST.block.hd * 2 + 0.1));
   G.pad = shared(new THREE.PlaneGeometry(LANE_W - 0.6, 5));
   G.ramp = shared(new RoundedBoxGeometry(LANE_W - 0.4, 0.3, 4.4, 2, 0.1));
   G.oil = shared(new THREE.CircleGeometry(1.5, 24));
@@ -76,6 +77,7 @@ function geos() {
   }), transparent: true, opacity: 0.95, roughness: 0.35, emissive: 0x332244, emissiveIntensity: 0.3 });
   G.ballMat = new THREE.MeshStandardMaterial({ color: 0xf8f9fa, roughness: 0.75 });
   G.postMat = new THREE.MeshStandardMaterial({ color: 0x495057, roughness: 0.4, metalness: 0.6 });
+  for (const k in G) if (G[k] && G[k].isMaterial) G[k].userData.shared = true;
   return G;
 }
 
@@ -91,11 +93,11 @@ export class Track {
     this.taken = new Set();
     geos();
     const t = theme;
-    this.roadMat = new THREE.MeshPhysicalMaterial({ map: patternTexture((c, s) => {
+    this.roadMat = new THREE.MeshStandardMaterial({ map: patternTexture((c, s) => {
       c.fillStyle = t.road; c.fillRect(0, 0, s, s);
       for (let i = 0; i < 900; i++) { c.fillStyle = i % 2 ? t.roadSpeck1 : t.roadSpeck2; c.globalAlpha = 0.25; c.fillRect(Math.random() * s, Math.random() * s, 2, 2); }
       c.globalAlpha = 1;
-    }, 256, 1), roughness: t.roadRough ?? 0.85, clearcoat: t.roadGloss ?? 0, clearcoatRoughness: 0.2 });
+    }, 256, 1), roughness: t.roadRough ?? 0.85, metalness: t.roadGloss ? 0.15 : 0 });
     this.roadMat.map.repeat.set(1, 6);
     this.sideMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(t.road).multiplyScalar(0.55), roughness: 0.8 });
     this.groundMat = t.ground ? patternMat(speckleTexture(t.ground, t.groundDots, 6), { roughness: 0.95 }) : null;
@@ -124,7 +126,19 @@ export class Track {
     const items = ci < 1 ? [] : this.gen(r, ci, z0, this);
     const group = new THREE.Group();
     const t = this.theme;
-    // road per lane, leaving holes for gaps
+    // road: one slab per chunk, or one per lane piece when there are holes (Sky Star)
+    const depth = t.roadDepth || 0.6;
+    const roadMats = [this.sideMat, this.sideMat, this.roadMat, this.sideMat, this.sideMat, this.sideMat];
+    const hasGaps = items.some((it) => it.type === 'gap');
+    const dashGeos = [];
+    const slab = (x, w, a, b) => {
+      const geo = new THREE.BoxGeometry(w, depth, b - a);
+      if (w > LANE_W) { const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * w / LANE_W); }
+      const seg = new THREE.Mesh(geo, roadMats);
+      seg.position.set(x, -depth / 2, a + (b - a) / 2);
+      seg.receiveShadow = true;
+      group.add(seg);
+    };
     for (let l = 0; l < LANES; l++) {
       const gaps = items.filter((it) => it.type === 'gap' && it.lane === l).map((g) => [g.z, g.z + g.len]).sort((a, b) => a[0] - b[0]);
       let z = z0;
@@ -132,17 +146,12 @@ export class Track {
       for (const [a, b] of gaps) { if (a > z) segs.push([z, a]); z = Math.max(z, b); }
       if (z < z0 + CHUNK) segs.push([z, z0 + CHUNK]);
       for (const [a, b] of segs) {
-        const len = b - a;
-        const seg = new THREE.Mesh(new THREE.BoxGeometry(LANE_W, t.roadDepth || 0.6, len), [this.sideMat, this.sideMat, this.roadMat, this.sideMat, this.sideMat, this.sideMat]);
-        seg.position.set(laneX(l), -(t.roadDepth || 0.6) / 2, a + len / 2);
-        seg.receiveShadow = true;
-        group.add(seg);
-        if (l > 0) for (let dz = a + 1.5; dz < b - 1; dz += 5) {
-          const d = new THREE.Mesh(G.dash, this.dashMat); d.rotation.x = -Math.PI / 2;
-          d.position.set(laneX(l) - LANE_W / 2, 0.02, dz); group.add(d);
-        }
+        if (hasGaps) slab(laneX(l), LANE_W, a, b);
+        if (l > 0) for (let dz = a + 1.5; dz < b - 1; dz += 5) dashGeos.push(G.dash.clone().rotateX(-Math.PI / 2).translate(laneX(l) - LANE_W / 2, 0.02, dz));
       }
     }
+    if (!hasGaps) slab(0, ROAD_W, z0, z0 + CHUNK);
+    if (dashGeos.length) { const d = new THREE.Mesh(mergeGeometries(dashGeos), this.dashMat); group.add(d); dashGeos.forEach((g) => g.dispose()); }
     // red-and-white curbs along both edges
     for (const side of [-1, 1]) {
       const cb = new THREE.Mesh(G.curbStrip, this.curbStripMat);
@@ -153,31 +162,18 @@ export class Track {
       const rx = side * (ROAD_W / 2 + 0.45);
       const rail = new THREE.Mesh(G.rail, this.railMat); rail.position.set(rx, 0.45, z0 + CHUNK / 2); rail.castShadow = true; rail.receiveShadow = true; group.add(rail);
       const gl = new THREE.Mesh(G.railGlow, this.railGlowMat); gl.position.set(rx - side * 0.36, 0.62, z0 + CHUNK / 2); group.add(gl);
-    } else for (let k = 0; k < CHUNK / 2; k++) {
-      for (const side of [-1, 1]) {
-        const cb = new THREE.Mesh(G.curb || (G.curb = shared(new THREE.BoxGeometry(0.8, 0.35, 2))), this.curbMats[k % this.curbMats.length]);
-        cb.position.set(side * (ROAD_W / 2 + 0.4), 0.0, z0 + k * 2 + 1); cb.receiveShadow = true;
-        group.add(cb);
+    } else {
+      const byMat = this.curbMats.map(() => []);
+      for (let k = 0; k < CHUNK / 2; k++) for (const side of [-1, 1]) {
+        byMat[k % byMat.length].push(new THREE.BoxGeometry(0.8, 0.35, 2).translate(side * (ROAD_W / 2 + 0.4), 0, z0 + k * 2 + 1));
       }
+      byMat.forEach((gs, i) => { const cb = new THREE.Mesh(mergeGeometries(gs), this.curbMats[i]); cb.receiveShadow = true; group.add(cb); gs.forEach((g) => g.dispose()); });
     }
     if (this.groundMat) {
       for (const side of [-1, 1]) {
         const gnd = new THREE.Mesh(new THREE.PlaneGeometry(220, CHUNK), this.groundMat);
         gnd.rotation.x = -Math.PI / 2; gnd.position.set(side * (ROAD_W / 2 + 0.8 + 110), -0.05, z0 + CHUNK / 2);
         gnd.receiveShadow = true; group.add(gnd);
-      }
-    }
-    // scenery
-    if (t.decor) {
-      const n = t.decorCount || 10;
-      for (let i = 0; i < n; i++) {
-        const side = r() < 0.5 ? -1 : 1;
-        const p = t.decor[Math.floor(r() * t.decor.length)](r);
-        p.position.set(side * (ROAD_W / 2 + 3 + (p.userData.pad || 0) + r() * r() * 45), p.position.y, z0 + r() * CHUNK);
-        p.scale.multiplyScalar(0.85 + r() * 0.4);
-        if (p.userData.noSpin) p.rotation.y = Math.floor(r() * 4) * Math.PI / 2;
-        p.rotation.y = r() * Math.PI * 2;
-        group.add(p);
       }
     }
     if (this.finishZ !== null && this.finishZ >= z0 && this.finishZ < z0 + CHUNK) group.add(finishArch(this.finishZ, t.finishText || 'FINISH'));
@@ -243,9 +239,8 @@ function itemMesh(it) {
     }
     case 'block': {
       m = new THREE.Group();
-      const hh = OBST.block.h / 2;
-      for (let i = 0; i < 2; i++) { const b = new THREE.Mesh(G.block, G.blockMat); b.position.y = hh / 2 + i * hh; b.castShadow = true; b.receiveShadow = true; m.add(b); }
-      for (let i = 1; i <= 2; i++) { const band = new THREE.Mesh(G.blockBand, G.bandMat); band.position.y = i * hh - 0.02; m.add(band); }
+      const b = new THREE.Mesh(G.block, G.blockMat); b.position.y = OBST.block.h / 2; b.castShadow = true; b.receiveShadow = true; m.add(b);
+      const band = new THREE.Mesh(G.blockBand, G.bandMat); band.position.y = OBST.block.h - 0.05; m.add(band);
       m.position.set(it.x, 0, it.z);
       break;
     }

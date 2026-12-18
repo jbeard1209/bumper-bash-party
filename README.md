@@ -35,9 +35,9 @@ Gamepads work too: stick to steer, RT to go, A to jump, X to use Action.
 
 | Ride | Strength |
 |---|---|
-| 🚙 All-rounder | Good at everything |
-| 🏍️ Racer | Fastest and nimblest, but gets shoved around |
-| 🛻 Bruiser | Heavy: wins every bump and shrugs off hits |
+| 🏎️ All-rounder | Good at everything |
+| ⚡ Racer | Fastest and nimblest, but gets shoved around (long nose, big rear wing) |
+| 🛡️ Bruiser | Heavy: wins every bump and shrugs off hits (bull bar, roll cage) |
 | 🔋 Techie | Energy recharges 50% faster, and Zaps reach further |
 | 🦘 Hopper | Jumps higher, and air tricks give a bigger boost |
 
@@ -87,4 +87,4 @@ python3 -m http.server 8000   # from the repo root, then open http://localhost:8
 
 ## Tech
 
-Plain JavaScript with [three.js](https://threejs.org) (bloom post-processing, HDR environment lighting) and [PeerJS](https://peerjs.com), both vendored in `vendor/` under the MIT license. The HDR environment maps are CC0 images from [Poly Haven](https://polyhaven.com), via [pmndrs/assets](https://github.com/pmndrs/assets). There's no build step. Tracks are generated from a seed, so every player builds the same course. The karts, buildings, trees, clouds and the engine, crash and jump sounds are CC0 assets by [Kenney](https://kenney.nl) (from Kenney's racing, city-builder and platformer starter kits); see `kart/assets/LICENSE.txt`. The music and the other sound effects are synthesized in code.
+Plain JavaScript with [three.js](https://threejs.org) (bloom post-processing, HDR environment lighting) and [PeerJS](https://peerjs.com), both vendored in `vendor/` under the MIT license. The HDR environment maps are CC0 images from [Poly Haven](https://polyhaven.com), via [pmndrs/assets](https://github.com/pmndrs/assets). There's no build step. Tracks are generated from a seed, so every player builds the same course. The go-karts are built in code (`kart/src/kartmodel.js`), each one merged into three draw calls so big races stay smooth. The engine, crash and jump sounds are CC0 sounds by [Kenney](https://kenney.nl) from the Racing Starter Kit; see `kart/assets/LICENSE.txt`. The music and the other sound effects are synthesized in code.
