@@ -57,19 +57,6 @@
         'Out of combat for a moment? You heal. Back off, then come back in.',
       ],
     },
-    bonkfall: {
-      title: 'Bonkfall', lines: ['BONK', 'FALL'], kicker: 'Platform fighter',
-      tagline: 'Rack up damage. Launch your friends off the map.',
-      accent: '#ffd23f', a: ['#ffffff', '#ffe7a3'], b: ['#ffe066', '#ff9f1c'], ink: '#0d1330',
-      tips: [
-        'The higher someone’s damage %, the farther they fly.',
-        'Tap guard right before a hit lands to parry it.',
-        'Knocked off? Jump, then special + up to recover.',
-        'Hold heavy to charge a smash. Release it as they land.',
-        'You grab ledges automatically. Climb up when the coast is clear.',
-        'Whoever is behind hits harder and gets a Surge on respawn.',
-      ],
-    },
     'wobble-rush': {
       title: 'Wobble Rush', lines: ['WOBBLE', 'RUSH'], kicker: 'Obstacle-course party',
       tagline: 'Run, dive and wobble your way to the crown.',

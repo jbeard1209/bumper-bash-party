@@ -205,125 +205,6 @@ const wobble = {
   }],
 };
 
-// ------------------------------------------------------------------ BONKFALL: one style per stage
-const ROCK_S = '....X.......X...';
-const bonkfall = {
-  menu: {
-    id: 'bk-menu', title: 'Tavern Lights', genre: 'Lo-fi R&B', bpm: 84, key: 50, scale: 'dorian', swing: 0.15, verb: 0.45,
-    prog: { A: [0, 3, 0, 3], B: [5, 6, 0, 0] },
-    form: [['A', 8, 1], ['B', 8, 2], ['A', 8, 2]],
-    lead: { density: 0.45, start: 4 },
-    tracks: [
-      { a: 'harp', p: '0.2.o.2.1.2.o.2.', oct: 0, verb: 0.4, pan: -0.2 },
-      { c: 'epiano', p: 'x_______x_______', voicing: 'seventh', verb: 0.3 },
-      { b: '808', p: '0.......2.......', e: 2, glide: 1 },
-      { d: 'kick', p: 'X.........X.....', e: 2, vol: 0.6 },
-      { d: 'snap', p: '....x.......x...', e: 2, vol: 0.8 },
-      { d: 'hat', p: 'x.x.x.x.x.x.x.xr', e: 2, vol: 0.5 },
-      { m: 'flute', oct: 1, verb: 0.45, delay: 0.2 },
-    ],
-  },
-  stages: {
-    castle: {
-      id: 'bk-castle', title: 'Banner Charge', genre: 'Orchestral trap', bpm: 140, key: 50, scale: 'minor', fill: 'taiko', loopFrom: 1,
-      prog: { A: [0, 5, 3, 4], B: [5, 6, 0, 4] },
-      form: [['A', 4, 1], ['A', 8, 2], ['B', 8, 3], ['A', 4, 1], ['B', 8, 3]],
-      lead: { density: 0.5, start: 4 },
-      tracks: [
-        { d: 'kick', p: { 2: TRAP_K1, 3: TRAP_K2 } },
-        { d: 'clap', p: { 2: CLAP3 }, vol: 0.85 },
-        { d: 'hat', p: { 2: HATROLL, 3: HATROLL2 }, vol: 0.6 },
-        { d: 'taiko', p: { 1: 'x.......x.......', 3: 'x..x..x.x.......' }, vol: 0.5, verb: 0.3 },
-        { c: 'strings', p: { 1: 'x_______________', 3: 'x.x.x.x.x.x.x.x.' }, cut: 2600, verb: 0.3, vol: 0.8 },
-        { b: '808', p: { 1: '0_______________', 2: '0_______..0_0___' }, glide: 1, duck: true },
-        { m: 'flute', e: 1, max: 2, oct: 1, verb: 0.3 },
-        { m: 'brass', e: 3, oct: 1, harm: true, verb: 0.2 },
-        { a: 'harp', p: '0212o2120212o212', e: 4, oct: 1, pan: 0.3 },
-      ],
-    },
-    isles: {
-      id: 'bk-isles', title: 'Driftwood Isles', genre: 'Tropical reggaeton', bpm: 94, key: 53, scale: 'major', fill: 'snare', loopFrom: 1,
-      prog: { A: [0, 3, 4, 0], B: [5, 3, 0, 4] },
-      form: [['A', 4, 1], ['A', 8, 2], ['B', 8, 3], ['A', 8, 2]],
-      lead: { density: 0.5, start: 4, stacc: 0.3 },
-      tracks: [
-        { d: 'kick', p: DEM_K },
-        { d: 'rim', p: { 1: DEM_S, 3: DEM_S2 }, vol: 0.8 },
-        { d: 'shaker', p: 'x.xox.xox.xox.xo', vol: 0.6 },
-        { d: 'conga', p: '..x..x.x..x..x..', e: 2, vol: 0.6, pan: 0.3 },
-        { b: 'sub', p: '0..0..0.0..0..0.' },
-        { a: 'marimba', p: '0.1.2.1.o.1.2.1.', oct: 0, pan: -0.3 },
-        { m: 'flute', oct: 1, verb: 0.3, delay: 0.15 },
-        { m: 'steel', e: 3, oct: 1, v: 0.7, pan: 0.3 },
-      ],
-    },
-    graves: {
-      id: 'bk-graves', title: 'Lantern Haze', genre: 'Dark dream R&B', bpm: 132, key: 50, scale: 'harmonic', fill: 'tom', loopFrom: 1, verb: 0.55,
-      prog: { A: [0, 0, 5, 5, 3, 3, 4, 4], B: [5, 5, 3, 3, 1, 1, 4, 4] },
-      form: [['A', 8, 1], ['A', 8, 2], ['B', 8, 3], ['A', 8, 2]],
-      lead: { density: 0.35, start: 4, maxLen: 10 },
-      tracks: [
-        { d: 'boom', p: { 2: 'X.........X.....' }, verb: 0.2 },
-        { d: 'snap', p: { 2: CLAP3 }, vol: 0.9, verb: 0.4 },
-        { d: 'hat', p: { 2: '..x...x...x.rtx.' }, vol: 0.5 },
-        { b: '808', p: '0_______..0_____', glide: 1 },
-        { a: 'harpsi', p: '0.1.2.1.0.1.2.1.', oct: 0, verb: 0.35 },
-        { c: 'strings', p: 'x_______________', cut: 1800, verb: 0.5, vol: 0.8 },
-        { m: 'bell', e: 1, oct: 1, verb: 0.5, delay: 0.3 },
-        { c: 'choir', p: { 3: 'x_______________' }, verb: 0.5, vol: 0.8 },
-      ],
-    },
-    forge: {
-      id: 'bk-forge', title: 'Anvil Heart', genre: 'Rage trap metal', bpm: 150, key: 52, scale: 'phrygian', fill: 'snare', loopFrom: 1,
-      prog: { A: [0, 1, 0, 6], B: [5, 6, 0, 1] },
-      form: [['A', 4, 1], ['A', 8, 2], ['B', 8, 3], ['A', 4, 2], ['B', 8, 3]],
-      lead: { density: 0.55, sync: 0.4, start: 4, lo: 0, hi: 10 },
-      tracks: [
-        { d: 'kick', p: { 2: TRAP_K2, 3: 'X.X...X.X.X..X..' }, vol: 0.9 },
-        { d: 'clap', p: { 2: CLAP3 }, vol: 0.9 },
-        { d: 'hat', p: { 2: HATROLL, 3: HATROLL2 }, vol: 0.65 },
-        { d: 'taiko', p: { 1: 'x.......x.......' }, max: 1 },
-        { c: 'power', p: { 1: 'x_______________', 2: 'x.x.xx.xx.x.xx.x' }, voicing: 'power', oct: -1, mute: 1 },
-        { b: '808', p: { 2: '0_____0_..0_____' }, glide: 1, dist: 1, duck: true },
-        { c: 'choir', p: 'x_______________', e: 1, verb: 0.4, vol: 0.7 },
-        { m: 'guitar', e: 2, oct: 1, verb: 0.2, delay: 0.15 },
-        { a: 'supersaw', p: { 4: '0o2o0o2o0o2o0o2o' }, oct: 1, vol: 0.6 },
-      ],
-    },
-    mars: {
-      id: 'bk-mars', title: 'Red Horizon', genre: 'Space trap', bpm: 136, key: 49, scale: 'minor', fill: 'snare', loopFrom: 1, verb: 0.45,
-      prog: { A: [0, 5, 2, 6], B: [3, 4, 5, 6] },
-      form: [['A', 4, 1], ['A', 8, 2], ['B', 8, 3], ['A', 8, 2]],
-      lead: { density: 0.4, start: 4, maxLen: 8 },
-      tracks: [
-        { d: 'kick', p: { 2: TRAP_K1, 3: TRAP_K2 } },
-        { d: 'clap', p: { 2: CLAP3 }, vol: 0.8, verb: 0.4 },
-        { d: 'hat', p: { 2: HATROLL }, vol: 0.55 },
-        { b: '808', p: '0_______..0_____', duck: true, glide: 1 },
-        { a: 'pluck', p: '0121o1210121o121', oct: 1, delay: 0.35, pan: -0.3, vol: 0.8 },
-        { c: 'pad', p: 'x_______________', cut: 1500, verb: 0.5, duck: true },
-        { m: 'bell', e: 1, max: 2, oct: 1, delay: 0.3 },
-        { m: 'supersaw', e: 3, oct: 1, v: 0.85, verb: 0.3 },
-      ],
-    },
-    grid: {
-      id: 'bk-grid', title: 'Pixel Brawl', genre: 'Chiptune trap', bpm: 144, key: 57, scale: 'major', fill: 'chipnoise', loopFrom: 1,
-      prog: { A: [0, 4, 5, 3], B: [3, 4, 2, 5] },
-      form: [['A', 4, 1], ['A', 8, 2], ['B', 8, 3], ['A', 8, 2]],
-      lead: { density: 0.65, sync: 0.4, start: 4, stacc: 0.35 },
-      tracks: [
-        { d: 'chipkick', p: { 1: 'x.......x.......', 2: TRAP_K2 } },
-        { d: 'chipnoise', p: { 2: CLAP3, 3: '..x.....x..xx.x.' } },
-        { d: 'hat', p: { 2: HATROLL2 }, vol: 0.5 },
-        { b: 'chipbass', p: '0.o.0.o.0.o.0.o.', oct: -1 },
-        { a: 'chip', p: '012o012o012o012o', duty: 'p12', oct: 1, vol: 0.6 },
-        { m: 'chip', oct: 1, vib: 1, duty: 'p25', v: 1.1 },
-        { m: 'chip', e: 4, oct: 2, duty: 'p12', v: 0.6 },
-      ],
-    },
-  },
-};
-
 // ------------------------------------------------------------------ TURBO GOAL: stadium reggaeton / Latin trap
 const turbo = {
   menu: {
@@ -480,7 +361,7 @@ const crown = {
   }],
 };
 
-export const SOUNDTRACKS = { boxfire, shardfall, 'wobble-rush': wobble, bonkfall, 'turbo-goal': turbo, kart, crown };
+export const SOUNDTRACKS = { boxfire, shardfall, 'wobble-rush': wobble, 'turbo-goal': turbo, kart, crown };
 
 // Flat list for the jukebox page.
 export function allSongs() {
