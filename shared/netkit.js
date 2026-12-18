@@ -2,8 +2,10 @@
 //
 // Each game's src/net.js keeps its own room format; this module handles the parts that break
 // in real life between two devices:
-//   * ICE servers: STUN plus two independent TURN relays, so phones on mobile data, strict
-//     home routers and school/office Wi-Fi can still connect when a direct link is impossible.
+//   * ICE servers: STUN plus a TURN relay (Open Relay, over UDP 80, TCP 443 and TLS 443), so
+//     phones on mobile data, strict home routers and school/office Wi-Fi can still connect when
+//     a direct link is impossible. A page can add its own relay with window.GN_TURN = [{urls,
+//     username, credential}] (for example a free metered.ca account).
 //   * Opening a room: retries when the free PeerJS broker hiccups or the code is taken.
 //   * Staying reachable: the host re-registers with the broker (with backoff) after Wi-Fi drops,
 //     sleep, or a phone going to the background, so friends can still join with the same code.
@@ -54,9 +56,9 @@ export async function iceServers() {
   if (iceCache && iceCache.until > Date.now()) return iceCache.list;
   const list = [
     { urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
-    // PeerJS's own relay (the library default).
-    { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+    // (PeerJS's built-in relay, eu-0/us-0.turn.peerjs.com, no longer exists in DNS as of Dec 2026.)
     ...(await openRelayServers()),
+    ...(Array.isArray(window.GN_TURN) ? window.GN_TURN : []),
   ];
   iceCache = { list, until: Date.now() + 6 * 3600 * 1000 };
   return list;
