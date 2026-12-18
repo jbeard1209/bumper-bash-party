@@ -7,58 +7,58 @@ export const HEROES = {
   nova: {
     name: 'Nova', role: 'Sharpshooter', color: '#38b6ff', trim: '#f2f6ff', glow: '#7fd8ff',
     blurb: 'Long-range laser bolts. Keep your distance and pick enemies off.',
-    hp: 2800, speed: 3.3, superCost: 3600,
-    attack: { type: 'bolt', name: 'Laser Bolt', range: 9.5, speed: 21, dmg: 780, width: 0.2, count: 1, spread: 0, reload: 1.6, ammo: 3, cd: 0.42 },
-    super: { type: 'lance', name: 'Piercing Lance', desc: 'A huge beam that pierces everyone in a line.', range: 12, speed: 28, dmg: 2000, width: 0.55 },
+    hp: 3100, speed: 3.3, superCost: 2600,
+    attack: { type: 'bolt', name: 'Laser Bolt', range: 9.5, speed: 17, dmg: 640, width: 0.2, count: 1, spread: 0, reload: 1.45, ammo: 3, cd: 0.42 },
+    super: { type: 'lance', name: 'Piercing Lance', desc: 'A huge beam that pierces everyone in a line.', range: 12, speed: 18, dmg: 1400, width: 0.55 },
   },
   tusk: {
     name: 'Tusk', role: 'Tank', color: '#ff7a2f', trim: '#3a2a22', glow: '#ffb15c',
     blurb: 'Huge health and a shotgun blast that shreds anything up close.',
-    hp: 5200, speed: 3.05, superCost: 3800, scale: 1.18,
-    attack: { type: 'bolt', name: 'Scrap Blast', range: 4.2, speed: 15, dmg: 340, width: 0.2, count: 5, spread: 0.55, reload: 1.6, ammo: 3, cd: 0.5 },
-    super: { type: 'charge', name: 'Bulldozer', desc: 'Charge forward, smash through walls and knock enemies flying.', range: 6.5, dmg: 1700 },
+    hp: 5700, speed: 3.05, superCost: 2700, scale: 1.18,
+    attack: { type: 'bolt', name: 'Scrap Blast', range: 4.2, speed: 12, dmg: 220, width: 0.2, count: 5, spread: 0.55, reload: 1.6, ammo: 3, cd: 0.5 },
+    super: { type: 'charge', name: 'Bulldozer', desc: 'Charge forward, smash through walls and knock enemies flying.', range: 5.5, dmg: 1200, speed: 11.5 },
   },
   pip: {
     name: 'Pip', role: 'Thrower', color: '#ffd23f', trim: '#2b2b3a', glow: '#ffe98a',
     blurb: 'Lobs bombs over walls. Fragile, so hide behind cover.',
-    hp: 2400, speed: 3.2, superCost: 3300, scale: 0.92,
-    attack: { type: 'lob', name: 'Fizz Bomb', range: 7.2, dmg: 1250, radius: 1.5, flight: 0.6, reload: 1.5, ammo: 3, cd: 0.5 },
-    super: { type: 'megabomb', name: 'Big Boom', desc: 'A giant bomb that blasts a wide area and destroys walls.', range: 8, dmg: 2600, radius: 2.7, flight: 1.0 },
+    hp: 3000, speed: 3.2, superCost: 2350, scale: 0.92,
+    attack: { type: 'lob', name: 'Fizz Bomb', range: 7.2, dmg: 940, radius: 1.5, flight: 0.7, reload: 1.5, ammo: 3, cd: 0.5 },
+    super: { type: 'megabomb', name: 'Big Boom', desc: 'A giant bomb that blasts a wide area and destroys walls.', range: 8, dmg: 1800, radius: 2.7, flight: 1.1 },
   },
   ember: {
     name: 'Ember', role: 'Brawler', color: '#ff4057', trim: '#2c1a20', glow: '#ff9a3c',
     blurb: 'Short-range flamethrower that hits everyone in the cone.',
-    hp: 4700, speed: 3.7, superCost: 3000,
-    attack: { type: 'cone', name: 'Flame Burst', range: 4.5, speed: 12, dmg: 950, width: 0.38, count: 5, spread: 0.62, pierce: true, reload: 1.3, ammo: 3, cd: 0.38 },
-    super: { type: 'ring', name: 'Nova Ring', desc: 'Explode in a ring of fire that blasts nearby enemies away.', radius: 3.3, dmg: 2300 },
+    hp: 4500, speed: 3.6, superCost: 2100,
+    attack: { type: 'cone', name: 'Flame Burst', range: 4.2, speed: 10, dmg: 560, width: 0.38, count: 5, spread: 0.62, pierce: true, reload: 1.3, ammo: 3, cd: 0.38 },
+    super: { type: 'ring', name: 'Nova Ring', desc: 'Explode in a ring of fire that blasts nearby enemies away.', radius: 3.3, dmg: 1600 },
   },
   moss: {
     name: 'Moss', role: 'Healer', color: '#4fd67a', trim: '#26402b', glow: '#a5ff8a',
     blurb: 'Spore bombs hurt enemies and heal friends where they land.',
-    hp: 3000, speed: 3.25, superCost: 3000,
-    attack: { type: 'lob', name: 'Spore Pod', range: 6.8, dmg: 850, heal: 650, radius: 1.6, flight: 0.55, reload: 1.5, ammo: 3, cd: 0.45 },
-    super: { type: 'totem', name: 'Bloom Totem', desc: 'Plant a totem that heals allies and hurts enemies around it.', range: 6, radius: 3.3, heal: 520, dmg: 300, time: 7 },
+    hp: 3300, speed: 3.25, superCost: 2100,
+    attack: { type: 'lob', name: 'Spore Pod', range: 6.8, dmg: 570, heal: 420, radius: 1.6, flight: 0.65, reload: 1.5, ammo: 3, cd: 0.45 },
+    super: { type: 'totem', name: 'Bloom Totem', desc: 'Plant a totem that heals allies and hurts enemies around it.', range: 6, radius: 3.3, heal: 340, dmg: 210, time: 7 },
   },
   vex: {
     name: 'Vex', role: 'Assassin', color: '#a45cff', trim: '#1c1430', glow: '#d79bff',
     blurb: 'Super fast melee slashes. Leap in, finish someone, get out.',
-    hp: 4300, speed: 3.85, superCost: 2700,
-    attack: { type: 'slash', name: 'Twin Slash', range: 2.2, arc: 1.9, dmg: 1200, reload: 1.1, ammo: 3, cd: 0.36 },
-    super: { type: 'leap', name: 'Shadow Leap', desc: 'Leap to a spot (you can\'t be hit in the air) and slam down.', range: 6.8, radius: 1.9, dmg: 1900 },
+    hp: 4400, speed: 3.75, superCost: 1900,
+    attack: { type: 'slash', name: 'Twin Slash', range: 2.2, arc: 1.9, dmg: 760, reload: 1.1, ammo: 3, cd: 0.36 },
+    super: { type: 'leap', name: 'Shadow Leap', desc: 'Leap to a spot (you can\'t be hit in the air) and slam down.', range: 6, radius: 1.9, dmg: 1300, time: 0.55 },
   },
   tide: {
     name: 'Tide', role: 'Controller', color: '#2fd3c7', trim: '#13343a', glow: '#8ffff2',
     blurb: 'Wide waves that pierce and slow. Super pulls enemies into a whirlpool.',
-    hp: 3300, speed: 3.25, superCost: 3500,
-    attack: { type: 'bolt', name: 'Tidal Wave', range: 7.2, speed: 12.5, dmg: 760, width: 0.6, count: 1, spread: 0, pierce: true, slow: 1.3, reload: 1.55, ammo: 3, cd: 0.45 },
-    super: { type: 'whirlpool', name: 'Whirlpool', desc: 'Summon a whirlpool that drags enemies to its center.', range: 7.5, radius: 2.6, dmg: 520, time: 2.6, pull: 2.6 },
+    hp: 3600, speed: 3.25, superCost: 2450,
+    attack: { type: 'bolt', name: 'Tidal Wave', range: 7.2, speed: 10, dmg: 470, width: 0.6, count: 1, spread: 0, pierce: true, slow: 1.3, reload: 1.55, ammo: 3, cd: 0.45 },
+    super: { type: 'whirlpool', name: 'Whirlpool', desc: 'Summon a whirlpool that drags enemies to its center.', range: 7.5, radius: 2.6, dmg: 360, time: 2.6, pull: 2.6 },
   },
   gizmo: {
     name: 'Gizmo', role: 'Builder', color: '#c7d0dc', trim: '#ff5aa8', glow: '#ff8ac7',
     blurb: 'Rapid twin shots. Super builds an auto turret.',
-    hp: 2900, speed: 3.25, superCost: 3200,
-    attack: { type: 'bolt', name: 'Rivet Burst', range: 7.8, speed: 18, dmg: 470, width: 0.18, count: 2, burst: 0.09, spread: 0.06, reload: 1.35, ammo: 3, cd: 0.4 },
-    super: { type: 'turret', name: 'Sentry Bot', desc: 'Build a turret that shoots nearby enemies for 14 seconds.', range: 4, hp: 2600, dmg: 340, rate: 0.5, reach: 7.5, time: 14 },
+    hp: 3600, speed: 3.25, superCost: 2250,
+    attack: { type: 'bolt', name: 'Rivet Burst', range: 7.8, speed: 15.5, dmg: 390, width: 0.18, count: 2, burst: 0.09, spread: 0.06, reload: 1.35, ammo: 3, cd: 0.4 },
+    super: { type: 'turret', name: 'Sentry Bot', desc: 'Build a turret that shoots nearby enemies for 14 seconds.', range: 4, hp: 2000, dmg: 240, rate: 0.5, reach: 7.5, time: 14 },
   },
 };
 export const HERO_IDS = Object.keys(HEROES);
@@ -66,7 +66,7 @@ export const HERO_IDS = Object.keys(HEROES);
 export const RULES = {
   radius: 0.36,
   regenDelay: 3.0, regenRate: 0.13,          // fraction of max hp per second
-  dodgeDist: 2.4, dodgeTime: 0.2, dodgeCd: 4.5, dodgeInvuln: 0.24,
+  dodgeDist: 2.0, dodgeTime: 0.24, dodgeCd: 5.5, dodgeInvuln: 0.16,
   bushReveal: 2.3,                           // enemies this close can see you in a bush
   cubeBonus: 0.1,                            // showdown power cubes
   underdogDmg: 0.12, underdogCharge: 0.45,
@@ -82,6 +82,9 @@ export const MODES = {
     desc: 'Stand in the glowing zone to fill your meter. First to 100% wins. Enemies in the zone stop your progress.' },
   knockout: { name: 'Knockout', icon: '🥊', teams: true, time: 0, respawn: 0,
     desc: 'No respawns. Wipe out the other team to win the round. Best of 3. The storm closes in after 40 seconds.' },
+  ball: { name: 'Strike Ball', icon: '⚽', teams: true, time: 150, respawn: 3, maps: 'ball', goals: 2,
+    heroMods: { ember: { dmg: 0.8, spd: 0.96 }, tusk: { dmg: 0.88, spd: 1.02 }, vex: { dmg: 0.9, spd: 0.95 }, moss: { dmg: 0.8, hp: 0.95 }, nova: { hp: 1.35, dmg: 1.2, spd: 1.18 }, gizmo: { hp: 1.15, dmg: 1.1, spd: 1.12 }, pip: { hp: 1.15, dmg: 1.1, spd: 1.12 }, tide: { hp: 1.05, spd: 1.08 } },
+    desc: 'Grab the ball and carry it into the other team\'s goal. Attack to kick, use your Super for a power kick that smashes walls. First to 2 goals wins.' },
   showdown: { name: 'Showdown', icon: '☠️', teams: false, time: 0, respawn: 0,
     desc: 'Everyone for themselves. Break boxes for power cubes, stay out of the closing storm, be the last one standing.' },
 };
@@ -233,6 +236,79 @@ const TEAM_MAPS = {
   ] },
 };
 
+// Strike Ball pitches: G marks the goal mouth on the left edge (team 0 defends it), mirrored to the right.
+const BALL_MAPS = {
+  pitch: { name: 'Sunny Pitch', theme: 'meadow', half: [
+    '.................',
+    '.....**.....**...',
+    '..##.**.........*',
+    '..#.........##..*',
+    '...........#.....',
+    '**...............',
+    'XX....##.........',
+    'X......#....**...',
+    'G..a........**...',
+    'G..a.............',
+    'G..a....##......M',
+    'G..a.............',
+    'G..a........**...',
+    'X......#....**...',
+    'XX....##.........',
+    '**...............',
+    '...........#.....',
+    '..#.........##..*',
+    '..##.**.........*',
+    '.....**.....**...',
+    '.................',
+  ] },
+  court: { name: 'Splash Court', theme: 'lagoon', half: [
+    '......~~~........',
+    '......~~~....**..',
+    '..**.........**..',
+    '..**....##.......',
+    '........#.....~~.',
+    '..............~~.',
+    'XX...#...........',
+    'X....#.....**....',
+    'G..a.......**....',
+    'G..a.............',
+    'G..a.....~~.....M',
+    'G..a.....~~......',
+    'G..a.......**....',
+    'X....#.....**....',
+    'XX...#...........',
+    '..............~~.',
+    '........#.....~~.',
+    '..**....##.......',
+    '..**.........**..',
+    '......~~~....**..',
+    '......~~~........',
+  ] },
+  dusk: { name: 'Twilight Arena', theme: 'dusk', half: [
+    '..***............',
+    '..***.....##.....',
+    '..........#......',
+    '.....##.......***',
+    '.....#........***',
+    '.................',
+    'XX.......**......',
+    'X........**...#..',
+    'G..a..........#..',
+    'G..a.............',
+    'G..a....#.......M',
+    'G..a....#........',
+    'G..a.........#...',
+    'X............#...',
+    'XX.......**......',
+    '.........**......',
+    '.................',
+    '.....#........***',
+    '.....##.......***',
+    '..........#......',
+    '..***.....##.....',
+  ] },
+};
+
 const SOLO_MAPS = {
   peaks: { name: 'Frostbite Peaks', theme: 'frost', quad: [
     '................',
@@ -321,9 +397,18 @@ function buildSoloMap(id, def) {
 export const MAPS = {};
 for (const [id, def] of Object.entries(TEAM_MAPS)) MAPS[id] = buildTeamMap(id, def);
 for (const [id, def] of Object.entries(SOLO_MAPS)) MAPS[id] = buildSoloMap(id, def);
+for (const [id, def] of Object.entries(BALL_MAPS)) MAPS[id] = buildTeamMap(id, def);
 export const TEAM_MAP_IDS = Object.keys(TEAM_MAPS);
 export const SOLO_MAP_IDS = Object.keys(SOLO_MAPS);
-export function mapsForMode(mode) { return MODES[mode].teams ? TEAM_MAP_IDS : SOLO_MAP_IDS; }
+export const BALL_MAP_IDS = Object.keys(BALL_MAPS);
+export function mapsForMode(mode) { return MODES[mode].maps === 'ball' ? BALL_MAP_IDS : MODES[mode].teams ? TEAM_MAP_IDS : SOLO_MAP_IDS; }
+
+// Strike Ball tuning
+export const BALL = {
+  r: 0.28, grab: 0.62, kick: 12, superKick: 18, friction: 1.5, bounce: 0.72,
+  regrab: 0.45,        // the kicker can't grab their own kick back for this long
+  goalPause: 3.2, overtime: 60,
+};
 
 export const THEMES = {
   meadow: { grassA: '#5fb83a', grassB: '#54ab33', wall: '#d9823a', wallTop: '#f7b267', bush: '#2f9e44', water: '#3fb6e8', sky: '#9fdcff', fog: '#bfe7ff', rim: '#5f9e3a', sun: 1.0 },

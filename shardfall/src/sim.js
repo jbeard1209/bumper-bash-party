@@ -1,5 +1,5 @@
 // Shardfall rules engine. Pure logic, no three.js: the host runs this and sends snapshots to guests.
-import { HEROES, RULES, MODES, MAPS } from './data.js';
+import { HEROES, RULES, MODES, MAPS, BALL } from './data.js';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -117,7 +117,13 @@ export class Game {
       const c = g.t[j * g.w + i];
       if (c === 'a' || c === 'b' || c === 'S') { this.spawns[c].push({ x: i + 0.5, y: j + 0.5 }); g.t[j * g.w + i] = '.'; }
       if (c === 'M') { this.center = { x: i + 0.5, y: j + 0.5 }; g.t[j * g.w + i] = '.'; }
+      if (c === 'G') { (this.goalTiles = this.goalTiles || [[], []])[i < g.w / 2 ? 0 : 1].push({ i, j }); g.t[j * g.w + i] = '.'; }
     }
+    // goals: goal[t] is the mouth team t defends
+    if (this.goalTiles) this.goals = this.goalTiles.map((l, t) => {
+      const j0 = Math.min(...l.map((q) => q.j)), j1 = Math.max(...l.map((q) => q.j)) + 1, i = l[0].i;
+      return { team: t, x: t === 0 ? i : i + 1, y0: j0, y1: j1, cx: i + 0.5, cy: (j0 + j1) / 2 };
+    });
     // shuffle solo spawns
     const s = this.spawns.S; for (let i = s.length - 1; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [s[i], s[k]] = [s[k], s[i]]; }
   }
@@ -134,11 +140,15 @@ export class Game {
       lastHitBy: null, spawnIdx: 0,
     };
     this.players.push(p);
+    p.maxHp = p.hp = Math.round(h.hp * this.modeMod(p).hp);
     return p;
   }
 
   hero(p) { return HEROES[p.hero]; }
-  dmgMult(p) { return (1 + p.cubes * RULES.cubeBonus) * (this.underdog.has(p.team) ? 1 + RULES.underdogDmg : 1); }
+  dmgMult(p) { return (1 + p.cubes * RULES.cubeBonus) * (this.underdog.has(p.team) ? 1 + RULES.underdogDmg : 1) * this.modeMod(p).dmg; }
+  // per-mode hero tuning (Strike Ball favors brawlers, so long-range heroes get a little help there)
+  modeMod(p) { const t = this.def.heroMods && this.def.heroMods[p.hero]; return { hp: (t && t.hp) || 1, dmg: (t && t.dmg) || 1, spd: (t && t.spd) || 1 }; }
+  speedOf(p) { return this.hero(p).speed * this.modeMod(p).spd * (p.slowT > 0 ? 0.6 : 1); }
 
   initMode() {
     const m = this.mode;
@@ -151,6 +161,7 @@ export class Game {
       this.storm = { r: R, r0: R, start: 22, end: 150, rEnd: 3.2, final: 200 };
     }
     if (m === 'knockout') this.storm = null;
+    if (m === 'ball') { this.goalPause = 0; this.overtime = 0; this.resetBall(); }
     this.placeAll();
   }
 
@@ -202,7 +213,13 @@ export class Game {
       if (this.intermission <= 0) this.startRound();
       return;
     }
+    if (this.mode === 'ball' && this.goalPause > 0) {
+      this.updateProjectiles(dt); this.updateBall(dt); this.goalPause -= dt;
+      if (this.goalPause <= 0) this.kickoff();
+      return;
+    }
     for (const p of this.players) this.updatePlayer(p, dt, inputs.get(p.id));
+    if (this.ball) this.updateBall(dt);
     this.updateProjectiles(dt);
     this.updateAreas(dt);
     this.updateTurrets(dt);
@@ -244,8 +261,8 @@ export class Game {
       for (const q of this.players) {
         if (!q.alive || !this.enemies(p, q) || D.hit.has(q.id)) continue;
         if (hypot(q.x - p.x, q.y - p.y) < 0.95) {
-          D.hit.add(q.id); this.damage(p, q, h.super.dmg, { sup: true });
-          q.kx += D.dx * 11 + (q.x - p.x) * 3; q.ky += D.dy * 11 + (q.y - p.y) * 3; this.forced(q);
+          D.hit.add(q.id); this.damage(p, q, h.super.dmg * this.dmgMult(p), { sup: true });
+          q.kx += D.dx * 7 + (q.x - p.x) * 2; q.ky += D.dy * 7 + (q.y - p.y) * 2; this.forced(q);
         }
       }
       this.hitTurretsNear(p, p.x, p.y, 0.95, h.super.dmg, D.hit);
@@ -253,7 +270,7 @@ export class Game {
     } else {
       let mx = inp.mx || 0, my = inp.my || 0; const ml = hypot(mx, my);
       if (ml > 1) { mx /= ml; my /= ml; }
-      const sp = h.speed * (p.slowT > 0 ? 0.6 : 1);
+      const sp = this.speedOf(p);
       let dx = 0, dy = 0;
       if (p.dodgeT > 0) {
         p.dodgeT -= dt;
@@ -303,7 +320,12 @@ export class Game {
     }
 
     // attack / super
-    if (!p.leap && !p.dash) {
+    if (this.ball && this.ball.carrier === p.id && !p.leap && !p.dash) {
+      const aim = this.resolveAim(p, inp, false);
+      if (aim) p.aimA = aim.a;
+      if (inp.sup && p.superCharge >= 1 && aim) { p.superCharge = 0; p.superT = 0.5; this.kickBall(p, aim.a, true); }
+      else if (inp.fire && p.cdT <= 0 && p.dodgeT <= 0 && aim) { p.cdT = 0.35; this.kickBall(p, aim.a, false); }
+    } else if (!p.leap && !p.dash) {
       const aim = this.resolveAim(p, inp, false);
       if (aim) p.aimA = aim.a;
       if (inp.sup && p.superCharge >= 1) {
@@ -322,6 +344,10 @@ export class Game {
   resolveAim(p, inp, sup) {
     const h = this.hero(p), spec = sup ? h.super : h.attack;
     const range = spec.range || spec.radius || 3;
+    if (this.ball && this.ball.carrier === p.id && (inp.auto || inp.tx == null)) {
+      const G = this.goals[1 - p.team], a = Math.atan2(G.cy - p.y, G.cx - p.x), d = hypot(G.cx - p.x, G.cy - p.y);
+      return { a, d, x: G.cx, y: G.cy };
+    }
     if (inp.auto || inp.tx == null) {
       const t = this.autoAim(p, range * 1.08, spec);
       if (t) return t;
@@ -380,7 +406,7 @@ export class Game {
     } else if (A.type === 'lob') {
       this.fireLob(p, A, aim, false);
     } else if (A.type === 'slash') {
-      const dmg = A.dmg;
+      const dmg = A.dmg * this.dmgMult(p);
       // small lunge
       const r = this.grid.move(p.x, p.y, Math.cos(aim.a) * 0.45, Math.sin(aim.a) * 0.45, RULES.radius); p.x = r.x; p.y = r.y; this.forcedSoft(p);
       this.emit({ e: 'slash', id: p.id, x: p.x, y: p.y, a: aim.a, r: A.range, hero: p.hero });
@@ -423,7 +449,7 @@ export class Game {
     switch (S.type) {
       case 'lance': this.fireBolt(p, S, aim.a, true); break;
       case 'megabomb': this.fireLob(p, S, aim, true); break;
-      case 'charge': p.dash = { t: S.range / 15, speed: 15, dx: Math.cos(aim.a), dy: Math.sin(aim.a), hit: new Set() }; this.forced(p); break;
+      case 'charge': p.dash = { t: S.range / S.speed, speed: S.speed, dx: Math.cos(aim.a), dy: Math.sin(aim.a), hit: new Set() }; this.forced(p); break;
       case 'ring': {
         this.emit({ e: 'boom', x: p.x, y: p.y, r: S.radius, hero: p.hero, sup: true });
         for (const q of this.players) {
@@ -450,7 +476,7 @@ export class Game {
         const d = clamp(hypot(aim.x - p.x, aim.y - p.y), 1, S.range);
         let tx = p.x + Math.cos(aim.a) * d, ty = p.y + Math.sin(aim.a) * d;
         const s = this.grid.nearestFree(tx, ty); tx = s.x; ty = s.y;
-        p.leap = { t: 0, T: 0.42, sx: p.x, sy: p.y, tx, ty };
+        p.leap = { t: 0, T: S.time || 0.5, sx: p.x, sy: p.y, tx, ty };
         this.forced(p);
         break;
       }
@@ -559,6 +585,7 @@ export class Game {
     }
     this.emit({ e: 'dmg', id: q.id, x: q.x, y: q.y, n: amount, by: src.id, sup: !!opts.sup });
     if (q.hp <= 0) this.knockOut(q, src);
+    else if (opts.sup && this.ball && this.ball.carrier === q.id) this.dropBall(q, 3);
   }
 
   heal(src, q, amount) {
@@ -607,6 +634,7 @@ export class Game {
   }
 
   knockOut(q, src) {
+    if (this.ball && this.ball.carrier === q.id) this.dropBall(q, 1.5);
     q.alive = false; q.hp = 0; q.deaths++; q.dash = q.leap = null; q.burst = []; q.kx = q.ky = 0; q.dodgeT = 0;
     if (src && src !== q) src.kills++;
     this.emit({ e: 'ko', id: q.id, by: src ? src.id : null, x: q.x, y: q.y });
@@ -680,13 +708,13 @@ export class Game {
         if (d < bd && this.grid.los(t.x, t.y, q.x, q.y)) { bd = d; best = q; }
       }
       if (best) {
-        const tt = bd / 16; const a = Math.atan2(best.y + best.vy * tt * 0.5 - t.y, best.x + best.vx * tt * 0.5 - t.x);
+        const tt = bd / 12; const a = Math.atan2(best.y + best.vy * tt * 0.5 - t.y, best.x + best.vx * tt * 0.5 - t.x);
         t.aim = a;
         if (t.fireT <= 0) {
           t.fireT = t.rate;
           const owner = this.byId(t.owner);
           if (owner) {
-            const pr = this.fireBolt(owner, { speed: 16, range: t.reach + 0.5, dmg: t.dmg / this.dmgMult(owner), width: 0.18 }, a, false);
+            const pr = this.fireBolt(owner, { speed: 12, range: t.reach + 0.5, dmg: t.dmg / this.dmgMult(owner), width: 0.18 }, a, false);
             pr.x = t.x + Math.cos(a) * 0.4; pr.y = t.y + Math.sin(a) * 0.4; pr.turret = true; pr.team = t.team;
             this.emit({ e: 'shot', tid: t.id, hero: 'gizmo', x: t.x, y: t.y, a, turret: true });
           }
@@ -780,6 +808,16 @@ export class Game {
       else if (this.zoneProg[1] >= 100) this.finish(1, 'took the zone');
       else if (this.timeLeft <= 0) this.finish(this.zoneProg[0] > this.zoneProg[1] ? 0 : this.zoneProg[1] > this.zoneProg[0] ? 1 : -1, 'held the zone longer');
     }
+    if (m === 'ball') {
+      if (this.timeLeft <= 0 && !this.over) {
+        if (this.score[0] !== this.score[1]) this.finish(this.score[0] > this.score[1] ? 0 : 1, 'scored more goals');
+        else {
+          if (!this.overtime) { this.overtime = 0.001; this.emit({ e: 'overtime' }); }
+          this.overtime += dt;
+          if (this.overtime > BALL.overtime) this.finish(-1, 'ran out of time');
+        }
+      }
+    }
     if (m === 'knockout') {
       this.roundT += dt;
       if (this.roundT > 40 && !this.storm) {
@@ -810,6 +848,108 @@ export class Game {
     }
   }
 
+  // ---------- Strike Ball ----------
+  resetBall() {
+    this.ball = { x: this.center.x, y: this.center.y, z: 0, vx: 0, vy: 0, vz: 0, carrier: null, kicker: null, kickT: 9, power: false, last: -1, spin: 0 };
+  }
+  kickoff() {
+    this.projectiles = []; this.areas = []; this.turrets = [];
+    this.placeAll(); this.resetBall();
+    // the team that just conceded gets a head start on its super
+    if (this.lastConcede >= 0) for (const p of this.players) if (p.team === this.lastConcede) p.superCharge = Math.min(1, p.superCharge + 0.35);
+    this.emit({ e: 'kickoff', x: this.center.x, y: this.center.y });
+  }
+  kickBall(p, a, power) {
+    const B = this.ball, sp = power ? BALL.superKick : BALL.kick;
+    B.carrier = null; B.kicker = p.id; B.kickT = 0; B.power = power; B.last = p.team;
+    B.x = p.x + Math.cos(a) * 0.5; B.y = p.y + Math.sin(a) * 0.5;
+    if (this.grid.shotBlocked(Math.floor(B.x), Math.floor(B.y))) { B.x = p.x; B.y = p.y; }
+    B.vx = Math.cos(a) * sp; B.vy = Math.sin(a) * sp; B.z = 0.25; B.vz = power ? 3.2 : 1.6;
+    p.face = a; p.attackT = 0.3; p.revealT = 1.2;
+    this.emit({ e: 'kick', id: p.id, x: B.x, y: B.y, a, power, hero: p.hero });
+  }
+  dropBall(p, pop) {
+    const B = this.ball, a = Math.random() * TAU;
+    B.carrier = null; B.kicker = p.id; B.kickT = 0; B.power = false;
+    B.x = p.x; B.y = p.y; B.vx = Math.cos(a) * pop; B.vy = Math.sin(a) * pop; B.z = 0.3; B.vz = 2;
+    this.emit({ e: 'ballDrop', id: p.id, x: p.x, y: p.y });
+  }
+  updateBall(dt) {
+    const B = this.ball; if (!B) return;
+    B.kickT += dt;
+    if (B.carrier != null) {
+      const c = this.byId(B.carrier);
+      if (!c || !c.alive) { B.carrier = null; }
+      else {
+        const a = c.attackT > 0 ? c.aimA : c.face;
+        B.x = c.x + Math.cos(a) * 0.42; B.y = c.y + Math.sin(a) * 0.42; B.z = 0.12; B.vx = c.vx; B.vy = c.vy; B.vz = 0;
+        B.spin += hypot(c.vx, c.vy) * dt * 3;
+        if (!this.over) { B.kicker = c.id; this.checkGoal(); }
+        return;
+      }
+    }
+    // flight + bounces
+    const sp = hypot(B.vx, B.vy);
+    const n = Math.max(1, Math.ceil(sp * dt / 0.15));
+    for (let s = 0; s < n; s++) {
+      const h = dt / n;
+      const nx = B.x + B.vx * h;
+      if (this.ballBlocked(nx + Math.sign(B.vx) * BALL.r, B.y)) { this.ballWall(nx + Math.sign(B.vx) * BALL.r, B.y); B.vx = -B.vx * BALL.bounce; }
+      else B.x = nx;
+      const ny = B.y + B.vy * h;
+      if (this.ballBlocked(B.x, ny + Math.sign(B.vy) * BALL.r)) { this.ballWall(B.x, ny + Math.sign(B.vy) * BALL.r); B.vy = -B.vy * BALL.bounce; }
+      else B.y = ny;
+      if (this.checkGoal()) return;
+    }
+    B.spin += sp * dt * 2.5;
+    // height: a hop off the kick, small bounces
+    B.vz -= 14 * dt; B.z += B.vz * dt;
+    if (B.z < 0) { B.z = 0; B.vz = Math.abs(B.vz) > 1.2 ? -B.vz * 0.45 : 0; }
+    const k = Math.exp(-BALL.friction * dt * (B.z > 0.05 ? 0.4 : 1)); B.vx *= k; B.vy *= k;
+    if (hypot(B.vx, B.vy) < 0.05) { B.vx = B.vy = 0; B.power = false; }
+    else if (hypot(B.vx, B.vy) < 6) B.power = false;
+    if (this.over || this.goalPause > 0) return;
+    // pick up
+    let best = null, bd = BALL.grab;
+    for (const p of this.players) {
+      if (!p.alive || p.leap || p.dash) continue;
+      if (p.id === B.kicker && B.kickT < BALL.regrab) continue;
+      const d = hypot(p.x - B.x, p.y - B.y);
+      if (d < bd) { bd = d; best = p; }
+    }
+    if (best && B.z < 0.6) {
+      B.carrier = best.id; B.kicker = null; B.power = false; B.last = best.team;
+      this.emit({ e: 'ballPick', id: best.id, x: B.x, y: B.y, team: best.team });
+    }
+  }
+  ballBlocked(x, y) { const c = this.grid.at(x, y); return c === '#' || c === 'X' || c === 'C'; }
+  ballWall(x, y) {
+    const B = this.ball, i = Math.floor(x), j = Math.floor(y);
+    if (B.power && this.grid.tile(i, j) === '#') { this.breakTile(i, j); return; }
+    if (hypot(B.vx, B.vy) > 3) this.emit({ e: 'ballBounce', x: B.x, y: B.y });
+  }
+  checkGoal() {
+    const B = this.ball;
+    if (this.goalPause > 0 || this.over) return false;
+    for (const G of this.goals) {
+      const inside = G.team === 0 ? B.x < G.x + 0.62 : B.x > G.x - 0.62;
+      if (inside && B.y > G.y0 && B.y < G.y1) {
+        const scorer = 1 - G.team;
+        this.score[scorer]++;
+        const by = B.kicker != null ? this.byId(B.kicker) : null;
+        const credit = by && by.team === scorer ? by : null;
+        if (credit) credit.goals = (credit.goals || 0) + 1;
+        this.emit({ e: 'goal', team: scorer, by: credit ? credit.id : null, x: B.x, y: B.y, own: !!(by && by.team !== scorer) });
+        B.vx *= 0.2; B.vy *= 0.2; B.carrier = null;
+        this.lastConcede = G.team;
+        if (this.score[scorer] >= (this.def.goals || 2) || this.overtime) this.finish(scorer, 'scored the winning goal');
+        else this.goalPause = BALL.goalPause;
+        return true;
+      }
+    }
+    return false;
+  }
+
   startRound() {
     this.round++; this.roundT = 0; this.storm = null;
     this.projectiles = []; this.areas = []; this.turrets = [];
@@ -825,6 +965,7 @@ export class Game {
     if (m === 'bounty' && Math.abs(s[0] - s[1]) >= 4) u.add(s[0] < s[1] ? 0 : 1);
     if (m === 'zone' && Math.abs(this.zoneProg[0] - this.zoneProg[1]) >= 18) u.add(this.zoneProg[0] < this.zoneProg[1] ? 0 : 1);
     if (m === 'knockout' && this.lastRoundLoser >= 0) u.add(this.lastRoundLoser);
+    if (m === 'ball' && s[0] !== s[1]) u.add(s[0] < s[1] ? 0 : 1);
     if (m === 'showdown') {
       const alive = this.players.filter((p) => p.alive);
       if (alive.length > 1) {
