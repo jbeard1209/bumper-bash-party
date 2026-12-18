@@ -1,6 +1,14 @@
 // Other words people really type for a listed answer. One line each: "Listed answer = alias, alias".
 // The alias scores exactly like the listed answer (and is shown as it).
 export default {
+bird: `Robin = robin redbreast, american robin, european robin
+Swift = swiftlet`,
+veg: `Bean sprouts = sprouts, beansprouts, mung bean sprouts
+Lettuce = iceberg, iceberg lettuce, little gem, butterhead, butterhead lettuce, romaine lettuce, cos
+Celeriac = celery root
+Corn = corn on the cob, cob, maize
+Green beans = beans, string beans, wax beans, french beans
+Watercress = cress`,
 africa: `Republic of the Congo = republic of congo, congo republic
 Democratic Republic of the Congo = dem rep congo, dem rep of congo, d r congo
 South Africa = rsa, south african republic, republic of south africa`,
@@ -108,6 +116,7 @@ Saxophone = alto sax, tenor sax, baritone sax, soprano sax, alto saxophone, teno
 
 // Extra known-wrong answers, same format as the bank's w lines.
 export const WRONG = {
+veg: `A mix of vegetables, not one = greens, microgreens, mixed veg, stir fry`,
 olympic: `Not an Olympic sport = horse racing, powerlifting, rafting, white water rafting, bodyboarding, cheer, roller derby, motocross, rodeo, horse racing, jet ski, water skiing, wakeboarding, mountaineering, triathalon swimming
 Only at the Paralympics, not the Olympics = boccia, goalball, wheelchair rugby, sitting volleyball, wheelchair basketball, blind football`,
 ballsport: `Played with bean bags, not a ball = cornhole

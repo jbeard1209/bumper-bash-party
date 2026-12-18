@@ -35,7 +35,7 @@ function singulars(k) {
   const [, head, last] = m;
   if (last.length < 4) return out;
   if (/ies$/.test(last)) out.push(head + last.slice(0, -3) + 'y');
-  if (/(s|x|z|ch|sh|oe)es$/.test(last)) out.push(head + last.slice(0, -2));
+  if (/(s|x|z|ch|sh|o)es$/.test(last)) out.push(head + last.slice(0, -2));
   if (/s$/.test(last) && !/ss$/.test(last)) out.push(head + last.slice(0, -1));
   return out;
 }
