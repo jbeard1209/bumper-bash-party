@@ -48,19 +48,27 @@ export function topicPool(groups) {
 
 export class Game {
   // players: [{ id, name, color, face, cpu }]  (cpu = null or a level id)
-  constructor({ players, pace = 'normal', hearts = 3, groups = null, seed = Date.now() & 0xffffffff, now = 0, avoid = [] }) {
+  constructor({ players, pace = 'normal', hearts = 3, groups = null, seed = Date.now() & 0xffffffff, now = 0, avoid = [], teams = false }) {
     this.rand = rng(seed);
     this.pace = PACES[pace] ? pace : 'normal';
     this.startHearts = hearts;
+    // 2v2 (or 3v3...) teams: seats alternate teams so turns go A, B, A, B; hearts are shared per team
+    this.teams = !!teams && players.length >= 4 && players.length % 2 === 0;
+    if (this.teams) {
+      const a = players.filter((p, i) => (p.team != null ? p.team === 0 : i % 2 === 0));
+      const b = players.filter((p) => !a.includes(p));
+      if (a.length !== b.length) { this.teams = false; } else players = a.flatMap((p, i) => [{ ...p, team: 0 }, { ...b[i], team: 1 }]);
+    }
     this.players = players.map((p) => ({
-      id: p.id, name: p.name, color: p.color, face: p.face, cpu: p.cpu || null,
+      id: p.id, name: p.name, color: p.color, face: p.face, cpu: p.cpu || null, team: this.teams ? p.team : null,
       hearts, bank: 0, out: false, place: 0,
       stats: { answers: 0, bonus: 0, rarest: null, fastest: null, typos: 0, pops: 0 },
     }));
     this.deck = []; this.groups = groups; this.lastBase = null;
     this.avoid = new Set(avoid); // prompts played in recent matches: drawn only once a group has nothing fresher
     this.round = null; this.turn = null; this.phase = 'idle'; this.phaseEnd = 0;
-    this.events = []; this.n = 0; this.winner = null; this.outCount = 0; this.streak = 0;
+    this.events = []; this.n = 0; this.winner = null; this.winTeam = null; this.outCount = 0; this.streak = 0;
+    this.history = []; // every prompt played: { topicId, used: [{ i, by, tier }] }
     this.startRound(now, this.players[0].id);
   }
 
@@ -118,6 +126,7 @@ export class Game {
   // ------------------------------------------------------------------ flow
   startRound(now, starterId, quick = false) {
     this.n++;
+    if (this.round) this.history.push({ topicId: this.round.topicId, used: this.round.used.slice() });
     const topicId = this.drawTopic();
     this.round = { n: this.n, topicId, used: [], turns: 0, starter: starterId };
     this.turn = null;
@@ -143,7 +152,7 @@ export class Game {
     } else if (this.phase === 'turn' && now >= this.turn.end) {
       this.pop(now);
     } else if (this.phase === 'pop' && now >= this.phaseEnd) {
-      if (this.alive.length <= 1) return this.finish(now);
+      if (this.over()) return this.finish(now);
       let starter = this.round.next;
       const sp = this.player(starter);
       if (!sp || sp.out) starter = this.nextAlive(starter).id;
@@ -153,18 +162,26 @@ export class Game {
 
   pop(now) {
     const p = this.player(this.turn.pid);
-    p.hearts--; p.stats.pops++;
-    const ev = { t: 'pop', pid: p.id, hearts: p.hearts, ideas: this.ideas() };
+    p.stats.pops++;
+    // in teams every teammate shares the hearts: everyone on the team drops one, and goes out together
+    const mates = this.teams ? this.players.filter((q) => q.team === p.team) : [p];
+    for (const q of mates) q.hearts = Math.max(0, q.hearts - 1);
+    const ev = { t: 'pop', pid: p.id, hearts: p.hearts, ideas: this.ideas(), team: p.team };
     this.streak = 0; // the pace starts over
     for (const q of this.players) q.bank = 0;
     if (p.hearts <= 0) {
-      p.out = true; this.outCount++; p.place = this.players.length - this.outCount + 1; ev.out = true;
+      const place = this.alive.length - mates.filter((q) => !q.out).length + 1;
+      for (const q of mates) if (!q.out) { q.out = true; this.outCount++; q.place = place; }
+      ev.out = true;
     }
     // whoever popped starts the next topic (first pick of a fresh topic is the easiest turn)
     this.round.next = p.out ? this.nextAlive(p.id)?.id : p.id;
     this.phase = 'pop'; this.phaseEnd = now + T_POP; this.turn = { ...this.turn, popped: true };
     this.emit(ev);
   }
+
+  // one player (or one team) left standing
+  over() { return this.teams ? new Set(this.alive.map((p) => p.team)).size <= 1 : this.alive.length <= 1; }
 
   // three answers nobody said, shown when the balloon pops: an easy one, a middling one and a deep cut
   ideas() {
@@ -181,14 +198,17 @@ export class Game {
   endEarly(now) {
     if (this.phase === 'over') return;
     const left = this.alive.sort((a, b) => b.hearts - a.hearts || b.stats.answers - a.stats.answers);
-    for (let i = left.length - 1; i >= 1; i--) { const q = left[i]; q.out = true; this.outCount++; q.place = this.players.length - this.outCount + 1; }
+    const keep = this.teams ? left.filter((q) => q.team === left[0].team) : [left[0]];
+    for (let i = left.length - 1; i >= 0; i--) { const q = left[i]; if (keep.includes(q)) continue; q.out = true; this.outCount++; q.place = this.players.length - this.outCount + 1; }
     this.finish(now);
   }
 
   finish(now) {
     this.phase = 'over'; this.turn = null;
     const w = this.alive[0] || this.players[0];
-    w.place = 1; this.winner = w.id;
+    if (this.round) this.history.push({ topicId: this.round.topicId, used: this.round.used.slice() });
+    for (const q of this.alive) q.place = 1;
+    w.place = 1; this.winner = w.id; this.winTeam = this.teams ? w.team : null;
     this.emit({ t: 'over', winner: w.id });
   }
 
@@ -243,7 +263,7 @@ export class Game {
     const wasTurn = this.turn && this.turn.pid === pid && this.phase === 'turn';
     p.hearts = 0; p.out = true; this.outCount++; p.place = this.players.length - this.outCount + 1;
     this.emit({ t: 'left', pid });
-    if (this.alive.length <= 1) return this.finish(now);
+    if (this.over()) return this.finish(now);
     if (wasTurn) this.beginTurn(now, this.nextAlive(pid).id);
     if (this.round.starter === pid && this.phase === 'intro') this.round.starter = this.nextAlive(pid).id;
   }
@@ -252,7 +272,8 @@ export class Game {
   snapshot(now) {
     return {
       phase: this.phase, pace: this.pace, n: this.n,
-      players: this.players.map((p) => ({ id: p.id, name: p.name, color: p.color, face: p.face, cpu: p.cpu, hearts: p.hearts, bank: p.bank, out: p.out, place: p.place, stats: p.stats })),
+      teams: this.teams, winTeam: this.winTeam, history: this.phase === 'over' ? this.history : null,
+      players: this.players.map((p) => ({ id: p.id, name: p.name, color: p.color, face: p.face, cpu: p.cpu, team: p.team, hearts: p.hearts, bank: p.bank, out: p.out, place: p.place, stats: p.stats })),
       round: this.round && { n: this.round.n, topicId: this.round.topicId, used: this.round.used, turns: this.round.turns, starter: this.round.starter },
       streak: this.streak, lapLen: this.lapLen, secs: this.lapSeconds(),
       turn: this.turn && { pid: this.turn.pid, startIn: this.turn.start - now, endIn: this.turn.end - now, dur: this.turn.dur, lastStand: this.turn.lastStand, bonus: this.turn.bonus, popped: !!this.turn.popped },
