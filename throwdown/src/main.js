@@ -76,7 +76,11 @@ function buildHUD() {
     </div>
     <div class="callout" data-h="call"></div>
     <div class="sub-call" data-h="call2"></div>
-    <button class="pausebtn" data-h="pausebtn" aria-label="Pause">II</button>`;
+    <button class="pausebtn" data-h="pausebtn" aria-label="Pause">II</button>
+    ${app.kind === 'training' ? '<div class="train" data-h="train"></div>' : ''}
+    ${app.ladder ? `<div class="ladtag">Arcade ladder · fight ${app.ladder.stage + 1} of ${app.ladder.opps.length}</div>` : ''}`;
+  const tr = hud.querySelector('[data-h=train]');
+  if (tr) tr.addEventListener('click', (e) => { const b = e.target.closest('[data-dm]'); if (b) { app.train.dummy = b.dataset.dm; drawTraining(); } });
   hud.querySelector('[data-h=pausebtn]').addEventListener('click', () => togglePause(true));
   applyHudScale(hud);
 }
@@ -85,7 +89,7 @@ const trails = [100, 100];
 function updateHUD(F, dt) {
   for (const f of F.f) {
     const i = f.i;
-    H('name' + i).textContent = app.looks[i].name + (app.cpu[i] ? ` · CPU ${LEVELS[app.level].label}` : '');
+    H('name' + i).textContent = app.looks[i].name + (app.cpu[i] ? ` · CPU ${LEVELS[app.cpuLevel || app.level].label}` : app.kind === 'training' && i === 1 ? ' · SPARRING' : '');
     H('hp' + i).style.width = f.hp + '%';
     trails[i] = f.hp < trails[i] ? trails[i] - Math.min(trails[i] - f.hp, dt * 40) : f.hp;
     H('trail' + i).style.width = trails[i] + '%';
@@ -119,6 +123,7 @@ function handleEvents(events) {
       case 'fight': callout('FIGHT!', 'go', 0.9); crowd(0.5); break;
       case 'swing': sfx('swing', e.heavy ? 1.3 : 0.8); break;
       case 'hit': {
+        if (app.train && e.by === 0) { trainMark(e.move); if (e.comboName) trainMark('combo:' + e.comboName); }
         const v = V[e.who]; if (!v.ready) break;
         const p = e.limb && V[e.by].ready ? V[e.by].limbPos(V[e.by].strikeLimb(e.move, e.limb), tmp) : v.headPos(tmp);
         R.fx.burst(p, e.counter ? 'counter' : 'hit', e.heavy ? 1.6 : 1);
@@ -133,9 +138,10 @@ function handleEvents(events) {
         if (e.combo >= 3) crowd(0.8, 0.2);
         break;
       }
-      case 'block': { const v = V[e.who]; if (!v.ready) break; R.fx.burst(v.headPos(tmp).add(new THREE.Vector3(0, -0.15, 0)), 'block', 0.6); sfx('block'); break; }
+      case 'block': { if (app.train && e.by === 0) trainMark(e.move); const v = V[e.who]; if (!v.ready) break; R.fx.burst(v.headPos(tmp).add(new THREE.Vector3(0, -0.15, 0)), 'block', 0.6); sfx('block'); break; }
       case 'dodge': { const v = V[e.who]; if (!v.ready) break; R.fx.burst(v.headPos(tmp), 'dodge', 0.5); sfx('dodge'); callout2('SLIP!', e.who, 0.6); break; }
       case 'takedown': {
+        if (app.train && e.by === 0) trainMark('takedown');
         const v = V[e.who]; if (v.ready) R.fx.burst(v.headPos(tmp).setY(0.25), 'hit', 1.8);
         callout2('TAKEDOWN!', e.by, 1.1); sfx('thud'); sfx('heavy', 0.9); crowd(1, 0.15);
         R.shake = Math.max(R.shake, 1.0 * shakeScale()); R.zoom = Math.max(R.zoom, 0.35);
@@ -159,10 +165,50 @@ function handleEvents(events) {
   }
 }
 
+// ---------------------------------------------------------------- training: a sparring partner who never goes down
+const DRILLS = [
+  ['jab', 'Jab', 'F'], ['cross', 'Cross', 'toward + F'], ['hook', 'Hook', 'away + F'], ['uppercut', 'Uppercut', 'S + F'],
+  ['frontKick', 'Front kick', 'G'], ['roundhouse', 'Roundhouse', 'toward + G'], ['lowKick', 'Low kick', 'S + G'], ['takedown', 'Takedown', 'E'],
+  ['combo:One-Two', 'One-Two', 'F, F'], ['combo:Jab-Hook', 'Jab-Hook', 'F, away + F'], ['combo:Jab-Kick', 'Jab-Kick', 'F, G'], ['combo:One-Two-Kick', 'One-Two-Kick', 'F, F, G'],
+];
+const DUMMY = { stand: 'Stands still', block: 'Blocks', duck: 'Ducks', fight: 'Fights back (easy)' };
+function trainDummy(F, f) {
+  const d = app.train.dummy;
+  if (d === 'fight') return app.train.cpu(F, f);
+  return d === 'block' ? { block: true } : d === 'duck' ? { duck: true } : {};
+}
+// after every step: nobody runs out of health or time, so practice never stops
+function trainTick(F) {
+  if (!app.train) return;
+  F.time = ROUND_TIME;
+  for (const f of F.f) if (f.hp < 45 && !['knockdown', 'getup', 'ko'].includes(f.st)) { f.hp = 100; f.guard = 100; }
+}
+function trainMark(id) {
+  const T = app.train; if (!T) return;
+  T.last = id; if (!T.done.has(id)) { T.done.add(id); if (DRILLS.some((d) => d[0] === id)) { sfx('surge', 0.5); callout2('✓ ' + DRILLS.find((d) => d[0] === id)[1].toUpperCase(), 0, 0.8); } }
+  drawTraining();
+}
+function drawTraining() {
+  const T = app.train, el = hud.querySelector('[data-h=train]'); if (!T || !el) return;
+  const n = DRILLS.filter((d) => T.done.has(d[0])).length;
+  el.innerHTML = `<h4>Training <span>${n}/${DRILLS.length}</span></h4>
+    <ul>${DRILLS.map(([id, name, keys]) => `<li class="${T.done.has(id) ? 'ok' : ''}${id.startsWith('combo') ? ' cb' : ''}"><b>${name}</b><kbd>${keys}</kbd></li>`).join('')}</ul>
+    <div class="dm"><small>Partner <kbd>T</kbd></small>${Object.entries(DUMMY).map(([k, v]) => `<button data-dm="${k}" class="${T.dummy === k ? 'on' : ''}">${v}</button>`).join('')}</div>`;
+}
+function cycleDummy() { const k = Object.keys(DUMMY); app.train.dummy = k[(k.indexOf(app.train.dummy) + 1) % k.length]; drawTraining(); callout2('PARTNER: ' + DUMMY[app.train.dummy].toUpperCase(), 1, 0.8); }
+
+// ---------------------------------------------------------------- arcade ladder: beat everyone in turn, the CPU gets tougher
+const LADDER_LEVELS = ['easy', 'normal', 'normal', 'hard', 'hard', 'pro'];
+function ladderFight() {
+  const L = app.ladder, all = allFighters();
+  setLooks(all[L.me], all[L.opps[L.stage]]).then(() => startFight({ kind: 'cpu', cpu: [false, true], level: LADDER_LEVELS[Math.min(L.stage, LADDER_LEVELS.length - 1)] }));
+}
+
 // ---------------------------------------------------------------- fight loop
-function startFight({ kind, cpu = [false, true], net = null, role = null }) {
-  app.kind = kind; app.net = net; app.role = role;
-  app.cpu = cpu.map((c, i) => (c ? makeCPU(app.level, 1 + i * 17 + (Date.now() & 255)) : null));
+function startFight({ kind, cpu = [false, true], net = null, role = null, level = null }) {
+  app.kind = kind; app.net = net; app.role = role; app.cpuLevel = level || app.level;
+  app.cpu = cpu.map((c, i) => (c ? makeCPU(app.cpuLevel, 1 + i * 17 + (Date.now() & 255)) : null));
+  app.train = kind === 'training' ? { done: new Set(), dummy: app.train ? app.train.dummy : 'stand', cpu: makeCPU('easy', 99), last: '' } : null;
   app.fight = new Fight({ p1: { name: app.looks[0].name, cpu: cpu[0], style: app.looks[0].style, moves: app.looks[0].moves }, p2: { name: app.looks[1].name, cpu: cpu[1], style: app.looks[1].style, moves: app.looks[1].moves } });
   app.mode = 'fight'; app.paused = false; app.camMode = 'intro'; R.camT = 0; app.acc = 0; trails[0] = trails[1] = 100;
   screen.innerHTML = ''; screen.classList.add('hidden');
@@ -171,6 +217,7 @@ function startFight({ kind, cpu = [false, true], net = null, role = null }) {
   touchUI(true);
   initAudio(); playMusic('play', Math.floor(Math.random() * 2)); crowd(0.35);
   handleEvents(app.fight.events.splice(0));
+  if (app.train) drawTraining();
 }
 
 const isHumanAt = (i) => !app.cpu[i] && (app.kind !== 'online' || (app.role === 'host' ? i === 0 : i === 1));
@@ -178,6 +225,7 @@ function inputsFor(F) {
   const solo = app.kind === 'cpu';
   return F.f.map((f, i) => {
     if (app.cpu[i]) return app.cpu[i](F, f);
+    if (app.kind === 'training') return i === 0 ? readPlayer({ solo: true, useTouch: isTouch }) : trainDummy(F, f);
     if (app.kind === 'online') {
       if (app.role === 'host') return i === 0 ? readPlayer({ solo: true, useTouch: isTouch }) : app.net.input();
       return {};
@@ -201,6 +249,7 @@ function frame(now) {
   if (app.mode === 'fight' && app.fight) {
     if (!app.paused && !document.hidden) {
       if (keyPressed('Escape') || keyPressed('KeyP')) togglePause(true);
+      if (app.train && keyPressed('KeyT')) cycleDummy();
       let sdt = dt;
       if (app.slowT > 0) { app.slowT -= dt; sdt *= app.slow; } // slow motion on knockdowns and KOs
       const F = app.fight;
@@ -211,7 +260,7 @@ function frame(now) {
         app.acc = app.slowT > 0 ? app.acc + sdt : snapAcc(app.acc + sdt);
         let steps = 0;
         while (app.acc >= TICK && steps < 5) {
-          F.step(inputsFor(F)); app.acc -= TICK; steps++;
+          F.step(inputsFor(F)); trainTick(F); app.acc -= TICK; steps++;
           const ev = F.events.splice(0);
           handleEvents(ev);
           if (app.kind === 'online') app.net.pendingEvents = (app.net.pendingEvents || []).concat(ev);
@@ -259,6 +308,14 @@ function togglePause(on) {
     <button class="btn ghost" data-a="quit">Quit to menu</button></div>`);
 }
 
+function ladderHTML(w) {
+  const L = app.ladder; if (!L) return '';
+  const all = allFighters(), key = 'td-ladder-' + all[L.me].name;
+  if (w === 0) L.stage++;
+  localStorage.setItem(key, Math.max(+(localStorage.getItem(key) || 0), L.stage));
+  if (L.stage >= L.opps.length) return `<div class="ladres champ">LADDER CHAMPION! ${esc(all[L.me].name)} beat all ${L.opps.length}.</div>`;
+  return `<div class="ladres">${w === 0 ? `Up next: <b>${esc(all[L.opps[L.stage]].name)}</b> · CPU ${LEVELS[LADDER_LEVELS[Math.min(L.stage, LADDER_LEVELS.length - 1)]].label}` : `Beaten at fight ${L.stage + 1} of ${L.opps.length}. Go again?`}</div>`;
+}
 function showResults(w) {
   const F = app.fight; if (!F) return;
   app.mode = 'results'; ctl.show(false); touchUI(false);
@@ -271,7 +328,8 @@ function showResults(w) {
     <table class="stats"><tr><td>${esc(app.looks[0].name)}</td><th></th><td>${esc(app.looks[1].name)}</td></tr>
       ${row('landed', 'Strikes landed')}${row('blocked', 'Blocked')}${row('dodged', 'Slipped')}${row('kd', 'Knockdowns')}${row('maxCombo', 'Best combo')}</table>
     ${rivalryHTML('throwdown', humans.map((h) => h.name))}
-    <div class="row">${app.kind === 'online' && app.role === 'guest' ? '<button class="btn primary" data-a="ask-rematch">Ask for a rematch</button>' : '<button class="btn primary" data-a="rematch">Rematch</button>'}
+    ${ladderHTML(w)}
+    <div class="row">${app.ladder ? (app.ladder.stage < app.ladder.opps.length ? `<button class="btn primary" data-a="ladnext">${w === 0 ? 'Next fight' : 'Try again'}</button>` : '') : app.kind === 'online' && app.role === 'guest' ? '<button class="btn primary" data-a="ask-rematch">Ask for a rematch</button>' : '<button class="btn primary" data-a="rematch">Rematch</button>'}
     <button class="btn ghost" data-a="quit">Menu</button></div></div>`);
   stopMusic(); crowd(0.6);
 }
@@ -287,7 +345,7 @@ const B = () => window.BRAND && window.BRAND.games && window.BRAND.games.throwdo
 
 const GO = {
   async title() {
-    leaveFight(); await setLooks(roster[0], roster[1]);
+    leaveFight(); app.ladder = null; await setLooks(roster[0], roster[1]);
     const b = B();
     show(`<div class="fe-title" style="--acc:${b ? b.accent : '#ff2e4d'}">
       <div class="fe-tl">
@@ -297,15 +355,31 @@ const GO = {
         ${welcomeHTML()}
         <div class="fe-menu">
           <button class="fe-item primary" data-go="setup" data-kind="cpu">Fight the computer<small>1 PLAYER</small></button>
+          <div class="fe-pair"><button class="fe-item" data-go="ladder">Arcade ladder</button><button class="fe-item" data-go="setup" data-kind="training">Training</button></div>
           <button class="fe-item" data-go="setup" data-kind="local">Two players<small>SAME SCREEN</small></button>
           <button class="fe-item" data-go="online">Play online<small>ROOM CODE</small></button>
-          <div class="fe-pair"><button class="fe-item" data-go="fighters">Fighters</button><button class="fe-item" data-go="howto">How to play</button></div>
-          <button class="fe-item" data-go="settings">Settings</button>
+          <div class="fe-pair three"><button class="fe-item" data-go="fighters">Fighters</button><button class="fe-item" data-go="howto">How to play</button><button class="fe-item" data-go="settings">Settings</button></div>
         </div>
       </div>
       <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>A</kbd><kbd>D</kbd> move <kbd>F</kbd> punch <kbd>G</kbd> kick <kbd>W</kbd> block <kbd>S</kbd> duck</span></div>
     </div>`);
     playMusic('menu');
+  },
+
+  async ladder() {
+    const all = allFighters();
+    app.ladPick = app.ladPick ?? 0;
+    const me = app.ladPick % all.length, opps = all.map((_, k) => k).filter((k) => k !== me);
+    await setLooks(all[me], all[opps[0]]);
+    const best = +(localStorage.getItem('td-ladder-' + all[me].name) || 0);
+    const st = STYLES[all[me].style] || STYLES.balanced;
+    show(`<div class="panel setup ladder"><h2>Arcade ladder</h2>
+      <div class="vs"><div class="corner c0"><small>You fight as</small>
+        <div class="cyc"><button class="btn ghost sm" data-a="ladcycle" data-d="-1" aria-label="Previous fighter">◀</button><b>${esc(all[me].name)}</b><button class="btn ghost sm" data-a="ladcycle" data-d="1" aria-label="Next fighter">▶</button></div>
+        <span>${st.name}${TRAITS[all[me].moves] ? ' · ' + TRAITS[all[me].moves].name : ''}</span><em>${best >= opps.length ? 'Ladder champion with this fighter' : best ? `Best: beat ${best} of ${opps.length}` : 'Beat all ' + opps.length + ' in a row. Each one is tougher.'}</em></div></div>
+      <ol class="lad">${opps.map((k, n) => `<li><b>${esc(all[k].name)}</b><span>${(STYLES[all[k].style] || STYLES.balanced).name} · CPU ${LEVELS[LADDER_LEVELS[Math.min(n, LADDER_LEVELS.length - 1)]].label}</span></li>`).join('')}</ol>
+      <div class="opt"><span>Arena</span><div class="seg">${Object.entries(ARENAS).map(([k, v]) => `<button class="${app.arena === k ? 'on' : ''}" data-a="ladarena" data-v="${k}">${v.name}</button>`).join('')}</div></div>
+      <div class="row"><button class="btn primary" data-a="ladgo">Start the ladder</button><button class="btn ghost" data-go="title">Back</button></div></div>`);
   },
 
   async setup(el) {
@@ -319,16 +393,16 @@ const GO = {
         <div class="cyc"><button class="btn ghost sm" data-a="cycle" data-i="${i}" data-d="-1" aria-label="Previous fighter">◀</button><b>${esc(f.name)}</b><button class="btn ghost sm" data-a="cycle" data-i="${i}" data-d="1" aria-label="Next fighter">▶</button></div>
         <span>${f.nick ? '“' + esc(f.nick) + '” · ' : ''}${st.name}${TRAITS[f.moves] ? ' · ' + TRAITS[f.moves].name : ''}</span><em>${TRAITS[f.moves] ? TRAITS[f.moves].blurb : st.blurb}</em></div>`; };
     const pads = padCount();
-    show(`<div class="panel setup"><h2>${kind === 'cpu' ? 'Fight the computer' : 'Two players'}</h2>
+    show(`<div class="panel setup"><h2>${kind === 'cpu' ? 'Fight the computer' : kind === 'training' ? 'Training' : 'Two players'}</h2>
       <div class="vs">
-        ${corner(0, kind === 'cpu' ? 'You' : 'Player 1 · left')}
+        ${corner(0, kind === 'cpu' || kind === 'training' ? 'You' : 'Player 1 · left')}
         <button class="btn swap" data-a="swap" title="Swap fighters">⇄ Swap</button>
-        ${corner(1, kind === 'cpu' ? 'Computer' : 'Player 2 · right')}
+        ${corner(1, kind === 'cpu' ? 'Computer' : kind === 'training' ? 'Sparring partner' : 'Player 2 · right')}
       </div>
-      ${kind === 'cpu' ? `<div class="opt"><span>Difficulty</span><div class="seg">${Object.entries(LEVELS).map(([k, v]) => `<button class="${app.level === k ? 'on' : ''}" data-a="level" data-v="${k}">${v.label}</button>`).join('')}</div></div>` : `
+      ${kind === 'training' ? `<div class="opt"><span>How it works</span><div class="hint">Your partner never goes down and the clock never runs out. Tick off every move and combo on the list. Press <kbd>T</kbd> to make your partner stand, block, duck or fight back.</div></div>` : kind === 'cpu' ? `<div class="opt"><span>Difficulty</span><div class="seg">${Object.entries(LEVELS).map(([k, v]) => `<button class="${app.level === k ? 'on' : ''}" data-a="level" data-v="${k}">${v.label}</button>`).join('')}</div></div>` : `
         <div class="opt"><span>Controls</span><div class="hint">Player 1: <kbd>A</kbd><kbd>D</kbd> <kbd>W</kbd><kbd>S</kbd> <kbd>F</kbd> <kbd>G</kbd> <kbd>E</kbd> <kbd>R</kbd> · Player 2: arrows <kbd>K</kbd> <kbd>L</kbd> <kbd>I</kbd> <kbd>J</kbd>${pads ? ` · ${pads} controller${pads > 1 ? 's' : ''} found: controller 1 is Player 1, controller 2 is Player 2` : ' · Controllers work too'}</div></div>`}
       <div class="opt"><span>Arena</span><div class="seg">${Object.entries(ARENAS).map(([k, v]) => `<button class="${app.arena === k ? 'on' : ''}" data-a="arena" data-v="${k}">${v.name}</button>`).join('')}</div></div>
-      <div class="row"><button class="btn primary" data-a="go">Fight!</button><button class="btn ghost" data-go="title">Back</button></div></div>`);
+      <div class="row"><button class="btn primary" data-a="go">${kind === 'training' ? 'Start training' : 'Fight!'}</button><button class="btn ghost" data-go="title">Back</button></div></div>`);
   },
 
   async fighters(el) {
@@ -367,6 +441,7 @@ const GO = {
           <tr><th>Dash</th><td>tap a direction twice.</td></tr></table>
           <h3>Comeback: Surge</h3><p>Your pink Surge bar fills as you take hits, and faster while you're behind. When it's full, press Surge: you heal a little, hit 30% harder, move faster and shrug off the next hit. Losing a round starts you with half a bar.</p></div>
       </div>
+      <p class="note"><b>New to it?</b> Try <b>Training</b>: your partner never goes down, and a checklist walks you through every strike and combo. <b>Arcade ladder</b>: beat all five other fighters in a row, with the computer getting tougher each fight. Each fighter fights in their own style.</p>
       <div class="cols keys"><div><h3>Player 1 keys</h3><table>${KEY_HELP[0].map(([k, v]) => `<tr><th><kbd>${k}</kbd></th><td>${v}</td></tr>`).join('')}</table></div>
         <div><h3>Player 2 keys</h3><table>${KEY_HELP[1].map(([k, v]) => `<tr><th><kbd>${k}</kbd></th><td>${v}</td></tr>`).join('')}</table></div>
         <div><h3>Controller</h3><table>${PAD_HELP.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</table></div></div>
@@ -398,7 +473,7 @@ const GO = {
 // actions
 const ACT = {
   resume() { togglePause(false); },
-  restart() { const k = app.kind; startFight({ kind: k, cpu: app.cpu.map(Boolean) }); },
+  restart() { if (app.ladder) { ladderFight(); return; } const k = app.kind; startFight({ kind: k, cpu: app.cpu.map(Boolean) }); },
   quit() { GO.title(); },
   howto() { GO.howto(); },
   swap() { app.picks = [app.picks[1], app.picks[0]]; GO.setup(); },
@@ -406,6 +481,10 @@ const ACT = {
   level(el) { app.level = el.dataset.v; localStorage.setItem('td-level', app.level); GO.setup(); },
   async arena(el) { app.arena = el.dataset.v; localStorage.setItem('td-arena', app.arena); R.buildArena(app.arena); GO.setup(); },
   go() { startFight({ kind: app.kind, cpu: app.kind === 'cpu' ? [false, true] : [false, false] }); },
+  ladcycle(el) { const n = allFighters().length; app.ladPick = ((app.ladPick ?? 0) + +el.dataset.d + n) % n; GO.ladder(); },
+  async ladarena(el) { app.arena = el.dataset.v; localStorage.setItem('td-arena', app.arena); R.buildArena(app.arena); GO.ladder(); },
+  ladgo() { const all = allFighters(), me = (app.ladPick ?? 0) % all.length; app.ladder = { me, opps: all.map((_, k) => k).filter((k) => k !== me), stage: 0 }; ladderFight(); },
+  ladnext() { ladderFight(); },
   rematch() {
     if (app.kind === 'online') { if (app.role === 'host') hostStart(); return; }
     startFight({ kind: app.kind, cpu: app.cpu.map(Boolean) });
@@ -526,6 +605,6 @@ async function boot() {
   await GO.title();
   requestAnimationFrame(frame);
   // test hook (playwright): window.__td
-  window.__td = { app, R, ACT, GO, startFight, setLooks, allFighters, step: (n = 1, inp) => { for (let k = 0; k < n; k++) { app.fight.step(inp || inputsFor(app.fight)); handleEvents(app.fight.events.splice(0)); } } };
+  window.__td = { app, R, ACT, GO, startFight, setLooks, allFighters, step: (n = 1, inp) => { for (let k = 0; k < n; k++) { app.fight.step(inp || inputsFor(app.fight)); trainTick(app.fight); handleEvents(app.fight.events.splice(0)); } } };
 }
 boot().catch((e) => { console.error(e); const l = document.getElementById('loading'); if (l) l.textContent = 'Could not load the game: ' + e.message; });

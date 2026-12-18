@@ -1,17 +1,18 @@
-// node throwdown/tests/balance.mjs [--tune] [--seeds N] [--level hard]
+// node throwdown/tests/balance.mjs [--tune] [--seeds N] [--level normal,hard,pro]
 // Round robin of the six built-in fighters, CPU vs CPU, both corners, many seeds. Prints each
 // fighter's win rate. With --tune it adjusts BALANCE (damage scale per fighter) until every
 // fighter wins about half of their fights, and prints the table to paste into src/sim.js.
 import { Fight, BALANCE } from '../src/sim.js';
 import { makeCPU } from '../src/ai.js';
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
-const SEEDS = +arg('--seeds', 12), LEVEL = arg('--level', 'hard'), TUNE = process.argv.includes('--tune');
+const SEEDS = +arg('--seeds', 12), LEVELS_ = arg('--level', 'normal,hard,pro').split(','), TUNE = process.argv.includes('--tune');
 const ROSTER = [['p1', 'balanced'], ['p2', 'balanced'], ['standin', 'wrestler'], ['standin', 'muaythai'], ['standin-sp', 'boxer'], ['standin', 'balanced']];
 const key = ([m, s]) => m + ':' + s;
 const pow = Object.fromEntries(ROSTER.map((r) => [key(r), BALANCE[key(r)] ?? 1]));
 function fight(A, B, seed) {
   const F = new Fight({ p1: { cpu: true, moves: A[0], style: A[1], pow: pow[key(A)] }, p2: { cpu: true, moves: B[0], style: B[1], pow: pow[key(B)] } });
-  const c = [makeCPU(LEVEL, seed), makeCPU(LEVEL, seed * 7 + 3)];
+  const lv = LEVELS_[seed % LEVELS_.length]; // every level the game offers, in turn
+  const c = [makeCPU(lv, seed), makeCPU(lv, seed * 7 + 3)];
   let t = 0;
   while (F.phase !== 'over' && t < 60 * 60 * 8) { F.step([c[0](F, F.f[0]), c[1](F, F.f[1])]); F.events.length = 0; t++; }
   return F.winner;
