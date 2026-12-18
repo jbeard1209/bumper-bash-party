@@ -1,11 +1,36 @@
 // The show: picks rounds, spawns players, runs the rules (finish, eliminations,
 // respawns, points), and the catch-up. Runs on the host; guests mirror it.
-import { World, mkPlayer, rng } from './sim.js';
+import { World, mkPlayer, rng, setPose, overlaps } from './sim.js';
 import { buildRound, ROUNDS, POOL } from './rounds.js';
 import { makeBot, thinkBot } from './bots.js';
 
 export const PHASE_T = { intro: 5, count: 3, over: 3.4, results: 8 };
 const STATES = ['run', 'dive', 'prone', 'stumble'];
+
+// Respawning straight into a spinning bar or a swinging ball felt awful. Try a few of the
+// round's respawn spots and keep the one that no hazard reaches over the next 2.5 s (or reaches
+// last); then hazards pass through you for SHIELD_T while you get your bearings.
+const SHIELD_T = 1.5;
+export function safeRespawn(R, W, p, rr) {
+  const haz = W.cols.filter((c) => c.hazard && c.active);
+  if (!haz.length) return R.respawnAt(p, rr);
+  let best = null, bestT = -1;
+  for (let k = 0; k < 6; k++) {
+    const s = R.respawnAt(p, rr);
+    let tHit = 99;
+    for (let i = 0; i <= 25 && tHit === 99; i++) {
+      const tt = W.t + i * 0.1;
+      for (const c of haz) {
+        if (c.motion) setPose(c, c.motion(tt));
+        if (overlaps(c, s.x, s.y + 0.8, s.z, 1.8)) { tHit = i * 0.1; break; }
+      }
+    }
+    for (const c of haz) if (c.motion) setPose(c, c.motion(W.t));
+    if (tHit > bestT) { bestT = tHit; best = s; }
+    if (tHit === 99) break;
+  }
+  return best;
+}
 
 export class Show {
   constructor({ roster, mode = 'party', seed = 1, authority = true, me = 'host' }) {
@@ -145,8 +170,8 @@ export class Show {
       if (p.respawnT > 0) {
         p.respawnT -= dt;
         if (p.respawnT <= 0) {
-          const s = R.respawnAt(p, this.r);
-          Object.assign(p, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, vx: 0, vy: 0, vz: 0, state: 'run', ground: null, hidden: false });
+          const s = safeRespawn(R, W, p, this.r);
+          Object.assign(p, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, vx: 0, vy: 0, vz: 0, state: 'run', ground: null, hidden: false, shield: SHIELD_T });
           W.ev('respawn', p);
         }
         continue;
