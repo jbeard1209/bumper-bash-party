@@ -51,7 +51,7 @@ b.t0, b.t1 { font-weight: 700; }
 .bnum { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--hd); font-size: 40px; text-shadow: 0 2px 8px #000; }
 .blab { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font-size: 12px; letter-spacing: 3px; opacity: .8; }
 .lowboost .bnum { color: #ff6b6b; }
-.arrow { display: none; position: absolute; font-size: 30px; color: #fff; text-shadow: 0 0 12px rgba(255,255,255,.9), 0 2px 4px #000; }
+.arrow { display: none; position: absolute; left: 50%; top: 50%; will-change: transform; font-size: 30px; color: #fff; text-shadow: 0 0 12px rgba(255,255,255,.9), 0 2px 4px #000; }
 .ptoast { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); font-family: var(--hd); font-size: 30px; color: #ffd43b; text-shadow: 0 0 18px rgba(255,212,59,.6), 0 3px 0 #000; opacity: 0; white-space: nowrap; }
 .ptoast.show { animation: toast 1.6s ease; }
 @keyframes toast { 0% { opacity: 0; transform: translate(-50%, 20px) scale(.7); } 15% { opacity: 1; transform: translate(-50%, 0) scale(1.1); } 70% { opacity: 1; transform: translate(-50%, 0) scale(1); } 100% { opacity: 0; transform: translate(-50%, -20px); } }
