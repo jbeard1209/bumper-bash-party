@@ -31,6 +31,8 @@ heart and a new topic starts with you. Last one floating wins.
   stuck grinding one list.
 - **Rare answers buy time:** less obvious answers bank +1 / +2 / +3 s for your next turn (max +4 s),
   shown as a badge by your name and on the balloon.
+- **Teams:** Red vs Blue (4, 6, 8 or 10 players): seats alternate teams, team hearts are shared.
+- **Recap:** results list every prompt played, what was said, and the full answer list on tap.
 - **Catch-up:** whoever pops starts the next topic (easiest turn), +2 s per turn on your last heart.
 
 ## Files
