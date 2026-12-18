@@ -9,6 +9,7 @@ and every point lifts your rocket 10 km. A perfect 7-prompt launch reaches 7,000
 - **Quick launch**: 7 random prompts.
 - **Endless climb**: 3 fuel cells. A miss, pass or timeout costs one; a Moonshot gives one back.
 - **Pass & play**: 2-8 players on one device take turns on the same prompts. Whoever is last gets +5 s on their turn.
+- **Play online**: 2-8 players on their own devices (PeerJS via `shared/netkit.js`, `src/net.js`). The host picks 7 prompts; everyone plays them at once, checks their own answers and sends each result, so every screen shows a live race. Rematch or back to the room lobby when all are done; joins are refused mid-game. No appeals online or in pass & play. Test with a local PeerServer and `window.LS_PEER_OPTS`.
 
 ## Tiers
 Liftoff 10 · Trick Shot 15 (the "clever" pick lots of people reach for) · Cloud Nine 30 · Stratosphere 60 · Orbit 85 · Moonshot 100.
