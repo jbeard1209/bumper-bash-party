@@ -394,7 +394,61 @@ const longshot = {
   }],
 };
 
-export const SOUNDTRACKS = { boxfire, shardfall, 'wobble-rush': wobble, 'turbo-goal': turbo, kart, crown, longshot };
+// ------------------------------------------------------------------ POP OFF: bubblegum city-pop funk
+// Marimba, clav and slap bass that bounce like balloons; the match tracks speed up with
+// the turn timer (setRate) so late, short turns feel as tense as they are.
+const popoff = {
+  menu: {
+    id: 'po-menu', title: 'Party Balloons', genre: 'City pop', bpm: 104, key: 57, scale: 'major', verb: 0.45,
+    prog: { A: [3, 4, 2, 5], B: [3, 4, 0, 0] },
+    form: [['A', 8, 1], ['B', 8, 2], ['A', 8, 2]],
+    lead: { density: 0.45, sync: 0.55, start: 4 },
+    tracks: [
+      { c: 'epiano', p: 'x_____x_____x___', voicing: 'seventh', verb: 0.35 },
+      { b: 'slap', p: '0..0..o.0..0.ao.', duck: true, vol: 0.8 },
+      { d: 'kick', p: 'X.....X...X.....', e: 1, vol: 0.7 },
+      { d: 'snap', p: '....X.......X...', e: 2, vol: 0.7, verb: 0.3 },
+      { d: 'shaker', p: 'x.xxx.xxx.xxx.xx', e: 2, vol: 0.35, pan: 0.25 },
+      { a: 'marimba', p: '0.2.o.2.1.2.o.2.', e: 2, oct: 1, vol: 0.55, pan: -0.25 },
+      { m: 'bell', e: 2, oct: 1, verb: 0.35, delay: 0.25, v: 0.75 },
+    ],
+  },
+  play: [{
+    id: 'po-quiz', title: 'Quick Thinking', genre: 'Bubblegum funk', bpm: 116, key: 53, scale: 'mixo', fill: 'snare', loopFrom: 1,
+    prog: { A: [0, 3, 0, 4], B: [5, 3, 4, 4] },
+    form: [['A', 4, 1], ['A', 8, 2], ['B', 8, 3], ['A', 8, 2], ['B', 8, 3]],
+    lead: { density: 0.5, sync: 0.6, start: 4, stacc: 0.4 },
+    tracks: [
+      { d: 'kick', p: { 1: 'X.......X.......', 2: FOUR } },
+      { d: 'clap', p: { 2: '....x.......x...' }, vol: 0.75 },
+      { d: 'hat', p: { 1: HAT8, 3: 'x.xxx.xxx.xxx.xr' }, vol: 0.5, pan: 0.25 },
+      { d: 'cowbell', p: { 3: '..x...x...x.x...' }, vol: 0.4, pan: -0.3 },
+      { b: 'slap', p: { 1: '0.......0.......', 2: '0.o.0.o.0..00.o.', 3: '0.o.0ao.0.o.0ao.' }, duck: true },
+      { c: 'clav', p: { 2: '.x..x.x..x..x.x.' }, voicing: 'triad', vol: 0.6 },
+      { a: 'marimba', p: { 1: '0.2.o.2.0.2.o.2.' }, oct: 1, vol: 0.55 },
+      { m: 'lead', e: 2, oct: 1, verb: 0.2, delay: 0.2, v: 0.8, cut: 2800 },
+      { m: 'brass', e: 3, oct: 1, harm: true, v: 0.65 },
+    ],
+  }, {
+    id: 'po-speed', title: 'Speed Round', genre: 'Synth-pop', bpm: 124, key: 56, scale: 'minor', fill: 'snare', loopFrom: 1,
+    prog: { A: [5, 3, 0, 4], B: [5, 6, 3, 4] },
+    form: [['A', 4, 1], ['A', 8, 2], ['B', 8, 3], ['A', 8, 2], ['B', 8, 3]],
+    lead: { density: 0.55, sync: 0.5, start: 4 },
+    tracks: [
+      { d: 'kick', p: { 1: FOUR } },
+      { d: 'snare', p: { 2: '....x.......x...' }, vol: 0.7 },
+      { d: 'ohat', p: OFFHAT, vol: 0.7 },
+      { d: 'hat', p: { 3: 'x.xxx.xxx.xxx.xx' }, vol: 0.45, pan: 0.3 },
+      { b: 'pluckbass', p: { 1: '0.0.0.0.0.0.0.0.', 3: '0.0.o.0.0.0.a.0.' }, duck: true },
+      { c: 'pad', p: 'x_______________', e: 1, duck: true, cut: 1500, verb: 0.4 },
+      { a: 'pluck', p: { 2: '0.2.o.2.1.2.o.2.' }, oct: 1, delay: 0.25, vol: 0.6 },
+      { m: 'supersaw', e: 2, oct: 1, cut: 3200, verb: 0.25, delay: 0.2, v: 0.75 },
+      { a: 'glock', p: { 3: '0...2...o...2...' }, oct: 2, vol: 0.45 },
+    ],
+  }],
+};
+
+export const SOUNDTRACKS = { boxfire, shardfall, 'wobble-rush': wobble, 'turbo-goal': turbo, kart, crown, longshot, popoff };
 
 // Flat list for the jukebox page.
 export function allSongs() {

@@ -1,0 +1,39 @@
+# Pop Off
+
+Original word party game for 2 to 10 players: pass-and-play on one device, online across
+devices (shared/netkit.js), and CPU players. Same genre as hot-potato category games, built
+to fix what makes them frustrating.
+
+**The idea:** one topic at a time ("Countries in Asia", "Pixar movies", "Things in a kitchen").
+Take turns naming something that fits; every answer counts once per topic. The seconds on the
+balloon are your time. Answer and it flies to the next player; run out and it pops: you lose a
+heart and a new topic starts with you. Last one floating wins.
+
+## What it does differently
+- **The timer is visible and predictable.** No hidden fuse. Every turn shows its seconds on the
+  balloon. Turns get shorter in whole-second steps after each lap (every 3 answers in big groups),
+  and the top-right box always says how many answers until the next step. A "Faster!" banner
+  announces each step.
+- **New topics are unmissable:** a full-screen topic card with who starts and the turn length,
+  a short countdown during which nobody can type, and the header changes colour.
+- **You can only type on your turn.** Keystrokes off-turn are blocked with a message saying whose
+  turn it is (the phone keyboard stays up, so your turn starts instantly).
+- **Everything stays on screen while typing on a phone.** The app is sized to the visible area
+  above the keyboard and squeezes into a compact layout (topic, players, timer, answers, box).
+- **Whose turn is obvious:** the active player's colour floods the balloon, banner and answer box,
+  their seat is raised with an arrow, the next player is tagged NEXT, and online you watch their
+  letters appear live.
+- **Typos are fixed, junk is not** (shared/answermatch.js, also used by the trivia game): exact
+  and alias matches first, then a small edit budget that grows with word length, first letter
+  must be right, short words only allow slip-shaped edits (neighbouring key, missing/extra/swapped
+  letter), and if two answers are equally close nothing is accepted ("Iran or Iraq?").
+- **Catch-up:** whoever pops starts the next topic (easiest turn), +2 s per turn on your last heart,
+  and rare answers fill a bonus bar that wins hearts back.
+
+## Files
+- `src/data.js` 75+ topics (plus "starting with B" twists); lists run from most to least famous, which sets rarity
+- `src/game.js` rules, pure and deterministic; the host runs it online
+- `src/cpu.js` CPU players (Easy / Normal / Hard): knowledge per topic, thinking time, live typing, fumbles
+- `src/main.js` menus, play screen, pass-and-play, online lobby, results
+- `src/net.js` PeerJS rooms via `shared/netkit.js`
+- `tests/sim.mjs` headless CPU matches (no stalls, match length); `tests/match.mjs` typo-tolerance cases
