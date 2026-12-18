@@ -1,11 +1,11 @@
-// Gambit Rush sound: every effect is synthesized (wooden clacks, chimes, booms),
+// Crown Snatch sound: every effect is synthesized (clacks, zaps, chimes, booms),
 // and the soundtrack comes from the shared procedural music engine.
 import { createMusic } from '../../shared/music.js';
 import { SOUNDTRACKS } from '../../shared/soundtracks.js';
 
 let ctx = null, master = null, sfxGain = null, musicGain = null, music = null, noiseBuf = null;
-export const audioSettings = { sfx: +(localStorage.getItem('gr_sfx') ?? 0.8), music: +(localStorage.getItem('gr_music') ?? 0.4) };
-export function saveAudio() { localStorage.setItem('gr_sfx', audioSettings.sfx); localStorage.setItem('gr_music', audioSettings.music); applyVolumes(); }
+export const audioSettings = { sfx: +(localStorage.getItem('cs_sfx') ?? 0.8), music: +(localStorage.getItem('cs_music') ?? 0.4) };
+export function saveAudio() { localStorage.setItem('cs_sfx', audioSettings.sfx); localStorage.setItem('cs_music', audioSettings.music); applyVolumes(); }
 function applyVolumes() { if (!ctx) return; sfxGain.gain.value = audioSettings.sfx; musicGain.gain.value = audioSettings.music * 0.55; }
 
 export function initAudio() {
@@ -21,7 +21,7 @@ export function initAudio() {
 }
 let pendingSong = null;
 export function playMusic(which) {
-  const T = SOUNDTRACKS.gambit;
+  const T = SOUNDTRACKS.crown;
   const song = which === 'menu' ? T.menu : T.play[(which | 0) % T.play.length];
   if (!music) { pendingSong = song; return; }
   music.play(song);
@@ -56,29 +56,28 @@ export function sfx(name, o = {}) {
   if (!ctx) return;
   switch (name) {
     case 'click': tone(660, 0.06, 'triangle', 0.12); break;
-    case 'select': tone(520, 0.05, 'triangle', 0.1); tone(780, 0.08, 'triangle', 0.1, 0, 0.04); break;
-    case 'deny': tone(200, 0.15, 'square', 0.06, 0.7); break;
-    case 'play': noise(0.25, 0.18, 900, 0.7, 0, 'lowpass'); tone(300, 0.3, 'sine', 0.15, 2.2); break;
-    case 'land': if (limit('land', 40)) clack(0.9 + Math.random() * 0.2, 0.32); break;
-    case 'step': if (limit('step', 30)) clack(1.1 + Math.random() * 0.25, 0.16); break;
-    case 'hop': if (limit('hop', 40)) { tone(400, 0.12, 'sine', 0.08, 1.8); } break;
-    case 'strike': if (limit('strike', 35)) { noise(0.08, 0.3, 1800, 1); tone(180 + Math.random() * 60, 0.09, 'square', 0.06, 0.5); } break;
-    case 'zap': if (limit('zap', 35)) { tone(1300 + Math.random() * 300, 0.12, 'sawtooth', 0.05, 0.35); } break;
-    case 'arrow': if (limit('arrow', 50)) { noise(0.12, 0.12, 3200, 2); tone(900, 0.08, 'sine', 0.05, 0.6); } break;
-    case 'die': if (limit('die', 40)) { noise(0.25, 0.3, 1500, 0.8); clack(0.7, 0.3); tone(500, 0.2, 'triangle', 0.08, 0.5); } break;
-    case 'tower': noise(1.2, 0.5, 300, 0.5, 0, 'lowpass'); tone(90, 0.9, 'sine', 0.4, 0.5); noise(0.6, 0.25, 2000, 0.8, 0.05); break;
-    case 'crown': [0, 4, 7, 12].forEach((s, i) => tone(523 * Math.pow(2, s / 12), 0.5, 'triangle', 0.14, 0, i * 0.09)); break;
-    case 'lose': [7, 4, 0, -5].forEach((s, i) => tone(392 * Math.pow(2, s / 12), 0.5, 'triangle', 0.13, 0, i * 0.14)); break;
-    case 'win': [0, 4, 7, 12, 16, 19, 24].forEach((s, i) => tone(523 * Math.pow(2, s / 12), 0.6, 'triangle', 0.13, 0, i * 0.07)); break;
-    case 'comet': noise(0.9, 0.15, 600, 0.5, 0, 'lowpass'); tone(1200, 0.9, 'sine', 0.05, 0.2); break;
-    case 'boom': noise(0.9, 0.55, 260, 0.5, 0, 'lowpass'); tone(70, 0.7, 'sine', 0.5, 0.5); noise(0.4, 0.3, 1800, 0.6); break;
-    case 'thud': noise(0.35, 0.35, 350, 0.6, 0, 'lowpass'); tone(110, 0.3, 'sine', 0.25, 0.6); break;
-    case 'freeze': for (let i = 0; i < 6; i++) tone(1800 + i * 260, 0.5, 'sine', 0.05, 1.02, i * 0.04); noise(0.5, 0.1, 6000, 1); break;
-    case 'rally': [0, 4, 7, 11, 14].forEach((s, i) => tone(660 * Math.pow(2, s / 12), 0.4, 'sine', 0.08, 0, i * 0.05)); break;
-    case 'promote': [0, 7, 12, 16, 19, 24].forEach((s, i) => tone(440 * Math.pow(2, s / 12), 0.5, 'triangle', 0.1, 0, i * 0.06)); break;
-    case 'check': tone(880, 0.12, 'square', 0.07); tone(660, 0.18, 'square', 0.07, 0, 0.12); break;
-    case 'tick': tone(1200, 0.04, 'sine', 0.08); break;
-    case 'full': tone(1046, 0.1, 'triangle', 0.06); break;
+    case 'select': tone(520, 0.05, 'triangle', 0.08); tone(780, 0.07, 'triangle', 0.08, 0, 0.03); break;
+    case 'deny': if (limit('deny', 120)) tone(200, 0.13, 'square', 0.05, 0.7); break;
+    case 'step': if (limit('step', 45)) { tone(300 + Math.random() * 40, 0.05, 'sine', 0.07, 1.6); } break;
+    case 'drop': clack(0.8, 0.35); tone(240, 0.18, 'sine', 0.14, 2.2); noise(0.12, 0.1, 1200, 0.8); break;
+    case 'tick': tone(o.hi ? 1320 : 990, 0.035, 'sine', o.v ?? 0.05); break;
+    case 'strike': if (limit('strike', 30)) { noise(0.07, 0.22, 2200, 1.2); tone(140 + Math.random() * 40, 0.08, 'square', 0.05, 0.5); } break;
+    case 'zap': if (limit('zap', 30)) { tone(1100 + Math.random() * 400, 0.14, 'sawtooth', 0.045, 0.3); noise(0.1, 0.08, 4200, 2); } break;
+    case 'leap': if (limit('leap', 40)) tone(500, 0.16, 'sine', 0.07, 2); break;
+    case 'kick': clack(0.6, 0.4); noise(0.2, 0.25, 900, 0.7); tone(160, 0.15, 'triangle', 0.12, 0.5); break;
+    case 'crack': clack(1.3, 0.3); break;
+    case 'break': noise(0.25, 0.22, 1400, 0.8); clack(0.8, 0.25); break;
+    case 'hit': noise(0.3, 0.3, 700, 0.6, 0, 'lowpass'); tone(320, 0.3, 'square', 0.07, 0.4); break;
+    case 'steal': [0, 7, 12, 16].forEach((s, i) => tone(392 * Math.pow(2, s / 12), 0.35, 'triangle', 0.13, 0, i * 0.06)); noise(0.4, 0.2, 3000, 0.8); break;
+    case 'lost': [12, 7, 3, 0].forEach((s, i) => tone(392 * Math.pow(2, s / 12), 0.3, 'triangle', 0.1, 0, i * 0.07)); break;
+    case 'pickup': [0, 4, 7, 12].forEach((s, i) => tone(523 * Math.pow(2, s / 12), 0.4, 'triangle', 0.12, 0, i * 0.07)); break;
+    case 'blink': tone(400, 0.2, 'sine', 0.1, 4); noise(0.15, 0.1, 5000, 1.5); break;
+    case 'frost': for (let i = 0; i < 6; i++) tone(1800 + i * 260, 0.5, 'sine', 0.045, 1.02, i * 0.04); noise(0.5, 0.1, 6000, 1); break;
+    case 'boom': noise(0.9, 0.5, 260, 0.5, 0, 'lowpass'); tone(70, 0.7, 'sine', 0.45, 0.5); noise(0.4, 0.25, 1800, 0.6); break;
+    case 'fuse': if (limit('fuse', 80)) noise(0.12, 0.06, 6000, 2); break;
+    case 'win': [0, 4, 7, 12, 16, 19, 24].forEach((s, i) => tone(523 * Math.pow(2, s / 12), 0.6, 'triangle', 0.12, 0, i * 0.07)); break;
+    case 'lose': [7, 4, 0, -5].forEach((s, i) => tone(392 * Math.pow(2, s / 12), 0.5, 'triangle', 0.12, 0, i * 0.14)); break;
     case 'count': tone(o.go ? 880 : 440, o.go ? 0.4 : 0.15, 'triangle', 0.16); break;
+    case 'warn': tone(880, 0.1, 'square', 0.05); tone(660, 0.14, 'square', 0.05, 0, 0.1); break;
   }
 }

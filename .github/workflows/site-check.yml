@@ -27,7 +27,7 @@ jobs:
           problems=""
           has_pages=$(gh api "repos/$REPO" --jq .has_pages || echo unknown)
           [ "$has_pages" = "true" ] || problems="$problems\n- GitHub Pages is switched off for the repository (has_pages=$has_pages)."
-          for path in "" "boxfire/" "turbo-goal/" "shardfall/" "bonkfall/" "wobble-rush/" "kart/" "gambit/" "music/" "shared/brand.js" "vendor/three.module.js"; do
+          for path in "" "boxfire/" "turbo-goal/" "shardfall/" "bonkfall/" "wobble-rush/" "kart/" "crown/" "music/" "shared/brand.js" "vendor/three.module.js"; do
             code=""
             for try in 1 2 3; do
               code=$(curl -s -o /dev/null -w '%{http_code}' -L --max-time 30 "$site$path" || echo 000)
