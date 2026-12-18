@@ -76,6 +76,37 @@ for (const name of engines) {
   if (bad.length) { failed = true; console.error(`FAIL ${name}: NaN/Inf pixels or a black frame in Turbo Goal`); }
   if (result.unsafePow.length) { failed = true; console.error(`FAIL ${name}: unclamped pow() in a shader: ${result.unsafePow.join('  ')}`); }
   if (errors.length) { failed = true; console.error(`FAIL ${name}: page errors`); }
+  // Throwdown: a CPU fight with takedowns and the ground game, rendered through the bloom chain
+  {
+    const pg = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    const errs = [];
+    pg.on('pageerror', (e) => errs.push(e.message));
+    await pg.goto(`${base}/throwdown/index.html?dev`);
+    await pg.waitForFunction(() => window.__td && window.__td.app, null, { timeout: 60000 });
+    const res = await pg.evaluate(async () => {
+      const T = window.__td; document.getElementById('fe-boot')?.remove();
+      await T.GO.setup({ dataset: { kind: 'cpu' } }); T.ACT.go();
+      const out = [];
+      for (const n of [200, 600, 1200]) {
+        T.step(n - T.app.fight.tick > 0 ? n - T.app.fight.tick : 1);
+        const R = T.R, C = R.composer;
+        R.updateCamera(T.app.fight.f, 0.016, 'fight'); C.render();
+        const rt = C.readBuffer, W = Math.floor(rt.width), H = Math.floor(rt.height);
+        const px = new Uint16Array(W * H * 4); R.r.readRenderTargetPixels(rt, 0, 0, W, H, px);
+        let bad = 0, dark = 0;
+        for (let i = 0; i < px.length; i += 4) {
+          const hs = [px[i], px[i + 1], px[i + 2]];
+          if (hs.some((h) => ((h >> 10) & 31) === 31)) bad++;
+          else if (hs.every((h) => (h & 0x7fff) < 0x1c00)) dark++;
+        }
+        out.push({ tick: T.app.fight.tick, nanOrInf: bad, darkShare: +(dark / (W * H)).toFixed(3) });
+      }
+      return out;
+    }).catch((e) => ({ error: e.message }));
+    console.log(name, 'throwdown', JSON.stringify(res), errs.length ? 'page errors: ' + errs.join(' | ') : '');
+    if (res.error || errs.length || res.some((r) => r.nanOrInf > 0 || r.darkShare > 0.9)) { failed = true; console.error(`FAIL ${name}: Throwdown render check`); }
+    await pg.close();
+  }
   await browser.close();
 }
 server.close();
