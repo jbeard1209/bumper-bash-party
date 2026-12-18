@@ -458,7 +458,7 @@ function startVote(S, opts) {
   const tally = () => opts.map((_, i) => [...votes.values()].filter((v) => v === i).length);
   const draw = () => {
     const t = tally();
-    show(`<div class="panel vote"><h2>Vote for the next round</h2><p class="muted">${humans.length > 1 ? 'Player 1: 1 2 3 · Player 2: 7 8 9 · or click' : 'Press 1 2 3 or click'} · <b>${left}</b> s</p>
+    show(`<div class="panel vote"><h2>Vote for the next round</h2><p class="muted">${humans.length > 1 ? 'Player 1: 1 2 3 · Player 2: 7 8 9 · or click' : isTouch ? 'Tap one' : 'Press 1 2 3 or click'} · <b>${left}</b> s</p>
       <div class="vopts">${opts.map((id, i) => { const Rd = ROUNDS[id]; const mine = humans.filter((h) => votes.get(h) === i).map((h) => (S.roster.find((r) => r.id === h) || {}).name);
         return `<button class="vopt ${mine.length ? 'mine' : ''}" data-vote-i="${i}"><span class="vk">${i + 1}</span><span class="vicon">${Rd.icon}</span><b>${esc(Rd.name)}</b><small>${esc(Rd.desc)}</small><span class="vcount">${'●'.repeat(t[i])}</span>${mine.length ? `<em>${mine.map(esc).join(' & ')}</em>` : ''}</button>`; }).join('')}</div></div>`);
     screen.querySelectorAll('[data-vote-i]').forEach((b) => b.addEventListener('click', () => cast(humans[0], +b.dataset.voteI)));
