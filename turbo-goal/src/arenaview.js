@@ -318,7 +318,8 @@ export function buildArena(A, theme) {
   }
 
   // goals
-  for (const team of [0, 1]) group.add(buildGoal(A, team, theme));
+  const nets = [];
+  for (const team of [0, 1]) { const goal = buildGoal(A, team, theme); nets.push(goal.userData.net); group.add(goal); }
 
   // boost pads
   const pads = buildPads(A, theme);
@@ -328,7 +329,29 @@ export function buildArena(A, theme) {
   const stands = buildStands(A, theme);
   group.add(stands.group);
 
-  return { group, pads, stands, floorMat, anims };
+  return { group, pads, stands, floorMat, anims, nets };
+}
+
+// push the back net of the goal at z's end out around (x, y), then let it spring back.
+// Returns a per-frame step for the view's animation list (false when finished).
+export function netBulge(net, x, y, power = 1) {
+  const pos = net.geo.attributes.position, base = net.base;
+  let t = 0;
+  return (dt) => {
+    t += dt;
+    const amp = 1.6 * power * Math.exp(-t * 2.6) * Math.cos(t * 9);
+    const done = t > 1.8;
+    for (let i = 0; i < pos.count; i++) {
+      const bx = base[i * 3], by = base[i * 3 + 1];
+      const dx = bx - (net.s < 0 ? -x : x), dy = by + net.cy - y;
+      let f = done ? 0 : amp * Math.exp(-(dx * dx + dy * dy) / 14);
+      if (f > 0.3) f = 0.3; // the glowing back wall sits just behind the net: snap back hard instead
+      // local +z points out of the field at both ends (the blue net is turned round)
+      pos.setZ(i, base[i * 3 + 2] + f);
+    }
+    pos.needsUpdate = true;
+    return !done;
+  };
 }
 
 function buildGoal(A, team, theme) {
@@ -373,9 +396,12 @@ function buildGoal(A, team, theme) {
     side.position.set(sx * A.goalW, A.goalH / 2, s * (A.hz + depth / 2));
     g.add(side);
   }
-  const backNet = new THREE.Mesh(new THREE.PlaneGeometry(2 * A.goalW, A.goalH), netMat);
+  const netGeo = new THREE.PlaneGeometry(2 * A.goalW, A.goalH, 16, 8);
+  const backNet = new THREE.Mesh(netGeo, netMat);
   backNet.position.set(0, A.goalH / 2, s * (A.hz + depth - 0.4));
+  if (s < 0) backNet.rotation.y = Math.PI; // local +z points out of the field at both ends
   g.add(backNet);
+  g.userData.net = { geo: netGeo, base: Float32Array.from(netGeo.attributes.position.array), cy: A.goalH / 2, s };
   // (no point light inside the goal: the glowing frame, net and bloom carry the colour, and a
   // light here costs every lit pixel on screen)
   return g;
