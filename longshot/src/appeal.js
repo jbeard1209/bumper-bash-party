@@ -95,6 +95,20 @@ export const WK = {
   phobia: { q: 'phobia', re: R('phobia|\\bfear\\b|aversion') },
   room: { q: 'room', re: R('\\broom\\b|\\bchamber\\b|\\bspace\\b in a|\\bhall\\b|parlour|parlor') },
   sportsgear: { q: 'sports equipment', re: R('sports equipment|equipment|\\bball\\b|\\bbat\\b|\\bracket\\b|\\bracquet\\b|\\bstick\\b|\\bclub\\b|protective gear|\\bused in\\b|\\bused to\\b') },
+  uscity: { q: 'city United States', re: R('\\b(city|town|village|borough|municipality|community|census-designated)\\b.*\\b(united states|u\\.s\\.|alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|indiana|iowa|kansas|kentucky|louisiana|maine|maryland|massachusetts|michigan|minnesota|mississippi|missouri|montana|nebraska|nevada|new hampshire|new jersey|new mexico|new york|north carolina|north dakota|ohio|oklahoma|oregon|pennsylvania|rhode island|south carolina|south dakota|tennessee|texas|utah|vermont|virginia|washington|west virginia|wisconsin|wyoming)') },
+  worldcity: { q: 'city', re: R('\\b(city|capital|town|municipality|metropolis|port)\\b') },
+  desert: { q: 'desert', re: R('\\bdeserts?\\b') },
+  lake: { q: 'lake', re: R('\\blakes?\\b|\\bloch\\b|\\blough\\b|reservoir') },
+  sea: { q: 'sea', re: R('\\b(marginal )?sea\\b') },
+  sitcom: { q: 'sitcom', re: R('sitcom|situation comedy|comedy series|comedy television') },
+  videogame: { q: 'video game', re: R('video game|computer game|arcade game|mobile game|game developed') },
+  cartoon: { q: 'animated series', re: R('animated (television )?series|cartoon|animated sitcom|anime') },
+  techco: { q: 'technology company', re: R('technology company|tech company|software|semiconductor|electronics|computer|internet company|startup|multinational') },
+  fashion: { q: 'fashion brand', re: R('fashion|clothing|apparel|luxury|couture|designer|sportswear|footwear|label|retailer') },
+  airline: { q: 'airline', re: R('\\bairlines?\\b|\\bcarrier\\b|flag carrier') },
+  apple: { q: 'apple cultivar', re: R('apple|\\bcultivar\\b|\\bmalus\\b') },
+  berry: { q: 'berry', re: R('\\bberr(y|ies)\\b|\\bfruit\\b|\\bshrub\\b|\\brubus\\b|\\bvaccinium\\b|\\bribes\\b') },
+  bean: { q: 'bean', re: R('\\bbeans?\\b|\\blegumes?\\b|\\bpulse\\b|\\bphaseolus\\b|\\bvigna\\b|fabaceae') },
 };
 const SKIP = /disambiguation|topic referred to by the same term|wikimedia list article/i;
 const nrm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s*\(.*?\)\s*/g, ' ').replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
