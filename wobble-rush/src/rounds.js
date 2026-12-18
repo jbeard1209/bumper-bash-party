@@ -20,11 +20,13 @@ export const ROUNDS = {
   spin: { name: 'Spin Cycle', type: 'survival', icon: '🔄', desc: 'Jump the low bar, dive under the high bar. They keep getting faster.', theme: 'candy', build: buildSpin },
   tails: { name: 'Tail Tag', type: 'tag', icon: '🦊', desc: 'Have a tail when the clock runs out. Dive into tail-holders to steal theirs.', theme: 'lagoon', build: buildTails },
   gates: { name: 'Gate Crash', type: 'race', icon: '🚧', desc: 'Slip through the sliding gaps in the walls, hop the twirling sweepers, then fight the belt to the finish.', theme: 'mint', build: buildGates },
+  wreck: { name: 'Wrecking Run', type: 'race', icon: '💥', desc: 'Hop the bobbing pistons, time the wrecking balls on the bridge, then bounce up the trampolines to the finish.', theme: 'dusk', build: buildWreck },
+  yard: { name: 'Wrecking Yard', type: 'survival', icon: '🎳', desc: 'Wrecking balls swing across the arena and their swings turn as they go. More join in. Stay on.', theme: 'mint', build: buildYard },
   boulder: { name: 'Boulder Bowl', type: 'survival', icon: '🪨', desc: 'Giant balls roll across the bowl from every side, faster and more of them. Stay on.', theme: 'sunset', build: buildBoulder },
   lobby: { name: 'Lobby', type: 'lobby', icon: '🎈', desc: '', theme: 'candy', build: buildLobby },
   summit: { name: 'Summit Scramble', type: 'final', icon: '👑', desc: 'Climb the spiral tower past the sweepers. First to grab the crown wins it all.', theme: 'dusk', build: buildSummit },
 };
-export const POOL = { race: ['sprint', 'doors', 'tilt', 'hammer', 'gates'], survival: ['hex', 'spin', 'boulder'], tag: ['tails'] };
+export const POOL = { race: ['sprint', 'doors', 'tilt', 'hammer', 'gates', 'wreck'], survival: ['hex', 'spin', 'boulder', 'yard'], tag: ['tails'] };
 
 // ---------- helpers ----------
 function kit(w) {
@@ -376,7 +378,7 @@ function buildBoulder(R, w, K, r) {
   R.spawns = ring(0, 0, 0, 6.5, 12);
   // inside the bumpers (they sit 6.3 m out), so no start slot is bounced at the bell
   R.spawnsFor = ringStart(0, 0, 0, 4);
-  R.respawnAt = (p, rr) => { const a = (rr ? rr() : Math.random()) * 6.283; return { x: Math.sin(a) * 6.5, y: 1.5, z: Math.cos(a) * 6.5, yaw: a + Math.PI }; };
+  R.respawnAt = (p, rr) => { const a = (rr ? rr() : Math.random()) * 6.283; return { x: Math.sin(a) * 4, y: 1.5, z: Math.cos(a) * 4, yaw: a + Math.PI }; };
   R.botMode = 'spin';
   R.decor.push({ type: 'balloons', z0: -20, z1: 20, spread: 34, ring: true });
 }
@@ -469,6 +471,76 @@ function buildSpin(R, w, K, r) {
     return ring(0, 0, 0, 6.5, Math.max(1, n)).map((sp, i) => { const a = best + (i / n) * 6.2832; return Object.assign(sp, { x: Math.sin(a) * 6.5, z: Math.cos(a) * 6.5, yaw: a + Math.PI }); });
   };
   R.respawnAt = (p, rr) => { const a = (rr ? rr() : Math.random()) * 6.283; return { x: Math.sin(a) * 6.5, y: 1.5, z: Math.cos(a) * 6.5, yaw: a + Math.PI }; };
+  R.botMode = 'spin';
+  R.decor.push({ type: 'balloons', z0: -20, z1: 20, spread: 34, ring: true });
+}
+
+// ---------- Wrecking Run ----------
+// new obstacle kinds: bobbing piston platforms, wrecking balls on chains, trampoline pads up ledges
+function buildWreck(R, w, K, r) {
+  R.timeLimit = 115;
+  K.plat(0, 0, 0, 16, 12, { look: 'start' });
+  // pistons: a 3 x 4 grid of platforms rising and sinking in a wave, 1.2 m gaps between them
+  const rows = [8.85, 13.35, 17.85, 22.35], cols = [-4.5, 0, 4.5], ph0 = r() * 6.28;
+  rows.forEach((z, ri) => cols.forEach((x, ci) => {
+    const ph = ph0 + ri * 0.95 + ci * 0.6;
+    K.plat(x, 0, z, 3.3, 3.3, { look: (ri + ci) % 2 ? 'step' : 'step2', th: 1.2, motion: (t) => ({ y: 0.6 * Math.sin(1.5 * t + ph) - 0.6 }) });
+  }));
+  K.plat(0, 0, 26.85, 12, 4, { look: 'floor2' });
+  // the bridge and its wrecking balls
+  K.plat(0, 0, 43, 6, 28, { look: 'bridge' });
+  const L = 8.6;
+  [34, 40.5, 47, 53.5].forEach((z, i) => {
+    const ph = i * 2.1 + r() * 0.6, sp = 1.45 + (i % 2) * 0.17;
+    const piv = { x: 0, y: 10.6, z };
+    K.sph(0, 2, z, 1.25, { look: 'ball', hazard: true, push: 12, alwaysPush: true, pivot: piv, motion: (t) => {
+      const th = 1.05 * Math.sin(sp * t + ph);
+      return { x: Math.sin(th) * L, y: piv.y - Math.cos(th) * L, rz: th };
+    } });
+    R.decor.push({ type: 'gantry', z, y: piv.y, w: 9 });
+  });
+  // trampolines up two ledges
+  K.plat(0, 0, 64, 14, 14, { look: 'floor' });              // 57..71
+  for (const x of [-4.5, 0, 4.5]) K.cyl(x, 0.08, 69.3, 1.6, 0.16, { look: 'pad', kind: 'pad', padV: 15 }); // right at the wall: step on, get flung up
+  K.plat(0, 3, 75, 14, 8, { look: 'step2', th: 3 });        // 71..79, top 3
+  for (const x of [-4.5, 0, 4.5]) K.cyl(x, 3.08, 77.3, 1.6, 0.16, { look: 'pad', kind: 'pad', padV: 15 });
+  K.plat(0, 6, 85, 14, 12, { look: 'finish', th: 6 });      // 79..91, top 6
+  finishArch(R, 90, 6, 14);
+  R.finishZ = 90; R.finishMinY = 5;
+  R.spawns = grid(0, 0, 2); R.spawnsFor = lineStart(0, 0, 2, 15);
+  R.checkpoints = [{ i: 0, x: 0, y: 0, z: 0, w: 8 }, { i: 1, x: 0, y: 0, z: 26.8, w: 6 }, { i: 2, x: 0, y: 0, z: 60, w: 6 }, { i: 3, x: 0, y: 3, z: 74, w: 8 }];
+  R.path = [{ x: 0, y: 0, z: 4 }];
+  for (const z of rows) R.path.push({ x: 0, y: 0, z });
+  R.path.push({ x: 0, y: 0, z: 26.8 }, { x: 0, y: 0, z: 29.5 });
+  for (const z of [34, 40.5, 47, 53.5]) R.path.push({ x: 0, y: 0, z: z - 3, wait: true }, { x: 0, y: 0, z: z + 2.5 });
+  R.path.push({ x: 0, y: 0, z: 60 }, { x: 0, y: 0, z: 69.3 }, { x: 0, y: 3, z: 73, step: true }, { x: 0, y: 3, z: 77.3 }, { x: 0, y: 6, z: 81, step: true }, { x: 0, y: 6, z: 84 }, { x: 0, y: 6, z: 91 });
+  R.decor.push({ type: 'balloons', z0: -10, z1: 100, spread: 30 });
+  raceRespawn(R);
+}
+
+// ---------- Wrecking Yard ----------
+// wrecking balls hang from pivots round the middle; each swing plane slowly turns, so the
+// safe spots keep moving. A third ball joins at 25 s and everything speeds up.
+function buildYard(R, w, K, r) {
+  R.timeLimit = 100; R.arena = true; R.killY = -8;
+  R.cam = { dist: 13, height: 9, pitch: 0.6 };
+  K.cyl(0, -0.5, 0, 11, 1, { look: 'arena' });
+  const ease = (t) => (t < 2.5 ? t * t / 5 : t - 1.25);
+  const L = 10.5, PY = 12.2, a0 = r() * 6.28;
+  for (let k = 0; k < 3; k++) {
+    const a = a0 + k * 2.094, piv = { x: Math.cos(a) * 2.6, y: PY, z: Math.sin(a) * 2.6 }, start = k === 2 ? 25 : 0;
+    const dir = k % 2 ? -1 : 1, ph = k * 1.3;
+    K.sph(piv.x, -60, piv.z, 1.4, { look: 'ball', hazard: true, push: 12, alwaysPush: true, pivot: piv, motion: (t) => {
+      if (t < start) return { x: piv.x, y: -60, z: piv.z };
+      const u = ease(t - start), sp = 1.0 + Math.min(0.5, t * 0.006);
+      const th = 0.82 * Math.sin(sp * u + ph), phi = a + 1.4 + dir * 0.32 * u;
+      const h = Math.sin(th) * L;
+      return { x: piv.x + Math.cos(phi) * h, y: PY - Math.cos(th) * L, z: piv.z + Math.sin(phi) * h, rz: th };
+    } });
+  }
+  for (let k = 0; k < 3; k++) { const a = a0 + 1.05 + k * 2.094; K.cyl(Math.cos(a) * 7.2, 0.6, Math.sin(a) * 7.2, 0.7, 1.2, { look: 'bumper', bounce: 8 }); }
+  R.spawns = ring(0, 0, 0, 8.6, 12); R.spawnsFor = ringStart(0, 0, 0, 8.6);
+  R.respawnAt = (p, rr) => { const a = (rr ? rr() : Math.random()) * 6.283; return { x: Math.sin(a) * 5, y: 1.5, z: Math.cos(a) * 5, yaw: a + Math.PI }; };
   R.botMode = 'spin';
   R.decor.push({ type: 'balloons', z0: -20, z1: 20, spread: 34, ring: true });
 }

@@ -165,7 +165,7 @@ export class Renderer {
       if (!m) continue;
       this.round.add(m);
       this.colMeshes.push({ c, m });
-      if (c.look === 'hammer') {
+      if (c.look === 'hammer' || c.pivot) {
         const arm = new THREE.Mesh(sharedGeo('cyl'), mats.metal); arm.castShadow = true; this.round.add(arm);
         this.anim.push({ type: 'arm', c, arm });
       }

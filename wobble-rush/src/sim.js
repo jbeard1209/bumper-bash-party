@@ -147,7 +147,7 @@ export function mkPlayer(o) {
     input: { mx: 0, mz: 0, jump: false, dive: false },
     prevJump: false, prevDive: false,
     out: false, done: false, cp: 0, rank: 0, tail: false, tailCd: 0,
-    speedMul: 1, respawnT: 0, hidden: false, lastHit: 0, landV: 0, finishT: 0,
+    speedMul: 1, respawnT: 0, shield: 0, hidden: false, lastHit: 0, landV: 0, finishT: 0,
   }, o);
 }
 
@@ -182,6 +182,7 @@ export class World {
       p.yaw += g.ry - g.pry;
     }
     if (p.respawnT > 0) return;
+    if (p.shield > 0) p.shield = Math.max(0, p.shield - dt);
     p.tailCd = Math.max(0, p.tailCd - dt);
     p.st -= dt;
     const jumpPressed = inp.jump && !p.prevJump, divePressed = inp.dive && !p.prevDive;
@@ -258,6 +259,7 @@ export class World {
     for (let pass = 0; pass < 2; pass++) {
       for (const c of this.cols) {
         if (!c.active || !c.solid) continue;
+        if (c.hazard && p.shield > 0) continue; // just respawned: hazards pass through you
         const dx = c.x - p.x, dy = c.y - (p.y + 0.8), dz = c.z - p.z;
         const lim = c.br + 1.4;
         if (dx * dx + dy * dy + dz * dz > lim * lim) continue;

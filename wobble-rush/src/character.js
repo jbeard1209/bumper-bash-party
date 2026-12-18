@@ -166,6 +166,7 @@ export function animateWobbler(W, p, dt, t, extra = {}) {
   r.rotation.y = p.yaw;
   r.visible = !p.hidden && !p.out;
   if (!r.visible) return;
+  W.squash.visible = !(p.shield > 0 && Math.floor(t * 14) % 2); // flicker while respawn-shielded
   const hs = Math.hypot(p.vx, p.vz);
   const grounded = p.local ? !!p.ground : p.remoteGround !== false && Math.abs(p.vy || 0) < 0.1;
   const run = grounded && hs > 0.6 && p.state === 'run';
