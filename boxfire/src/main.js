@@ -260,7 +260,7 @@ function applySnap(d) {
       p.hp = s.hp;
       if (s.a && !p.alive) { p.x = s.x; p.y = s.y; p.z = s.z; }
       p.alive = !!s.a;
-      p.tx = s.x; p.ty = s.y; p.tz = s.z; p.vx = s.vx; p.vz = s.vz; p.yaw = s.yw; p.pitch = s.pt; p.crouch = !!s.cr; p.ads = !!s.ad; p.weapon = s.w;
+      p.tx = s.x; p.ty = s.y; p.tz = s.z; p.vx = s.vx; p.vz = s.vz; p.yaw = s.yw; p.pitch = s.pt; p.crouch = !!s.cr; p.ads = !!s.ad; p.reloadK = s.rl || 0; p.weapon = s.w;
     }
   }
   sweepAvatars(g);
@@ -629,10 +629,23 @@ function objectiveText(g) {
     default: return `Everyone for themselves. First to ${goal} eliminations wins. The leader wears a crown and is worth 2 points.`;
   }
 }
-const PAD_CHIPS = [['L stick', 'move'], ['R stick', 'look'], ['RT', 'shoot'], ['A', 'jump'], ['B', 'slide'], ['RB', 'grenade'], ['LB', 'dash'], ['Y', 'swap gun']];
+const PAD_CHIPS = [['L stick', 'move'], ['R stick', 'look'], ['RT', 'shoot'], ['LT', 'aim'], ['X', 'reload'], ['A', 'jump'], ['B', 'crouch'], ['RB', 'grenade'], ['LB', 'dash'], ['Y', 'swap gun']];
 const CONTROL_CHIPS = isTouch
-  ? [['Left thumb', 'move'], ['Drag right side', 'look'], ['FIRE', 'shoot'], ['JUMP · SLIDE', 'move fast'], ['💣', 'grenade'], ['»', 'dash']]
-  : [['WASD', 'move'], ['Mouse', 'aim + shoot'], ['Space', 'jump'], ['Shift', 'crouch / slide'], ['G', 'grenade'], ['E', 'dash'], ['Q', 'swap gun'], ['Tab', 'scores']];
+  ? [['Left thumb', 'move'], ['Drag right side', 'look'], ['FIRE', 'shoot'], ['AIM', 'zoom in'], ['R', 'reload'], ['💣', 'grenade'], ['»', 'dash']]
+  : [['WASD', 'move'], ['Mouse', 'look'], ['Left click', 'shoot'], ['Right click', 'aim / scope'], ['R', 'reload'], ['Space', 'jump'], ['Shift', 'crouch'], ['G', 'grenade'], ['E', 'dash'], ['Q', 'swap gun'], ['Tab', 'scores']];
+// always-on reference card, top right (H hides it; the choice is remembered)
+const KEY_ROWS = [['LMB', 'shoot'], ['RMB', 'aim / scope'], ['R', 'reload'], ['Q', 'swap gun'], ['WASD', 'move'], ['Shift', 'crouch'], ['Space', 'jump'], ['G', 'grenade'], ['E', 'dash'], ['Tab', 'scores']];
+const PAD_ROWS = [['RT', 'shoot'], ['LT', 'aim / scope'], ['X', 'reload'], ['Y', 'swap gun'], ['B', 'crouch'], ['A', 'jump'], ['RB', 'grenade'], ['LB', 'dash']];
+const keysEl = $('#keys');
+let keysPad = null;
+function updateKeys(show) {
+  const pad = padActive();
+  if (pad !== keysPad) {
+    keysPad = pad;
+    keysEl.innerHTML = (pad ? PAD_ROWS : KEY_ROWS).map(([k, v]) => `<kbd>${k}</kbd><span>${v}</span>`).join('') + (pad ? '' : '<span class="dim">H hides this</span>');
+  }
+  keysEl.classList.toggle('off', !show || !!settings.hideKeys);
+}
 const briefEl = $('#brief'), hintsEl = $('#hints');
 let briefFor = null;
 function updateBriefing(g, dt) {
@@ -640,15 +653,16 @@ function updateBriefing(g, dt) {
     briefFor = g; S.hintT = 0;
     const m = MODES[g.s.mode];
     briefEl.innerHTML = `<div class="mode">${esc(m.name)}</div><div class="goal">${objectiveText(g)}</div>`;
-    hintsEl.innerHTML = (padActive() ? PAD_CHIPS : CONTROL_CHIPS).map(([k, v]) => `<span><kbd>${k}</kbd>${v}</span>`).join('') + (isTouch ? '' : '<span class="dim">Esc pauses · H hides this</span>');
+    hintsEl.innerHTML = (padActive() ? PAD_CHIPS : CONTROL_CHIPS).map(([k, v]) => `<span><kbd>${k}</kbd>${v}</span>`).join('');
     profile.matches = (profile.matches || 0) + 1; saveProfile();
-    S.showHints = profile.matches <= 4;
+    S.showHints = profile.matches <= 2;
   }
-  if (keyPressed('KeyH')) S.showHints = !S.showHints;
+  if (keyPressed('KeyH')) { settings.hideKeys = !settings.hideKeys; saveSettings(); }
   S.hintT += dt;
   briefEl.classList.toggle('show', g.countdown > 0 || S.hintT < 4.5);
   const me = g.byId(S.myId);
-  hintsEl.classList.toggle('show', !!(me && me.alive) && (g.countdown > 0 || (S.showHints && S.hintT < 40)));
+  hintsEl.classList.toggle('show', !!(me && me.alive) && (g.countdown > 0 || (S.showHints && S.hintT < 12)));
+  updateKeys(!!(me && me.alive) && !S.endInfo);
 }
 
 // match over: orbit the winner while they celebrate
@@ -979,7 +993,7 @@ function menuHTML() {
       <span class="fe-lv">Lv ${L.lv}</span>
       <div class="fe-xp"><small>${L.into.toLocaleString()} / ${L.need.toLocaleString()} XP</small><i><b style="width:${(100 * L.into / L.need).toFixed(1)}%"></b></i></div>
     </div></div>
-    <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>WASD</kbd> move <kbd>Mouse</kbd> aim <kbd>Space</kbd> jump <kbd>Shift</kbd> slide</span></div>
+    <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>WASD</kbd> move <kbd>Mouse</kbd> aim <kbd>Space</kbd> jump <kbd>RMB</kbd> aim <kbd>R</kbd> reload</span></div>
   </div>`;
 }
 
@@ -1191,8 +1205,8 @@ function openHelp() {
       <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</div>
       <div><kbd>Mouse</kbd> aim · <kbd>Click</kbd> shoot</div>
       <div><kbd>Right-click</kbd> aim down sights (6x scope on the Longshot Rail)</div>
-      <div><kbd>Space</kbd> jump (hold to keep hopping)</div>
-      <div><kbd>Shift</kbd> or <kbd>C</kbd> crouch · while running = <b>slide</b></div>
+      <div><kbd>Space</kbd> jump</div>
+      <div><kbd>Shift</kbd> or <kbd>C</kbd> crouch (steadier aim, quieter, smaller target)</div>
       <div><kbd>Q</kbd> / <kbd>1</kbd> <kbd>2</kbd> / scroll: swap to your pistol</div>
       <div><kbd>G</kbd> grenade · <kbd>E</kbd> dash</div>
       <div><kbd>R</kbd> reload · <kbd>Tab</kbd> scores · <kbd>Esc</kbd> menu</div>
@@ -1200,12 +1214,12 @@ function openHelp() {
     <h3>Controller</h3>
     <div class="keys">
       <div><kbd>Left stick</kbd> move · <kbd>Right stick</kbd> look (light aim assist)</div>
-      <div><kbd>RT</kbd> shoot · <kbd>LT</kbd> scope · <kbd>A</kbd> jump · <kbd>B</kbd> slide</div>
+      <div><kbd>RT</kbd> shoot · <kbd>LT</kbd> scope · <kbd>A</kbd> jump · <kbd>B</kbd> crouch</div>
       <div><kbd>X</kbd> reload · <kbd>Y</kbd> swap · <kbd>RB</kbd> grenade · <kbd>LB</kbd> dash</div>
       <div><kbd>View</kbd> scores · <kbd>Start</kbd> pause</div>
     </div>
     <h3>Go fast</h3>
-    <p>Slide for a burst of speed, then jump out of it. In the air, hold <kbd>A</kbd> or <kbd>D</kbd> and turn the mouse the same way to curve and gain speed. Hold jump to hop as you land. Glowing pads launch you up high.</p>
+    <p>Play it slow: move between cover, aim down sights before you peek, and crouch to steady your shots. Running and jumping make you easy to spot and hard to aim with. Glowing pads launch you up high.</p>
     <h3>Grenades and streaks</h3>
     <p>You get 2 grenades per life. Jump on your own grenade to rocket-jump. Kill streaks give rewards: 3 kills shows enemies on your map, 5 gives an overshield, 7 gives Hyper mode. Enemies also show on the map for a moment when they shoot.</p>
     <h3>Catch-up</h3>

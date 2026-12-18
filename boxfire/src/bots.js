@@ -12,7 +12,7 @@ const LEVELS = {
   chill:  { react: 0.5,  turn: 4,  err: 0.12, settle: 1.2, resid: 0.03,  fov: 1.9, headChance: 0.05, jumpy: 0.1, retreat: 0.3 },
   normal: { react: 0.34, turn: 6.5, err: 0.09, settle: 2.0, resid: 0.02, fov: 2.2, headChance: 0.12, jumpy: 0.35, retreat: 0.6 },
   sharp:  { react: 0.15, turn: 12, err: 0.052, settle: 4, resid: 0.007, fov: 2.7, headChance: 0.4, jumpy: 0.75, retreat: 0.95 },
-  elite:  { react: 0.08, turn: 18, err: 0.035, settle: 6.5, resid: 0.003, fov: 3.1, headChance: 0.6, jumpy: 0.85, retreat: 1.0 },
+  elite:  { react: 0.06, turn: 18, err: 0.028, settle: 6.5, resid: 0.002, fov: 3.1, headChance: 0.7, jumpy: 0.85, retreat: 1.0 },
 };
 export const BOT_LEVELS = Object.keys(LEVELS);
 const RANGE = { scatter: 7, smg: 11, rifle: 18, cannon: 16, rail: 32 };
@@ -63,11 +63,12 @@ export function thinkBot(game, p, dt) {
       const recent = B.seen.get(o.id);
       const alert = recent && game.time - recent.t < 2;
       if (!inFov && !alert) continue;
+      if (o.spawnShield > 0) continue; // leave freshly spawned players alone: don't even lock on and wait
       const vis = canSee(map, eye, { x: o.x, y: o.y + (o.crouch ? 0.9 : 1.4), z: o.z });
       if (!vis) continue;
       B.seen.set(o.id, { x: o.x, y: o.y, z: o.z, t: game.time });
       // prefer close, weak, and the leader (helps whoever is behind)
-      let s = d - (100 - o.hp) * 0.12 - (o.leader ? 10 : 0) - (o.id === B.target?.id ? 8 : 0) + (o.spawnShield > 0 ? 30 : 0); // leave freshly spawned players alone
+      let s = d - (100 - o.hp) * 0.12 - (o.leader ? 10 : 0) - (o.id === B.target?.id ? 8 : 0);
       if (s < bestScore) { bestScore = s; best = o; }
     }
     if (best && best !== B.target) {
@@ -189,7 +190,7 @@ export function thinkBot(game, p, dt) {
     }
     if (w.scope && dist > 20 && Math.random() < 0.5) { wishX *= 0.3; wishZ *= 0.3; crouch = off < size * 3; }
     B.jumpT -= dt;
-    if (B.jumpT <= 0) { B.jumpT = 0.6 + Math.random() * 2.2; if (Math.random() < L.jumpy * 0.6) jump = true; }
+    if (B.jumpT <= 0) { B.jumpT = 0.6 + Math.random() * 2.2; if (Math.random() < L.jumpy * 0.15) jump = true; }
     if (p.ammo === 0) {
       // out of ammo up close: pull the pistol instead of reloading
       if (p.slot === 0 && p.slots[1] && dist < 22) swap = 1; else reload = true;

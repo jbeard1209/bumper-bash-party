@@ -10,10 +10,11 @@ export const settings = {
   sens: +(localStorage.getItem('bf_sens') || 1),
   fov: +(localStorage.getItem('bf_fov') || 85),
   name: syncName(localStorage.getItem('bf_name') || ''),
+  hideKeys: localStorage.getItem('bf_hidekeys') === '1',
 };
 export function saveSettings() {
   setSharedName(settings.name);
-  localStorage.setItem('bf_sens', settings.sens); localStorage.setItem('bf_fov', settings.fov); localStorage.setItem('bf_name', settings.name);
+  localStorage.setItem('bf_sens', settings.sens); localStorage.setItem('bf_fov', settings.fov); localStorage.setItem('bf_name', settings.name); localStorage.setItem('bf_hidekeys', settings.hideKeys ? '1' : '0');
 }
 
 let canvas = null;
@@ -21,7 +22,7 @@ let noLock = false;
 export function locked() { return document.pointerLockElement === canvas || !!window.__bfTest || (noLock && lockWanted) || padActive(); }
 
 // ------------------------------------------------------------------ gamepad
-// Standard mapping: left stick move, right stick look, RT fire, LT aim, A jump, B slide,
+// Standard mapping: left stick move, right stick look, RT fire, LT aim, A jump, B crouch,
 // X reload, Y swap, RB grenade, LB dash, View/Back scores, Start pause.
 let padLast = 0;           // time the pad was last touched
 let padPrev = [];          // button states last frame
@@ -165,7 +166,7 @@ function buildTouch() {
     <div id="t-look"></div>
     <button id="t-fire" class="tbtn big">FIRE</button>
     <button id="t-jump" class="tbtn">JUMP</button>
-    <button id="t-crouch" class="tbtn">SLIDE</button>
+    <button id="t-crouch" class="tbtn">CROUCH</button>
     <button id="t-scope" class="tbtn">AIM</button>
     <button id="t-reload" class="tbtn sm">R</button>
     <button id="t-swap" class="tbtn sm">⇄</button>

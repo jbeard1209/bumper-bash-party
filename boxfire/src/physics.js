@@ -1,14 +1,14 @@
-// Player movement: quick ground speed, air-strafing (curve your jumps with the mouse
-// while holding a strafe key to build speed), hold-jump bunny hopping, and slides.
+// Player movement, tuned to feel tactical (closer to Siege than an .io shooter): a measured
+// walking pace, a slower crouch-walk, little air control, no bunny hopping and no slides.
 import { CELL, cellH, groundAt, padAt } from './maps.js';
 
 export const R = 0.4;             // body half-width
 export const HEIGHT = 1.8, CROUCH_H = 1.15;
 export const EYE = 1.6, CROUCH_EYE = 1.0;
-const GRAV = 21, JUMP_V = 7.3, STEP = 0.55;
-const MAX_GROUND = 7.4, CROUCH_SPEED = 3.6, ACCEL = 11, FRICTION = 6.5;
-const AIR_ACCEL = 60, AIR_WISH = 0.9, MAX_SPEED = 17;
-const SLIDE_BOOST = 3.2, SLIDE_TIME = 0.75, SLIDE_FRICTION = 0.9, SLIDE_CD = 1.0;
+const GRAV = 21, JUMP_V = 6.6, STEP = 0.55;
+const MAX_GROUND = 4.8, CROUCH_SPEED = 2.3, ACCEL = 10, FRICTION = 8;
+const AIR_ACCEL = 10, AIR_WISH = 0.6, MAX_SPEED = 11;
+const SLIDE_FRICTION = 0.9;
 
 export function newBody(x, y, z) {
   return { x, y, z, vx: 0, vy: 0, vz: 0, grounded: true, crouch: false, slide: 0, slideCd: 0, jumpHeld: false, landT: 0, padCd: 0, airT: 0 };
@@ -32,16 +32,9 @@ export function stepBody(map, b, inp, dt, speedMul = 1) {
 
   b.slideCd = Math.max(0, b.slideCd - dt);
   b.padCd = Math.max(0, b.padCd - dt);
-  const hspeed = Math.hypot(b.vx, b.vz);
 
   // crouch / slide
   const wantCrouch = !!inp.crouch;
-  if (wantCrouch && !b.crouch && b.grounded && hspeed > 5 && b.slideCd <= 0) {
-    b.slide = SLIDE_TIME; b.slideCd = SLIDE_CD;
-    const k = (hspeed + SLIDE_BOOST) / Math.max(0.01, hspeed);
-    b.vx *= k; b.vz *= k;
-    ev.push('slide');
-  }
   if (wantCrouch) b.crouch = true;
   else if (b.crouch) {
     // can always stand: no ceilings in these arenas
@@ -50,8 +43,10 @@ export function stepBody(map, b, inp, dt, speedMul = 1) {
   if (!b.crouch) b.slide = 0;
   if (b.slide > 0) b.slide -= dt;
 
-  // jump: holding the key hops again on landing (bunny hop)
-  if (inp.jump && b.grounded) {
+  // jump needs a fresh press each time: holding it does not bunny-hop
+  const jumpPress = inp.jump && !b.jumpHeld;
+  b.jumpHeld = !!inp.jump;
+  if (jumpPress && b.grounded && !b.crouch) {
     b.vy = JUMP_V; b.grounded = false; b.slide = 0; ev.push('jump');
   }
 

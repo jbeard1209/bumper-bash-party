@@ -97,6 +97,8 @@ function redDot(g, m, y, z, holo = false) {
 
 // parts behind the grip: hidden in first person, where they'd only fill the corner of the screen
 function stock(mesh) { mesh.userData.stock = true; return mesh; }
+// the magazine: drawn as its own piece in first person so the reload can drop and seat it
+function magp(mesh) { mesh.userData.mag = true; return mesh; }
 
 // ------------------------------------------------------------------ the guns
 const BUILD = {
@@ -109,7 +111,7 @@ const BUILD = {
     tube(g, m.steel, 0.011, 0.011, -0.52, -0.66, 0.035);
     tube(g, m.steel, 0.016, 0.016, -0.66, -0.73, 0.035, 0, 8);
     rbox(g, m.black, 0.012, 0.012, 0.02, 0, 0.065, -0.5); // front sight post base
-    profile(g, m.poly, [[-0.06, -0.035], [-0.13, -0.04], [-0.155, -0.22], [-0.085, -0.235]].map(([f, y]) => [-f, y]), 0.026);
+    magp(profile(g, m.poly, [[-0.06, -0.035], [-0.13, -0.04], [-0.155, -0.22], [-0.085, -0.235]].map(([f, y]) => [-f, y]), 0.026));
     profile(g, m.poly, [[-0.015, -0.035], [0.025, -0.035], [0.065, -0.15], [0.025, -0.152]].map(([f, y]) => [-f, y]), 0.03);
     rbox(g, m.black, 0.008, 0.006, 0.07, 0, -0.05, -0.05, 0.002); // trigger guard
     stock(tube(g, m.black, 0.016, 0.016, 0.07, 0.24, 0.03));
@@ -123,7 +125,7 @@ const BUILD = {
     rbox(g, m.poly, 0.056, 0.055, 0.12, 0, 0.012, -0.24, 0.01);
     tube(g, m.black, 0.019, 0.019, -0.29, -0.43, 0.025);
     tube(g, m.steel, 0.02, 0.02, -0.425, -0.435, 0.025, 0, 18);
-    profile(g, m.black, [[0.06, -0.015], [0.1, -0.015], [0.105, -0.2], [0.07, -0.2]].map(([f, y]) => [f, y]), 0.026); // straight mag (forward)
+    magp(profile(g, m.black, [[0.06, -0.015], [0.1, -0.015], [0.105, -0.2], [0.07, -0.2]].map(([f, y]) => [f, y]), 0.026)); // straight mag (forward)
     profile(g, m.poly, [[-0.01, -0.015], [-0.05, -0.015], [-0.075, -0.13], [-0.035, -0.135]], 0.03);
     rbox(g, m.black, 0.008, 0.006, 0.06, 0, -0.035, -0.02, 0.002);
     rail(g, m.black, 0.05, -0.2, 0.06);
@@ -154,7 +156,7 @@ const BUILD = {
     stock(profile(g, m.olive, [[0.1, 0.055], [0.42, 0.05], [0.44, -0.09], [0.39, -0.1], [0.3, -0.03], [0.16, -0.03], [0.12, -0.0]].map(([f, y]) => [-f, y]), 0.046));
     stock(rbox(g, m.olive, 0.05, 0.022, 0.12, 0, 0.078, 0.25, 0.008)); // cheek riser
     profile(g, m.poly, [[-0.005, -0.01], [0.035, -0.01], [0.075, -0.14], [0.035, -0.142]].map(([f, y]) => [-f, y]), 0.032);
-    rbox(g, m.black, 0.05, 0.06, 0.07, 0, -0.03, -0.12);
+    magp(rbox(g, m.black, 0.05, 0.06, 0.07, 0, -0.03, -0.12));
     rbox(g, m.black, 0.008, 0.006, 0.06, 0, -0.03, -0.03, 0.002);
     rbox(g, m.steel, 0.012, 0.01, 0.04, 0.035, 0.055, 0.03, 0.003); // bolt handle
     tube(g, m.steel, 0.008, 0.008, 0.02, 0.03, 0.055, 0.055);
@@ -228,9 +230,20 @@ function mergeGroup(g, skip = () => false) {
 function buildMerged(key, fp) {
   const g = new THREE.Group();
   const info = (BUILD[key] || BUILD.rifle)(g, mats());
-  const out = mergeGroup(g, (o) => fp && o.userData.stock);
+  const out = mergeGroup(g, (o) => fp && (o.userData.stock || o.userData.mag));
   Object.assign(out.userData, info, { key });
-  if (fp) out.add(makeFPArms(out));
+  if (fp) {
+    const mags = []; g.traverse((o) => { if (o.isMesh && o.userData.mag) mags.push(o); });
+    if (mags.length) {
+      const mg = new THREE.Group(); for (const o of mags) mg.add(o); // g sits at the origin, so local = world
+      const merged = mergeGroup(mg);
+      const box = new THREE.Box3().setFromObject(merged);
+      out.userData.magC = box.getCenter(new THREE.Vector3()).toArray();
+      merged.name = 'mag'; out.add(merged);
+    }
+    const { right, left } = makeFPArms(out);
+    out.add(right); left.name = 'leftArm'; out.add(left);
+  }
   return out;
 }
 
@@ -278,19 +291,20 @@ export function makeFPArms(gun) {
   limb(g, AM.sleeve, [gx + 0.03, gy - 0.06, gz + 0.16], [gx + 0.16, gy - 0.32, gz + 0.5], 0.044, 0.06);
   // left hand under the front of the gun
   const [fx, fy, fz] = u.fore;
-  const lh = new THREE.Group(); g.add(lh);
+  const lg = new THREE.Group(); // the left arm is its own piece so it can leave the gun to reload
+  const lh = new THREE.Group(); lg.add(lh);
   if (u.pistol) {
     lh.position.set(fx - 0.03, fy + 0.01, fz - 0.005); lh.rotation.z = 0.5;
     rbox(lh, AM.glove, 0.05, 0.08, 0.07, 0, 0, 0, 0.02);
-    limb(g, AM.cuff, [fx - 0.05, fy - 0.03, fz + 0.04], [fx - 0.08, fy - 0.07, fz + 0.12], 0.035, 0.042);
-    limb(g, AM.sleeve, [fx - 0.08, fy - 0.07, fz + 0.12], [fx - 0.26, fy - 0.3, fz + 0.45], 0.044, 0.06);
+    limb(lg, AM.cuff, [fx - 0.05, fy - 0.03, fz + 0.04], [fx - 0.08, fy - 0.07, fz + 0.12], 0.035, 0.042);
+    limb(lg, AM.sleeve, [fx - 0.08, fy - 0.07, fz + 0.12], [fx - 0.26, fy - 0.3, fz + 0.45], 0.044, 0.06);
   } else {
     lh.position.set(fx - 0.008, fy - 0.018, fz); lh.rotation.z = 0.35;
     rbox(lh, AM.glove, 0.06, 0.03, 0.095, 0, 0, 0, 0.012);
     rbox(lh, AM.glove, 0.016, 0.05, 0.08, 0.034, 0.02, -0.005, 0.007); // fingers up the right side
     rbox(lh, AM.glove, 0.018, 0.04, 0.05, -0.032, 0.022, 0.01, 0.008); // thumb
-    limb(g, AM.cuff, [fx - 0.03, fy - 0.035, fz + 0.04], [fx - 0.06, fy - 0.06, fz + 0.13], 0.035, 0.042);
-    limb(g, AM.sleeve, [fx - 0.06, fy - 0.06, fz + 0.13], [fx - 0.3, fy - 0.3, fz + 0.5], 0.044, 0.062);
+    limb(lg, AM.cuff, [fx - 0.03, fy - 0.035, fz + 0.04], [fx - 0.06, fy - 0.06, fz + 0.13], 0.035, 0.042);
+    limb(lg, AM.sleeve, [fx - 0.06, fy - 0.06, fz + 0.13], [fx - 0.3, fy - 0.3, fz + 0.5], 0.044, 0.062);
   }
-  return mergeGroup(g);
+  return { right: mergeGroup(g), left: mergeGroup(lg) };
 }

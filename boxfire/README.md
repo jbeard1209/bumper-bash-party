@@ -5,7 +5,7 @@ A fast, gritty tactical first-person arena shooter that runs in any modern brows
 **Play:** https://jbeard1209.github.io/bumper-bash-party/boxfire/
 
 ## What's in it
-- **Movement:** slide (crouch while running), hold jump to bunny-hop, air-strafe to gain speed, glowing launch pads.
+- **Movement:** tactical pace like Siege: walk, crouch-walk, short hops, a quick sidestep dash and glowing launch pads. No bunny-hopping or slides.
 - **5 guns:** Pulse Rifle, Buzz SMG, Scatter Cannon, Longshot Rail (scope), Hand Cannon.
 - **5 modes:** Frenzy (free-for-all), Weapon Ladder (gun swaps every 2 kills), Hill Hold (king of the hill that moves), Squad Clash (teams; humans team up by default), Bot Siege (co-op: survive 10 waves of bots with shared lives).
 - **5 arenas:** Sunbaked Plaza, Frostline Depot, Neon Heights, Canopy Ruins, and Random Remix (a new fair arena every match).
@@ -16,11 +16,13 @@ A fast, gritty tactical first-person arena shooter that runs in any modern brows
 - **Kill streaks:** 3 = radar on the minimap, 5 = overshield, 7 = Hyper mode. Enemies also blip on the minimap when they fire.
 - **XP and levels** saved in your browser, shown next to your name.
 - **Aim down sights:** every gun zooms when you hold right-click (AIM on touch): tighter spread, slower walk. The Longshot Rail gets a full 6x scope with a range finder and breathing sway (crouch to steady it).
-- **Spawn protection:** you can't be hurt for 2.5 s after spawning, or until you fire. Spawns are picked away from enemy sightlines, and arenas are about 40% bigger.
+- **Spawn protection:** you can't be hurt for 3 s after spawning, or until you fire. Spawns are picked away from enemy sightlines, and arenas are about 40% bigger.
 - **Graphics:** realistic look: animated soldier characters with team visors and armbands, detailed procedural guns with working sights, baked concrete/brick/metal/wood textures, city and town surroundings, photo skies and image lighting, impact sparks and bullet decals. Low / Medium / High in Settings; the game lowers resolution on its own if frames drop.
 - **Touch controls** on phones and tablets.
 
 ## Controls
+A controls card stays in the top-right corner during matches (H hides it).
+
 WASD move · mouse aim · click shoot · Space jump · Shift/C crouch & slide · Right-click aim / scope · Q swap · G grenade · E dash · R reload · Tab scores · Esc menu
 
 ## Credits

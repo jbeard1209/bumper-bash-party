@@ -12,9 +12,13 @@ export const SOLDIER_H = 1.83; // metres, top of the helmet
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _e = new THREE.Vector3();
 const _d1 = new THREE.Vector3(), _d2 = new THREE.Vector3(), _p = new THREE.Vector3(), _t = new THREE.Vector3();
 const _dir = new THREE.Vector3(), _tt = new THREE.Vector3();
+const _f0 = new THREE.Vector3(), _f1 = new THREE.Vector3(), _kn = new THREE.Vector3(), _rp = new THREE.Vector3(), _g0 = new THREE.Vector3(), _g1 = new THREE.Vector3();
+const _L = [0, 1, 2, 3].map(() => new THREE.Vector3());
+const _rq = new THREE.Quaternion(), _gq = new THREE.Quaternion();
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _q3 = new THREE.Quaternion();
 
 // rotate a bone so that its world-space direction `from` turns into `to`
+const UP = new THREE.Vector3(0, 1, 0);
 function turnBone(bone, from, to, amount = 1) {
   if (from.lengthSq() < 1e-10 || to.lengthSq() < 1e-10) return;
   _q.setFromUnitVectors(from.normalize(), to.normalize());
@@ -138,6 +142,17 @@ export function poseSoldier(S, st, gun) {
   if (actions.Walk) { actions.Walk.setEffectiveWeight(wWalk); actions.Walk.timeScale = Math.max(0.6, Math.min(1.6, sp / 1.8)) * (st.fwd < -0.3 ? -1 : 1); }
   if (actions.Run) { actions.Run.setEffectiveWeight(wRun); actions.Run.timeScale = Math.max(0.8, Math.min(1.5, sp / 6)) * (st.fwd < -0.3 ? -1 : 1); }
   S.mixer.update(st.dt);
+  // strafing: turn the legs toward where they're walking and twist the torso back to the aim,
+  // so side-steps and diagonal backpedals look like real footwork instead of a forward walk
+  const fw = st.fwd ?? 1, sd = st.side || 0;
+  const legWant = sp > 0.6 && !st.air ? Math.max(-1.1, Math.min(1.1, fw >= -0.2 ? Math.atan2(-sd, Math.max(0.05, fw)) : Math.atan2(sd, -fw))) : 0;
+  S.legYaw = (S.legYaw || 0) + (legWant - (S.legYaw || 0)) * Math.min(1, st.dt * 10);
+  if (b.Hips && Math.abs(S.legYaw) > 0.01 && !S.fp) {
+    S.root.updateMatrixWorld(true);
+    spinBone(b.Hips, UP, S.legYaw);
+    if (b.Spine) spinBone(b.Spine, UP, -S.legYaw * 0.6);
+    if (b.Spine1) spinBone(b.Spine1, UP, -S.legYaw * 0.4);
+  }
   if (S.fp) { // longer arms in first person so the hands reach the gun from behind the camera
     for (const side of ['Left', 'Right']) { b[side + 'Arm'].scale.setScalar(S.armK); b[side + 'Hand'].scale.setScalar(1 / S.armK); }
   }
@@ -145,7 +160,7 @@ export function poseSoldier(S, st, gun) {
   root.updateMatrixWorld(true);
   // crouch: drop the hips and bend the legs so the feet stay planted
   if (b.Hips && st.crouch > 0.01) {
-    const feet = [b.LeftFoot, b.RightFoot].map((f) => f.getWorldPosition(new THREE.Vector3()));
+    const feet = [b.LeftFoot.getWorldPosition(_f0), b.RightFoot.getWorldPosition(_f1)];
     const drop = st.crouch * 0.55;
     root.updateMatrixWorld(true);
     const down = _a.set(0, -drop, 0);
@@ -154,7 +169,7 @@ export function poseSoldier(S, st, gun) {
     b.Hips.updateMatrixWorld(true);
     const fwd = _c.set(0, 0, -1).applyQuaternion(root.getWorldQuaternion(_q));
     for (const [i, side] of [[0, 'Left'], [1, 'Right']]) {
-      const knee = b[side + 'UpLeg'].getWorldPosition(new THREE.Vector3()).addScaledVector(fwd, 1.2);
+      const knee = b[side + 'UpLeg'].getWorldPosition(_kn).addScaledVector(fwd, 1.2);
       ik(b[side + 'UpLeg'], b[side + 'Leg'], b[side + 'Foot'], feet[i], knee);
     }
   }
@@ -164,20 +179,25 @@ export function poseSoldier(S, st, gun) {
     for (const n of ['Spine', 'Spine1', 'Spine2']) spinBone(b[n], right, st.pitch * 0.22);
     if (b.Neck) spinBone(b.Neck, right, st.pitch * 0.2);
     if (b.Head) spinBone(b.Head, right, st.pitch * 0.14);
+    // hit flinch: the upper body snaps back for a moment
+    if (st.flinch > 0.02) { spinBone(b.Spine1 || b.Spine, right, -st.flinch * 0.22); if (b.Head) spinBone(b.Head, right, -st.flinch * 0.2); }
   }
   if (!gun) return;
   gun.updateMatrixWorld(true);
   const u = gun.userData;
-  const rootQ = root.getWorldQuaternion(new THREE.Quaternion());
-  const L = (x, y, z) => new THREE.Vector3(x, y, z).applyQuaternion(rootQ).add(root.getWorldPosition(new THREE.Vector3()));
+  const rootQ = root.getWorldQuaternion(_rq), rootP = root.getWorldPosition(_rp);
+  let li = 0; const L = (x, y, z) => _L[li++ % 4].set(x, y, z).applyQuaternion(rootQ).add(rootP);
   const s = S.fp ? 1 : 1;
   // wrist sits a little behind and below where the hand closes on the grip
-  const grip = gun.localToWorld(new THREE.Vector3(u.grip[0] + 0.015, u.grip[1] - 0.01, u.grip[2] + 0.05));
-  const fore = gun.localToWorld(new THREE.Vector3(u.fore[0] - (u.pistol ? 0.03 : 0.02), u.fore[1] - (u.pistol ? 0.0 : 0.02), u.fore[2] + (u.pistol ? 0.04 : 0.02)));
+  const grip = gun.localToWorld(_g0.set(u.grip[0] + 0.015, u.grip[1] - 0.01, u.grip[2] + 0.05));
+  const fore = gun.localToWorld(_g1.set(u.fore[0] - (u.pistol ? 0.03 : 0.02), u.fore[1] - (u.pistol ? 0.0 : 0.02), u.fore[2] + (u.pistol ? 0.04 : 0.02)));
   if (b.RightArm) ik(b.RightArm, b.RightForeArm, b.RightHand, grip, L(0.9 * s, -0.4, 0.5));
+  // reloading: the left hand drops to the belt for a fresh mag, then back up to the gun
+  const rk = st.reload > 0 ? Math.sin(Math.min(1, st.reload) * Math.PI) : 0;
+  if (rk > 0) fore.lerp(L(-0.16, 0.95 - (st.crouch || 0) * 0.5, -0.12), Math.min(1, rk * 1.3));
   if (b.LeftArm) ik(b.LeftArm, b.LeftForeArm, b.LeftHand, fore, L(-0.9 * s, -0.6, 0.2));
   // hands: palms in, fingers wrapped around the grip, pointing along the gun
-  const gq = gun.getWorldQuaternion(new THREE.Quaternion());
+  const gq = gun.getWorldQuaternion(_gq);
   for (const side of ['Right', 'Left']) {
     const h = b[side + 'Hand']; if (!h) continue;
     const want = handQuat(side, u.pistol && side === 'Left').premultiply(gq);

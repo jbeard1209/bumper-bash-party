@@ -39,7 +39,7 @@ WEAPONS.pistol = {
 export const LOADOUTS = ['rifle', 'smg', 'scatter', 'rail', 'cannon'];
 export const SWAP_TIME = 0.32;
 export const NADE = { count: 2, fuse: 1.6, radius: 6, dmg: 95, selfMul: 0.4, push: 15, grav: 20 };
-export const DASH = { cd: 4, speed: 13.5, up: 2.5 };
+export const DASH = { cd: 6, speed: 8, up: 0.8 }; // a short tactical sidestep, not a launch
 export const STREAKS = { 3: 'radar', 5: 'shield', 7: 'hyper' };
 // Weapon Ladder: two kills on each rung, last kill wins
 export const LADDER = ['smg', 'rifle', 'scatter', 'cannon', 'rail'];

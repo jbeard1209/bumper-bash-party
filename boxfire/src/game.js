@@ -18,7 +18,7 @@ export const TEAM_COLORS = ['#3d8bff', '#ff4d5e'];
 export const TEAM_NAMES = ['Blue', 'Red'];
 const BOT_NAMES = ['Viper', 'Ghost', 'Havoc', 'Rook', 'Nomad', 'Specter', 'Bishop', 'Raven', 'Atlas', 'Kilo', 'Sable', 'Echo'];
 
-export const SPAWN_SHIELD = 2.5; // seconds of spawn protection (ends early if you shoot)
+export const SPAWN_SHIELD = 3; // seconds of spawn protection (ends early if you shoot)
 const RESPAWN = 3.0, REGEN_DELAY = 4.5, REGEN_RATE = 18;
 const PICKUP_RESPAWN = { health: 14, overdrive: 35 };
 
@@ -591,7 +591,7 @@ export class Game {
       p: this.players.map((p) => ({
         id: p.id, n: p.name, k: p.kind === 'bot' ? 'b' : 'h', c: p.color, tm: p.team,
         x: r(p.x), y: r(p.y), z: r(p.z), vx: r(p.vx || 0), vz: r(p.vz || 0), yw: r(p.yaw), pt: r(p.pitch),
-        a: p.alive ? 1 : 0, cr: p.crouch ? 1 : 0, ad: p.ads ? 1 : 0, ss: p.spawnShield > 0 ? 1 : 0, hp: Math.ceil(p.hp), w: p.weapon, am: p.ammo,
+        a: p.alive ? 1 : 0, cr: p.crouch ? 1 : 0, ad: p.ads ? 1 : 0, ss: p.spawnShield > 0 ? 1 : 0, rl: p.reloadT > 0 ? r(1 - p.reloadT / WEAPONS[p.weapon].reload) : 0, hp: Math.ceil(p.hp), w: p.weapon, am: p.ammo,
         s: p.score, ki: p.kills, de: p.deaths, ti: p.tier, l: p.leader ? 1 : 0, od: p.overdriveT > 0 ? 1 : 0,
         rs: r(p.respawnT), rg: p.rung, rk: p.rungKills,
         sh: Math.ceil(p.shield), sk: p.streak, nd: p.nades, rd: p.radarT > 0 ? 1 : 0, pg: p.pingT > 0 ? 1 : 0, li: p.life, lv: p.level, dc: r(p.dashCd),
