@@ -108,6 +108,8 @@ export function candidates(m, side, K, r, flags = {}) {
       for (const u of m.units) if (u.side !== side && m.canAimAt(side, u.x, u.y)) {
         let w = 0; for (const v of m.units) if (v.side !== side && cheb(u.x, u.y, v.x, v.y) <= 1) w += CARDS[v.card].cost;
         m.b.thrones.forEach((t, s) => { if (s !== side && id === 'keg' && cheb(t.x, t.y, u.x, u.y) <= 1) w += 3; });
+        // breaking their hold on the crown's shrine (or the next one) is worth a lot: frozen or dead pieces claim nothing
+        m.b.shrines.forEach((sh, k) => { if (cheb(sh.x, sh.y, u.x, u.y) <= 1 && m.shrineOwn[k] !== side && m.shrineOwn[k] >= 0) w += 4 * shrineHeat(m, k); });
         spots.push({ x: u.x, y: u.y, w });
       }
       spots.sort((a, b) => b.w - a.w);

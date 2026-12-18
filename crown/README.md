@@ -30,7 +30,7 @@ meter points behind the leader (max +30 %).
 | Ram | 4 | Marches straight on, ignores shrines, hits thrones for 5 |
 | Champion | 6 | Turns to face the nearest enemy, guards all round and 2 ahead. One at a time |
 | Wall | 1 | Blocks a square and lines of fire for 25 s |
-| Frost | 2 | Freezes enemy pieces in a 3x3 for 4 s |
+| Frost | 2 | Freezes enemy pieces in a 3x3 for 5 s and chips 2 health |
 | Powder Keg | 3 | 4 damage in a 3x3 after 1.2 s |
 
 Marchers stop on shrines and walk round rocks. Decks are 8 cards (a card can be in twice), you hold 4.
@@ -65,3 +65,10 @@ so your own throne is always nearest you.
 - Readability: each hand card shows a little grid of what it covers; marching pieces show a
   walk arrow on the square they step to next. A 6-step Tutorial plays out in a real match.
 - Crown fill rate grows with the number of seats so 4-6 player matches finish in about 6-8 minutes.
+
+## Polish pass (Dec 18 late)
+- Deck test: Sharp with any one card doubled vs Sharp with the default deck. No card dominates
+  (best 8-4, most 5-7); time-outs were rare (no stalemates).
+- Frost was a trap card (a two-Frost deck lost 1-11): now 5 s and 2 damage, and CPUs aim spells
+  at whoever holds the crown's shrine. A two-Frost deck now wins 8-4 against the default.
+- Pieces topple and sink when they die; squares pop when they change hands.
