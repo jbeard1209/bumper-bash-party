@@ -1,0 +1,35 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Throwdown compare</title>
+<base href="../">
+<script type="importmap">{ "imports": { "three": "../../vendor/three.module.js", "three/addons/": "../../vendor/addons/" } }</script>
+<style>body{margin:0;background:#222}</style></head><body><script type="module">
+// Dev tool: one move at several times, each in its own cell, seen from a chosen direction
+// (to line up with the source video).  compare.html?file=clips-p1&clip=jab&times=0,0.1,0.2&yaw=33&body=male&cell=240
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SU from 'three/addons/utils/SkeletonUtils.js';
+import { loadClips } from '/throwdown/src/clips.js';
+const q = new URLSearchParams(location.search);
+const times = (q.get('times') || '0').split(',').map(Number), cell = +(q.get('cell') || 240), H = Math.round(cell * 1.6);
+const R = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); R.setSize(cell * times.length, H); document.body.appendChild(R.domElement);
+R.outputColorSpace = THREE.SRGBColorSpace; R.setScissorTest(true);
+const S = new THREE.Scene(); S.background = new THREE.Color(0x30343c);
+S.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.6)); const d = new THREE.DirectionalLight(0xffffff, 2.2); d.position.set(1, 4, 4); S.add(d);
+const { FighterView } = await import('/throwdown/src/fighter.js');
+const looks = {
+  pro: { name: 'X', body: 'male', skin: '#b97a55', hairStyle: 'buzz', hair: '#2f1f17', gloves: '#111318', gear: '#1f6dff', moves: 'standin', outfit: 'fight' }, male: { name: 'P1', body: 'male', skin: '#f6d3bd', hairStyle: 'swept', hair: '#d9b25e', gloves: '#e8173c', gear: '#111318', moves: 'p1', outfit: 'tee', top: (new URLSearchParams(location.search)).get('top') || '#b4b6b8', pants: '#ebe6d8' },
+  female: { name: 'P2', body: 'female', skin: '#eebb99', hairStyle: 'long', hair: '#121010', gloves: '#1f6dff', gear: '#ff5aa5', moves: 'p2', outfit: 'longsleeve', top: '#f8b4cd', pants: '#efe7d3' } };
+const view = new FighterView(S, 0);
+await view.build(looks[q.get('body') || 'male'], q.get('file') || 'clips-p1');
+view.root.rotation.y = 0;
+const o = view.model, m = view.mixer;
+for (const a of Object.values(view.actions)) a.setEffectiveWeight(0);
+const a = view.actions[q.get('clip') || 'idle']; a.reset(); a.setEffectiveWeight(1); a.play(); a.paused = false;
+const clips = { [q.get('clip') || 'idle']: a.getClip() };
+// camera direction in the clip's canonical space (+Z = forward toward the opponent)
+const yaw = (+(q.get('yaw') || 0)) * Math.PI / 180, dist = 3.6;
+const C = new THREE.PerspectiveCamera(30, cell / H, 0.1, 50);
+C.position.set(Math.sin(-yaw) * dist, 1.0, Math.cos(-yaw) * dist); C.lookAt(0, 0.9, 0);
+if (q.get('cam')) { const [x, y, z] = q.get('cam').split(',').map(Number); C.position.set(x, y, z); C.lookAt(0, 0.9, 0); }
+times.forEach((t, i) => { a.time = Math.min(t, a.getClip().duration - 1e-3); m.update(0); R.setViewport(i * cell, 0, cell, H); R.setScissor(i * cell, 0, cell, H); R.render(S, C); });
+window.dur = clips[q.get('clip') || 'idle'].duration; window.done = true;
+</script></body></html>
