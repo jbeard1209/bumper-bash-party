@@ -215,6 +215,14 @@ function guideFor(raw, p) {
 }
 
 const STEP = 1 / 60;
+// The sim runs in fixed 1/60 s steps and the screen shows the latest step. Safari's frame times
+// jitter by a few ms around 16.7, which made some frames run 2 steps and the next 0: the game then
+// stutters at a steady "60 fps". Snap the accumulator to a whole number of steps when it's close,
+// so a 60 Hz screen gets exactly one step per frame. Over many frames the jitter averages out.
+function snapAcc(acc) {
+  const n = Math.round(acc / STEP);
+  return n >= 1 && Math.abs(acc - n * STEP) < STEP * 0.3 ? n * STEP + 1e-9 : acc;
+}
 function updateMatch(dt) {
   const m = match, g = m.g;
   // read local controls
@@ -246,13 +254,13 @@ function updateMatch(dt) {
   }
 
   // host / local simulation with fixed steps
-  m.acc += Math.min(dt, 0.1);
+  m.acc = snapAcc(m.acc + Math.min(dt, 0.1));
   const localInputs = new Map();
   m.locals.forEach((l, i) => { const p = g.byId(l.id); if (p) localInputs.set(l.id, toSimInput(raws[i], p)); });
   if (S.autopilot) { m.autoBrains = m.autoBrains || m.locals.map((l) => new BotBrain(g, g.byId(l.id))); }
-  let first = true;
+  let first = true, nSteps = 0;
   while (m.acc >= STEP) {
-    m.acc -= STEP;
+    m.acc -= STEP; nSteps++;
     const inputs = new Map(localInputs);
     if (m.autoBrains) for (const b of m.autoBrains) inputs.set(b.p.id, { ...b.update(STEP) });
     for (const b of m.brains) inputs.set(b.p.id, { ...b.update(STEP) });
@@ -263,6 +271,7 @@ function updateMatch(dt) {
     for (const e of evs) handleEvent(e);
     if (S.role === 'host') m.evBuf.push(...evs);
   }
+  if (window.__bench) window.__steps = (window.__steps || []), window.__steps.push(nSteps);
   if (S.role === 'host' && S.net) {
     m.netT -= dt;
     if (m.netT <= 0) { m.netT = 1 / 20; S.net.send(snapshot(g, m.evBuf)); m.evBuf = []; }
@@ -1033,7 +1042,7 @@ function startAttract() {
 function stopAttract() { attract = null; }
 function updateAttract(dt) {
   const a = attract, g = a.g;
-  a.acc += Math.min(dt, 0.1);
+  a.acc = snapAcc(a.acc + Math.min(dt, 0.1));
   while (a.acc >= STEP) {
     a.acc -= STEP;
     const inputs = new Map(); for (const b of a.brains) inputs.set(b.p.id, b.update(STEP));
