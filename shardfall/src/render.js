@@ -1333,6 +1333,6 @@ export class Renderer {
   }
 
   render() {
-    if (this.composer) this.composer.render(); else this.r.render(this.scene, this.camera);
+    if (this.composer && !this.noPost) this.composer.render(); else this.r.render(this.scene, this.camera);
   }
 }
