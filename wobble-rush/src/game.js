@@ -140,6 +140,9 @@ export class Show {
   // ---- per-frame ----
   tick(dt) {
     this.phaseT += dt;
+    for (const p of this.world.players) if (p.emoteT > 0) p.emoteT -= dt;
+    // bots show off a little while the round is introduced (purely cosmetic)
+    if (this.authority && (this.phase === 'intro' || this.phase === 'count')) for (const p of this.world.players) if (p.brain && !(p.emoteT > 0) && Math.random() < dt * 0.12) { p.emote = 1 + Math.floor(Math.random() * 3); p.emoteT = 1.8; }
     const W = this.world, R = this.R;
     if (this.phase === 'intro' && this.authority && this.phaseT >= PHASE_T.intro) this.setPhase('count');
     else if (this.phase === 'count' && this.authority && this.phaseT >= PHASE_T.count) this.setPhase('play');
@@ -305,7 +308,7 @@ export class Show {
     const W = this.world;
     return { t: 's', ph: this.phase, pt: +this.phaseT.toFixed(2), rt: +W.t.toFixed(3), et: this.endTimer,
       P: W.players.map((p) => [p.id, +p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), +p.yaw.toFixed(2), STATES.indexOf(p.state),
-        (p.out ? 1 : 0) | (p.done ? 2 : 0) | (p.tail ? 4 : 0) | (p.hidden ? 8 : 0) | (p.ground ? 16 : 0), +p.vx.toFixed(1), +p.vz.toFixed(1), p.rank, p.tailCd > 0 ? 1 : 0]),
+        (p.out ? 1 : 0) | (p.done ? 2 : 0) | (p.tail ? 4 : 0) | (p.hidden ? 8 : 0) | (p.ground ? 16 : 0), +p.vx.toFixed(1), +p.vz.toFixed(1), p.rank, p.tailCd > 0 ? 1 : 0, p.emoteT > 0 ? p.emote : 0]),
       D: this.R && this.R.getDyn ? this.R.getDyn() : null,
       E: this.netEvents.splice(0) };
   }
@@ -322,19 +325,21 @@ export class Show {
       if (p.local) continue;
       p.tx = a[1]; p.ty = a[2]; p.tz = a[3]; p.tyaw = a[4]; p.state = STATES[a[5]] || 'run'; p.hidden = !!(f & 8);
       p.rvx = a[7]; p.rvz = a[8]; p.vx = a[7]; p.vz = a[8]; p.remoteGround = !!(f & 16);
+      if (a[11]) { p.emote = a[11]; p.emoteT = 0.3; }
     }
     if (s.D && this.R && this.R.setDyn) this.R.setDyn(s.D, W);
   }
   // guest -> host: my players' state
   ownState() {
     return this.world.players.filter((p) => p.local).map((p) => [p.id, +p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), +p.yaw.toFixed(2), STATES.indexOf(p.state),
-      p.ground ? p.ground.id : -1, +p.vx.toFixed(1), +p.vz.toFixed(1), p.hidden ? 1 : 0]);
+      p.ground ? p.ground.id : -1, +p.vx.toFixed(1), +p.vz.toFixed(1), p.hidden ? 1 : 0, p.emoteT > 0 ? p.emote : 0]);
   }
   applyGuestState(owner, arr) {
     for (const a of arr) {
       const p = this.world.players.find((q) => q.id === a[0] && q.owner === owner); if (!p) continue;
       p.tx = a[1]; p.ty = a[2]; p.tz = a[3]; p.tyaw = a[4]; p.state = STATES[a[5]] || 'run'; p.groundId = a[6]; p.rvx = a[7]; p.rvz = a[8]; p.vx = a[7]; p.vz = a[8];
       if (!p.out) p.hidden = !!a[9];
+      if (a[10]) { p.emote = a[10]; p.emoteT = 0.3; }
     }
   }
 }

@@ -146,7 +146,14 @@ export function thinkBot(p, W, R, dt, others) {
   // where do we want to go?
   let tx, tz, ty = p.y, node = null, speedWish = 1, wantJumpUp = false;
   const mode = R.botMode || 'race';
-  if (mode === 'hex') { ({ tx, tz } = hexTarget(W, R, p, b, others)); speedWish = 0.55; if (p.ground && p.ground.trig >= 0 && W.t - p.ground.trig > 0.15 && b.r() > b.miss * 2) b.jumpT = 0.12; }
+  if (mode === 'hex') {
+    // skill shows in Hex Drop as patience: sharp bots tiptoe (fewer tiles burned) and leave a
+    // cracking tile in time; chill ones hurry about and dawdle on tiles that are about to go
+    ({ tx, tz } = hexTarget(W, R, p, b, others)); speedWish = 0.38 + b.noise * 1.4;
+    // every tile cracks the moment you touch it and drops 0.95 s later, so only hop when the one
+    // underfoot is about to go (hopping sooner just cracks more tiles on landing)
+    if (p.ground && p.ground.trig >= 0 && W.t - p.ground.trig > 0.55 + b.react * 4 && b.r() > b.miss * 2) b.jumpT = 0.12;
+  }
   else if (mode === 'spin') {
     // hold a spot of our own: mid-ring, away from the crowd
     b.wander += (b.r() - 0.5) * 0.4;
@@ -196,9 +203,12 @@ export function thinkBot(p, W, R, dt, others) {
   // reflexes: when will something sweep my feet / my head if I keep going?
   const missed = b.r() < b.miss;
   const e = b.lastE = haz.length ? eta(W, p, haz, best.wait ? 0 : hx * v * speedWish, best.wait ? 0 : hz * v * speedWish, b.react) : { feet: 99, head: 99 };
+  // something that hits feet and head together (a boulder, a wrecking ball) can't be jumped or
+  // ducked: hopping only wastes the dodge, so leave it to the steering above
+  const whole = Math.abs(e.feet - e.head) < 0.1 && e.feet < 50;
   if (!missed && p.ground) {
-    if (e.feet < 0.3 && e.feet <= e.head) b.jumpT = 0.12;
-    else if (e.head < 0.3 && e.feet > 0.4 && p.state === 'run') b.diveT = 0.1;
+    if (!whole && e.feet < 0.3 && e.feet <= e.head) b.jumpT = 0.12;
+    else if (!whole && e.head < 0.3 && e.feet > 0.4 && p.state === 'run') b.diveT = 0.1;
     if (wantJumpUp && dist < 3.4 && Math.abs(Math.atan2(dx, dz) - Math.atan2(hx, hz)) < 0.6) b.jumpT = 0.12;
     if (!best.wait && !groundAhead(W, p, hx, hz, 1.0) && mode !== 'hex') b.jumpT = 0.12;
     const wall = blockedAhead(W, p, hx, hz, 0.8, 0.5);
@@ -219,7 +229,11 @@ function hexTarget(W, R, p, b, others) {
       const d = Math.hypot(c.x - p.x, c.z - p.z); if (d > b.sight * 0.6 + 2.5) continue;
       let crowd = 0; for (const o of others) if (o !== p && !o.out && Math.hypot(o.x - c.x, o.z - c.z) < 1.8) crowd++;
       let nb = 0; for (const c2 of myLayer) if (c2.trig < 0 && Math.hypot(c2.x - c.x, c2.z - c.z) < 2.3) nb++;
-      const s = -Math.abs(d - 1.9) * 0.8 - crowd * 2.5 + nb * 0.9 * (b.sight / 8) - Math.hypot(c.x, c.z) * 0.05 + b.r() * 1.5;
+      // sharper bots read the floor better: they weigh how many live tiles surround a spot more,
+      // keep away from the crowd more, and pick less at random
+      const sk = b.sight / 8;
+      let far = 0; if (sk > 1.2) for (const c2 of myLayer) if (c2.trig < 0 && Math.hypot(c2.x - c.x, c2.z - c.z) < 4.2) far++;
+      const s = -Math.abs(d - 1.9) * 0.8 - crowd * 2.5 * Math.max(1, sk) + nb * 0.9 * sk + far * 0.25 * (sk - 1) - Math.hypot(c.x, c.z) * 0.05 + b.r() * (0.4 + b.noise * 9);
       if (s > bs) { bs = s; best = c; }
     }
     b.tile = best;

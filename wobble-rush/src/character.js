@@ -40,6 +40,25 @@ const black = () => mat('black', () => new THREE.MeshPhysicalMaterial({ color: 0
 const blush = () => mat('blush', () => new THREE.MeshBasicMaterial({ color: 0xff7aa8, transparent: true, opacity: 0.55 }));
 const gold = () => mat('gold', () => new THREE.MeshPhysicalMaterial({ color: 0xffc83a, metalness: 0.85, roughness: 0.22, clearcoat: 1, emissive: 0x4a2a00, emissiveIntensity: 0.4 }));
 
+// Every Wobbler moves in its own way (purely visual, so nobody is faster or slower for it):
+// a gait (bounce, stride, arm swing, waddle, lean, posture), an idle fidget and a victory dance.
+// Picked from the colour, so the same Wobbler always moves the same way.
+export const GAITS = [
+  { name: 'bouncy', bounce: 0.075, freq: 1.08, arm: 1.2, waddle: 0.03, lean: 1.0, posture: 0 },
+  { name: 'waddle', bounce: 0.02, freq: 0.9, arm: 0.7, waddle: 0.13, lean: 0.75, posture: -0.04 },
+  { name: 'sprinter', bounce: 0.03, freq: 1.15, arm: 1.55, waddle: 0.0, lean: 1.4, posture: 0.05 },
+  { name: 'strut', bounce: 0.045, freq: 0.94, arm: 0.95, waddle: 0.05, lean: 0.7, posture: -0.1 },
+  { name: 'sneaky', bounce: 0.015, freq: 1.05, arm: 0.5, waddle: 0.02, lean: 1.2, posture: 0.12, crouch: 0.06 },
+  { name: 'floaty', bounce: 0.1, freq: 0.84, arm: 1.0, waddle: 0.06, lean: 0.9, posture: 0 },
+];
+const IDLES = ['tap', 'sway', 'stretch', 'hop'];
+const DANCES = ['twirl', 'jacks', 'wave', 'flex'];
+export const EMOTES = ['', 'wave', 'dance', 'cheer', 'flop'];
+export function styleFor(colorIdx) {
+  const c = ((colorIdx % 12) + 12) % 12;
+  return { gait: GAITS[c % 6], idle: IDLES[(c * 5 + 1) % 4], dance: DANCES[(c * 7 + 2) % 4] };
+}
+
 export function makeWobbler(colorIdx = 0, hatIdx = 0, name = '') {
   const g = geos();
   const base = new THREE.Color(COLORS[colorIdx % COLORS.length][1]);
@@ -112,10 +131,10 @@ export function makeWobbler(colorIdx = 0, hatIdx = 0, name = '') {
   }
 
   const W = {
-    root, tilt, squash, eyes, feet, hands, hat, tail, crown, tag, face, smile, ooh,
+    root, tilt, squash, eyes, feet, hands, hat, tail, crown, tag, face, smile, ooh, style: styleFor(colorIdx), fidget: 0, fidgetT: 3 + Math.random() * 4,
     hop: 0, look: 0, lookT: 1 + Math.random() * 3, lookTo: 0, dust: 0, wasDone: false,
     phase: Math.random() * 6, blink: 2 + Math.random() * 3, sq: 0, sqv: 0, lean: 0, side: 0, leanV: 0, sideV: 0,
-    lvx: 0, lvz: 0, wasGround: true, spin: 0, dive: 0, celebrate: 0,
+    lvx: 0, lvz: 0, wasGround: true, spin: 0, dive: 0, celebrate: 0, flop: 0,
     dispose() { body.dispose(); bodyMat.dispose(); limbMat.dispose(); handMat.dispose(); if (tag) { tag.material.map.dispose(); tag.material.dispose(); } },
   };
   return W;
@@ -170,7 +189,8 @@ export function animateWobbler(W, p, dt, t, extra = {}) {
   const hs = Math.hypot(p.vx, p.vz);
   const grounded = p.local ? !!p.ground : p.remoteGround !== false && Math.abs(p.vy || 0) < 0.1;
   const run = grounded && hs > 0.6 && p.state === 'run';
-  W.phase += dt * (run ? 4 + hs * 1.25 : 2);
+  const G = W.style.gait;
+  W.phase += dt * (run ? (4 + hs * 1.25) * G.freq : 2);
   const ph = W.phase;
 
   // squash & stretch spring
@@ -189,7 +209,7 @@ export function animateWobbler(W, p, dt, t, extra = {}) {
   W.lvx = p.vx; W.lvz = p.vz;
   const cy = Math.cos(p.yaw), sny = Math.sin(p.yaw);
   const fwdA = ax * sny + az * cy, sideA = ax * cy - az * sny;
-  const targetLean = Math.max(-0.35, Math.min(0.35, hs * 0.03 + fwdA * 0.006));
+  const targetLean = Math.max(-0.4, Math.min(0.4, (hs * 0.03 + fwdA * 0.006) * G.lean + G.posture));
   const targetSide = Math.max(-0.3, Math.min(0.3, -sideA * 0.006));
   W.leanV += ((targetLean - W.lean) * 90 - W.leanV * 9) * dt; W.lean += W.leanV * dt;
   W.sideV += ((targetSide - W.side) * 90 - W.sideV * 7) * dt; W.side += W.sideV * dt;
@@ -201,16 +221,37 @@ export function animateWobbler(W, p, dt, t, extra = {}) {
   const st = p.state === 'stumble';
   const celebrating = !!extra.celebrate, sad = !!extra.sad;
   // victory dance: hop, wiggle and twirl; sad ones droop
-  let danceYaw = 0, danceZ = 0, hopY = 0;
+  let danceYaw = 0, danceZ = 0, hopY = 0, danceX = 0;
+  const dance = W.style.dance;
   if (celebrating && grounded) {
     const b = t * 8 + W.phase * 0.2;
-    hopY = Math.abs(Math.sin(b)) * 0.35;
-    danceZ = Math.sin(b) * 0.22;
-    danceYaw = Math.sin(t * 2.2 + W.phase) * 0.9;
+    if (dance === 'twirl') { hopY = Math.abs(Math.sin(b)) * 0.35; danceZ = Math.sin(b) * 0.22; danceYaw = Math.sin(t * 2.2 + W.phase) * 0.9; }
+    else if (dance === 'jacks') { hopY = Math.abs(Math.sin(b * 0.75)) * 0.45; }
+    else if (dance === 'wave') { danceZ = Math.sin(t * 3) * 0.28; danceYaw = Math.sin(t * 1.5) * 0.4; }
+    else { hopY = Math.abs(Math.sin(t * 5)) * 0.12; danceX = -0.12; danceYaw = Math.sin(t * 2.5) * 0.25; }
   }
+  // emotes (keys 1-4): wave, dance, cheer, flop. They stop as soon as you move or leave the ground
+  let emo = '';
+  const still = !p.vx && !p.vy && !p.vz; // round intro: nobody is simulated yet, so no ground contact
+  if (p.emoteT > 0 && (grounded || still) && hs < 1.5 && p.state === 'run' && !celebrating) emo = EMOTES[p.emote] || '';
+  if (emo === 'dance') { const b = t * 9; hopY = Math.abs(Math.sin(b)) * 0.22; danceZ = Math.sin(b) * 0.3; danceYaw = Math.sin(t * 3.2) * 1.2; }
+  else if (emo === 'cheer') { hopY = Math.abs(Math.sin(t * 7)) * 0.4; }
+  else if (emo === 'wave') { danceZ = Math.sin(t * 6) * 0.08; }
+  W.flop += ((emo === 'flop' ? 1 : 0) - W.flop) * Math.min(1, dt * (emo === 'flop' ? 7 : 10));
+  // run cycle personality: bounce, waddle and crouch from this Wobbler's gait
+  if (run) { hopY += Math.abs(Math.sin(W.phase)) * G.bounce; danceZ += Math.sin(W.phase) * G.waddle; }
+  hopY -= (G.crouch || 0) * (run ? 1 : 0.3);
+  // idle fidgets: each Wobbler has its own habit while waiting
+  const idleNow = grounded && !run && !celebrating && !emo && p.state === 'run';
+  W.fidgetT -= dt;
+  if (W.fidgetT < 0) { W.fidget = idleNow ? 1.6 : 0; W.fidgetT = 3 + Math.random() * 4; }
+  W.fidget = idleNow ? Math.max(0, W.fidget - dt) : 0;
+  const fid = W.fidget > 0 ? Math.sin((1.6 - W.fidget) / 1.6 * Math.PI) : 0, idleKind = W.style.idle;
+  if (fid && idleKind === 'sway') danceZ += Math.sin(t * 4) * 0.12 * fid;
+  if (fid && idleKind === 'hop') hopY += Math.abs(Math.sin(t * 9)) * 0.14 * fid;
   const droop = sad ? 0.35 : 0;
-  W.tilt.rotation.set(W.lean + W.dive * 1.35 + droop + (st ? Math.sin(W.spin) * 0.35 : 0), danceYaw, W.side + danceZ + (st ? Math.cos(W.spin * 1.3) * 0.45 : 0));
-  W.tilt.position.y = 0.55 - W.dive * 0.18 + hopY;
+  W.tilt.rotation.set(W.lean + W.dive * 1.35 + droop + danceX + W.flop * 1.45 + (st ? Math.sin(W.spin) * 0.35 : 0), danceYaw, W.side + danceZ + (st ? Math.cos(W.spin * 1.3) * 0.45 : 0));
+  W.tilt.position.y = 0.55 - W.dive * 0.18 - W.flop * 0.3 + hopY;
   // idle: glance around now and then
   const idle = grounded && !run && !celebrating && p.state === 'run';
   W.lookT -= dt;
@@ -230,6 +271,8 @@ export function animateWobbler(W, p, dt, t, extra = {}) {
   const sw = run ? Math.sin(ph) : 0;
   W.feet[0].position.z = 0.04 + sw * 0.2; W.feet[1].position.z = 0.04 - sw * 0.2;
   W.feet[0].position.y = 0.07 + Math.max(0, sw) * 0.1; W.feet[1].position.y = 0.07 + Math.max(0, -sw) * 0.1;
+  if (fid && idleKind === 'tap') W.feet[1].position.y = 0.07 + Math.max(0, Math.sin(t * 16)) * 0.08 * fid; // foot tapping
+  const swA = G.arm;
   const up = !grounded ? Math.min(1, Math.max(0, (p.vy || 0) * 0.15 + 0.4)) : 0;
   const cel = extra.celebrate ? (Math.sin(t * 10) * 0.5 + 0.5) : 0;
   for (let i = 0; i < 2; i++) {
@@ -240,18 +283,25 @@ export function animateWobbler(W, p, dt, t, extra = {}) {
     const fa = t * 18 + i * Math.PI;
     if (flail) h.position.set(s * (0.62 + Math.cos(fa) * 0.12), 0.95 + Math.sin(fa) * 0.32, 0.05 + Math.cos(fa) * 0.18);
     else if (sad) h.position.set(s * 0.5, 0.42, 0.12);
-    else h.position.set(s * (0.6 - arm * 0.12), 0.6 + arm * 0.62 + (run ? -sw * s * 0.05 : 0) + (cel ? Math.sin(t * 10 + i * 3) * 0.1 : 0), 0.05 + (run ? -sw * s * 0.18 : 0) + W.dive * 0.25);
+    else if (emo === 'wave' && i === 1) h.position.set(0.62 + Math.sin(t * 12) * 0.14, 1.35, 0.12);
+    else if (emo === 'cheer' || (emo === 'dance' && Math.sin(t * 4.5 + i * Math.PI) > 0)) h.position.set(s * 0.5, 1.4 + Math.sin(t * 12 + i) * 0.06, 0.05);
+    else if (W.flop > 0.5) h.position.set(s * 0.72, 0.95, 0.15);
+    else if (celebrating && grounded && dance === 'jacks') { const u = Math.abs(Math.sin(t * 6)); h.position.set(s * (0.55 + u * 0.15), 0.55 + u * 0.85, 0.05); }
+    else if (celebrating && grounded && dance === 'wave') h.position.set(s * (0.55 + (i ? Math.sin(t * 11) * 0.12 : 0)), i ? 1.38 : 0.62, 0.1);
+    else if (celebrating && grounded && dance === 'flex') h.position.set(s * 0.68, 0.98 + Math.sin(t * 8 + i * Math.PI) * 0.1, 0.12);
+    else if (fid && idleKind === 'stretch') h.position.set(s * 0.45, 0.6 + 0.85 * fid, 0.0);
+    else h.position.set(s * (0.6 - arm * 0.12), 0.6 + arm * 0.62 + (run ? -sw * s * 0.05 * swA : 0) + (cel ? Math.sin(t * 10 + i * 3) * 0.1 : 0), 0.05 + (run ? -sw * s * 0.18 * swA : 0) + W.dive * 0.25);
   }
   // mouth: "O" when airborne fast, stumbling or diving; happy grin otherwise
   const oh = st || W.dive > 0.5 || (!grounded && Math.abs(p.vy || 0) > 6);
-  W.ooh.visible = oh && !celebrating; W.smile.visible = !W.ooh.visible;
+  W.ooh.visible = (oh || emo === 'flop') && !celebrating; W.smile.visible = !W.ooh.visible;
   W.smile.rotation.z = sad ? 0 : Math.PI; W.smile.position.y = sad ? -0.2 : -0.16;
   W.smile.scale.setScalar(celebrating ? 1.35 : 1);
   // eyes blink & look
   W.blink -= dt;
   const bl = W.blink < 0.12 ? 0.15 : 1; if (W.blink < 0) W.blink = 2 + Math.random() * 3.5;
   const dizzy = st ? Math.sin(t * 20) * 0.03 : 0;
-  const squint = celebrating ? 0.45 : 1;
+  const squint = celebrating || emo === 'cheer' || emo === 'dance' ? 0.45 : 1;
   for (const e of W.eyes) { e.scale.y = bl * squint; e.children[1].position.x = dizzy + W.look * 0.02; e.scale.x = oh ? 1.15 : 1; }
   if (W.hat && W.hat.userData.prop) W.hat.userData.prop.rotation.y += dt * (6 + hs * 3);
   W.tail.visible = !!p.tail;
