@@ -30,9 +30,19 @@ export async function loadAssets(onProgress) {
   const names = ['robot', 'grass', 'grass-small', 'cloud', 'flag', 'blaster'];
   let done = 0;
   await Promise.all(names.map((n) => new Promise((res, rej) => loader.load(`assets/models/${n === 'blaster' ? 'fps/' : ''}${n}.glb`, (g) => { assets[n] = g; done++; onProgress && onProgress(done / names.length); res(); }, undefined, rej))));
-  assets.robot.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = false; o.frustumCulled = false; } });
+  // robots don't cast sun shadows (each robot is ~14 meshes, so that doubled their draw calls); they get a soft blob shadow instead
+  assets.robot.scene.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; o.frustumCulled = false; } });
   for (const n of names) markShared(assets[n].scene); // loaded once, reused every match: never dispose
   return assets;
+}
+
+// soft round shadow texture (one for every robot)
+function blobTexture() {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  const x = cv.getContext('2d'), g = x.createRadialGradient(32, 32, 4, 32, 32, 31);
+  g.addColorStop(0, 'rgba(0,0,0,0.75)'); g.addColorStop(0.6, 'rgba(0,0,0,0.35)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(cv); SHARED.add(t); return t;
 }
 
 // Shared geometries/materials for things that come and go all match (shots, pickups, rings).
@@ -133,7 +143,7 @@ function glowMat(color, k = 2.2) { const c = new THREE.Color(color); return new 
 function buildAccessory(id) {
   const H = HEROES[id], g = new THREE.Group(), main = stdMat(H.color), trim = stdMat(H.trim), glow = glowMat(H.glow, 2.5);
   const head = new THREE.Group(), hand = new THREE.Group(), handL = new THREE.Group(); g.userData = { head, hand, handL };
-  const add = (par, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, s = 1) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.scale.setScalar(s); m.castShadow = true; par.add(m); return m; };
+  const add = (par, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, s = 1) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.scale.setScalar(s); par.add(m); return m; };
   switch (id) {
     case 'nova':
       add(head, new THREE.BoxGeometry(0.34, 0.07, 0.06), glow, 0, 0.13, 0.16);
@@ -182,7 +192,7 @@ function buildAccessory(id) {
   }
   if (['nova', 'tusk', 'gizmo'].includes(id) && assets.blaster) {
     const b = assets.blaster.scene.clone(); b.scale.setScalar(id === 'tusk' ? 0.38 : 0.3); b.rotation.y = Math.PI; b.position.set(0, -0.02, 0.08);
-    b.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+    b.traverse((o) => { if (o.isMesh) o.castShadow = false; });
     hand.add(b);
   }
   return g;
@@ -202,7 +212,7 @@ export class HeroModel {
       if (!o.isMesh) return;
       const n = o.material.name;
       o.material = n === 'Main' ? main : n === 'Grey' ? trim : black;
-      o.castShadow = true;
+      o.castShadow = false;
     });
     const s = (H.scale || 1) * ROBOT_H / 4.6;
     model.scale.setScalar(s);
@@ -309,7 +319,7 @@ export class Renderer {
     this.quality = quality;
     const r = this.r = new THREE.WebGLRenderer({ antialias: quality !== 'high', powerPreference: 'high-performance' });
     // Retina at 2x is 4x the pixels and was a big part of the lag on Macs; 1.5 looks the same through the bloom pass
-    r.setPixelRatio(Math.min(devicePixelRatio, quality === 'high' ? 1.5 : 1.1));
+    r.setPixelRatio(Math.min(devicePixelRatio, quality === 'high' ? 1.25 : 1));
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.95;
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
@@ -325,6 +335,8 @@ export class Renderer {
       this.composer = new EffectComposer(r);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       this.bloom = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.6, 0.45, 1.35);
+      // bloom is a soft glow: running its blur chain at half resolution looks the same and costs a quarter
+      const bs = this.bloom.setSize.bind(this.bloom); this.bloom.setSize = (w, h) => bs(Math.max(1, w >> 1), Math.max(1, h >> 1));
       this.composer.addPass(this.bloom);
       this.composer.addPass(new OutputPass());
     }
@@ -354,7 +366,7 @@ export class Renderer {
     if (this.turretMeshes) for (const m of this.turretMeshes.values()) m.label.remove();
     this.arena = new THREE.Group(); this.scene.add(this.arena);
     this.heroes = new Map(); this.projMeshes = new Map(); this.areaMeshes = new Map(); this.turretMeshes = new Map(); this.pickMeshes = new Map();
-    if (!this.particles) this.particles = new Particles(this.scene, this.quality === 'high' ? 3000 : 1500);
+    if (!this.particles) this.particles = new Particles(this.scene, this.quality === 'high' ? 1600 : 900);
     else this.particles.clear();
     this.rings = []; this.beams = []; this.ballView = null; this.goalViews = [];
     if (this.ringPool) for (const m of this.ringPool) m.visible = false;
@@ -382,7 +394,7 @@ export class Renderer {
     sun.position.set(-10, 26, 14); sun.castShadow = true;
     const S = Math.max(W, H) * 0.62;
     Object.assign(sun.shadow.camera, { left: -S, right: S, top: S, bottom: -S, near: 1, far: 70 });
-    sun.shadow.mapSize.set(this.quality === 'high' ? 2048 : 1024, this.quality === 'high' ? 2048 : 1024);
+    sun.shadow.mapSize.set(this.quality === 'high' ? 1536 : 1024, this.quality === 'high' ? 1536 : 1024);
     sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02; sun.shadow.radius = 3;
     A.add(sun); A.add(sun.target);
     const rim = new THREE.DirectionalLight('#bfe0ff', 0.6); rim.position.set(8, 10, -16); A.add(rim);
@@ -390,32 +402,20 @@ export class Renderer {
     // island base under the arena
     const pad = 1.6;
     const base = new THREE.Mesh(new RoundedBoxGeometry(W + pad * 2, 4, H + pad * 2, 4, 0.8), stdMat(new THREE.Color(theme.rim).multiplyScalar(0.75), { roughness: 0.9 }));
-    base.position.y = -2.02; base.receiveShadow = true; A.add(base);
+    base.position.y = -2.3; // top at -0.3, below the water (-0.07) so river tiles show base.receiveShadow = true; A.add(base);
     const under = new THREE.Mesh(new THREE.ConeGeometry((W + H) * 0.42, 9, 7), stdMat('#8a6248', { roughness: 1, flatShading: true }));
     under.position.y = -8.4; under.rotation.y = 0.3; under.scale.z = H / W * 1.1 + 0.2; A.add(under);
 
-    // floor tiles
-    const ca = new THREE.Color(theme.grassA), cb = new THREE.Color(theme.grassB);
-    const tileGeo = new RoundedBoxGeometry(0.97, 0.2, 0.97, 2, 0.06);
-    const floor = new THREE.InstancedMesh(tileGeo, stdMat('#fff', { roughness: 0.85 }), W * H);
-    const m4 = new THREE.Matrix4(), col = new THREE.Color();
-    let n = 0;
-    const grid = view.grid;
-    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
-      const c = grid.tile(i, j);
-      if (c === '~') continue;
-      m4.makeTranslation(this.wx(i + 0.5), -0.1, this.wz(j + 0.5));
-      floor.setMatrixAt(n, m4);
-      col.copy((i + j) % 2 ? ca : cb).offsetHSL(0, 0, (Math.random() - 0.5) * 0.025);
-      floor.setColorAt(n, col); n++;
-    }
-    floor.count = n; floor.receiveShadow = true; A.add(floor);
+    // floor: one plane with the tiles painted into a texture (was ~700 rounded-box meshes, 200k triangles a frame)
+    const grid = view.grid, m4 = new THREE.Matrix4();
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshStandardMaterial({ map: this.paintFloor(grid, theme), roughness: 0.85, alphaTest: 0.5 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.y = 0.0; floor.receiveShadow = true; A.add(floor);
     // tile gaps base
     const gap = new THREE.Mesh(new THREE.PlaneGeometry(W, H), stdMat(new THREE.Color(theme.grassB).multiplyScalar(0.62), { roughness: 1 }));
     gap.rotation.x = -Math.PI / 2; gap.position.y = -0.17; gap.receiveShadow = true; A.add(gap);
 
     // border wall around the arena
-    const bGeo = vertexGradient(new RoundedBoxGeometry(1, 1.0, 1, 2, 0.14), new THREE.Color(theme.wall).multiplyScalar(0.55), new THREE.Color(theme.wallTop).multiplyScalar(0.85), -0.5, 0.5);
+    const bGeo = vertexGradient(new RoundedBoxGeometry(1, 1.0, 1, 1, 0.14), new THREE.Color(theme.wall).multiplyScalar(0.55), new THREE.Color(theme.wallTop).multiplyScalar(0.85), -0.5, 0.5);
     const border = new THREE.InstancedMesh(bGeo, stdMat('#fff', { vertexColors: true, roughness: 0.7 }), (W + H) * 2 + 8);
     let bn = 0;
     const putB = (i, j) => { m4.makeTranslation(this.wx(i + 0.5), 0.3, this.wz(j + 0.5)); border.setMatrixAt(bn++, m4); };
@@ -425,14 +425,14 @@ export class Renderer {
 
     // walls (breakable) and steel
     const wc = new THREE.Color(theme.wall), wt = new THREE.Color(theme.wallTop);
-    const wallGeo = vertexGradient(new RoundedBoxGeometry(0.98, 1.15, 0.98, 3, 0.16), wc.clone().multiplyScalar(0.7), wt, -0.57, 0.57);
+    const wallGeo = vertexGradient(new RoundedBoxGeometry(0.98, 1.15, 0.98, 2, 0.16), wc.clone().multiplyScalar(0.7), wt, -0.57, 0.57);
     this.wallMesh = new THREE.InstancedMesh(wallGeo, stdMat('#fff', { vertexColors: true, roughness: 0.55 }), W * H);
     this.wallMesh.castShadow = true; this.wallMesh.receiveShadow = true;
-    const steelGeo = vertexGradient(new RoundedBoxGeometry(0.98, 1.3, 0.98, 3, 0.12), new THREE.Color('#4b5563'), new THREE.Color('#aab4c3'), -0.65, 0.65);
+    const steelGeo = vertexGradient(new RoundedBoxGeometry(0.98, 1.3, 0.98, 2, 0.12), new THREE.Color('#4b5563'), new THREE.Color('#aab4c3'), -0.65, 0.65);
     this.steelMesh = new THREE.InstancedMesh(steelGeo, stdMat('#fff', { vertexColors: true, roughness: 0.35, metalness: 0.4 }), W * H);
     this.steelMesh.castShadow = true; this.steelMesh.receiveShadow = true;
     // power boxes
-    const crateGeo = vertexGradient(new RoundedBoxGeometry(0.86, 0.86, 0.86, 3, 0.12), new THREE.Color('#6b3fa0'), new THREE.Color('#b38cff'), -0.43, 0.43);
+    const crateGeo = vertexGradient(new RoundedBoxGeometry(0.86, 0.86, 0.86, 2, 0.12), new THREE.Color('#6b3fa0'), new THREE.Color('#b38cff'), -0.43, 0.43);
     this.crateMesh = new THREE.InstancedMesh(crateGeo, stdMat('#fff', { vertexColors: true, roughness: 0.35, emissive: '#3a1866', emissiveIntensity: 0.4 }), W * H);
     this.crateMesh.castShadow = true;
     const crateGlow = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.16), glowMat('#5dff8a', 1.25), W * H);
@@ -458,7 +458,7 @@ export class Renderer {
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) if (grid.tile(i, j) === '~') { const g = new THREE.PlaneGeometry(1, 1, 4, 4); g.rotateX(-Math.PI / 2); g.translate(this.wx(i + 0.5), -0.07, this.wz(j + 0.5)); waterGeos.push(g); }
     if (waterGeos.length) {
       const wg = mergeGeos(waterGeos);
-      const wm = new THREE.MeshStandardMaterial({ color: theme.water, roughness: 0.08, metalness: 0.1 });
+      const wm = new THREE.MeshStandardMaterial({ color: theme.water, roughness: 0.3, metalness: 0, emissive: theme.water, emissiveIntensity: 0.08 });
       wm.onBeforeCompile = (sh) => {
         sh.uniforms.uTime = { value: 0 }; this.waterShader = sh;
         sh.vertexShader = 'varying vec3 vWp;\n' + sh.vertexShader.replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\n vWp = (modelMatrix*vec4(transformed,1.)).xyz;');
@@ -693,6 +693,35 @@ export class Renderer {
     for (const gv of this.goalViews) { gv.flash = Math.max(0, gv.flash - dt * 0.7); gv.netMat.uniforms.uT.value = gv.flash * (0.5 + Math.sin(this.clock * 20) * 0.5); }
   }
 
+  // Paint the arena floor: checkered tiles with soft bevels, dark grout and a little color noise.
+  // Water tiles are left transparent so the water below shows through.
+  paintFloor(grid, theme) {
+    const P = 32, W = grid.w, H = grid.h, cv = document.createElement('canvas');
+    cv.width = W * P; cv.height = H * P;
+    const x = cv.getContext('2d');
+    if (!x.roundRect) x.roundRect = function (a, b2, w, h) { this.rect(a, b2, w, h); }; // older Safari
+    const ca = new THREE.Color(theme.grassA), cb = new THREE.Color(theme.grassB), grout = new THREE.Color(theme.grassB).multiplyScalar(0.6);
+    x.fillStyle = '#' + grout.getHexString(); x.fillRect(0, 0, cv.width, cv.height);
+    const c = new THREE.Color();
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+      const t = grid.tile(i, j);
+      if (t === '~') { x.clearRect(i * P, j * P, P, P); continue; }
+      const rnd = Math.abs(Math.sin(i * 12.9898 + j * 78.233) * 43758.5453) % 1;
+      c.copy((i + j) % 2 ? ca : cb).offsetHSL(0, 0, (rnd - 0.5) * 0.03);
+      const px = i * P + 1, py = j * P + 1, s = P - 2;
+      x.fillStyle = '#' + c.getHexString(); x.beginPath(); x.roundRect(px, py, s, s, 5); x.fill();
+      // bevel: light top-left edge, shade bottom-right
+      const g = x.createLinearGradient(px, py, px + s, py + s);
+      g.addColorStop(0, 'rgba(255,255,255,0.16)'); g.addColorStop(0.35, 'rgba(255,255,255,0)'); g.addColorStop(0.7, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.14)');
+      x.fillStyle = g; x.beginPath(); x.roundRect(px, py, s, s, 5); x.fill();
+      // a few specks so big open areas don't look flat
+      x.fillStyle = 'rgba(0,0,0,0.05)';
+      for (let k = 0; k < 3; k++) { const r2 = (rnd * (k + 3) * 7.31) % 1, r3 = (rnd * (k + 5) * 3.17) % 1; x.fillRect(px + 4 + r2 * (s - 10), py + 4 + r3 * (s - 10), 2, 2); }
+    }
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    return tex;
+  }
+
   ensureStorm(view) {
     if (!view.storm) { if (this.stormMesh) this.stormMesh.visible = false; return; }
     if (!this.stormMesh) {
@@ -854,6 +883,8 @@ export class Renderer {
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03; g.add(ring);
     const disc = new THREE.Mesh(new THREE.CircleGeometry(0.36, 32), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.22, depthWrite: false }));
     disc.rotation.x = -Math.PI / 2; disc.position.y = 0.025; g.add(disc);
+    const blob = new THREE.Mesh(cached('g:blob', () => new THREE.CircleGeometry(0.5, 24)), cached('m:blob', () => new THREE.MeshBasicMaterial({ map: blobTexture(), transparent: true, depthWrite: false, opacity: 0.55 })));
+    blob.rotation.x = -Math.PI / 2; blob.position.set(0.12, 0.02, 0.1); blob.scale.setScalar((HEROES[p.hero].scale || 1) * 1.15); blob.renderOrder = 1; g.add(blob);
     const shield = new THREE.Mesh(new THREE.SphereGeometry(0.62, 20, 14), new THREE.MeshBasicMaterial({ color: '#9ff', transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending }));
     shield.position.y = 0.55; g.add(shield);
     const superFx = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.58, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd43b').multiplyScalar(2), transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false }));
