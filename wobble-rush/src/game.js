@@ -11,6 +11,7 @@ const STATES = ['run', 'dive', 'prone', 'stumble'];
 // round's respawn spots and keep the one that no hazard reaches over the next 2.5 s (or reaches
 // last); then hazards pass through you for SHIELD_T while you get your bearings.
 const SHIELD_T = 1.5;
+const DNF_PENALTY = 3;
 export function safeRespawn(R, W, p, rr) {
   const haz = W.cols.filter((c) => c.hazard && c.active);
   if (!haz.length) return R.respawnAt(p, rr);
@@ -46,7 +47,10 @@ export class Show {
     const pick = (arr) => { const a = arr.filter((x) => !this.used.includes(x)); const v = (a.length ? a : arr)[Math.floor(this.r() * (a.length || arr.length))]; this.used.push(v); return v; };
     // 6 rounds. Nobody is out during rounds 1-5 (falls cost points); the bottom fifth by total points
     // is cut after rounds 3, 4 and 5, so about half the field reaches the final: a last-one-standing round.
-    const plan = [pick(POOL.race), pick([...POOL.race, ...POOL.tag]), pick(POOL.survival), pick(POOL.race), pick([...POOL.survival, ...POOL.tag]), pick(POOL.survival)];
+    // Hex Drop is the final every time: three floors of vanishing tiles make a great last-one-standing
+    // showdown, but as an early round it just drags (the person asked to save it for the end).
+    const surv = POOL.survival.filter((id) => id !== 'hex');
+    const plan = [pick(POOL.race), pick([...POOL.race, ...POOL.tag]), pick(surv), pick(POOL.race), pick([...surv, ...POOL.tag]), 'hex'];
     this.used = [];
     return plan;
   }
@@ -62,8 +66,9 @@ export class Show {
     const n = this.alive().length;
     if (n <= 4 || this.roundNo >= 5) return 'summit';
     const types = [['race'], ['race', 'tag'], ['survival'], ['race', 'survival'], ['survival', 'tag']][this.roundNo] || ['race'];
-    let pool = types.flatMap((t) => POOL[t]).filter((id) => !this.used.includes(id));
-    if (!pool.length) pool = types.flatMap((t) => POOL[t]);
+    const inPool = (t) => POOL[t].filter((id) => id !== 'hex'); // Hex Drop only works as a final
+    let pool = types.flatMap(inPool).filter((id) => !this.used.includes(id));
+    if (!pool.length) pool = types.flatMap(inPool);
     const id = pool[Math.floor(this.r() * pool.length)]; this.used.push(id); return id;
   }
   get totalRounds() { return this.plan ? this.plan.length : null; }
@@ -256,12 +261,16 @@ export class Show {
       else q = p.id === this.winner;
       if (this.mode === 'party') q = R.type === 'final' || this.lastRound ? i === 0 : q || i < Math.ceil(n / 2);
       const mult = R.type === 'final' ? 2 : 1;
-      const pts = this.mode === 'party' ? Math.max(1, n - i) * mult + (q ? 2 : 0) : 0;
-      return { id: p.id, place: i, q, pts };
+      // Party races: not reaching the finish before the clock runs out scores nothing and costs
+      // DNF_PENALTY on top, so it's a long way behind even the last one over the line
+      const dnf = this.mode === 'party' && R.type === 'race' && !p.done;
+      if (dnf) q = false;
+      const pts = this.mode !== 'party' ? 0 : dnf ? -DNF_PENALTY : Math.max(1, n - i) * mult + (q ? 2 : 0);
+      return { id: p.id, place: i, q, pts, dnf };
     });
     for (const x of res) {
       const r = this.roster.find((rr) => rr.id === x.id); if (!r) continue;
-      r.score += x.pts; r.last = x.place; r.crown = x.place === 0;
+      r.score = Math.max(0, r.score + x.pts); r.last = x.place; r.crown = x.place === 0;
       if (x.place === 0) r.wins++;
       if (this.mode === 'knockout' && !x.q) r.alive = false;
     }
