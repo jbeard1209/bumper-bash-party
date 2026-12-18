@@ -423,6 +423,8 @@ function stepGame(dt) {
   S.tick(dt);
   for (const e of S.world.events) { handleEvent(e, false); if (S.authority && app.net && ['finish', 'out', 'smash', 'thud', 'steal', 'crown', 'splash', 'whack', 'boing', 'tile', 'jump'].includes(e.type)) S.netEvents.push({ type: e.type, id: e.id, x: +e.x.toFixed(1), y: +e.y.toFixed(1), z: +e.z.toFixed(1), rank: e.rank, from: e.from }); }
   S.world.events.length = 0;
+  // the tile you're standing on starts to shake: rattle, so you hear it even when not looking down
+  for (const p of app.locals) { const g = p.ground; if (g && g.glow && g.glow(S.world.t) > 0 && S.world.t - (g.rattleT ?? -9) > 1.5) { g.rattleT = S.world.t; sfx('rattle'); } }
   if (S.phase !== before || app.lastPhase !== S.phase) onPhase(S.phase);
   // network
   app.sendT -= dt;
@@ -456,7 +458,7 @@ function startVote(S, opts) {
   const tally = () => opts.map((_, i) => [...votes.values()].filter((v) => v === i).length);
   const draw = () => {
     const t = tally();
-    show(`<div class="panel vote"><h2>Vote for the next round</h2><p class="muted">${humans.length > 1 ? 'Player 1: 1 2 3 · Player 2: 7 8 9 · or click' : 'Press 1 2 3 or click'} · <b>${left}</b> s</p>
+    show(`<div class="panel vote"><h2>Vote for the next round</h2><p class="muted">${humans.length > 1 ? 'Player 1: 1 2 3 · Player 2: 7 8 9 · or click' : isTouch ? 'Tap one' : 'Press 1 2 3 or click'} · <b>${left}</b> s</p>
       <div class="vopts">${opts.map((id, i) => { const Rd = ROUNDS[id]; const mine = humans.filter((h) => votes.get(h) === i).map((h) => (S.roster.find((r) => r.id === h) || {}).name);
         return `<button class="vopt ${mine.length ? 'mine' : ''}" data-vote-i="${i}"><span class="vk">${i + 1}</span><span class="vicon">${Rd.icon}</span><b>${esc(Rd.name)}</b><small>${esc(Rd.desc)}</small><span class="vcount">${'●'.repeat(t[i])}</span>${mine.length ? `<em>${mine.map(esc).join(' & ')}</em>` : ''}</button>`; }).join('')}</div></div>`);
     screen.querySelectorAll('[data-vote-i]').forEach((b) => b.addEventListener('click', () => cast(humans[0], +b.dataset.voteI)));
