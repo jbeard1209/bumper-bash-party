@@ -13,6 +13,7 @@ import { makeTension } from '../../shared/tension.js';
 import { syncName, setSharedName } from '../../shared/profile.js';
 import { makeEdgeMarkers } from '../../shared/markers.js';
 import { startPadMenu } from '../../shared/padmenu.js';
+import { continueKey } from '../../shared/continuekey.js';
 import { Host, Client } from './net.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -1115,6 +1116,10 @@ startPadMenu({
   root: () => (!$('#pause').classList.contains('hidden') ? $('#pause') : $('#screen')),
   back: '#p-resume, #lb-back, #j-back, #hp-x, #set-ok, #how-ok, .btn.ghost',
 });
+
+// Space / Return presses Resume on the pause screen and Play again on the results screen
+continueKey({ active: () => !!match && !$('#pause').classList.contains('hidden'), root: () => $('#pause'), selector: '#p-resume' });
+continueKey({ active: () => $('#screen').classList.contains('results'), root: () => $('#screen'), selector: '#again' });
 
 // HUD / text size from the shared comfort settings
 applyHudScale('#hud');

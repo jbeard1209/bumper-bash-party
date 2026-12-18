@@ -6,6 +6,7 @@ import { initAudio, sfx, playMusic, musicRate, audioSettings, saveAudio, musicSt
 import { Host, Client, MAX_GUESTS } from './net.js';
 import { poll, beginFrame, pressed, bindTouch, touch, padIndices, KEYHELP, setInputEnabled } from './input.js';
 import { startPadMenu } from '../../shared/padmenu.js';
+import { continueKey } from '../../shared/continuekey.js';
 import { comfortControls, shakeScale, rumble, onLeave, applyHudScale, onComfortChange } from '../../shared/feel.js';
 import { makeTension } from '../../shared/tension.js';
 import { syncName, setSharedName } from '../../shared/profile.js';
@@ -221,12 +222,12 @@ function setControls() {
     const k = KEYHELP[b] || KEYHELP.solo;
     if (L.length > 1) return { keys: [[k.move, 'move'], [k.play, 'drop card'], [k.cycle, 'pick card'], [k.slots, 'drop card 1-4']], pad: [['Stick', 'move'], ['A', 'drop card'], ['LB / RB', 'pick card']] };
     return {
-      keys: [[k.move, 'move'], [k.play, 'drop selected card'], [k.cycle, 'pick card'], [k.slots, 'drop card 1-4'], ['Walk into', 'kick enemy piece'], ['Esc', 'pause']],
+      keys: [[k.move, 'move'], [k.play, 'drop selected card'], [k.cycle, 'pick card'], [k.slots, 'drop card 1-4'], ['Walk into', 'kick enemy piece'], ['Esc / P', 'pause']],
       pad: [['Stick / D-pad', 'move'], ['A', 'drop selected card'], ['LB / RB', 'pick card'], ['Walk into', 'kick enemy piece'], ['Start', 'pause']],
       touch: [['Left thumb', 'drag to move'], ['Tap a card', 'drop it'], ['Walk into', 'kick enemy piece']],
     };
   };
-  const extra = L.length > 1 ? [{ label: 'Both', color: '#ffc83d', rows: [['Walk into', 'kick enemy piece'], ['Esc', 'pause']] }] : [];
+  const extra = L.length > 1 ? [{ label: 'Both', color: '#ffc83d', rows: [['Walk into', 'kick enemy piece'], ['Esc / P', 'pause']] }] : [];
   ctlPanel.set([...L.map((l) => ({ label: L.length > 1 ? `P${l.seat + 1} · ${teamName(l.seat)}` : '', color: TEAM[l.seat].css, rows: rowsFor(l.binding), device: l.binding.startsWith('pad') ? 'pad' : l.binding === 'touch' ? 'touch' : L.length > 1 ? 'keys' : 'auto' })), ...extra]);
 }
 function hud(on) {
@@ -499,7 +500,7 @@ function endMatch(w) {
     const can = S.role !== 'guest';
     screen(`<div class="panel results">
       <div class="crownbig">♛</div>
-      <h2 style="color:${TEAM[w].css}">${esc(m.c[w].name)} wins!</h2>
+      <h2 style="color:${TEAM[w].css}">${m.c[w].name === 'You' ? 'You win!' : esc(m.c[w].name) + ' wins!'}</h2>
       <div class="podium">${order.map((c, k) => `<div class="pr ${c.i === w ? 'win' : ''}" style="--tc:${TEAM[c.i].css}"><b>${k + 1}</b><span class="pn">${esc(c.name)}</span><span class="pp">${c.pts} pts</span><span class="ps">${stat(c)}</span></div>`).join('')}</div>
       <div class="rv-wrap">${S.role !== 'guest' ? rivalryHTML('crown', humans.length >= 2 ? humans.map((h) => h.name) : [S.name || 'You']) : ''}</div>
       <div class="row">${can ? '<button class="btn go big" id="again">Rematch</button>' : '<p class="sub">Waiting for the host…</p>'}<button class="btn ghost" id="menu">Menu</button></div></div>`);
@@ -521,7 +522,13 @@ $('#pausebtn').addEventListener('click', () => togglePause());
 $('#p-resume').addEventListener('click', () => togglePause(false));
 $('#p-restart').addEventListener('click', () => { togglePause(false); if (S.role === 'local') startLocal(); });
 $('#p-quit').addEventListener('click', () => { togglePause(false); showTitle(); });
-addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.m && !S.over) togglePause(); });
+addEventListener('keydown', (e) => {
+  if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+  if ((e.key === 'Escape' || e.code === 'KeyP') && !e.repeat && S.m && !S.over) togglePause();
+});
+// Space / Return presses Resume on the pause screen and Rematch on the results screen
+continueKey({ active: () => !!S.m && !S.over && !$('#pause').classList.contains('hidden'), root: () => $('#pause'), selector: '#p-resume' });
+continueKey({ active: () => S.over && !!$('#again'), root: () => $('#screen'), selector: '#again' });
 onLeave(() => { if (S.role === 'local' && S.m && !S.over && !S.paused) togglePause(true); });
 
 // ---------------------------------------------------------------- per-frame input
