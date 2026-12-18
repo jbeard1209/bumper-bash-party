@@ -5,7 +5,7 @@ import { loadMap, MAP_LIST, CELL } from './maps.js';
 import { Game, MODES, TEAM_COLORS, TEAM_NAMES } from './game.js';
 import { WEAPONS, LOADOUTS, LADDER, NADE, DASH } from './weapons.js';
 import { knockback } from './game.js';
-import { canSee } from './maps.js';
+import { canSee, rayMap } from './maps.js';
 import { eyeHeight, newBody } from './physics.js';
 import { initInput, readInput, endFrame, keyPressed, locked, requestLock, releaseLock, settings, saveSettings, showTouch, pad, padActive } from './input.js';
 import { initAudio, sfx, setVolume, getVolume, setMusicVolume, getMusicVolume, musicFor, setMusicRate } from './audio.js';
@@ -174,12 +174,13 @@ function onHostData(c, d) {
   if (!p) return;
   if (d.t === 'st' && p.alive && (d.li === undefined || d.li === p.life)) {
     if (d.w && p.slots.includes(d.w) && p.weapon !== d.w) { p.weapon = d.w; p.slot = p.slots.indexOf(d.w); }
-    p.tx = d.x; p.ty = d.y; p.tz = d.z; p.vx = d.vx; p.vz = d.vz; p.yaw = d.yw; p.pitch = d.pt; p.crouch = !!d.cr;
+    p.tx = d.x; p.ty = d.y; p.tz = d.z; p.vx = d.vx; p.vz = d.vz; p.yaw = d.yw; p.pitch = d.pt; p.crouch = !!d.cr; p.ads = !!d.ad;
     if (p.x === 0 && p.z === 0) { p.x = d.x; p.y = d.y; p.z = d.z; }
     if (d.y < -20) g.killed(p, null, false);
   } else if (d.t === 'shot' && p.alive && WEAPONS[d.w]) {
     const w = WEAPONS[d.w];
     const shot = { from: d.from, to: (d.to || []).slice(0, w.pellets), hits: (d.hits || []).slice(0, w.pellets), w: d.w };
+    p.spawnShield = 0; // shooting ends spawn protection
     g.applyShot(p, shot);
   } else if (d.t === 'nade' && p.alive && p.nades > 0 && Array.isArray(d.pos) && Array.isArray(d.vel)) {
     p.nades--;
@@ -250,7 +251,7 @@ function applySnap(d) {
     p.name = s.n; p.color = s.c; p.team = s.tm;
     p.score = s.s; p.kills = s.ki; p.deaths = s.de; p.tier = s.ti; p.leader = !!s.l; p.overdriveT = s.od ? 1 : 0;
     p.respawnT = s.rs; p.rung = s.rg; p.rungKills = s.rk;
-    p.shield = s.sh || 0; p.streak = s.sk || 0; p.nades = s.nd ?? p.nades; p.radarT = s.rd ? 1 : 0; p.pingT = s.pg ? 1 : 0; p.level = s.lv || 1;
+    p.spawnShield = s.ss ? 1 : 0; p.shield = s.sh || 0; p.streak = s.sk || 0; p.nades = s.nd ?? p.nades; p.radarT = s.rd ? 1 : 0; p.pingT = s.pg ? 1 : 0; p.level = s.lv || 1;
     if (p.id === S.myId) {
       p.hp = s.hp;
       if (!s.a && p.alive) p.alive = false;
@@ -259,7 +260,7 @@ function applySnap(d) {
       p.hp = s.hp;
       if (s.a && !p.alive) { p.x = s.x; p.y = s.y; p.z = s.z; }
       p.alive = !!s.a;
-      p.tx = s.x; p.ty = s.y; p.tz = s.z; p.vx = s.vx; p.vz = s.vz; p.yaw = s.yw; p.pitch = s.pt; p.crouch = !!s.cr; p.weapon = s.w;
+      p.tx = s.x; p.ty = s.y; p.tz = s.z; p.vx = s.vx; p.vz = s.vz; p.yaw = s.yw; p.pitch = s.pt; p.crouch = !!s.cr; p.ads = !!s.ad; p.weapon = s.w;
     }
   }
   sweepAvatars(g);
@@ -285,17 +286,19 @@ function handleEvent(e, demo) {
     case 'shot': {
       if (!demo && e.id === S.myId) break; // our own shots are drawn instantly when fired
       const p = g.byId(e.id);
-      const col = WEAPONS[e.w]?.color || '#fff';
       const from = p ? gunPoint(p) : { x: e.from[0], y: e.from[1] - 0.25, z: e.from[2] };
       R.avatarFired(e.id);
-      for (const t of e.to) { R.tracer(from, { x: t[0], y: t[1], z: t[2] }, col); if (t[3] === 2) { R.burst(t[0], t[1], t[2], '#ffffff', 3, { speed: 2, size: 0.05, life: 0.3, up: 1 }); R.impact(t[0], t[1], t[2], col); } }
+      if (p) R.flashMuzzle(from.x, from.y, from.z);
+      for (const t of e.to) { R.tracer(from, { x: t[0], y: t[1], z: t[2] }, e.w === 'rail' ? 'rail' : 'bullet'); if (t[3] === 2) R.wallHit(t[0], t[1], t[2], t.length > 6 ? [t[4], t[5], t[6]] : null); }
       if (!demo) sfx.shot(e.w, Math.hypot(e.from[0] - meX, e.from[2] - meZ));
       break;
     }
     case 'hit': {
       R.hitFlash(e.vic);
-      if (demo || e.vic !== S.myId) R.impact(e.x, e.y, e.z, e.head ? '#ffe14d' : '#ff8a8a');
-      if (!demo && e.vic === S.myId) { /* no blood cubes in your own face */ } else R.burst(e.x, e.y, e.z, e.head ? ['#ffe14d', '#ffffff'] : ['#ff5d6c', '#ffffff'], e.head ? 7 : 4, { speed: 2.5, size: 0.07, life: 0.35 });
+      if (demo || e.vic !== S.myId) {
+        R.impact(e.x, e.y + (e.head ? 0.5 : 0), e.z, e.head ? '#ffe7b0' : '#ffb08a');
+        R.burst(e.x, e.y + (e.head ? 0.5 : 0), e.z, ['#5c1a16', '#3c2a26', '#8a3a30'], e.head ? 6 : 4, { speed: 1.8, size: 0.04, life: 0.35, up: 0.6, grav: 12 });
+      }
       if (demo) break;
       if (e.att === S.myId) { hitMarker(e.head, false); dmgNumber(e); sfx.hit(e.head); rumble(e.head ? 0.35 : 0.2, 40); }
       if (e.vic === S.myId) {
@@ -347,7 +350,7 @@ function handleEvent(e, demo) {
     }
     case 'rung': if (!demo && e.id === S.myId) { const p = g.byId(S.myId); if (p) { p.weapon = e.w; p.ammo = WEAPONS[e.w].mag; p.reloadT = 0; } sfx.rung(); centerPop(`NEW GUN<small>${WEAPONS[e.w].name}</small>`, 'teal'); } break;
     case 'msg': if (!demo) toast(e.text); break;
-    case 'wave': if (!demo) { centerPop(`WAVE ${e.n}<small>${e.count} bots · ${e.level === 'sharp' ? 'sharp shooters' : e.level === 'normal' ? 'getting smarter' : 'warming up'}</small>`, e.n >= 8 ? 'gold big' : 'teal'); sfx.countdown(true); } break;
+    case 'wave': if (!demo) { centerPop(`WAVE ${e.n}<small>${e.count} bots · ${({ rookie: 'warming up', chill: 'easy targets', normal: 'getting smarter', sharp: 'sharp shooters', elite: 'elite squad' })[e.level] || ''}</small>`, e.n >= 8 ? 'gold big' : 'teal'); sfx.countdown(true); } break;
     case 'nade': {
       let n = g.nadeList.find((q) => q.id === e.id);
       if (!n) { const o = g.byId(e.owner); if (o) n = g.spawnNade(o, e.pos, e.vel, e.id); }
@@ -449,7 +452,7 @@ function runGame(dt, t) {
     if (S.sendT <= 0) {
       S.sendT = 1 / 30;
       const r = (v) => Math.round(v * 100) / 100;
-      S.client.send({ t: 'st', x: r(me.x), y: r(me.y), z: r(me.z), vx: r(me.body.vx), vz: r(me.body.vz), yw: r(me.yaw), pt: r(me.pitch), cr: me.crouch ? 1 : 0, w: me.weapon, li: me.life });
+      S.client.send({ t: 'st', x: r(me.x), y: r(me.y), z: r(me.z), vx: r(me.body.vx), vz: r(me.body.vz), yw: r(me.yaw), pt: r(me.pitch), cr: me.crouch ? 1 : 0, ad: me.ads ? 1 : 0, w: me.weapon, li: me.life });
     }
   }
 
@@ -482,10 +485,17 @@ function setPaused(v) {
 function controlMe(g, me, inp, dt) {
   const C = S.cam;
   const w = WEAPONS[me.weapon];
-  const scoped = !!(inp && inp.scope && w.scope && me.reloadT <= 0);
-  me.scoped = scoped;
+  // aim down sights: hold right-click (or LT / AIM). Every gun has sights; the rail has a 6x scope.
+  const wantAds = !!(inp && inp.scope) && me.reloadT <= 0 && !(me.body.slide > 0) && (C.throwT || 0) <= 0;
+  const adsRate = dt / (w.adsTime || 0.2);
+  C.ads = Math.max(0, Math.min(1, (C.ads || 0) + (wantAds ? adsRate : -adsRate * 1.4)));
+  if (C.adsKey !== me.weapon) { C.adsKey = me.weapon; C.ads = 0; }
+  me.ads = C.ads > 0.55;
+  me.scoped = !!w.scope && C.ads > 0.85;
+  const scoped = me.ads;
   if (inp) {
-    const zoom = scoped ? 0.35 : 1;
+    // slower turning when zoomed in, so the same hand movement covers the same part of the screen
+    const zoom = Math.pow(Math.tan(settings.fov * Math.PI / 360) / Math.tan((C.fov || settings.fov) * Math.PI / 360), -0.9);
     C.yaw += inp.dYaw * zoom; C.pitch += inp.dPitch * zoom;
     if ((isTouch || inp.pad) && inp.fire !== undefined) aimAssist(g, me, dt, inp.pad ? 0.06 : 0.09);
     C.pitch = Math.max(-1.5, Math.min(1.5, C.pitch));
@@ -526,16 +536,16 @@ function controlMe(g, me, inp, dt) {
   if (me.reloadT > 0 && wasReload <= 0) sfx.reload();
   if (shot) {
     sfx.shot(me.weapon, 0);
-    C.kick += w.recoil * (scoped ? 0.6 : 1); C.kickYaw += (Math.random() - 0.5) * w.recoil * 0.6;
+    C.kick += w.recoil * (scoped ? 0.6 : 1); C.kickYaw += (Math.random() - 0.5) * w.recoil * (scoped ? 0.35 : 0.6);
     C.flash = 0.05; C.gunKick = 1;
-    R.flashMuzzle(me.x - Math.sin(me.yaw) * 0.8, me.y + eyeHeight(me.body), me.z - Math.cos(me.yaw) * 0.8, w.color);
+    R.flashMuzzle(me.x - Math.sin(me.yaw) * 0.8, me.y + eyeHeight(me.body), me.z - Math.cos(me.yaw) * 0.8);
     // tracer from the gun barrel (roughly lower right of the screen)
     const s = Math.sin(me.yaw), c = Math.cos(me.yaw);
     const ey = me.y + eyeHeight(me.body);
-    const from = scoped ? { x: me.x, y: ey - 0.15, z: me.z } : { x: me.x - s * 0.6 + c * 0.18, y: ey - 0.17 + Math.sin(me.pitch) * 0.5, z: me.z - c * 0.6 - s * 0.18 };
+    const from = scoped ? { x: me.x - s * 0.5, y: ey - 0.1 + Math.sin(me.pitch) * 0.5, z: me.z - c * 0.5 } : { x: me.x - s * 0.6 + c * 0.18, y: ey - 0.17 + Math.sin(me.pitch) * 0.5, z: me.z - c * 0.6 - s * 0.18 };
     for (const tt of shot.to) {
-      R.tracer(from, { x: tt[0], y: tt[1], z: tt[2] }, w.color);
-      if (tt[3] === 2) { R.burst(tt[0], tt[1], tt[2], ['#ffffff', w.color], 4, { speed: 2, size: 0.05, life: 0.3, up: 1 }); R.impact(tt[0], tt[1], tt[2], w.color); }
+      if (!(me.scoped && me.weapon === 'rail')) R.tracer(from, { x: tt[0], y: tt[1], z: tt[2] }, me.weapon === 'rail' ? 'rail' : 'bullet');
+      if (tt[3] === 2) R.wallHit(tt[0], tt[1], tt[2], tt.length > 6 ? [tt[4], tt[5], tt[6]] : null);
     }
     R.ejectShell();
     if (S.client) S.client.send({ t: 'shot', w: shot.w, from: shot.from.map(round2), to: shot.to.map((a) => a.map(round2)), hits: shot.hits.map((h) => ({ id: h.id, head: h.head, dist: round2(h.dist) })) });
@@ -592,12 +602,18 @@ function cameraView(g, me, dt, inp) {
   C.roll += ((me.body.slide > 0 ? 0.05 : 0) - side * 0.012 - C.roll) * Math.min(1, dt * 8);
   const w = WEAPONS[me.weapon];
   const scoped = me.scoped;
-  const fovTarget = scoped ? 32 : settings.fov + Math.min(10, Math.max(0, sp - 7.5) * 1.6) + (me.body.slide > 0 ? 4 : 0) + C.dashFx * 8;
+  const ads = C.ads || 0;
+  const zoomFov = 360 / Math.PI * Math.atan(Math.tan(settings.fov * Math.PI / 360) / (w.zoom || 1.3));
+  const hipFov = settings.fov + Math.min(6, Math.max(0, sp - 7.5) * 1.2) + (me.body.slide > 0 ? 3 : 0) + C.dashFx * 6;
+  // the rail snaps to full scope zoom once it is up; other guns ease in
+  const fovTarget = w.scope ? (me.scoped ? zoomFov : hipFov - ads * 8) : hipFov + (zoomFov - hipFov) * ads;
   S.speed = sp;
-  C.fov += (fovTarget - C.fov) * Math.min(1, dt * (scoped ? 18 : 8));
+  C.fov += (fovTarget - C.fov) * Math.min(1, dt * (me.scoped ? 30 : 14));
   R.setViewWeapon(me.weapon);
-  R.animateGun({ bob: C.bob, moveAmt: C.moveAmt, kick: C.gunKick, flash: C.flash, reload: me.reloadT > 0 ? 1 - me.reloadT / w.reload : 0, scoped, swayX: C.swayX * 0.5, swayY: C.swayY * 0.5, land: C.land, slide: me.body.slide > 0 ? 1 : 0, air: me.body.grounded ? 0 : 1, throwT: Math.sin((C.throwT || 0) * Math.PI) }, dt);
-  const bobY = Math.sin(C.bob * 2) * 0.035 * C.moveAmt - C.land * 0.18;
+  R.animateGun({ bob: C.bob, moveAmt: C.moveAmt, kick: C.gunKick, flash: C.flash, reload: me.reloadT > 0 ? 1 - me.reloadT / w.reload : 0, scoped: me.scoped, ads, swayX: C.swayX * 0.5, swayY: C.swayY * 0.5, land: C.land, slide: me.body.slide > 0 ? 1 : 0, air: me.body.grounded ? 0 : 1, throwT: Math.sin((C.throwT || 0) * Math.PI) }, dt);
+  const bobY = Math.sin(C.bob * 2) * 0.035 * C.moveAmt * (1 - ads * 0.7) - C.land * 0.18;
+  // a scoped rifle drifts gently with your breathing; standing still or crouching steadies it
+  if (me.scoped) { C.breath = (C.breath || 0) + dt; const k = (me.crouch ? 0.4 : 1) * (0.5 + Math.min(1, sp / 4)); return { x: me.x, y: me.y + C.eyeY + bobY, z: me.z, yaw: C.yaw + C.kickYaw + Math.sin(C.breath * 0.9) * 0.0018 * k, pitch: C.pitch + C.kick + Math.sin(C.breath * 1.3) * 0.0024 * k, roll: 0, fov: C.fov, showGun: true, hurt: Math.min(0.8, S.hurt) }; }
   return { x: me.x, y: me.y + C.eyeY + bobY, z: me.z, yaw: C.yaw + C.kickYaw, pitch: C.pitch + C.kick, roll: C.roll, fov: C.fov, showGun: true, hurt: Math.min(0.8, S.hurt) };
 }
 
@@ -656,6 +672,19 @@ function endView(g, dt) {
 // ------------------------------------------------------------------ HUD
 const hpFill = $('#hp-fill'), hpNum = $('#hp-num'), ammoNum = $('#ammo-num'), ammoMag = $('#ammo-mag'), wName = $('#w-name');
 const xh = $('#crosshair'), scope = $('#scope'), topbar = $('#topbar'), badges = $('#badges'), board = $('#board'), death = $('#death');
+const scopeRange = $('#scope-range'), spawnEl = $('#spawnprot');
+// distance to whatever is under the crosshair (shown in the rail scope)
+function rangeAhead(g, me) {
+  const ey = me.y + eyeHeight(me.body), cy = Math.cos(me.pitch);
+  const dx = -Math.sin(me.yaw) * cy, dy = Math.sin(me.pitch), dz = -Math.cos(me.yaw) * cy;
+  let best = rayMap(g.map, me.x, ey, me.z, dx, dy, dz, 200).d;
+  for (const o of g.players) {
+    if (o === me || !o.alive) continue;
+    const ox = o.x - me.x, oy = o.y + 1 - ey, oz = o.z - me.z, t = ox * dx + oy * dy + oz * dz;
+    if (t > 0 && t < best && Math.hypot(ox - dx * t, oy - dy * t, oz - dz * t) < 0.6) best = t;
+  }
+  return best;
+}
 const vign = $('#vignette'), reloadBar = $('#reload-bar'), countdownEl = $('#countdown');
 let lastCount = -1;
 
@@ -676,8 +705,14 @@ function updateHUD(g, me, dt, inp) {
   const spread = g.spreadOf(me, me.scoped);
   const gap = 6 + spread * 520;
   xh.style.setProperty('--gap', Math.min(60, gap) + 'px');
-  xh.classList.toggle('hidden', !!me.scoped || !me.alive);
+  const aiming = (S.cam.ads || 0) > 0.5;
+  spawnEl.classList.toggle('hidden', !(me.alive && me.spawnShield > 0));
+  xh.classList.toggle('hidden', aiming || !me.alive);
   scope.classList.toggle('hidden', !me.scoped || !me.alive);
+  if (me.scoped && me.alive) {
+    S.rangeT = (S.rangeT || 0) - dt;
+    if (S.rangeT <= 0) { S.rangeT = 0.1; const d = rangeAhead(g, me); scopeRange.textContent = d >= 199 ? '---- m' : `${d.toFixed(0).padStart(3, '0')} m`; }
+  }
 
   updateBriefing(g, dt);
   // countdown
@@ -1009,7 +1044,7 @@ function setupHTML(busy) {
       <div>
         <h3>Match</h3>
         ${S.setup.mode === 'siege' ? '<p class="note">Bots come in waves: a few easy ones first, then bigger, smarter, tougher groups. Invite a friend with Host online room to play together.</p>' : `<div class="opt"><span>Bots</span><div class="stepper"><button data-act="bots-">−</button><b>${S.setup.bots}</b><button data-act="bots+">+</button></div></div>
-        ${optionRow('Bot skill', 'difficulty', [['chill', 'Chill'], ['normal', 'Normal'], ['sharp', 'Sharp']])}`}
+        ${optionRow('Bot skill', 'difficulty', [['rookie', 'Rookie'], ['chill', 'Easy'], ['normal', 'Normal'], ['sharp', 'Hard'], ['elite', 'Elite']])}`}
         ${optionRow('Length', 'goalScale', [[0.5, 'Short'], [1, 'Normal'], [1.6, 'Long']])}
         ${S.setup.mode === 'squad' ? optionRow('Humans', 'sameTeam', [[true, 'Same team'], [false, 'Split up']]) : ''}
         <h3>Your gun</h3>
@@ -1129,7 +1164,7 @@ function openSettings() {
     <label class="slider">Mouse sensitivity <b id="sv">${settings.sens.toFixed(2)}</b><input type="range" id="sens" min="0.2" max="3" step="0.05" value="${settings.sens}"></label>
     <label class="slider">Field of view <b id="fv">${settings.fov}</b><input type="range" id="fov" min="70" max="110" step="1" value="${settings.fov}"></label>
     <div class="opt"><span>Graphics</span><div class="seg" id="qual">${QUALITY.map((q) => `<button class="${R.quality === q ? 'on' : ''}" data-q="${q}">${q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div></div>
-    <p class="note">High adds soft ambient shadows and sharper edges. Pick Low if the game stutters.</p>
+    <p class="note">Medium is the best balance. High adds soft contact shadows and sharper edges. Pick Low if the game stutters. The game also lowers its resolution by itself when frames drop.</p>
     <label class="slider">Volume <b id="vv">${Math.round(getVolume() * 100)}</b><input type="range" id="vol" min="0" max="1" step="0.05" value="${getVolume()}"></label>
     <label class="slider">Music <b id="mv">${Math.round(getMusicVolume() * 100)}</b><input type="range" id="mvol" min="0" max="1" step="0.05" value="${getMusicVolume()}"></label>
     <div id="comfort"></div>
@@ -1155,7 +1190,7 @@ function openHelp() {
     <div class="keys">
       <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</div>
       <div><kbd>Mouse</kbd> aim · <kbd>Click</kbd> shoot</div>
-      <div><kbd>Right-click</kbd> scope (Longshot Rail)</div>
+      <div><kbd>Right-click</kbd> aim down sights (6x scope on the Longshot Rail)</div>
       <div><kbd>Space</kbd> jump (hold to keep hopping)</div>
       <div><kbd>Shift</kbd> or <kbd>C</kbd> crouch · while running = <b>slide</b></div>
       <div><kbd>Q</kbd> / <kbd>1</kbd> <kbd>2</kbd> / scroll: swap to your pistol</div>
@@ -1224,7 +1259,7 @@ loadAll((f) => { loadEl.querySelector('i').style.width = (f * 100).toFixed(0) + 
 });
 // first tap or key anywhere starts the menu music (browsers need a gesture before audio)
 for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { initAudio(); if (S.view !== 'play') musicFor('menu'); }, { once: true });
-window.__bf = S; window.__bfR = R; // handy for debugging
+window.__bf = S; window.__bfR = R; window.__bfAct = act; // handy for debugging and tests
 void CELL; void fpsAcc;
 
 // HUD / text size from the shared comfort settings

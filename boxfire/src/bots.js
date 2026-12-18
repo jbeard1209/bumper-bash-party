@@ -6,11 +6,15 @@ import { findPath, canSee } from './maps.js';
 import { eyeHeight } from './physics.js';
 import { WEAPONS } from './weapons.js';
 
+// five skill levels, from Rookie (slow to react, shaky aim) to Elite (fast, precise, aggressive)
 const LEVELS = {
+  rookie: { react: 0.8,  turn: 2.6, err: 0.17, settle: 0.8, resid: 0.05,  fov: 1.6, headChance: 0.02, jumpy: 0.0, retreat: 0.1 },
   chill:  { react: 0.5,  turn: 4,  err: 0.12, settle: 1.2, resid: 0.03,  fov: 1.9, headChance: 0.05, jumpy: 0.1, retreat: 0.3 },
-  normal: { react: 0.3,  turn: 7,  err: 0.085, settle: 2.2, resid: 0.018, fov: 2.2, headChance: 0.15, jumpy: 0.35, retreat: 0.6 },
-  sharp:  { react: 0.17, turn: 11, err: 0.06, settle: 3.5, resid: 0.009, fov: 2.6, headChance: 0.35, jumpy: 0.7, retreat: 0.9 },
+  normal: { react: 0.34, turn: 6.5, err: 0.09, settle: 2.0, resid: 0.02, fov: 2.2, headChance: 0.12, jumpy: 0.35, retreat: 0.6 },
+  sharp:  { react: 0.15, turn: 12, err: 0.052, settle: 4, resid: 0.007, fov: 2.7, headChance: 0.4, jumpy: 0.75, retreat: 0.95 },
+  elite:  { react: 0.08, turn: 18, err: 0.035, settle: 6.5, resid: 0.003, fov: 3.1, headChance: 0.6, jumpy: 0.85, retreat: 1.0 },
 };
+export const BOT_LEVELS = Object.keys(LEVELS);
 const RANGE = { scatter: 7, smg: 11, rifle: 18, cannon: 16, rail: 32 };
 
 export function newBrain(level) {
@@ -63,7 +67,7 @@ export function thinkBot(game, p, dt) {
       if (!vis) continue;
       B.seen.set(o.id, { x: o.x, y: o.y, z: o.z, t: game.time });
       // prefer close, weak, and the leader (helps whoever is behind)
-      let s = d - (100 - o.hp) * 0.12 - (o.leader ? 10 : 0) - (o.id === B.target?.id ? 8 : 0);
+      let s = d - (100 - o.hp) * 0.12 - (o.leader ? 10 : 0) - (o.id === B.target?.id ? 8 : 0) + (o.spawnShield > 0 ? 30 : 0); // leave freshly spawned players alone
       if (s < bestScore) { bestScore = s; best = o; }
     }
     if (best && best !== B.target) {
@@ -150,7 +154,7 @@ export function thinkBot(game, p, dt) {
     B.reactT -= dt;
     const tx = T.x + (T.vx || 0) * 0.08, tz = T.z + (T.vz || 0) * 0.08;
     const k = T.crouch ? 0.62 : 1;
-    const ty = T.y + (B.aimHead ? 1.42 * k + 0.24 : 1.0 * k);
+    const ty = T.y + (B.aimHead ? 1.5 * k + 0.2 : 1.0 * k);
     const dx = tx - eye.x, dy = ty - eye.y, dz = tz - eye.z;
     const dist = Math.hypot(dx, dz);
     // aim error settles while tracking, and grows if the target moves fast sideways
@@ -168,7 +172,7 @@ export function thinkBot(game, p, dt) {
     const off = Math.abs(angDiff(Math.atan2(-dx, -dz), B.aimYaw));
     const size = Math.atan2(0.45, dist);
     const tol = w.pellets > 1 ? size * 3 : w.scope ? size * 0.9 : size * 1.6;
-    if (B.reactT <= 0 && off < tol && dist < w.range * 0.9) fire = true;
+    if (B.reactT <= 0 && !(T.spawnShield > 0) && off < tol && dist < w.range * 0.9) fire = true;
     if (w.scope && Math.hypot(p.body.vx, p.body.vz) > 3 && dist > 15) { fire = fire && off < size * 0.5; }
     // strafe dance
     B.strafeT -= dt;
