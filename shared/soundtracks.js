@@ -424,7 +424,63 @@ const kart = {
   }],
 };
 
-export const SOUNDTRACKS = { boxfire, shardfall, 'wobble-rush': wobble, bonkfall, 'turbo-goal': turbo, kart };
+
+// ------------------------------------------------------------------ GAMBIT RUSH: baroque trap
+// Harpsichord and string figures over half-time 808-style drums: a chess-club
+// hall that learned to hit hard.
+const TRAP_K = 'X.....x...X.....', TRAP_H = 'x.x.x.x.x.x.xxx.';
+const gambit = {
+  menu: {
+    id: 'gr-menu', title: 'Opening Theory', genre: 'Baroque chamber', bpm: 84, key: 57, scale: 'harmonic', verb: 0.5,
+    prog: { A: [0, 3, 4, 0], B: [5, 3, 4, 4] },
+    form: [['A', 8, 1], ['B', 8, 2], ['A', 8, 2]],
+    lead: { density: 0.4, start: 4 },
+    tracks: [
+      { a: 'harpsi', p: '0.2.o.2.1.2.o.2.', oct: 0, verb: 0.35, pan: -0.25 },
+      { c: 'strings', p: 'x_______________', cut: 1900, verb: 0.45, vol: 0.85 },
+      { b: 'upright', p: '0.......2.......', e: 2, vol: 0.8 },
+      { d: 'boom', p: 'X...............', e: 2, vol: 0.5 },
+      { d: 'shaker', p: '..x...x...x...x.', e: 2, vol: 0.4 },
+      { m: 'flute', oct: 1, verb: 0.45, delay: 0.25 },
+    ],
+  },
+  play: [{
+    id: 'gr-fork', title: 'Fork in the Road', genre: 'Baroque trap', bpm: 140, key: 50, scale: 'harmonic', fill: 'snare', loopFrom: 1,
+    prog: { A: [0, 5, 3, 4], B: [0, 3, 5, 4], C: [5, 5, 4, 4] },
+    form: [['A', 4, 1], ['A', 8, 2], ['B', 8, 3], ['C', 4, 1], ['A', 8, 2], ['B', 8, 3]],
+    lead: { density: 0.5, sync: 0.5, start: 4 },
+    tracks: [
+      { a: 'harpsi', p: { 1: '0.2.o.2.1.2.o.2.', 3: '0212o2120212o212' }, oct: 0, verb: 0.25, pan: -0.3 },
+      { c: 'strings', p: 'x_______________', cut: 2400, verb: 0.35, vol: 0.8 },
+      { d: 'boom', p: { 2: TRAP_K, 3: 'X.....x...X..x..' }, vol: 0.95 },
+      { d: 'clap', p: { 2: '........X.......' }, vol: 0.8 },
+      { d: 'hat', p: { 2: TRAP_H, 3: 'xxx.x.xxx.x.xxxx' }, vol: 0.6, pan: 0.2 },
+      { b: 'sub', p: { 1: '0_______________', 2: '0_____0___0_____' }, e: 1, duck: true },
+      { c: 'stab', p: '...x.....x......', e: 3, voicing: 'triad', delay: 0.3, vol: 0.7 },
+      { m: 'brass', e: 3, oct: 1, harm: true, verb: 0.25 },
+      { m: 'flute', e: 2, max: 2, oct: 1, verb: 0.3, delay: 0.2 },
+      { d: 'snare', p: { 4: '....X.......X..x' }, vol: 0.7 },
+    ],
+  }, {
+    id: 'gr-endgame', title: 'Endgame', genre: 'Orchestral trap', bpm: 146, key: 52, scale: 'phrygian', fill: 'taiko', loopFrom: 1,
+    prog: { A: [0, 1, 0, 6], B: [5, 6, 0, 1] },
+    form: [['A', 4, 1], ['A', 8, 2], ['B', 8, 3], ['A', 4, 2], ['B', 8, 3]],
+    lead: { density: 0.45, sync: 0.6, start: 2 },
+    tracks: [
+      { c: 'choir', p: 'x_______________', e: 1, verb: 0.5, vol: 0.8 },
+      { a: 'harpsi', p: '0.1.2.1.o.2.1.2.', oct: 1, verb: 0.2, pan: 0.3 },
+      { d: 'boom', p: { 2: TRAP_K, 3: 'X..x..x...X.....' } },
+      { d: 'taiko', p: { 1: 'x.......x.......', 3: 'x..x..x.x.......' }, vol: 0.55, verb: 0.3 },
+      { d: 'clap', p: { 2: '........X.......' }, vol: 0.8 },
+      { d: 'hat', p: { 2: TRAP_H }, vol: 0.55 },
+      { b: 'sub', p: '0_____0___0_____', e: 1, duck: true },
+      { c: 'strings', p: { 3: 'x.x.x.x.x.x.x.x.' }, cut: 2800, vol: 0.7 },
+      { m: 'strings', e: 2, oct: 1, verb: 0.3 },
+    ],
+  }],
+};
+
+export const SOUNDTRACKS = { boxfire, shardfall, 'wobble-rush': wobble, bonkfall, 'turbo-goal': turbo, kart, gambit };
 
 // Flat list for the jukebox page.
 export function allSongs() {
