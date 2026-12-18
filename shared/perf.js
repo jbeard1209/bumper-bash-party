@@ -1,36 +1,119 @@
-// Dynamic resolution: keep the frame rate smooth on slower phones and laptops by lowering the
-// render resolution a step at a time, and raising it back when there is headroom. Players feel a
-// stutter long before they notice slightly softer pixels (frame-pacing research; most console
-// games ship some form of dynamic resolution).
-//   const gov = makeResGovernor({ renderer: () => R.r, composer: () => R.composer });
-//   gov.tick(now)    // once per frame, with the requestAnimationFrame timestamp
+// Shared performance layer: keeps every game smooth without giving up its look when it can be kept.
+//
+//   const gov = makeResGovernor({
+//     renderer: () => R.renderer,          // three.js WebGLRenderer (a getter, so it can change)
+//     composer: () => R.composer,          // optional EffectComposer, kept at the same pixel ratio
+//     bloom: () => R.bloom,                // optional post pass that can be switched off when needed
+//     shadows: true,                       // optional: allow refreshing shadows every 3rd frame (only for
+//                                          // games that leave renderer.shadowMap.autoUpdate on)
+//   });
+//   gov.tick(now)   // once per frame, with the requestAnimationFrame timestamp
+//
+// What it does, in order, only while frames are actually too slow (measured frame time):
+//   1. lowers the render resolution a step at a time (down to 55% of the game's own setting)
+//   2. refreshes the sun's shadow map every 3rd frame instead of every frame
+//   3. switches bloom off
+// and walks back up the same ladder after several seconds with headroom. None of the steps
+// changes a shader, so none of them causes a compile stall (switching shadows off or adding a
+// light would recompile every material, which is exactly the hitch this is meant to prevent).
+//
+// The player's "Performance mode" setting (shared by all games, see comfort.perf in feel.js)
+// caps the pixel ratio: Performance 1x, Balanced 1.25x, Quality = whatever the game asks for.
+// Retina Macs render 2x by default, which is 2.5x the pixels of Balanced for sharpness that is
+// hard to see in motion; Balanced is the default.
+//
+// F3 (or the ` key) toggles a small frame-time overlay for diagnosing lag.
 import { comfort, onComfortChange } from './feel.js';
 
-export function makeResGovernor({ renderer, composer = null, min = 0.55, target = 52, high = 58 }) {
-  let scale = 1, base = 0, lastSet = 0, acc = 0, frames = 0, goodT = 0, warm = 0, lastNow = 0;
+export const PERF_CAPS = { performance: 1, balanced: 1.25, quality: 3 };
+const capFor = () => PERF_CAPS[comfort.perf] || PERF_CAPS.balanced;
+
+export function makeResGovernor({ renderer, composer = null, bloom = null, shadows = false, min = 0.55, target = 52, high = 58 }) {
   const get = (f) => (typeof f === 'function' ? f() : f);
+  let scale = 1, base = 0, lastSet = 0, acc = 0, frames = 0, goodT = 0, warm = 0, lastNow = 0, frameN = 0;
+  let shadowsCheap = false, bloomOff = false;
+  const ft = new Float32Array(120); let fi = 0, fn = 0; // last 120 frame times, for the overlay
+
   function apply() {
     const r = get(renderer); if (!r) return;
-    const pr = Math.max(0.5, +(base * scale).toFixed(3));
-    if (Math.abs(r.getPixelRatio() - pr) < 0.01) { lastSet = r.getPixelRatio(); return; }
-    r.setPixelRatio(pr); lastSet = r.getPixelRatio();
-    const c = get(composer); if (c && c.setPixelRatio) c.setPixelRatio(lastSet);
+    const pr = Math.max(0.5, +(Math.min(base, capFor()) * scale).toFixed(3));
+    if (Math.abs(r.getPixelRatio() - pr) >= 0.01) {
+      r.setPixelRatio(pr);
+      const c = get(composer); if (c && c.setPixelRatio) c.setPixelRatio(r.getPixelRatio());
+    }
+    lastSet = r.getPixelRatio();
   }
-  function reset() { scale = 1; acc = 0; frames = 0; goodT = 0; if (base) apply(); }
-  onComfortChange(() => { if (comfort.autoRes === false) reset(); });
+  function setShadowsCheap(on) {
+    shadowsCheap = on;
+    const r = get(renderer); if (!r) return;
+    r.shadowMap.autoUpdate = !on;
+    if (!on) r.shadowMap.needsUpdate = true;
+  }
+  function setBloomOff(on) {
+    const b = get(bloom); if (!b) { bloomOff = false; return; }
+    if (on && !bloomOff) { b.__perfWas = b.enabled; b.enabled = false; }
+    if (!on && bloomOff) b.enabled = b.__perfWas !== false;
+    bloomOff = on;
+  }
+  // ladder: 0 = full quality ... resolution steps ... then cheap shadows, then bloom off
+  function stepDown() {
+    if (scale > min + 1e-3) { scale = Math.max(min, scale * 0.85); apply(); return true; }
+    if (shadows && !shadowsCheap && get(renderer)?.shadowMap.enabled) { setShadowsCheap(true); return true; }
+    if (!bloomOff && get(bloom) && get(bloom).enabled) { setBloomOff(true); return true; }
+    return false;
+  }
+  function stepUp() {
+    if (bloomOff) { setBloomOff(false); return; }
+    if (shadowsCheap) { setShadowsCheap(false); return; }
+    if (scale < 1) { scale = Math.min(1, scale / 0.9); apply(); }
+  }
+  function reset() { scale = 1; acc = 0; frames = 0; goodT = 0; setBloomOff(false); if (shadowsCheap) setShadowsCheap(false); if (base) apply(); }
+  onComfortChange(() => { if (comfort.autoRes === false) reset(); else if (base) apply(); });
+
   function tick(now) {
     const dt = lastNow ? (now - lastNow) / 1000 : 0; lastNow = now;
-    const r = get(renderer); if (!r || !(dt > 0) || dt > 0.5) return;
+    const r = get(renderer); if (!r || !(dt > 0)) return;
+    frameN++;
+    if (shadowsCheap && frameN % 3 === 0) r.shadowMap.needsUpdate = true;
+    if (dt > 0.5) return; // tab was away or the page was loading: not a real frame time
+    ft[fi] = dt * 1000; fi = (fi + 1) % ft.length; fn = Math.min(ft.length, fn + 1);
+    if (overlay) drawOverlay();
     const pr = r.getPixelRatio();
-    if (!base || Math.abs(pr - lastSet) > 0.01) { base = pr; scale = 1; lastSet = pr; } // game changed quality itself
+    if (!base || Math.abs(pr - lastSet) > 0.01) { base = pr; scale = 1; apply(); } // the game changed quality itself
     if (comfort.autoRes === false || document.hidden) return;
     if (warm < 2) { warm += dt; return; } // ignore loading hitches
     acc += dt; frames++;
     if (acc < 1.5) return;
     const fps = frames / acc; acc = 0; frames = 0;
-    if (fps < target && scale > min) { scale = Math.max(min, scale * 0.85); goodT = 0; apply(); }
-    else if (fps > high && scale < 1) { goodT += 1.5; if (goodT >= 6) { scale = Math.min(1, scale / 0.9); goodT = 0; apply(); } }
+    if (fps < target) { goodT = 0; stepDown(); }
+    else if (fps > high && (scale < 1 || shadowsCheap || bloomOff)) { goodT += 1.5; if (goodT >= 6) { goodT = 0; stepUp(); } }
     else goodT = 0;
   }
-  return { tick, reset, get scale() { return scale; } };
+
+  // ----- F3 overlay -----
+  let overlay = null, lastDraw = 0;
+  function drawOverlay() {
+    const t = performance.now(); if (t - lastDraw < 250) return; lastDraw = t;
+    const a = Array.from(ft.subarray(0, fn)).sort((x, y) => x - y);
+    if (!a.length) return;
+    const avg = a.reduce((x, y) => x + y, 0) / a.length, p95 = a[Math.floor(a.length * 0.95)], worst = a[a.length - 1];
+    const r = get(renderer);
+    const steps = [scale < 1 ? `res ${Math.round(scale * 100)}%` : null, shadowsCheap ? 'shadows 20Hz' : null, bloomOff ? 'bloom off' : null].filter(Boolean);
+    overlay.textContent = `${Math.round(1000 / avg)} fps  ${avg.toFixed(1)} ms  p95 ${p95.toFixed(1)}  worst ${worst.toFixed(0)}\n` +
+      `pixels ${r ? r.getPixelRatio().toFixed(2) : '?'}x  mode ${comfort.perf || 'balanced'}  ${steps.length ? 'auto: ' + steps.join(', ') : 'full quality'}`;
+    overlay.style.color = p95 > 25 ? '#ff6b6b' : p95 > 18 ? '#ffd43b' : '#8ce99a';
+  }
+  function toggleOverlay() {
+    if (overlay) { overlay.remove(); overlay = null; return; }
+    overlay = document.createElement('div');
+    overlay.style.cssText = 'position:fixed;left:8px;bottom:8px;z-index:2147483646;pointer-events:none;white-space:pre;' +
+      'font:600 12px/1.4 ui-monospace,Menlo,monospace;background:rgba(0,0,0,.72);padding:6px 9px;border-radius:8px';
+    document.body.appendChild(overlay); lastDraw = 0; drawOverlay();
+  }
+  addEventListener('keydown', (e) => {
+    if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+    if (e.code === 'F3' || e.code === 'Backquote') { e.preventDefault(); toggleOverlay(); }
+  });
+
+  return { tick, reset, toggleOverlay, get scale() { return scale; }, get level() { return { scale, shadowsCheap, bloomOff }; } };
 }

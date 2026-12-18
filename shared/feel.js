@@ -10,7 +10,7 @@
 // No dependencies, no three.js. Safe to import from any game: ../../shared/feel.js
 
 const KEY = 'bbp.comfort.v1';
-const DEFAULTS = { shake: 1, calm: false, rumble: true, autoPause: true, hud: 1, autoRes: true };
+const DEFAULTS = { shake: 1, calm: false, rumble: true, autoPause: true, hud: 1, autoRes: true, perf: 'balanced' };
 
 function load() {
   try { return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY)) || {}) }; } catch { return { ...DEFAULTS }; }
@@ -121,6 +121,7 @@ function style() {
   .cf-row input[type=range]{width:150px;accent-color:currentColor}
   .cf-tog{min-width:64px;padding:6px 12px;border-radius:999px;border:2px solid currentColor;background:transparent;color:inherit;font:inherit;font-weight:700;cursor:pointer;opacity:.6}
   .cf-tog.on{opacity:1;background:rgba(255,255,255,.18)}
+  .cf-seg{display:flex;gap:6px;flex:0 0 auto}.cf-seg .cf-tog{min-width:0;padding:6px 10px}
   .cf-tog:focus-visible,.cf-row input:focus-visible{outline:3px solid #ffd23f;outline-offset:2px}`;
   document.head.appendChild(s);
 }
@@ -136,10 +137,12 @@ export function comfortControls({ title = 'Comfort', autoPause = true } = {}) {
     <label class="cf-row"><span>HUD and text size <b data-cf="hudv">${Math.round(hudScale() * 100)}%</b></span>
       <input type="range" min="0.85" max="1.45" step="0.15" value="${hudScale()}" data-cf="hud" aria-label="HUD and text size"></label>
     <div class="cf-row"><span>Fewer flashes<small>Softer full-screen flashes and glows</small></span><button type="button" class="cf-tog" data-cf="calm"></button></div>
-    <div class="cf-row"><span>Smooth frame rate<small>Lowers sharpness a little when the game would stutter</small></span><button type="button" class="cf-tog" data-cf="autoRes"></button></div>
+    <div class="cf-row"><span>Performance mode<small>Smoothest, a balance, or sharpest picture (all games)</small></span><span class="cf-seg" role="group" aria-label="Performance mode">${[['performance', 'Smooth'], ['balanced', 'Balanced'], ['quality', 'Sharp']].map(([k, l]) => `<button type="button" class="cf-tog" data-perf="${k}">${l}</button>`).join('')}</span></div>
+    <div class="cf-row"><span>Auto smoothing<small>Lowers sharpness, then shadows and glow, only while the game would stutter</small></span><button type="button" class="cf-tog" data-cf="autoRes"></button></div>
     <div class="cf-row"><span>Rumble<small>Controller and phone vibration</small></span><button type="button" class="cf-tog" data-cf="rumble"></button></div>
     ${autoPause ? '<div class="cf-row"><span>Pause when I switch away<small>Local games only, not online</small></span><button type="button" class="cf-tog" data-cf="autoPause"></button></div>' : ''}`;
   const sync = () => box.querySelectorAll('.cf-tog').forEach((b) => {
+    if (b.dataset.perf) { const on = (comfort.perf || 'balanced') === b.dataset.perf; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); return; }
     const on = !!comfort[b.dataset.cf]; b.classList.toggle('on', on); b.textContent = on ? 'On' : 'Off'; b.setAttribute('aria-pressed', on);
   });
   sync();
@@ -150,6 +153,7 @@ export function comfortControls({ title = 'Comfort', autoPause = true } = {}) {
     comfort.hud = +e.target.value; box.querySelector('[data-cf=hudv]').textContent = `${Math.round(comfort.hud * 100)}%`; saveComfort();
   });
   box.querySelectorAll('.cf-tog').forEach((b) => b.addEventListener('click', () => {
+    if (b.dataset.perf) { comfort.perf = b.dataset.perf; saveComfort(); sync(); return; }
     comfort[b.dataset.cf] = !comfort[b.dataset.cf]; saveComfort(); sync();
     if (b.dataset.cf === 'rumble' && comfort.rumble) rumble(0.6, 150);
   }));
