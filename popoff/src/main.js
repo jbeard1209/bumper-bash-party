@@ -174,7 +174,7 @@ function showPlay(on) {
   $('#play').classList.toggle('hidden', !on);
   document.body.classList.toggle('playing', on);
   controls.show(on && !TOUCHY);
-  if (on) { S.ui = {}; $('#chips').innerHTML = ''; $('#flash').innerHTML = ''; $('#card').innerHTML = ''; $('#ans').value = ''; }
+  if (on) { S.ui = {}; $('#chips').innerHTML = ''; $('#flash').innerHTML = ''; $('#card').innerHTML = ''; $('#ans').value = ''; const sk = $('#skip'); if (sk) sk.remove(); }
 }
 
 function render() {
@@ -185,6 +185,18 @@ function render() {
   const curColor = cur ? cur.color : '#ffffff';
   // current player's colour drives the balloon, the banner and the answer box
   if (U.pc !== curColor) { U.pc = curColor; app.style.setProperty('--pc', curColor); }
+
+  // every human is out of a local game: let them skip the CPUs finishing it off
+  const canSkip = S.role === 'local' && v.phase !== 'over' && v.players.some((p) => !p.cpu) && v.players.every((p) => p.cpu || p.out);
+  if (U.skip !== canSkip) {
+    U.skip = canSkip;
+    let sk = $('#skip');
+    if (canSkip && !sk) {
+      sk = document.createElement('button'); sk.id = 'skip'; sk.type = 'button'; sk.innerHTML = '⏩ Skip to results';
+      sk.addEventListener('click', () => { sfx('click'); if (S.game) S.game.endEarly(S.now); });
+      $('#play').appendChild(sk);
+    } else if (!canSkip && sk) sk.remove();
+  }
 
   // header: topic + seconds per turn
   const head = `${v.round.n}|${topic.id}`;
@@ -303,6 +315,7 @@ function render() {
   }
   let ph = '';
   if (open && cur) ph = humansHere(v).length > 1 ? `${cur.name}: type your answer…` : 'Type your answer…';
+  else if (canSkip) ph = 'You’re out';
   else if (v.phase === 'turn' && cur) ph = `Wait for ${cur.name}…`;
   else if (v.phase === 'intro') ph = 'Get ready…';
   else ph = '';
@@ -310,7 +323,8 @@ function render() {
 
   // status line above the box (errors win for a moment)
   if (performance.now() > (S.noteHold || 0)) {
-    if (v.phase === 'intro') {
+    if (canSkip) setNote('Everyone here is out. Watch the CPUs finish, or skip.', '');
+    else if (v.phase === 'intro') {
       const st = v.players.find((p) => p.id === v.round.starter);
       setNote(st && mine(st.id, v) ? (humansHere(v).length > 1 ? `${esc(st.name)} goes first. Get ready!` : 'You go first. Get ready!') : `${esc(pName(v, v.round.starter))} goes first`, 'warn');
     } else if (v.phase === 'turn' && cur) {
@@ -344,6 +358,20 @@ function topicCard(v, e) {
   rumble(0.35, 120, 'all');
   cardT = setTimeout(() => { const c = $('#card .swap'); if (c) c.classList.add('out'); setTimeout(() => { if ($('#card .swap.out')) $('#card').innerHTML = ''; }, 330); }, ms);
 }
+// "+2s" flies from the balloon to the player's seat, where it stays as their banked time
+function flyBonus(pid, n, color) {
+  const seat = $(`#seats .seat[data-id="${pid}"]`); if (!seat) return;
+  const [x, y] = balloonCenter(); const r = seat.getBoundingClientRect();
+  const el = document.createElement('div'); el.className = 'flybonus'; el.textContent = `+${n}s`; el.style.setProperty('--c', color);
+  document.body.appendChild(el);
+  const dx = r.right - 10 - x, dy = r.bottom - 6 - y;
+  const a = el.animate([
+    { transform: `translate(${x}px, ${y}px) translate(-50%, -50%) scale(.4)`, opacity: 0 },
+    { transform: `translate(${x}px, ${y - 40}px) translate(-50%, -50%) scale(1.5)`, opacity: 1, offset: 0.3 },
+    { transform: `translate(${x + dx}px, ${y + dy}px) translate(-50%, -50%) scale(.7)`, opacity: 1 },
+  ], { duration: 900, delay: 250, easing: 'cubic-bezier(.5,0,.3,1)', fill: 'both' });
+  a.onfinish = () => { el.remove(); seat.classList.remove('bank'); void seat.offsetWidth; seat.classList.add('bank'); fx.sparkle(r.right - 10, r.bottom - 6, '#ffd43b', 10); };
+}
 function bigCard(html, ms = 1500) {
   clearTimeout(cardT);
   $('#card').innerHTML = `<div class="big">${html}</div>`;
@@ -355,6 +383,7 @@ function onEvent(e) {
   const p = e.pid && v.players.find((x) => x.id === e.pid);
   switch (e.t) {
     case 'topic':
+      if (S.role !== 'guest') { const r = load('po_recent', []).filter((id) => id !== e.topicId); r.push(e.topicId); save('po_recent', JSON.stringify(r.slice(-90))); }
       sfx('topic'); topicCard(v, e); S.live = { pid: null, text: '' }; if (!e.quick) musicRate(1);
       if (e.n > 1) playMusic(e.n % 2);
       break;
@@ -376,6 +405,7 @@ function onEvent(e) {
       sfx(rare ? 'rare' : 'ok', { up: Math.min(7, v.round.turns % 8) });
       const [x, y] = balloonCenter(); fx.sparkle(x, y, p ? p.color : '#fff', rare ? 26 : 12);
       if (mine(e.pid, v)) { $('#ans').value = ''; S.typed = ''; S.noteHold = 0; }
+      if (e.bonus) flyBonus(e.pid, e.bonus, p ? p.color : '#ffd43b');
       break;
     }
     case 'reject': {
@@ -402,7 +432,7 @@ function onEvent(e) {
       const [x, y] = balloonCenter(); fx.burst(x, y, p ? p.color : '#ff5fa2', 46);
       const seat = $(`#seats .seat[data-id="${e.pid}"]`); if (seat) { seat.classList.remove('hit'); void seat.offsetWidth; seat.classList.add('hit'); }
       const m = mine(e.pid, v) && humansHere(v).length <= 1;
-      bigCard(`POP!<small>${e.out ? (m ? 'You’re out!' : `${esc(p.name)} is out!`) : (m ? 'You lose a heart' : `${esc(p.name)} loses a heart`)} ${e.out ? '💥' : `· ${e.hearts} ❤️ left`}</small>`, 2000);
+      bigCard(`POP!<small>${e.out ? (m ? 'You’re out!' : `${esc(p.name)} is out!`) : (m ? 'You lose a heart' : `${esc(p.name)} loses a heart`)} ${e.out ? '💥' : `· ${e.hearts} ❤️ left`}</small>${e.ideas && e.ideas.length ? `<span class="ideas">Could’ve said: <b>${e.ideas.map(esc).join('</b> · <b>')}</b></span>` : ''}`, 2200);
       if (e.out) setTimeout(() => sfx('out'), 500);
       break;
     }
@@ -530,7 +560,7 @@ function heartsFor(n) { return S.hearts === 'auto' ? defaultHearts(n) : +S.heart
 function begin(role, players) {
   S.role = role; S.results = false; S.paused = false; S.now = 0; S.cpuSeed = (Math.random() * 1e6) | 0;
   S.cpu = { key: '' }; S.live = { pid: null, text: '' };
-  S.game = new Game({ players, pace: S.pace, hearts: heartsFor(players.length), groups: S.groups, seed: (Math.random() * 2 ** 31) | 0, now: 0 });
+  S.game = new Game({ players, pace: S.pace, hearts: heartsFor(players.length), groups: S.groups, seed: (Math.random() * 2 ** 31) | 0, now: 0, avoid: load('po_recent', []) });
   screen(''); showPlay(true);
   playMusic(0); musicRate(1);
   if (role === 'host') { S.host.locked = true; S.host.send({ t: 'start' }); S.host.send({ t: 's', s: S.game.snapshot(0) }); }
@@ -548,14 +578,14 @@ function showResults() {
   playMusic('menu');
   if (!S.recorded) { S.recorded = true; recordResult('popoff', here.map((p) => ({ name: p.name, won: p.id === w.id }))); }
   const aw = [];
-  const most = best(v.players, (p) => p.stats.answers); if (most) aw.push({ title: 'Most answers', name: most.p.name, value: `${most.v} answers`, color: most.p.color });
+  const most = best(v.players, (p) => p.stats.answers); if (most) aw.push({ title: 'Most answers', name: most.p.name, value: `${most.v} answer${most.v === 1 ? "" : "s"}`, color: most.p.color });
   const rare = best(v.players, (p) => (p.stats.rarest ? p.stats.rarest.rank + 0.001 : 0)); if (rare) aw.push({ title: 'Deepest cut', name: rare.p.name, value: rare.p.stats.rarest.name, color: rare.p.color });
   const fast = best(v.players, (p) => (p.stats.fastest ? 100000 - p.stats.fastest.ms : 0)); if (fast) aw.push({ title: 'Quickest answer', name: fast.p.name, value: `${fast.p.stats.fastest.name} in ${(fast.p.stats.fastest.ms / 1000).toFixed(1)}s`, color: fast.p.color });
   const host = S.role === 'host', guest = S.role === 'guest';
   screen(`<div class="panel">
-    <div class="winner" style="--c:${w.color}"><div class="fc">${w.face}</div><h2>${esc(here.length === 1 && here[0].id === w.id ? 'You win!' : `${w.name} wins!`)}</h2><p class="sub">Last one floating after ${v.n} topic${v.n > 1 ? 's' : ''}</p></div>
+    <div class="winner" style="--c:${w.color}"><div class="fc">${w.face}</div><h2>${esc(here.length === 1 && here[0].id === w.id ? 'You win!' : `${w.name} wins!`)}</h2><p class="sub">Last one floating after ${v.n} prompt${v.n > 1 ? "s" : ""}</p></div>
     ${awardsHTML(aw)}
-    <div class="podium">${order.map((p, i) => `<div class="pr ${i === 0 ? 'first' : ''}"><span class="pl">${i + 1}</span><span class="fc" style="--c:${p.color}">${p.face}</span><span class="nm">${esc(p.name)}<small>${p.stats.answers} answers${p.stats.rarest ? ` · rarest: ${esc(p.stats.rarest.name)}` : ''}${p.stats.typos ? ` · ${p.stats.typos} typo${p.stats.typos > 1 ? 's' : ''} fixed` : ''}</small></span></div>`).join('')}</div>
+    <div class="podium">${order.map((p, i) => `<div class="pr ${i === 0 ? 'first' : ''}"><span class="pl">${i + 1}</span><span class="fc" style="--c:${p.color}">${p.face}</span><span class="nm">${esc(p.name)}<small>${p.stats.answers} answer${p.stats.answers === 1 ? "" : "s"}${p.stats.rarest ? ` · rarest: ${esc(p.stats.rarest.name)}` : ''}${p.stats.typos ? ` · ${p.stats.typos} typo${p.stats.typos > 1 ? 's' : ''} fixed` : ''}</small></span></div>`).join('')}</div>
     <div style="text-align:center">${rivalryHTML('popoff', here.map((p) => p.name))}</div>
     <div class="row center" style="margin-top:14px">
       ${guest ? '<p class="sub">Waiting for the host to start the next game…</p>' : `<button class="btn go big primary" data-act="again">${host ? 'Back to lobby' : 'Play again'}</button>`}

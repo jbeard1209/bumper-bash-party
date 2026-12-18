@@ -67,7 +67,7 @@ body.playing #bg .bb { display: none; }
 .seat .nm { font-weight: 900; font-size: 14px; max-width: 110px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .seat .hp { font-size: 12px; letter-spacing: 1px; white-space: nowrap; }
 .seat .hp i { font-style: normal; } .seat .hp i.gone { opacity: .25; filter: grayscale(1); }
-.seat .bk { position: absolute; top: -7px; right: -4px; padding: 1px 6px; border-radius: 10px; font-size: 11px; font-weight: 900; color: var(--ink); background: var(--gold); box-shadow: 0 2px 0 rgba(0,0,0,.3); animation: bkIn .4s cubic-bezier(.2,1.6,.4,1) both; z-index: 3; }
+.seat .bk { position: absolute; bottom: -6px; right: -4px; padding: 1px 6px; border-radius: 10px; font-size: 11px; font-weight: 900; color: var(--ink); background: var(--gold); box-shadow: 0 2px 0 rgba(0,0,0,.3); animation: bkIn .4s cubic-bezier(.2,1.6,.4,1) both; z-index: 3; }
 @keyframes bkIn { from { transform: scale(0); } }
 .seat.on { background: var(--c); color: var(--ink); transform: scale(1.08); box-shadow: 0 0 0 3px #fff, 0 6px 18px rgba(0,0,0,.35); z-index: 2; }
 .seat.on .fc { box-shadow: 0 0 0 2px #fff; }
@@ -276,3 +276,16 @@ body.playing #bg .bb { display: none; }
 /* keep Start / Back reachable on long setup screens */
 .panel > .row.end { position: sticky; bottom: 0; margin-left: -22px; margin-right: -22px; margin-bottom: -22px; padding: 12px 22px max(14px, env(safe-area-inset-bottom)); background: linear-gradient(180deg, rgba(20,10,52,0), rgba(20,10,52,.96) 30%); border-radius: 0 0 26px 26px; }
 @media (max-width: 700px) { .panel > .row.end { margin-left: -16px; margin-right: -16px; margin-bottom: -16px; padding-left: 16px; padding-right: 16px; } }
+
+/* pop card: answers nobody said */
+#card .big .ideas { display: block; margin: 14px auto 0; max-width: 90vw; font-family: 'Nunito', sans-serif; font-size: 16px; font-weight: 800; color: #fff; text-shadow: 0 2px 4px rgba(0,0,0,.6); opacity: 0; animation: ideasIn .4s .5s ease-out forwards; }
+#card .big .ideas b { color: var(--gold); }
+@keyframes ideasIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+#app.tight #card .big .ideas { font-size: 13px; margin-top: 6px; }
+/* all humans out: skip the CPUs' finish */
+#skip { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 20; padding: 10px 20px; border: 0; border-radius: 22px; font: 900 16px 'Nunito', sans-serif; color: var(--ink); background: var(--gold); box-shadow: 0 4px 0 rgba(0,0,0,.3); cursor: pointer; animation: flIn .35s cubic-bezier(.2,1.5,.4,1) both; }
+#app.tight #skip { bottom: 70px; font-size: 14px; padding: 7px 14px; }
+
+.flybonus { position: fixed; left: 0; top: 0; z-index: 40; pointer-events: none; padding: 4px 12px; border-radius: 14px; font: 400 28px 'Lilita One', sans-serif; color: var(--ink); background: var(--gold); box-shadow: 0 0 0 3px #fff, 0 6px 18px rgba(0,0,0,.4); }
+.seat.bank .bk { animation: bkPop .5s cubic-bezier(.2,1.8,.4,1); }
+@keyframes bkPop { 0% { transform: scale(.4); } 50% { transform: scale(1.6); } 100% { transform: none; } }
