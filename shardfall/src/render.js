@@ -1155,9 +1155,13 @@ export class Renderer {
     const crystal = new THREE.Mesh(cached('g:coreGem', () => new THREE.OctahedronGeometry(0.42)), crystalMat);
     const ring = new THREE.Mesh(cached('g:coreRing', () => new THREE.RingGeometry(0.95, 1.1, 40)), cached('m:coreRing' + key, () => new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(1.4), transparent: true, opacity: 0.75, depthWrite: false, toneMapped: false })));
     ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04;
-    g.add(ped, cap, crystal, ring);
+    // energy beam: shows where each core is from across the arena; fades as the core breaks (no new shader: same basic program as the ring)
+    const beamMat = new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(1.3), transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, toneMapped: false });
+    const beam = new THREE.Mesh(cached('g:coreBeam', () => new THREE.CylinderGeometry(0.34, 0.5, 1.9, 14, 1, true)), beamMat);
+    beam.position.y = 1.15;
+    g.add(ped, cap, crystal, ring, beam);
     g.position.set(this.wx(t.x), 0, this.wz(t.y)); this.arena.add(g);
-    const m = { g, born: this.clock, core: true, crystal, crystalMat, ring };
+    const m = { g, born: this.clock, core: true, crystal, crystalMat, ring, beam, beamMat };
     this.turretMeshes.set(t.id, m);
     const label = document.createElement('div'); label.className = 'plabel turret core'; label.innerHTML = '<div class="pbar"><i class="php"></i></div>'; document.getElementById('labels').appendChild(label); m.label = label; m.hp = label.querySelector('.php');
     return m;
@@ -1193,6 +1197,8 @@ export class Renderer {
         m.crystalMat.emissiveIntensity = 0.6 + hit * 1.5 + (f < 0.3 ? (Math.sin(this.clock * 18) > 0 ? 0.6 : 0) : 0);
         if (f < 0.3 && Math.random() < 0.25) this.particles.emit(m.g.position.x, 1.1, m.g.position.z, (Math.random() - 0.5) * 2, 1.5, (Math.random() - 0.5) * 2, new THREE.Color('#ffd43b'), 0.14, 0.4, 4);
         m.ring.rotation.z += 0.01;
+        m.beamMat.opacity = (0.05 + 0.13 * f) * (1 + hit * 1.5) * (f < 0.3 && Math.sin(this.clock * 18) > 0 ? 0.5 : 1);
+        const bw = 1 + Math.sin(this.clock * 3) * 0.08 + hit * 0.4; m.beam.scale.set(bw, 1, bw);
       } else m.g.userData.head.rotation.y = -t.aim;
       const v3 = new THREE.Vector3(m.g.position.x, m.core ? 2.0 : 1.05, m.g.position.z).project(this.camera);
       m.label.style.transform = `translate(${(v3.x * 0.5 + 0.5) * innerWidth}px, ${(-v3.y * 0.5 + 0.5) * innerHeight}px)`;

@@ -28,7 +28,8 @@ Everyone also has a **dodge roll** with a split second of invulnerability, **3 a
 - **🔥 Hot Zone**: stand in the zone to fill your meter to 100%.
 - **🥊 Knockout**: no respawns, best of 3 rounds, the storm closes in.
 - **⚽ Strike Ball**: grab the ball and carry or kick it into the other team's goal. Attack kicks, Super is a power kick that smashes walls. First to 2 goals; overtime if tied.
-- **🔋 Core Breach**: each team guards a power core near its base. Break the enemy core to win; at the buzzer the team with more core left wins. Cores mend slowly if left alone.
+- **🔋 Core Breach**: each team guards a power core near its base. Break the enemy core to win; at the buzzer the team with more core left wins. Cores mend slowly if left alone. Plays on its own arena, **Reactor Yard** (cores tucked behind cover with two flank lanes), or any team arena.
+- **🏆 Ranked ladder** (main menu): solo 3v3 matches against bots, a different mode each time. Win +30 (+5 per win streak, up to +15; +5 for MVP), lose -20, never drop out of a tier you reached. Bronze, Silver, Gold, Platinum, Diamond (three divisions each), Champion. Bot skill scales with rank (src/ladder.js). Progress saved in localStorage `sf_ladder`.
 - **☠️ Showdown**: free-for-all (or duos), break boxes for power cubes, last one standing as the storm shrinks.
 
 ## Arenas

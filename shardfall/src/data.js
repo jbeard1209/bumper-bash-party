@@ -105,8 +105,8 @@ export const MODES = {
   ball: { name: 'Strike Ball', icon: '⚽', teams: true, time: 150, respawn: 3, maps: 'ball', goals: 2,
     heroMods: { ember: { dmg: 0.78, spd: 0.95 }, tusk: { dmg: 0.84, spd: 1.02 }, vex: { dmg: 0.9, spd: 0.95 }, moss: { dmg: 0.7, hp: 0.9 }, nova: { hp: 1.45, dmg: 1.28, spd: 1.2 }, gizmo: { hp: 1.15, dmg: 1.1, spd: 1.12 }, pip: { hp: 1.4, dmg: 1.25, spd: 1.15 }, tide: { hp: 1.1, spd: 1.08 } },
     desc: 'Grab the ball and carry it into the other team\'s goal. Attack to kick, use your Super for a power kick that smashes walls. First to 2 goals wins.' },
-  core: { name: 'Core Breach', icon: '🔋', teams: true, time: 150, respawn: 3,
-    heroMods: { tusk: { dmg: 0.7 }, vex: { dmg: 0.72 }, ember: { dmg: 0.76 }, moss: { dmg: 0.82, heal: 0.75 }, gizmo: { hp: 1.14, dmg: 1.04 }, tide: { hp: 1.36, dmg: 1.24 }, pip: { hp: 1.38, dmg: 1.25 }, nova: { hp: 1.55, dmg: 1.38 } },
+  core: { name: 'Core Breach', icon: '🔋', teams: true, time: 150, respawn: 3, maps: 'core',
+    heroMods: { tusk: { dmg: 0.7 }, vex: { dmg: 0.72 }, ember: { dmg: 0.76 }, moss: { dmg: 0.78, heal: 0.7 }, gizmo: { hp: 1.14, dmg: 1.04 }, tide: { hp: 1.36, dmg: 1.24 }, pip: { hp: 1.38, dmg: 1.25 }, nova: { hp: 1.55, dmg: 1.38 } },
     desc: 'Each team guards a power core. Break the enemy core to win. If time runs out, the team with more core left wins.' },
   showdown: { name: 'Showdown', icon: '☠️', teams: false, time: 0, respawn: 0,
     heroMods: { ember: { dmg: 0.8 }, tusk: { dmg: 0.82 }, vex: { dmg: 0.88 }, tide: { hp: 1.4, dmg: 1.28 }, nova: { hp: 1.2, dmg: 1.06 }, pip: { hp: 1.15, dmg: 1.1 }, moss: { hp: 1.3, dmg: 1.12 }, gizmo: { hp: 1.08 } },
@@ -390,6 +390,33 @@ const SOLO_MAPS = {
   ] },
 };
 
+// Core Breach arenas: K marks each team's core (mirrored to the other side).
+const CORE_MAPS = {
+  reactor: { name: 'Reactor Yard', theme: 'dusk', half: [
+    'XX......***......',
+    'X.......***...##.',
+    '...##.........#..',
+    '...#....~~.......',
+    '........~~....**.',
+    '**............**.',
+    '**...##......#...',
+    '.....#.......#..*',
+    'a.........**.....',
+    'a..X...#..**.....',
+    'a....K.#.......#M',
+    'a..X...#..**.....',
+    'a.........**.....',
+    '**...#.......#..*',
+    '**...##......#...',
+    '..............**.',
+    '........~~....**.',
+    '...#....~~.......',
+    '...##.........#..',
+    'X.......***...##.',
+    'XX......***......',
+  ] },
+};
+
 function mirrorChar(c) { return c === 'a' ? 'b' : c; }
 
 function buildTeamMap(id, def) {
@@ -422,10 +449,12 @@ export const MAPS = {};
 for (const [id, def] of Object.entries(TEAM_MAPS)) MAPS[id] = buildTeamMap(id, def);
 for (const [id, def] of Object.entries(SOLO_MAPS)) MAPS[id] = buildSoloMap(id, def);
 for (const [id, def] of Object.entries(BALL_MAPS)) MAPS[id] = buildTeamMap(id, def);
+for (const [id, def] of Object.entries(CORE_MAPS)) MAPS[id] = buildTeamMap(id, def);
 export const TEAM_MAP_IDS = Object.keys(TEAM_MAPS);
 export const SOLO_MAP_IDS = Object.keys(SOLO_MAPS);
 export const BALL_MAP_IDS = Object.keys(BALL_MAPS);
-export function mapsForMode(mode) { return MODES[mode].maps === 'ball' ? BALL_MAP_IDS : MODES[mode].teams ? TEAM_MAP_IDS : SOLO_MAP_IDS; }
+export const CORE_MAP_IDS = Object.keys(CORE_MAPS);
+export function mapsForMode(mode) { return MODES[mode].maps === 'ball' ? BALL_MAP_IDS : MODES[mode].maps === 'core' ? [...CORE_MAP_IDS, ...TEAM_MAP_IDS] : MODES[mode].teams ? TEAM_MAP_IDS : SOLO_MAP_IDS; }
 
 // Strike Ball tuning
 export const BALL = {
