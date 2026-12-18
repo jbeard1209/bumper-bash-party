@@ -74,7 +74,8 @@ function buildPlayers(remote = []) {
     if (teams[t].length >= Math.max(size, 5)) t = 1 - t;
     teams[t].push(h);
   });
-  const per = Math.max(size, teams[0].length, teams[1].length);
+  // free play: only the people, no bots
+  const per = cfg.mode === 'practice' ? 0 : Math.max(size, teams[0].length, teams[1].length);
   const names = [...BOT_NAMES].sort(() => Math.random() - 0.5);
   const players = [];
   for (const t of [0, 1]) {
@@ -106,6 +107,7 @@ async function prepMatch(game, players) {
   view.hidePodium();
   hud.classList.remove('ended');
   S.players = players;
+  S.careerDone = false;
   game.cars.forEach((c, i) => { c.paint = players[i].paint; });
   S.brains = game.cars.map((c) => (c.bot ? new BotBrain(c, game) : null));
   S.localCars = game.cars.filter((c) => c.local !== undefined).sort((a, b) => a.local - b.local);
@@ -248,6 +250,7 @@ function step(dt) {
     sess.localCars.forEach((c, i) => {
       const inp = readInput(i, sess.localCars.length);
       if (inp.cam) { rigs[i].ballCam = !rigs[i].ballCam; if (i === 0) { cfg.ballCam = rigs[0].ballCam; saveCfg(); } toast(rigs[i].ballCam ? 'Ball cam ON' : 'Ball cam OFF', i); }
+      if (inp.drill && game.mode === 'practice') { const k = game.serve(c.id); if (k) toast(`🏋️ ${k.name}: ${k.tip}`, i); }
       ins[c.id] = inp;
     });
     if ((game.phase === 'replay') && sess.localCars.some((c) => ins[c.id] && ins[c.id].jumpPressed)) game.skipReplay();
@@ -357,6 +360,7 @@ function netEvent(e) {
   if (e[0] === 'goal') return ['goal', e[1], e[2]];
   return e;
 }
+const _bounceP = new THREE.Vector3(), _bounceN = new THREE.Vector3();
 function handleEvents(events, game, sess) {
   const names = sess.players ? sess.players.map((p) => p.name) : game.cars.map((c) => c.name);
   const teamOf = (id) => (game ? game.cars[id].team : sess.roster[id].team);
@@ -367,11 +371,19 @@ function handleEvents(events, game, sess) {
       case 'hit':
         { const cp = view.carViews[e[1]] ? view.carViews[e[1]].view.group.position : null;
           const n = cp ? new THREE.Vector3(e[3] - cp.x, e[4] - cp.y, e[5] - cp.z).normalize() : new THREE.Vector3(0, 1, 0);
-          view.hitFx(e[3], e[4], e[5], e[6], teamOf(e[1]), n.x, n.y, n.z); }
+          view.hitFx(e[3], e[4], e[5], e[6], teamOf(e[1]), n.x, n.y, n.z);
+          view.squashBall(e[3], e[4], e[5], n.x, n.y, n.z, e[6] / 35); }
         if (!quiet) { audio.sfx('hit', e[6]); if (localIds.has(e[1])) buzz(e[1], sess, Math.min(1, 0.15 + e[6] / 45), 70); }
         break;
-      case 'bounce': if (!quiet) audio.sfx('bounce', e[4]); break;
-      case 'jump': if (!quiet && localIds.has(e[1])) audio.sfx('jump'); break;
+      case 'bounce': {
+        const ar = (game || sess).arena;
+        const bn = ar && ar.normal ? ar.normal(_bounceP.set(e[1], e[2], e[3]), _bounceN) : _bounceN.set(0, 1, 0);
+        view.squashBall(e[1], e[2], e[3], bn.x, bn.y, bn.z, e[4] / 40);
+        if (!quiet) audio.sfx('bounce', e[4]);
+        break;
+      }
+      case 'jump': { const cv = view.carViews[e[1]]; if (cv) { const p = cv.view.group.position; view.dustPuff(p.x, p.y, p.z, 0.6); } }
+        if (!quiet && localIds.has(e[1])) audio.sfx('jump'); break;
       case 'dodge': if (!quiet && localIds.has(e[1])) audio.sfx('dodge'); break;
       case 'pad': {
         const p = (game || sess).arena.pads[e[2]];
@@ -497,7 +509,8 @@ function refreshKeyStrips(force) {
   keysSig = sig;
   sig.split(',').forEach((k, i) => {
     const box = pvs[i] && pvs[i].querySelector('.pkeys');
-    if (box) box.innerHTML = (STRIP[k] || []).map(([key, what]) => `<span>${key.split(' / ').map((x) => `<kbd>${x}</kbd>`).join('<i class="kor">or</i>')}${what}</span>`).join('');
+    const extra = S && S.game && S.game.mode === 'practice' ? [[k === 'pad' ? 'Back' : k === 'kb1' ? 'N' : 'R', 'next drill']] : [];
+    if (box) box.innerHTML = [...(STRIP[k] || []), ...extra].map(([key, what]) => `<span>${key.split(' / ').map((x) => `<kbd>${x}</kbd>`).join('<i class="kor">or</i>')}${what}</span>`).join('');
   });
 }
 
@@ -553,10 +566,10 @@ function updateHud(src, f, sess) {
   if (++keysT % 60 === 0) refreshKeyStrips(false); // a controller was plugged in or unplugged
   if (H.s0.textContent !== String(score[0])) { H.s0.textContent = score[0]; bump(H.s0); }
   if (H.s1.textContent !== String(score[1])) { H.s1.textContent = score[1]; bump(H.s1); }
-  const clock = fmtTime(time, src.overtime);
+  const clock = src.mode === 'practice' ? '∞' : fmtTime(time, src.overtime);
   setText(H.clock, clock);
   setCls(H.clock, 'ot', src.overtime);
-  tension.update(src.time, !src.overtime && sess && sess.kind !== 'attract');
+  tension.update(src.time, !src.overtime && src.mode !== 'practice' && sess && sess.kind !== 'attract');
   const mut = src.mutator ? (typeof src.mutator === 'string' ? src.mutator : src.mutator.name) : '';
   const modeName = MODES[src.mode] ? MODES[src.mode].name : '';
   setText(H.sub, [modeName !== 'Classic' ? modeName : '', mut].filter(Boolean).join(' · '));
@@ -673,6 +686,14 @@ function endMatch(src) {
     ad && { title: 'Wrecking ball', name: ad.p.name, value: `${ad.v} demo${ad.v > 1 ? 's' : ''}`, color: tc(ad.p) },
   ]);
   const localNames = S && S.localCars ? S.localCars.map((c) => c.name) : [];
+  // career stats for the people on this device (online guests record their own car)
+  let careerHTML = '';
+  if (S && !S.careerDone && src.mode !== 'practice') {
+    S.careerDone = true;
+    const mine = S.kind === 'client' ? (cars[S.myId] ? [cars[S.myId]] : []) : cars.filter((c) => !c.bot && localNames.includes(c.name));
+    recordCareer(mine.map((c) => ({ name: c.name, matches: 1, wins: c.team === win ? 1 : 0, mvps: c === mvp ? 1 : 0, score: c.stats.score, ...c.stats })));
+    careerHTML = mine.map((c) => careerLine(c.name)).join('');
+  }
   if (S && S.kind !== 'client' && !S.recorded) { S.recorded = true; recordResult('turbo-goal', (S.localCars || []).map((c) => ({ name: c.name, won: c.team === win }))); }
   const rivalry = S && S.kind !== 'client' ? rivalryHTML('turbo-goal', localNames) : '';
   setTimeout(() => {
@@ -688,7 +709,7 @@ function endMatch(src) {
           ${S.kind === 'client' ? '<span class="hint">Waiting for the host to start a rematch…</span>' : '<button class="btn primary" data-a="again">Rematch</button>'}
           <button class="btn" data-a="menu">Main menu</button>
         </div>
-        ${awards}${rivalry ? `<div style="text-align:center">${rivalry}</div>` : ''}
+        ${careerHTML}${awards}${rivalry ? `<div style="text-align:center">${rivalry}</div>` : ''}
       </div>`, {
       again: () => { if (S.kind === 'host') hostRematch(); else startLocal(); },
       menu: () => quitToMenu(),
@@ -721,6 +742,10 @@ function titleScreen() {
         <button class="btn big" data-a="custom">🏟️ Custom Match</button>
         <button class="btn big" data-a="online">🌐 Play Online</button>
         <div class="row">
+          <button class="btn" data-a="practice">🏋️ Free Play</button>
+          <button class="btn" data-a="stats">📊 My stats</button>
+        </div>
+        <div class="row">
           <button class="btn" data-a="help">🎮 How to play</button>
           <button class="btn" data-a="settings">⚙️ Settings</button>
         </div>
@@ -730,11 +755,49 @@ function titleScreen() {
     quick: () => { cfg.mode = 'classic'; startLocal(); },
     custom: () => setupScreen(),
     // Variety research (party games rotate modes/maps so sessions stay fresh): pick a new mode + arena each time.
-    surprise: () => { cfg.mode = pickNew(Object.keys(MODES), cfg.mode); cfg.arena = pickNew(Object.keys(ARENAS), cfg.arena); saveCfg(); startLocal(); },
+    practice: () => { cfg.mode = 'practice'; saveCfg(); startLocal(); },
+    stats: () => statsScreen(),
+    surprise: () => { cfg.mode = pickNew(Object.keys(MODES).filter((m) => m !== 'practice'), cfg.mode); cfg.arena = pickNew(Object.keys(ARENAS), cfg.arena); saveCfg(); startLocal(); },
     online: () => onlineScreen(),
     help: () => helpScreen(titleScreen),
     settings: () => settingsScreen(),
   });
+}
+
+// ------------------------------------------------------------------ career stats (this device)
+const CAREER_KEYS = ['matches', 'wins', 'goals', 'assists', 'saves', 'shots', 'demos', 'mvps'];
+function loadCareer() { try { return JSON.parse(localStorage.getItem('tg-career') || '{}') || {}; } catch (e) { return {}; } }
+function recordCareer(entries) {
+  const all = loadCareer();
+  for (const e of entries) {
+    const k = String(e.name || 'Player').slice(0, 24);
+    const r = all[k] || (all[k] = { best: 0 });
+    for (const key of CAREER_KEYS) r[key] = (r[key] || 0) + (e[key] || 0);
+    r.best = Math.max(r.best || 0, e.score || 0);
+    r.last = Date.now();
+  }
+  try { localStorage.setItem('tg-career', JSON.stringify(all)); } catch (e) { /* private mode */ }
+  return all;
+}
+function careerLine(name) {
+  const r = loadCareer()[name];
+  if (!r || !r.matches) return '';
+  const wr = Math.round((100 * (r.wins || 0)) / r.matches);
+  return `<div class="career"><b>${esc(name)}</b> career: ${r.matches} match${r.matches > 1 ? 'es' : ''} · ${wr}% wins · ${r.goals || 0} goals · ${r.saves || 0} saves · best ${r.best || 0} pts</div>`;
+}
+function statsScreen() {
+  const all = Object.entries(loadCareer()).sort((a, b) => (b[1].last || 0) - (a[1].last || 0));
+  const per = (r, k) => (r.matches ? (r[k] / r.matches).toFixed(1) : '0');
+  openScreen(`
+    <div class="panel wide">
+      <h2>📊 My stats</h2>
+      <p class="lead">Every match played on this device, per player name. Free Play doesn't count.</p>
+      ${all.length ? `<table class="stats career-t">
+        <tr><th>Player</th><th>Matches</th><th>Win %</th><th>Goals</th><th>Assists</th><th>Saves</th><th>Shots</th><th>Demos</th><th>MVPs</th><th>Best</th><th>Goals / match</th></tr>
+        ${all.map(([n, r]) => `<tr><td>${esc(n)}</td><td>${r.matches || 0}</td><td>${r.matches ? Math.round((100 * (r.wins || 0)) / r.matches) : 0}%</td><td>${r.goals || 0}</td><td>${r.assists || 0}</td><td>${r.saves || 0}</td><td>${r.shots || 0}</td><td>${r.demos || 0}</td><td>${r.mvps || 0}</td><td>${r.best || 0}</td><td>${per(r, 'goals')}</td></tr>`).join('')}
+      </table>` : '<p class="hint" style="text-align:center">No matches yet. Play one and your numbers show up here.</p>'}
+      <div class="row center"><button class="btn primary" data-a="back">Back</button></div>
+    </div>`, { back: () => titleScreen() });
 }
 
 const pickNew = (list, last) => { const c = list.filter((x) => x !== last); const l = c.length ? c : list; return l[Math.floor(Math.random() * l.length)]; };
@@ -925,7 +988,7 @@ function renderLobby() {
         <div class="pl t${cfg.together || true ? 0 : 0}">${esc(cfg.name)} <small>host</small></div>
         ${guests.map((g, i) => `<button class="pl t${g.team}" data-a="team" data-i="${i}">${esc(g.name)}</button>`).join('') || '<div class="hint">Waiting for players…</div>'}
       </div>
-      <div class="hint">${MODES[cfg.mode].name} · ${ARENAS[cfg.arena].name} · ${cfg.size}v${cfg.size} · empty spots get ${SKILLS[cfg.skill].name} bots</div>
+      <div class="hint">${MODES[cfg.mode].name} · ${ARENAS[cfg.arena].name} ${cfg.mode === 'practice' ? ' · no bots, no clock' : ` · ${cfg.size}v${cfg.size} · empty spots get ${SKILLS[cfg.skill].name} bots`}</div>
       <div class="row center">
         <button class="btn" data-a="cancel">Cancel</button>
         <button class="btn primary big" data-a="start">Start match</button>
@@ -982,8 +1045,10 @@ async function clientMsg(d) {
   if (d.t === 'full') { quitToMenu(); onlineScreen('That room is full or already playing.'); return; }
   if (d.t === 'start') {
     S.roster = d.roster;
-    S.arena = new (await import('./arena.js')).Arena(ARENAS[d.arena]);
+    const AM = await import('./arena.js');
+    S.arena = new AM.Arena(AM.arenaDef(d.arena, d.mode));
     S.mode = d.mode;
+    S.careerDone = false;
     S.buf = [];
     S.frame = makeFrame(d.roster.length, d.balls, d.roster.map((r) => r.team));
     S.players = d.roster;

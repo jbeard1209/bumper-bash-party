@@ -7,7 +7,7 @@ export const HEROES = {
   nova: {
     name: 'Nova', role: 'Sharpshooter', color: '#38b6ff', trim: '#f2f6ff', glow: '#7fd8ff',
     blurb: 'Long-range laser bolts. Keep your distance and pick enemies off.',
-    hp: 3100, speed: 3.3, superCost: 2600,
+    hp: 3300, speed: 3.3, superCost: 2600,
     attack: { type: 'bolt', name: 'Laser Bolt', range: 9.5, speed: 17, dmg: 640, width: 0.2, count: 1, spread: 0, reload: 1.45, ammo: 3, cd: 0.42 },
     super: { type: 'lance', name: 'Piercing Lance', desc: 'A huge beam that pierces everyone in a line.', range: 12, speed: 18, dmg: 1400, width: 0.55 },
   },
@@ -21,15 +21,15 @@ export const HEROES = {
   pip: {
     name: 'Pip', role: 'Thrower', color: '#ffd23f', trim: '#2b2b3a', glow: '#ffe98a',
     blurb: 'Lobs bombs over walls. Fragile, so hide behind cover.',
-    hp: 3000, speed: 3.2, superCost: 2350, scale: 0.92,
-    attack: { type: 'lob', name: 'Fizz Bomb', range: 7.2, dmg: 880, radius: 1.4, flight: 0.75, reload: 1.5, ammo: 3, cd: 0.5 },
+    hp: 3200, speed: 3.2, superCost: 2200, scale: 0.92,
+    attack: { type: 'lob', name: 'Fizz Bomb', range: 7.2, dmg: 930, radius: 1.4, flight: 0.75, reload: 1.5, ammo: 3, cd: 0.5 },
     super: { type: 'megabomb', name: 'Big Boom', desc: 'A giant bomb that blasts a wide area and destroys walls.', range: 8, dmg: 1650, radius: 2.5, flight: 1.15 },
   },
   ember: {
     name: 'Ember', role: 'Brawler', color: '#ff4057', trim: '#2c1a20', glow: '#ff9a3c',
     blurb: 'Short-range flamethrower that hits everyone in the cone.',
     hp: 4500, speed: 3.6, superCost: 2100,
-    attack: { type: 'cone', name: 'Flame Burst', range: 4.2, speed: 10, dmg: 560, width: 0.38, count: 5, spread: 0.62, pierce: true, reload: 1.3, ammo: 3, cd: 0.38 },
+    attack: { type: 'cone', name: 'Flame Burst', range: 4.2, speed: 10, dmg: 560, width: 0.38, count: 5, spread: 0.62, pierce: true, reload: 1.38, ammo: 3, cd: 0.38 },
     super: { type: 'ring', name: 'Nova Ring', desc: 'Explode in a ring of fire that blasts nearby enemies away.', radius: 3.3, dmg: 1600 },
   },
   moss: {
@@ -43,7 +43,7 @@ export const HEROES = {
     name: 'Vex', role: 'Assassin', color: '#a45cff', trim: '#1c1430', glow: '#d79bff',
     blurb: 'Super fast melee slashes. Leap in, finish someone, get out.',
     hp: 4400, speed: 3.75, superCost: 1900,
-    attack: { type: 'slash', name: 'Twin Slash', range: 2.2, arc: 1.9, dmg: 760, reload: 1.1, ammo: 3, cd: 0.36 },
+    attack: { type: 'slash', name: 'Twin Slash', range: 2.2, arc: 1.9, dmg: 730, reload: 1.1, ammo: 3, cd: 0.36 },
     super: { type: 'leap', name: 'Shadow Leap', desc: 'Leap to a spot (you can\'t be hit in the air) and slam down.', range: 6, radius: 1.9, dmg: 1300, time: 0.55 },
   },
   tide: {
@@ -85,23 +85,31 @@ export const RULES = {
   dodgeDist: 2.0, dodgeTime: 0.24, dodgeCd: 5.5, dodgeInvuln: 0.16,
   bushReveal: 2.3,                           // enemies this close can see you in a bush
   cubeBonus: 0.1,                            // showdown power cubes
-  underdogDmg: 0.12, underdogCharge: 0.45, ballUnderdogPerGoal: 0.05,
+  underdogDmg: 0.12, underdogCharge: 0.45, coreHp: 16000, ballUnderdogPerGoal: 0.05,
 };
 
 // ---------- Modes ----------
 export const MODES = {
   shards: { name: 'Shard Rush', icon: '💎', teams: true, time: 180, respawn: 3,
+    heroMods: { ember: { dmg: 0.82 }, vex: { dmg: 0.85 }, tusk: { dmg: 0.86 }, tide: { dmg: 0.82 }, moss: { hp: 1.12 }, pip: { hp: 1.2, dmg: 1.12 }, nova: { hp: 1.15, dmg: 1.06 }, gizmo: { hp: 1.1, dmg: 1.05 } },
     desc: 'Grab crystals from the center mine. Hold 10 as a team for 15 seconds to win. Die and you drop them all.' },
   bounty: { name: 'Bounty', icon: '⭐', teams: true, time: 120, respawn: 3,
+    heroMods: { nova: { dmg: 0.9 }, gizmo: { dmg: 0.97 }, tide: { dmg: 0.86 }, ember: { dmg: 1.03 }, pip: { hp: 1.12, dmg: 1.12 }, tusk: { dmg: 1.04 }, vex: { dmg: 1.07 } },
     desc: 'Each knockout earns stars. Players on a streak are worth more, so take down the leaders.' },
   zone: { name: 'Hot Zone', icon: '🔥', teams: true, time: 150, respawn: 3,
+    heroMods: { moss: { dmg: 0.77, hp: 0.94, heal: 0.62 }, ember: { dmg: 0.75 }, vex: { dmg: 0.74 }, tusk: { dmg: 0.7 }, tide: { hp: 1.3, dmg: 1.22 }, pip: { hp: 1.5, dmg: 1.36 }, nova: { hp: 1.45, dmg: 1.28 }, gizmo: { hp: 1.1 } },
     desc: 'Stand in the glowing zone to fill your meter. First to 100% wins. Enemies in the zone stop your progress.' },
   knockout: { name: 'Knockout', icon: '🥊', teams: true, time: 0, respawn: 0,
+    heroMods: { gizmo: { dmg: 0.86 }, pip: { hp: 1.2, dmg: 1.05 }, moss: { heal: 0.9 }, tusk: { dmg: 1.06 }, nova: { dmg: 0.95 }, vex: { dmg: 1.08 }, ember: { dmg: 1.04 }, tide: { dmg: 0.88 } },
     desc: 'No respawns. Wipe out the other team to win the round. Best of 3. The storm closes in after 40 seconds.' },
   ball: { name: 'Strike Ball', icon: '⚽', teams: true, time: 150, respawn: 3, maps: 'ball', goals: 2,
-    heroMods: { ember: { dmg: 0.74, spd: 0.95 }, tusk: { dmg: 0.88, spd: 1.02 }, vex: { dmg: 0.9, spd: 0.95 }, moss: { dmg: 0.76, hp: 0.92 }, nova: { hp: 1.45, dmg: 1.28, spd: 1.2 }, gizmo: { hp: 1.15, dmg: 1.1, spd: 1.12 }, pip: { hp: 1.3, dmg: 1.22, spd: 1.15 }, tide: { hp: 1.05, spd: 1.08 } },
+    heroMods: { ember: { dmg: 0.78, spd: 0.95 }, tusk: { dmg: 0.84, spd: 1.02 }, vex: { dmg: 0.9, spd: 0.95 }, moss: { dmg: 0.7, hp: 0.9 }, nova: { hp: 1.45, dmg: 1.28, spd: 1.2 }, gizmo: { hp: 1.15, dmg: 1.1, spd: 1.12 }, pip: { hp: 1.4, dmg: 1.25, spd: 1.15 }, tide: { hp: 1.1, spd: 1.08 } },
     desc: 'Grab the ball and carry it into the other team\'s goal. Attack to kick, use your Super for a power kick that smashes walls. First to 2 goals wins.' },
+  core: { name: 'Core Breach', icon: '🔋', teams: true, time: 150, respawn: 3,
+    heroMods: { tusk: { dmg: 0.7 }, vex: { dmg: 0.72 }, ember: { dmg: 0.76 }, moss: { dmg: 0.82, heal: 0.75 }, gizmo: { hp: 1.14, dmg: 1.04 }, tide: { hp: 1.36, dmg: 1.24 }, pip: { hp: 1.38, dmg: 1.25 }, nova: { hp: 1.55, dmg: 1.38 } },
+    desc: 'Each team guards a power core. Break the enemy core to win. If time runs out, the team with more core left wins.' },
   showdown: { name: 'Showdown', icon: '☠️', teams: false, time: 0, respawn: 0,
+    heroMods: { ember: { dmg: 0.8 }, tusk: { dmg: 0.82 }, vex: { dmg: 0.88 }, tide: { hp: 1.4, dmg: 1.28 }, nova: { hp: 1.2, dmg: 1.06 }, pip: { hp: 1.15, dmg: 1.1 }, moss: { hp: 1.3, dmg: 1.12 }, gizmo: { hp: 1.08 } },
     desc: 'Everyone for themselves. Break boxes for power cubes, stay out of the closing storm, be the last one standing.' },
 };
 export const MODE_IDS = Object.keys(MODES);

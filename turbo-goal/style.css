@@ -135,6 +135,10 @@ table.stats td { text-align: right; padding: 6px 8px; border-top: 1px solid rgba
 table.stats td:first-child { text-align: left; }
 table.stats tr.mvp td { color: #ffd43b; }
 table.stats small { opacity: .5; }
+.career { text-align: center; margin: 6px 0 2px; font-size: 15px; opacity: .9; }
+.career b { color: #ffd43b; }
+table.career-t td, table.career-t th { font-size: 14px; }
+table.career-t th:first-child { font-size: 14px; }
 
 /* touch */
 #touch { position: fixed; inset: 0; z-index: 6; pointer-events: none; }

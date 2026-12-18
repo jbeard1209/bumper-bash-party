@@ -12,11 +12,12 @@ A fast, gritty tactical first-person arena shooter that runs in any modern brows
 - **Bots (0-9):** 5 skill levels, Rookie / Easy / Normal / Hard / Elite. They use real line of sight, hear gunfire, path-find, strafe, grab health and play the objective.
 - **Catch-up:** players behind become Underdogs (up to +30% damage, faster respawn). The leader wears a crown visible through walls and is worth 2 points in Frenzy.
 - **Online:** one player hosts and gets a 5-letter room code; others join from any device. Up to 10 players including bots. Peer-to-peer, no server.
-- **Kit:** every life you carry a Snap Pistol sidearm (Q / 1 / 2 / scroll), 2 grenades (G, jump on your own for a rocket-jump) and a Dash (E).
+- **Kit:** every life you carry a Snap Pistol sidearm (F / 1 / 2 / scroll), 2 grenades (G, jump on your own for a rocket-jump) and a Dash (E).
 - **Kill streaks:** 3 = radar on the minimap, 5 = overshield, 7 = Hyper mode. Enemies also blip on the minimap when they fire.
 - **XP and levels** saved in your browser, shown next to your name.
 - **Aim down sights:** every gun zooms when you press Q (tap to toggle or hold; AIM on touch): tighter spread, slower walk. Nothing uses right-click. The Longshot Rail gets a full 6x scope with a range finder and breathing sway (crouch to steady it).
-- **Spawn protection:** you can't be hurt for 3 s after spawning, or until you fire. Spawns are picked away from enemy sightlines, and arenas are about 40% bigger.
+- **Spawn protection:** you can't be hurt for a moment after spawning, or until you fire. You never spawn where a living enemy can see you, and for 20 s after you spawn no enemy can spawn close to you or anywhere behind you.
+- **Movement:** grounded and tactical: walk 4.8 m/s, sprint 6.0 m/s, a short hop with a pause after each landing (no jump-spam).
 - **Graphics:** realistic look: animated soldier characters with team visors and armbands, detailed procedural guns with working sights, baked concrete/brick/metal/wood textures, city and town surroundings, photo skies and image lighting, impact sparks and bullet decals. Low / Medium / High in Settings; the game lowers resolution on its own if frames drop.
 - **Sound you can play by:** layered gunshots, footsteps for every player panned left/right by direction, bullet cracks, mechanical reloads. Music drops lower during matches.
 - **Enemy markers:** a small red diamond above every enemy you can see (walls still hide it).

@@ -160,10 +160,12 @@ export class BotBrain {
     }
     // enemy turrets close by are worth shooting
     let turret = null;
-    for (const t of g.turrets) if (t.team !== p.team && hypot(t.x - p.x, t.y - p.y) < h.attack.range && g.grid.los(p.x, p.y, t.x, t.y)) turret = t;
+    for (const t of g.turrets) if (t.team !== p.team && hypot(t.x - p.x, t.y - p.y) < h.attack.range + (t.r || 0) && (h.attack.type === 'lob' || g.grid.los(p.x, p.y, t.x, t.y))) turret = t;
     this.target = best || null;
     this.targetVisible = !!best;
     this.turret = !best ? turret : null;
+    // Core Breach: if the enemy core is in reach and no enemy is, hit the core
+    if (g.mode === 'core' && turret && turret.core && (!best || hypot(best.x - p.x, best.y - p.y) > h.attack.range * 0.6)) { this.turret = turret; this.target = null; this.targetVisible = false; }
 
     const hpF = p.hp / p.maxHp;
     const threat = visible.filter((q) => hypot(q.x - p.x, q.y - p.y) < 7).length;
@@ -249,6 +251,18 @@ export class BotBrain {
     const g = this.g, p = this.p; this.objectiveUrgent = false;
     const m = g.mode;
     const myStart = this.homeSpot();
+    if (m === 'core') {
+      const mine = g.core(p.team), theirs = g.core(1 - p.team);
+      // defend: someone is hitting our core and we're not too far away
+      const intruder = mine && visible.find((q) => hypot(q.x - mine.x, q.y - mine.y) < 6.5);
+      if (intruder && hypot(p.x - mine.x, p.y - mine.y) < 13) { this.objectiveUrgent = true; return { x: intruder.x, y: intruder.y }; }
+      if (theirs) {
+        // stand at our attack range from their core, on our side of it
+        const r = Math.max(1.2, Math.min(this.h.attack.range * 0.8, 6)), dx = p.x - theirs.x, dy = p.y - theirs.y, l = hypot(dx, dy) || 1;
+        this.objectiveUrgent = l < r + 3;
+        return { x: theirs.x + dx / l * r, y: theirs.y + dy / l * r, hold: true };
+      }
+    }
     if (m === 'shards') {
       // carry shards home when our team is counting down
       if (g.countdown && g.countdown.team === p.team && p.shards > 0) { this.objectiveUrgent = false; return { ...this.safeSpot(visible), hold: true }; }

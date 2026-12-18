@@ -150,7 +150,7 @@ export class Game {
   underdogMult(team) { return this.mode === 'ball' ? 1 + this.ballBoost(team) : this.underdog.has(team) ? 1 + RULES.underdogDmg : 1; }
   dmgMult(p) { return (1 + p.cubes * RULES.cubeBonus) * this.underdogMult(p.team) * this.modeMod(p).dmg; }
   // per-mode hero tuning (Strike Ball favors brawlers, so long-range heroes get a little help there)
-  modeMod(p) { const t = this.def.heroMods && this.def.heroMods[p.hero]; return { hp: (t && t.hp) || 1, dmg: (t && t.dmg) || 1, spd: (t && t.spd) || 1 }; }
+  modeMod(p) { const t = this.def.heroMods && this.def.heroMods[p.hero]; return { hp: (t && t.hp) || 1, dmg: (t && t.dmg) || 1, spd: (t && t.spd) || 1, heal: (t && t.heal) || 1 }; }
   speedOf(p) { return this.hero(p).speed * this.modeMod(p).spd * (1 + this.ballBoost(p.team)) * (p.slowT > 0 ? 0.6 : 1); }
 
   initMode() {
@@ -165,8 +165,28 @@ export class Game {
     }
     if (m === 'knockout') this.storm = null;
     if (m === 'ball') { this.goalPause = 0; this.overtime = 0; this.resetBall(); }
+    if (m === 'core') this.placeCores();
     this.placeAll();
   }
+
+  // Core Breach: each team's core sits on open ground about a third of the way from its spawn to the middle
+  placeCores() {
+    this.coreShield = 4; // can't be hit for the first few seconds
+    const avg = (l) => ({ x: l.reduce((a, q) => a + q.x, 0) / l.length, y: l.reduce((a, q) => a + q.y, 0) / l.length });
+    [this.spawns.a, this.spawns.b].forEach((list, team) => {
+      const sp = avg(list), want = { x: sp.x + (this.center.x - sp.x) * 0.3, y: sp.y + (this.center.y - sp.y) * 0.3 };
+      let best = want, bd = 1e9;
+      for (let j = 1; j < this.grid.h - 1; j++) for (let i = 1; i < this.grid.w - 1; i++) {
+        let open = true; for (let dj = -1; dj <= 1 && open; dj++) for (let di = -1; di <= 1; di++) if (this.grid.tile(i + di, j + dj) !== '.') { open = false; break; }
+        if (!open) continue;
+        const d = hypot(i + 0.5 - want.x, j + 0.5 - want.y); if (d < bd) { bd = d; best = { x: i + 0.5, y: j + 0.5 }; }
+      }
+      const hp = RULES.coreHp;
+      this.turrets.push({ id: nid(), core: true, owner: null, team, x: best.x, y: best.y, r: 0.85, hp, maxHp: hp, t: 1e9, fireT: 0, aim: 0, dmg: 0, rate: 0, reach: 0 });
+    });
+    this.score = [100, 100];
+  }
+  core(team) { return this.turrets.find((t) => t.core && t.team === team); }
 
   placeAll() {
     const teamCount = [0, 0];
@@ -222,6 +242,12 @@ export class Game {
       return;
     }
     for (const p of this.players) this.updatePlayer(p, dt, inputs.get(p.id));
+    if (this.mode === 'core') for (const t of this.turrets) if (t.core) for (const p of this.players) {
+      // cores are solid: slide players out of them
+      if (!p.alive || p.leap) continue;
+      const dx = p.x - t.x, dy = p.y - t.y, d = hypot(dx, dy), min = t.r + RULES.radius;
+      if (d < min) { const k = (min - d) / (d || 1), r = this.grid.move(p.x, p.y, (dx || 0.01) * k, dy * k, RULES.radius); p.x = r.x; p.y = r.y; this.forcedSoft(p); }
+    }
     if (this.ball) this.updateBall(dt);
     this.updateProjectiles(dt);
     this.updateAreas(dt);
@@ -437,7 +463,7 @@ export class Game {
         const d = hypot(q.x - p.x, q.y - p.y);
         if (d < A.range + RULES.radius && Math.abs(angDiff(Math.atan2(q.y - p.y, q.x - p.x), aim.a)) < A.arc / 2 + 0.25 && this.grid.los(p.x, p.y, q.x, q.y)) this.damage(p, q, dmg, {});
       }
-      for (const t of this.turrets) if (t.team !== p.team && hypot(t.x - p.x, t.y - p.y) < A.range + 0.5) this.damageTurret(p, t, dmg);
+      for (const t of this.turrets) if (t.team !== p.team && hypot(t.x - p.x, t.y - p.y) < A.range + (t.r || 0.45)) this.damageTurret(p, t, dmg);
       if (this.mode === 'showdown') this.hitCratesArc(p, aim.a, A.range, dmg);
     }
   }
@@ -558,7 +584,7 @@ export class Game {
       }
       for (const t of this.turrets) {
         if (t.team === pr.team || pr.hit.has(t.id)) continue;
-        if (hypot(t.x - pr.x, t.y - pr.y) < 0.45 + pr.width) { pr.hit.add(t.id); if (owner) this.damageTurret(owner, t, pr.dmg); this.emit({ e: 'phit', x: pr.x, y: pr.y, hero: pr.hero }); if (!pr.pierce) return false; }
+        if (hypot(t.x - pr.x, t.y - pr.y) < (t.r || 0.45) + pr.width) { pr.hit.add(t.id); if (owner) this.damageTurret(owner, t, pr.dmg); this.emit({ e: 'phit', x: pr.x, y: pr.y, hero: pr.hero }); if (!pr.pierce) return false; }
       }
       if (pr.dist >= pr.max) return false;
     }
@@ -612,6 +638,7 @@ export class Game {
   }
 
   heal(src, q, amount) {
+    amount *= this.modeMod(src).heal;
     const before = q.hp; q.hp = Math.min(q.maxHp, q.hp + amount); const got = Math.round(q.hp - before);
     if (got > 0) {
       src.healing += got;
@@ -621,12 +648,14 @@ export class Game {
   }
 
   damageTurret(src, t, amount) {
-    t.hp -= amount; this.emit({ e: 'dmg', tid: t.id, x: t.x, y: t.y, n: Math.round(amount), by: src.id });
-    const h = this.hero(src); src.superCharge = Math.min(1, src.superCharge + amount / h.superCost * 0.5);
+    if (t.core && (this.over || this.coreShield > 0)) return;
+    t.hp -= amount; this.emit({ e: 'dmg', tid: t.id, x: t.x, y: t.y, n: Math.round(amount), by: src.id, core: t.core ? 1 : undefined });
+    const h = this.hero(src); src.superCharge = Math.min(1, src.superCharge + amount / h.superCost * (t.core ? 0.25 : 0.5));
+    if (t.core) { src.coreDmg = (src.coreDmg || 0) + amount; t.hitT = this.time; if (t.hp <= 0) { t.hp = 0; this.emit({ e: 'coreBreak', team: t.team, x: t.x, y: t.y }); this.finish(1 - t.team, 'broke the enemy core'); } return; }
     if (t.hp <= 0) { this.turrets = this.turrets.filter((u) => u !== t); this.emit({ e: 'tdie', id: t.id, x: t.x, y: t.y }); }
   }
   hitTurretsNear(src, x, y, r, dmg, hitSet) {
-    for (const t of [...this.turrets]) if (t.team !== src.team && hypot(t.x - x, t.y - y) < r + 0.45 && !(hitSet && hitSet.has(t.id))) { if (hitSet) hitSet.add(t.id); this.damageTurret(src, t, dmg); }
+    for (const t of [...this.turrets]) if (t.team !== src.team && hypot(t.x - x, t.y - y) < r + (t.r || 0.45) && !(hitSet && hitSet.has(t.id))) { if (hitSet) hitSet.add(t.id); this.damageTurret(src, t, dmg); }
   }
 
   breakTile(i, j) {
@@ -723,6 +752,7 @@ export class Game {
 
   updateTurrets(dt) {
     for (const t of this.turrets) {
+      if (t.core) continue; // Core Breach cores don't shoot or expire
       t.t -= dt; t.fireT -= dt;
       let best = null, bd = t.reach;
       for (const q of this.players) {
@@ -744,7 +774,7 @@ export class Game {
         }
       }
     }
-    this.turrets = this.turrets.filter((t) => { if (t.t <= 0) { this.emit({ e: 'tdie', id: t.id, x: t.x, y: t.y }); return false; } return true; });
+    this.turrets = this.turrets.filter((t) => { if (!t.core && t.t <= 0) { this.emit({ e: 'tdie', id: t.id, x: t.x, y: t.y }); return false; } return true; });
   }
 
   spawnPickup(kind, x, y, spread) {
@@ -801,6 +831,17 @@ export class Game {
     this.udT = (this.udT || 0) - dt;
     if (this.udT <= 0) { this.udT = 1; this.computeUnderdog(); }
 
+    if (m === 'core') {
+      this.coreShield = Math.max(0, (this.coreShield || 0) - dt);
+      const c0 = this.core(0), c1 = this.core(1);
+      // cores slowly mend when nobody has hit them for a while
+      for (const c of [c0, c1]) if (c && c.hp > 0 && this.time - (c.hitT || -99) > 6) c.hp = Math.min(c.maxHp, c.hp + c.maxHp * 0.004 * dt);
+      this.score = [c0 ? Math.ceil(c0.hp / c0.maxHp * 100) : 0, c1 ? Math.ceil(c1.hp / c1.maxHp * 100) : 0];
+      if (this.timeLeft <= 0 && !this.over) {
+        const f0 = c0 ? c0.hp / c0.maxHp : 0, f1 = c1 ? c1.hp / c1.maxHp : 0;
+        this.finish(f0 > f1 + 0.001 ? 0 : f1 > f0 + 0.001 ? 1 : -1, 'kept more of their core');
+      }
+    }
     if (m === 'shards') {
       this.mineT -= dt;
       if (this.mineT <= 0) {
@@ -989,6 +1030,7 @@ export class Game {
     if (m === 'zone' && Math.abs(this.zoneProg[0] - this.zoneProg[1]) >= 18) u.add(this.zoneProg[0] < this.zoneProg[1] ? 0 : 1);
     if (m === 'knockout' && this.lastRoundLoser >= 0) u.add(this.lastRoundLoser);
     if (m === 'ball' && s[0] !== s[1]) u.add(s[0] < s[1] ? 0 : 1);
+    if (m === 'core' && Math.abs(s[0] - s[1]) >= 25) u.add(s[0] < s[1] ? 0 : 1);
     if (m === 'showdown') {
       const alive = this.players.filter((p) => p.alive);
       if (alive.length > 1) {

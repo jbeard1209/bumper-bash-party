@@ -28,6 +28,7 @@ Everyone also has a **dodge roll** with a split second of invulnerability, **3 a
 - **🔥 Hot Zone**: stand in the zone to fill your meter to 100%.
 - **🥊 Knockout**: no respawns, best of 3 rounds, the storm closes in.
 - **⚽ Strike Ball**: grab the ball and carry or kick it into the other team's goal. Attack kicks, Super is a power kick that smashes walls. First to 2 goals; overtime if tied.
+- **🔋 Core Breach**: each team guards a power core near its base. Break the enemy core to win; at the buzzer the team with more core left wins. Cores mend slowly if left alone.
 - **☠️ Showdown**: free-for-all (or duos), break boxes for power cubes, last one standing as the storm shrinks.
 
 ## Arenas
@@ -54,4 +55,4 @@ Plain JavaScript + three.js (shared `../vendor`), no build step. `src/sim.js` (r
 - Font: Lilita One (SIL Open Font License, see `assets/fonts/OFL.txt`).
 
 ## Balance
-Hero numbers live in `src/data.js`. They're tuned with headless bot-vs-bot matches (`sim.js` + `bots.js` run in node): every hero should land between about 44% and 56% win rate across the team modes. Strike Ball has its own small per-hero tweaks (`MODES.ball.heroMods`) because getting to a loose ball first favors fast brawlers.
+Hero numbers live in `src/data.js`. They're tuned with headless bot-vs-bot matches (`sim.js` + `bots.js` run in node): every hero should land between about 44% and 56% win rate across the team modes. Every team mode has its own small per-hero tweaks (`MODES.<mode>.heroMods`: hp, dmg, spd, heal multipliers), because objectives favor different heroes (brawlers win contested zones, sharpshooters win open bounty fights). The Heroes screen shows the tweak for the selected mode. Re-run the sims after any number change.

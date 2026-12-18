@@ -198,6 +198,76 @@ function buildAccessory(id) {
   return g;
 }
 
+
+// ---------- per-hero motion styles ----------
+// Every hero shares one robot rig, so personality comes from this layer: bone offsets added on
+// top of the base clips (radians; x = swing forward, z = raise out to the side, y = twist).
+// stance is held all the time; atk / sup are keyframed moves (t from 0 to 1 over T seconds) that
+// start and end at the stance. win is the clip they loop when their team wins.
+const STYLES = {
+  nova: { // sharpshooter: blaster arm held up, crisp snap-shot with a kick back
+    stance: { UpperArmR: [0.6, 0, 0], LowerArmR: [0.6, 0, 0], UpperArmL: [0.25, 0, -0.12], Body: [-0.05, 0, 0] },
+    atk: { T: 0.34, k: [[0.12, { UpperArmR: [1.45], LowerArmR: [0], Head: [0.12] }], [0.3, { UpperArmR: [1.65], LowerArmR: [0], Body: [-0.24] }]] },
+    sup: { T: 0.7, k: [[0.3, { UpperArmR: [1.5], UpperArmL: [1.5], LowerArmR: [0], LowerArmL: [0], Body: [0.15], Head: [0.15] }], [0.5, { UpperArmR: [1.7], UpperArmL: [1.7], LowerArmR: [0], LowerArmL: [0], Body: [-0.38] }]] },
+    win: 'ThumbsUp',
+  },
+  tusk: { // brute: hunched, arms wide, two-handed shove that throws the whole body in
+    stance: { Body: [0.22, 0, 0], UpperArmR: [0.3, 0, 0.35], UpperArmL: [0.3, 0, -0.35], LowerArmR: [0.5, 0, 0], LowerArmL: [0.5, 0, 0], Head: [-0.12, 0, 0] },
+    atk: { T: 0.42, k: [[0.2, { UpperArmR: [-0.45, 0, 0.2], UpperArmL: [-0.45, 0, -0.2], Body: [0.05] }], [0.4, { UpperArmR: [1.5, 0, 0.05], UpperArmL: [1.5, 0, -0.05], LowerArmR: [0], LowerArmL: [0], Body: [0.5] }]] },
+    sup: { T: 0.6, k: [[0.2, { Body: [0.72], Head: [0.4], UpperArmR: [-1.0], UpperArmL: [-1.0] }], [0.8, { Body: [0.72], Head: [0.4], UpperArmR: [-1.0], UpperArmL: [-1.0] }]] },
+    win: 'Jump',
+  },
+  pip: { // bomber: bouncy, overhand lob that winds right back over the head
+    stance: { UpperArmR: [0.2, 0, 0.2], LowerArmR: [0.9, 0, 0], Head: [-0.08, 0, 0] }, bounce: 1,
+    atk: { T: 0.42, k: [[0.22, { UpperArmR: [-2.4, 0, 0.1], LowerArmR: [0.6], Body: [-0.2], Abdomen: [0, -0.3] }], [0.45, { UpperArmR: [1.7], LowerArmR: [0.1], Body: [0.35], Abdomen: [0, 0.3] }]] },
+    sup: { T: 0.7, k: [[0.3, { UpperArmR: [-2.7], UpperArmL: [-2.7], Body: [-0.3] }], [0.55, { UpperArmR: [1.6], UpperArmL: [1.6], Body: [0.45] }]] },
+    win: 'Dance',
+  },
+  ember: { // flamethrower: forward lean, nozzle in both hands, sweeps the cone side to side
+    stance: { Body: [0.15, 0, 0], UpperArmR: [0.9, 0, 0], UpperArmL: [0.9, 0, 0.2], LowerArmR: [0.4, 0, 0], LowerArmL: [0.4, 0, 0] },
+    atk: { T: 0.45, k: [[0.12, { UpperArmR: [1.3], UpperArmL: [1.3, 0, 0.15], LowerArmR: [0.1], LowerArmL: [0.1], Abdomen: [0, -0.35], Body: [0.25] }], [0.62, { UpperArmR: [1.3], UpperArmL: [1.3, 0, 0.15], LowerArmR: [0.1], LowerArmL: [0.1], Abdomen: [0, 0.35], Body: [0.25] }]] },
+    sup: { T: 0.6, k: [[0.25, { Body: [0.5], UpperArmR: [-0.3, 0, 0.6], UpperArmL: [-0.3, 0, -0.6] }], [0.45, { Body: [-0.25], UpperArmR: [0.2, 0, 1.8], UpperArmL: [0.2, 0, -1.8], Head: [-0.3] }]] },
+    win: 'Dance',
+  },
+  moss: { // healer: upright and calm, two-handed cast from overhead
+    stance: { Body: [-0.03, 0, 0], UpperArmL: [0.5, 0, -0.1], LowerArmL: [0.9, 0, 0], UpperArmR: [0.1, 0, 0] },
+    atk: { T: 0.5, k: [[0.3, { UpperArmR: [2.6], UpperArmL: [2.6], LowerArmR: [0.2], LowerArmL: [0.2], Body: [-0.15], Head: [-0.25] }], [0.55, { UpperArmR: [1.2], UpperArmL: [1.2], Body: [0.2] }]] },
+    sup: { T: 0.8, k: [[0.35, { Body: [0.65], UpperArmR: [1.0], UpperArmL: [1.0], Head: [0.3] }], [0.7, { Body: [0.65], UpperArmR: [1.0], UpperArmL: [1.0], Head: [0.3] }]] },
+    win: 'Wave',
+  },
+  vex: { // assassin: low crouch, blades back, cross-body slash
+    stance: { Body: [0.32, 0, 0], UpperArmR: [-0.5, 0, 0.15], UpperArmL: [-0.5, 0, -0.15], LowerArmR: [0.6, 0, 0], LowerArmL: [0.6, 0, 0], Head: [-0.2, 0, 0] },
+    atk: { T: 0.3, k: [[0.15, { UpperArmR: [1.0, 0, 0.9], Abdomen: [0, -0.7], Body: [0.4] }], [0.42, { UpperArmR: [1.2, 0, -0.4], UpperArmL: [0.9], Abdomen: [0, 0.6], Body: [0.45] }]] },
+    sup: { T: 0.55, k: [[0.2, { UpperArmR: [-1.5], UpperArmL: [-1.5], Body: [0.5] }], [0.6, { UpperArmR: [2.6], UpperArmL: [2.6], Body: [-0.1] }]] },
+    win: 'Yes',
+  },
+  tide: { // water: loose and swaying, palms push the wave out from the chest
+    stance: { UpperArmR: [0.3, 0, 0], UpperArmL: [0.3, 0, 0], LowerArmR: [1.1, 0, 0], LowerArmL: [1.1, 0, 0] }, sway: 1,
+    atk: { T: 0.42, k: [[0.18, { UpperArmR: [0.2], UpperArmL: [0.2], LowerArmR: [1.8], LowerArmL: [1.8], Body: [-0.1] }], [0.42, { UpperArmR: [1.45], UpperArmL: [1.45], LowerArmR: [0], LowerArmL: [0], Body: [0.25] }]] },
+    sup: { T: 0.8, k: [[0.3, { UpperArmR: [2.8, 0, 0.3], UpperArmL: [2.8, 0, -0.3], Body: [-0.2] }], [0.6, { UpperArmR: [1.4, 0, 1.2], UpperArmL: [1.4, 0, -1.2], Body: [0.2] }]] },
+    win: 'Dance',
+  },
+  gizmo: { // engineer: eyes on the gadget in the left hand, quick double-tap shots
+    stance: { UpperArmL: [0.8, 0, 0], LowerArmL: [1.0, 0, 0], Head: [0.15, 0, 0] },
+    atk: { T: 0.36, k: [[0.12, { UpperArmR: [1.4], LowerArmR: [0], Head: [0] }], [0.24, { UpperArmR: [1.0], LowerArmR: [0.4], Head: [0] }], [0.36, { UpperArmR: [1.4], LowerArmR: [0], Head: [0] }]] },
+    sup: { T: 0.7, k: [[0.3, { Body: [0.6], UpperArmR: [1.0], UpperArmL: [1.0], LowerArmR: [0.2], Head: [0.3] }], [0.6, { Body: [0.6], UpperArmR: [1.0], UpperArmL: [1.0], LowerArmR: [0.2], Head: [0.3] }]] },
+    win: 'ThumbsUp',
+  },
+};
+const STYLE_BONES = ['Body', 'Abdomen', 'Head', 'UpperArmR', 'UpperArmL', 'LowerArmR', 'LowerArmL'];
+const smooth = (t) => t * t * (3 - 2 * t);
+// value of one bone axis at time t of a keyframed move (implicit stance keys at t=0 and t=1)
+function moveValue(move, stance, bone, ax, t) {
+  const base = (stance[bone] && stance[bone][ax]) || 0;
+  let t0 = 0, v0 = base;
+  for (const [kt, pose] of move.k) {
+    const v = pose[bone] ? (pose[bone][ax] ?? 0) : base;
+    if (t <= kt) return v0 + (v - v0) * smooth((t - t0) / Math.max(1e-4, kt - t0));
+    t0 = kt; v0 = v;
+  }
+  return v0 + (base - v0) * smooth((t - t0) / Math.max(1e-4, 1 - t0));
+}
+
 export class HeroModel {
   constructor(heroId) {
     const H = HEROES[heroId];
@@ -242,6 +312,31 @@ export class HeroModel {
     this.baseScale = s;
     this.pop = 0; this.hit = 0; this.hitDir = 0; this.lean = 0; this.tilt = 0; this.squash = 0;
     this.recoil = 0; this.roll = 0; this.spin = 0; this.flip = 0; this.breathe = Math.random() * 6; this.stretch = 0;
+    this.style = STYLES[heroId] || STYLES.nova; this.move = null; this.moveT = 0; this.stanceW = 1; this.applied = null;
+    this.bones = {}; model.traverse((o) => { if (o.isBone && STYLE_BONES.includes(o.name) && !this.bones[o.name]) this.bones[o.name] = o; });
+  }
+  // play this hero's own attack ('atk') or super ('sup') move
+  act(kind, speed = 1) { const m = this.style[kind]; if (!m) return; this.move = m; this.moveT = 0; this.moveSpeed = speed; }
+  // loop this hero's victory clip
+  cheer() { const n = this.style.win || 'Dance'; const a = this.actions[n]; if (a) a.setLoop(THREE.LoopRepeat, Infinity); this.play(n, 0.3); }
+  // bone offsets: undo last frame's, let the clips pose the rig, then add this frame's
+  applyStyle(dt) {
+    const B = this.bones, st = this.style;
+    if (this.applied) for (const n in this.applied) { const b = B[n], o = this.applied[n]; b.rotation.x -= o[0]; b.rotation.y -= o[1]; b.rotation.z -= o[2]; }
+    return () => {
+      const out = this.applied || (this.applied = {});
+      let mv = null, t = 0;
+      if (this.move) { this.moveT += dt * (this.moveSpeed || 1); t = this.moveT / this.move.T; if (t >= 1) this.move = null; else mv = this.move; }
+      const w = this.stanceW;
+      for (const n of STYLE_BONES) {
+        const b = B[n]; if (!b) continue;
+        const sv = st.stance[n] || null; const o = out[n] || (out[n] = [0, 0, 0]);
+        for (let ax = 0; ax < 3; ax++) o[ax] = mv ? moveValue(mv, st.stance, n, ax, t) : (sv ? sv[ax] || 0 : 0) * w;
+        if (st.sway && n === 'Abdomen' && !mv) o[1] += Math.sin(this.breathe * 1.3) * 0.12 * w;
+        if (st.bounce && n === 'Body' && !mv) o[0] += Math.sin(this.breathe * 3) * 0.05 * w;
+        b.rotation.x += o[0]; b.rotation.y += o[1]; b.rotation.z += o[2];
+      }
+    };
   }
   // procedural layer on top of the clips: spawn pop, hit recoil, run lean, squash
   pose(dt, leanTarget, tiltTarget, idle) {
@@ -289,7 +384,9 @@ export class HeroModel {
     this.hitFlash = 0.12;
   }
   update(dt) {
+    const finish = this.applyStyle(dt);
     this.mixer.update(dt);
+    finish();
     if (this.acc.userData.spin) this.acc.userData.spin.rotation.y += dt * 18;
     if (this.hitFlash > 0) { this.hitFlash -= dt; if (this.hitFlash <= 0) for (const m of this.mats) m.emissiveIntensity = 0; }
   }
@@ -792,14 +889,17 @@ export class Renderer {
       v.turn = d;
       // animation
       if (!p.alive) {
-        if (!v.dead) { v.dead = true; v.deathT = 0; v.model.play('Death', 0.08); }
+        if (!v.dead) { v.dead = true; v.deathT = 0; v.model.play('Death', 0.08); v.model.move = null; }
+        v.model.stanceW = Math.max(0, v.model.stanceW - dt * 6);
         v.deathT += dt; v.g.position.y = -Math.max(0, v.deathT - 0.9) * 0.8;
         // a little spirit spark floats up while they go down
         if (v.deathT < 1.2 && Math.random() < dt * 14) this.particles.emit(v.g.position.x + (Math.random() - 0.5) * 0.4, 0.6 + v.deathT, v.g.position.z + (Math.random() - 0.5) * 0.4, 0, 1.6, 0, new THREE.Color(HEROES[p.hero].glow), 0.18, 0.6);
       } else if (this.celebrate) {
-        v.model.play(this.celebrate.has(p.team) ? 'Dance' : 'No', 0.3);
+        v.model.stanceW = Math.max(0, v.model.stanceW - dt * 4);
+        if (this.celebrate.has(p.team)) v.model.cheer(); else v.model.play('No', 0.3);
       } else {
         if (v.dead) { v.dead = false; v.model.play('Idle', 0); v.model.pop = 1; v.model.oneShot('Wave', 1.4); }
+        v.model.stanceW = Math.min(1, v.model.stanceW + dt * 4);
         const air = p.leap || p.leapZ;
         const dashing = p.dash || p.dashing;
         const moving = (p.moving || dashing) && !(p.dodgeT > 0 || air);
@@ -1044,11 +1144,31 @@ export class Renderer {
     for (const [id, m] of this.areaMeshes) if (!seen.has(id)) { this.arena.remove(m.g); disposeDeep(m.g); this.areaMeshes.delete(id); }
   }
 
+  makeCore(t, view) {
+    const col = TEAM_COL[t.team] || new THREE.Color('#fff'), key = t.team;
+    const g = new THREE.Group();
+    const ped = new THREE.Mesh(cached('g:corePed', () => new THREE.CylinderGeometry(0.72, 0.9, 0.4, 8)), cached('m:corePed', () => stdMat('#3a3f55', { metalness: 0.4, roughness: 0.4, flatShading: true })));
+    ped.position.y = 0.2; ped.receiveShadow = true;
+    const cap = new THREE.Mesh(cached('g:coreCap', () => new THREE.CylinderGeometry(0.5, 0.62, 0.14, 8)), cached('m:coreCap' + key, () => stdMat(col.clone().multiplyScalar(0.7), { metalness: 0.3, roughness: 0.35, flatShading: true })));
+    cap.position.y = 0.47;
+    const crystalMat = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.6, roughness: 0.15, metalness: 0.2, flatShading: true });
+    const crystal = new THREE.Mesh(cached('g:coreGem', () => new THREE.OctahedronGeometry(0.42)), crystalMat);
+    const ring = new THREE.Mesh(cached('g:coreRing', () => new THREE.RingGeometry(0.95, 1.1, 40)), cached('m:coreRing' + key, () => new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(1.4), transparent: true, opacity: 0.75, depthWrite: false, toneMapped: false })));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04;
+    g.add(ped, cap, crystal, ring);
+    g.position.set(this.wx(t.x), 0, this.wz(t.y)); this.arena.add(g);
+    const m = { g, born: this.clock, core: true, crystal, crystalMat, ring };
+    this.turretMeshes.set(t.id, m);
+    const label = document.createElement('div'); label.className = 'plabel turret core'; label.innerHTML = '<div class="pbar"><i class="php"></i></div>'; document.getElementById('labels').appendChild(label); m.label = label; m.hp = label.querySelector('.php');
+    return m;
+  }
+
   syncTurrets(view) {
     const seen = new Set();
     for (const t of view.turrets) {
       seen.add(t.id);
       let m = this.turretMeshes.get(t.id);
+      if (!m && t.core) m = this.makeCore(t, view);
       if (!m) {
         const g = new THREE.Group();
         const base = new THREE.Mesh(cached('g:tbase', () => new THREE.CylinderGeometry(0.32, 0.4, 0.35, 10)), cached('m:tbase', () => stdMat('#c7d0dc', { metalness: 0.5, roughness: 0.3 }))); base.position.y = 0.17; base.castShadow = true;
@@ -1065,8 +1185,16 @@ export class Renderer {
         const label = document.createElement('div'); label.className = 'plabel turret'; label.innerHTML = '<div class="pbar"><i class="php"></i></div>'; document.getElementById('labels').appendChild(label); m.label = label; m.hp = label.querySelector('.php');
       }
       const s = Math.min(1, (this.clock - m.born) * 4); m.g.scale.setScalar(s);
-      m.g.userData.head.rotation.y = -t.aim;
-      const v3 = new THREE.Vector3(m.g.position.x, 1.05, m.g.position.z).project(this.camera);
+      if (m.core) {
+        // floating crystal: bobs, spins, pulses when hit, flickers and sparks when nearly broken
+        const f = t.hp / t.maxHp, hit = Math.max(0, 1 - (view.time - (t.hitT ?? -99)) / 0.25);
+        const cr = m.crystal; cr.position.y = 1.15 + Math.sin(this.clock * 2) * 0.08; cr.rotation.y += 0.02 + (1 - f) * 0.05;
+        cr.scale.set(1 + hit * 0.18, 1.6 * (1 + hit * 0.18), 1 + hit * 0.18);
+        m.crystalMat.emissiveIntensity = 0.6 + hit * 1.5 + (f < 0.3 ? (Math.sin(this.clock * 18) > 0 ? 0.6 : 0) : 0);
+        if (f < 0.3 && Math.random() < 0.25) this.particles.emit(m.g.position.x, 1.1, m.g.position.z, (Math.random() - 0.5) * 2, 1.5, (Math.random() - 0.5) * 2, new THREE.Color('#ffd43b'), 0.14, 0.4, 4);
+        m.ring.rotation.z += 0.01;
+      } else m.g.userData.head.rotation.y = -t.aim;
+      const v3 = new THREE.Vector3(m.g.position.x, m.core ? 2.0 : 1.05, m.g.position.z).project(this.camera);
       m.label.style.transform = `translate(${(v3.x * 0.5 + 0.5) * innerWidth}px, ${(-v3.y * 0.5 + 0.5) * innerHeight}px)`;
       m.hp.style.width = (t.hp / t.maxHp * 100) + '%';
       m.label.style.setProperty('--team', view.teams ? '#' + TEAM_COL[t.team].getHexString() : '#ff8ac7');
@@ -1128,7 +1256,7 @@ export class Renderer {
     switch (e.e) {
       case 'shot': {
         const v = this.heroes.get(e.id);
-        if (v && !e.turret) { const lob = H && H.attack.type === 'lob'; v.model.oneShot('Punch', lob ? 1.9 : 2.6); v.model.recoil = lob ? 0.6 : 1; if (lob) v.model.squash = 0.5; }
+        if (v && !e.turret) { const lob = H && H.attack.type === 'lob'; v.model.act('atk'); v.model.recoil = lob ? 0.4 : 0.7; if (lob) v.model.squash = 0.4; }
         if (H) { P.burst(x + Math.cos(e.a) * 0.5, 0.6, z + Math.sin(e.a) * 0.5, new THREE.Color(H.glow), 5, 2, 0.2, 0.2); P.emit(x + Math.cos(e.a) * 0.55, 0.6, z + Math.sin(e.a) * 0.55, 0, 0, 0, new THREE.Color(H.glow).multiplyScalar(1.6), 0.7, 0.07); }
         break;
       }
@@ -1151,7 +1279,7 @@ export class Renderer {
       }
       case 'super': {
         const v = this.heroes.get(e.id);
-        if (v) v.model.oneShot(e.hero === 'tusk' || e.hero === 'vex' ? 'Jump' : 'Punch', 1.8);
+        if (v) v.model.act('sup');
         P.burst(x, 0.5, z, new THREE.Color('#ffd43b'), 26, 4, 0.3, 0.5, 0, 0.5);
         this.ring(x, z, new THREE.Color('#ffd43b'), 1.5, 0.3);
         break;
@@ -1194,9 +1322,10 @@ export class Renderer {
         for (let k = 0; k < 10; k++) P.emit(x, 0.15, z, (Math.random() - 0.5) * 2, 0.4, (Math.random() - 0.5) * 2, new THREE.Color('#eee'), 0.3, 0.45, 0, 3); break;
       case 'mine': P.burst(x, 0.4, z, new THREE.Color('#d9a6ff'), 18, 2.5, 0.22, 0.6, 2, 2); break;
       case 'tdie': P.burst(x, 0.5, z, new THREE.Color('#ff8ac7'), 30, 4, 0.3, 0.6, 5, 1.2); break;
+      case 'coreBreak': { const c = TEAM_COL[e.team] || new THREE.Color('#fff'); P.burst(x, 1, z, c, 70, 7, 0.35, 0.9, 6, 1.5); P.burst(x, 1, z, new THREE.Color('#ffd43b'), 40, 5, 0.3, 0.7, 4, 1.2); this.ring(x, z, c, 5, 0.8); this.shake = Math.max(this.shake, 0.5); break; }
       case 'kick': {
         const v = this.heroes.get(e.id);
-        if (v) { v.model.oneShot('Punch', 2.4); v.model.recoil = 0.7; }
+        if (v) { v.model.act('atk', 1.3); v.model.recoil = 0.7; }
         P.burst(x, 0.3, z, new THREE.Color(e.power ? '#ffd43b' : '#ffffff'), e.power ? 30 : 12, e.power ? 5 : 3, 0.25, 0.4, 0, 0.6);
         this.ring(x, z, new THREE.Color(e.power ? '#ffd43b' : '#ffffff'), e.power ? 1.6 : 0.9, 0.25);
         if (e.power) this.shake = Math.max(this.shake, 0.15);

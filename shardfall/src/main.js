@@ -311,7 +311,7 @@ function snapshot(g, evs) {
     pr: g.projectiles.map((pr) => pr.kind === 'bolt' ? [pr.id, 0, HERO_IDX[pr.hero], r2(pr.x), r2(pr.y), r2(pr.a), pr.sup ? 1 : 0, r2(Math.hypot(pr.vx, pr.vy)), pr.team]
       : [pr.id, 1, HERO_IDX[pr.hero], r2(pr.sx), r2(pr.sy), r2(pr.tx), r2(pr.ty), r2(pr.t), r2(pr.T), pr.sup ? 1 : 0, r2(pr.radius), pr.team]),
     ar: g.areas.map((a) => [a.id, a.kind === 'totem' ? 0 : 1, r2(a.x), r2(a.y), r2(a.r), a.team]),
-    tu: g.turrets.map((t) => [t.id, t.team, r2(t.x), r2(t.y), Math.round(t.hp), Math.round(t.maxHp), r2(t.aim)]),
+    tu: g.turrets.map((t) => [t.id, t.team, r2(t.x), r2(t.y), Math.round(t.hp), Math.round(t.maxHp), r2(t.aim), t.core ? 1 : 0]),
     pk: g.pickups.map((k) => [k.id, k.kind === 'shard' ? 0 : 1, r2(k.x), r2(k.y), r2(k.f)]),
     b: g.ball ? [r2(g.ball.x), r2(g.ball.y), r2(g.ball.z), g.ball.carrier || 0, g.ball.power ? 1 : 0, r2(g.ball.vx), r2(g.ball.vy)] : null,
     m: { score: g.score, tl: r2(g.timeLeft || 0), ot: g.overtime || 0, gp: r2(g.goalPause || 0), cd: g.countdown ? [g.countdown.team, r2(g.countdown.t)] : null, zs: g.zoneState, zp: g.zoneProg, rw: g.roundWins, rd: g.round, im: r2(g.intermission || 0), ud: [...g.underdog], st: g.storm ? r2(g.storm.r) : null, over: g.over, pl: g.placements },
@@ -350,7 +350,7 @@ function applySnapshot(s) {
     ? { id: a[0], kind: 'bolt', hero: HERO_IDS[a[2]], x: a[3], y: a[4], a: a[5], sup: !!a[6], vx: Math.cos(a[5]) * a[7], vy: Math.sin(a[5]) * a[7], team: a[8] }
     : { id: a[0], kind: 'lob', hero: HERO_IDS[a[2]], sx: a[3], sy: a[4], tx: a[5], ty: a[6], t: a[7], T: a[8], sup: !!a[9], radius: a[10], team: a[11], x: a[3], y: a[4], z: 0 });
   g.areas = s.ar.map((a) => ({ id: a[0], kind: a[1] ? 'whirlpool' : 'totem', x: a[2], y: a[3], r: a[4], team: a[5] }));
-  g.turrets = s.tu.map((a) => ({ id: a[0], team: a[1], x: a[2], y: a[3], hp: a[4], maxHp: a[5], aim: a[6] }));
+  g.turrets = s.tu.map((a) => ({ id: a[0], team: a[1], x: a[2], y: a[3], hp: a[4], maxHp: a[5], aim: a[6], core: !!a[7], r: a[7] ? 0.85 : 0.45, hitT: (g.turrets.find((t) => t.id === a[0]) || {}).hitT }));
   g.pickups = s.pk.map((a) => ({ id: a[0], kind: a[1] ? 'cube' : 'shard', x: a[2], y: a[3], f: a[4] }));
   if (s.b) {
     const b = g.ball || (g.ball = {});
@@ -425,7 +425,9 @@ function handleEvent(e) {
     case 'slash': if (near(e.x, e.y)) sfx('shot', { hero: 'vex' }); break;
     case 'boom': if (near(e.x, e.y)) sfx(e.sup ? 'bigboom' : e.heal ? 'heal' : 'boom'); break;
     case 'super': if (near(e.x, e.y)) sfx('super'); break;
+    case 'coreBreak': sfx('bigboom'); toast(`💥 ${TEAM_NAMES[e.team]} core destroyed!`); break;
     case 'dmg':
+      if (e.core && e.tid != null) { const t = g.turrets.find((u) => u.id === e.tid); if (t) t.hitT = g.time; }
       if (e.n > 0) { buzz(e.id, Math.min(1, 0.2 + e.n / 2500), 70); buzz(e.by, e.sup ? 0.4 : 0.15, 35);
         if (mine(e.id)) sfx('hurt', { vol: 0.6 }); else if (mine(e.by)) sfx('hit');
         if (mine(e.id)) {
@@ -499,7 +501,7 @@ function buildHud() {
   const brief = $('#brief');
   brief.innerHTML = `<div class="bmode">${MODES[g.mode].icon} ${MODES[g.mode].name}</div><div class="bgoal">${esc(MODES[g.mode].desc)}</div>
     ${match.locals.map((l) => { const p = g.byId(l.id); const H = HEROES[p.hero]; return `<div class="bhero"><img src="${portraits[p.hero]}"><div><b>${esc(p.name)} · ${H.name}</b><div class="bmoves"><span class="tag">Attack</span>${H.attack.name} <span class="tag sup">★ Super</span>${H.super.name}: ${esc(H.super.desc)}</div><div class="bkeys">${keyChips(SCHEMES[l.scheme].help)}</div></div></div>`; }).join('')}
-    <div class="btip">${g.mode === 'ball' ? 'With the ball: Attack kicks it, ★ Super is a power kick that smashes walls. Knock the carrier out (or hit them with a Super) to win it back.' : 'Hits charge your ★ Super. Hide in bushes. Stand still out of a fight to heal.'}</div>`;
+    <div class="btip">${g.mode === 'core' ? 'Every hit on the enemy core counts. Lobs fly over walls onto it. If yours is under attack, go back and defend.' : g.mode === 'ball' ? 'With the ball: Attack kicks it, ★ Super is a power kick that smashes walls. Knock the carrier out (or hit them with a Super) to win it back.' : 'Hits charge your ★ Super. Hide in bushes. Stand still out of a fight to heal.'}</div>`;
   brief.classList.remove('show'); void brief.offsetWidth; brief.classList.add('show');
   $('#hud-help').textContent = '';
   // always-visible controls card, one block per player on this device
@@ -524,6 +526,7 @@ function updateHud(dt) {
     if (g.mode === 'zone') { s0 = `${g.zoneProg ? Math.floor(g.zoneProg[0]) : 0}%`; s1 = `${g.zoneProg ? Math.floor(g.zoneProg[1]) : 0}%`; }
     if (g.mode === 'knockout') { const rw = g.roundWins || [0, 0]; s0 = '●'.repeat(rw[0]) + '○'.repeat(2 - rw[0]); s1 = '○'.repeat(2 - rw[1]) + '●'.repeat(rw[1]); }
     if (g.mode === 'ball') { s0 = `⚽ ${g.score[0]}`; s1 = `${g.score[1]} ⚽`; }
+    if (g.mode === 'core') { s0 = `🔋 ${g.score[0]}%`; s1 = `${g.score[1]}% 🔋`; }
     sc[0].textContent = s0; sc[1].textContent = s1;
     top.querySelector('.sc0').classList.toggle('ud', g.underdog.has(0)); top.querySelector('.sc1').classList.toggle('ud', g.underdog.has(1));
     timer.textContent = g.mode === 'knockout' ? `Round ${g.round || 1}` : g.mode === 'ball' && g.overtime ? 'OT' : fmt(g.timeLeft || 0);
@@ -533,6 +536,7 @@ function updateHud(dt) {
     else if (g.mode === 'zone') st = g.zoneState === 'contested' ? 'Zone contested!' : g.zoneState === 0 ? '<b style="color:#3d8bff">Blue holds the zone</b>' : g.zoneState === 1 ? '<b style="color:#ff4d5e">Red holds the zone</b>' : 'Zone is empty';
     else if (g.mode === 'knockout' && g.intermission > 0) st = 'Next round…';
     else if (g.mode === 'shards') st = 'Hold 10 to start the countdown';
+    else if (g.mode === 'core') { const lo = g.score[0] < g.score[1] ? 0 : g.score[1] < g.score[0] ? 1 : -1; st = g.score[0] <= 25 || g.score[1] <= 25 ? `<b style="color:${TEAM_HEX[lo]}">${TEAM_NAMES[lo]} core is breaking!</b>` : 'Break their core, guard yours'; }
     else if (g.mode === 'ball') {
       const c = g.ball && g.ball.carrier ? g.byId(g.ball.carrier) : null;
       st = g.goalPause > 0 ? 'Kickoff in a moment…' : g.overtime ? '<b style="color:#ffd43b">Overtime: next goal wins</b>' : c ? `<b style="color:${TEAM_HEX[c.team]}">${esc(c.name)} has the ball</b>` : 'Loose ball!';
@@ -629,7 +633,7 @@ function onMatchOver() {
   setTimeout(() => showResults(title, color), 2800);
 }
 
-function mvpScore(p, g) { return p.kills * 300 + p.damage / 10 + (p.healing || 0) / 8 - p.deaths * 80 + (g.mode === 'shards' ? p.shards * 120 : 0) + (p.goals || 0) * 500; }
+function mvpScore(p, g) { return p.kills * 300 + p.damage / 10 + (p.healing || 0) / 8 - p.deaths * 80 + (g.mode === 'shards' ? p.shards * 120 : 0) + (p.goals || 0) * 500 + (p.coreDmg || 0) / 6; }
 
 function showResults(title, color) {
   if (!match) return;
@@ -759,6 +763,13 @@ function heroNumbersHTML(id) {
     ['Super charge', `about ${n.hitsToSuper} landed shots`],
     ['Dodge roll', `${RULES.dodgeDist} tiles, every ${RULES.dodgeCd}s`],
   ];
+  // modes tune some heroes so every hero wins about as often (measured with bot matches)
+  const def = MODES[S.settings.mode], t = def && def.heroMods && def.heroMods[id];
+  if (t) {
+    const pc = (v) => `${v > 1 ? '+' : '−'}${Math.round(Math.abs(v - 1) * 100)}%`;
+    const parts = [t.hp && t.hp !== 1 && `health ${pc(t.hp)}`, t.dmg && t.dmg !== 1 && `damage ${pc(t.dmg)}`, t.spd && t.spd !== 1 && `speed ${pc(t.spd)}`, t.heal && t.heal !== 1 && `healing ${pc(t.heal)}`].filter(Boolean);
+    if (parts.length) rows.push([`In ${def.name}`, parts.join(', ') + ' (for balance)']);
+  }
   return `<div class="hnums">${rows.map(([a, b]) => `<div><span>${a}</span><b>${esc(b)}</b></div>`).join('')}</div>`;
 }
 
@@ -1070,6 +1081,10 @@ function edgeMarks(g, lp) {
   if ((g.mode === 'shards' || g.mode === 'zone') && g.center) {
     const enemyHolds = g.mode === 'zone' && g.zoneState === 1 - my;
     items.push({ key: 'obj', ndc: at(g.center.x, g.center.y), icon: g.mode === 'zone' ? '🎯' : '💎', color: enemyHolds ? TEAM_HEX[1 - my] : '#ffffff', urgent: enemyHolds });
+  }
+  if (g.mode === 'core') for (const t of g.turrets) if (t.core) {
+    const hurt = g.time - (t.hitT || -99) < 1.5;
+    items.push({ key: 'core' + t.team, ndc: at(t.x, t.y), icon: '🔋', color: TEAM_HEX[t.team], urgent: t.team === my && hurt });
   }
   if (g.mode === 'ball' && g.ball) {
     const c = g.ball.carrier ? g.byId(g.ball.carrier) : null;

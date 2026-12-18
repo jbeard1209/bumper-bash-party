@@ -8,6 +8,8 @@ import { sfx, unlock, setMusic, setSound, soundOn, musicLevel } from './audio.js
 import { ControlsPanel } from '../../shared/controls.js';
 import { recordResult, rivalryHTML } from '../../shared/awards.js';
 import { sharedName, setSharedName } from '../../shared/profile.js';
+import { Host, Client } from './net.js';
+import { TOPICS } from './topics.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -47,12 +49,21 @@ function dailyFor(date) {
   return a.slice(0, PROMPTS);
 }
 // Quick, Endless and Pass & play: never today's daily prompts, and the ones you saw longest ago first
-function pickFresh(n) {
+function pickFresh(n, topic) {
   const todays = new Set(dailyFor(dkey()).map((P) => P.id));
   const seen = stats.seen || {};
-  const pool = pick(BANK.length).filter((P) => !todays.has(P.id));
+  const T = topic && TOPICS.find((t) => t.id === topic);
+  const pool = pick(BANK.length).filter((P) => !todays.has(P.id) && (!T || T.ids.has(P.id)));
   pool.sort((a, b) => (seen[a.id] || '').localeCompare(seen[b.id] || ''));
   return pool.slice(0, n);
+}
+// the topic picked last time for Quick launch, Pass & play and online rooms ('' = mixed)
+let topicPref = localStorage.getItem('longshot.topic') || '';
+if (topicPref && !TOPICS.some((t) => t.id === topicPref)) topicPref = '';
+const setTopic = (t) => { topicPref = t; try { localStorage.setItem('longshot.topic', t); } catch { /* */ } };
+const topicName = (t) => { const T = TOPICS.find((x) => x.id === t); return T ? T.icon + ' ' + T.name : '🎲 Mixed'; };
+function topicSelect(id) {
+  return `<label class="tsel"><span>Topic</span><select id="${id}"><option value="">🎲 Mixed: everything</option>${TOPICS.map((t) => `<option value="${t.id}" ${t.id === topicPref ? 'selected' : ''}>${t.icon} ${esc(t.name)}</option>`).join('')}</select></label>`;
 }
 const yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return dkey(d); };
 
@@ -114,7 +125,7 @@ function render(html, cls) {
 
 // ================================================================= TITLE
 function title() {
-  stopTimer(); S = null; controls?.show(false); showGauge(false);
+  stopTimer(); S = null; netClose(); controls?.show(false); showGauge(false);
   setAlt(0); setMusic('menu'); musicLevel(0.32);
   const today = dkey(), no = dailyNo();
   const done = stats.daily && stats.daily.date === today;
@@ -136,8 +147,9 @@ function title() {
         <span class="mi">📅</span><span class="mt">Today’s launch <small>#${no}</small></span>
         <span class="md">${done ? `Done: <b>${fmt(stats.daily.points)} pts</b>. Tap to see it. Next launch in ${nextLaunchIn()}.` : 'Seven prompts, the same for everyone all day.'}</span>
       </button>
-      <button class="mode" data-mode="quick"><span class="mi">⚡</span><span class="mt">Quick launch</span><span class="md">Seven random prompts, any time.</span></button>
+      <button class="mode" data-mode="quick"><span class="mi">⚡</span><span class="mt">Quick launch</span><span class="md">Seven prompts, any time. Topic: <b>${esc(topicName(topicPref))}</b></span></button>
       <button class="mode" data-mode="endless"><span class="mi">♾️</span><span class="mt">Endless climb</span><span class="md">Three fuel cells. A miss costs one, a Moonshot gives one back.</span></button>
+      <button class="mode online" data-mode="online"><span class="mi">🌐</span><span class="mt">Play online</span><span class="md">Race friends on their own phones or computers. Same prompts, see each other climb live.</span></button>
       <button class="mode party" data-mode="party"><span class="mi">👥</span><span class="mt">Pass &amp; play</span><span class="md">2 to 8 players on one device. Same prompts, take turns, highest climb wins.</span></button>
     </div>
     <button class="statrow" id="statsBtn" aria-label="Your stats">
@@ -176,9 +188,29 @@ function startMode(mode) {
     if (stats.daily && stats.daily.date === today && stats.daily.rounds) return replayDaily();
     return begin({ mode, prompts: dailyFor(today), players: [{ name: 'You' }] });
   }
-  if (mode === 'quick') return begin({ mode, prompts: pickFresh(PROMPTS), players: [{ name: 'You' }] });
+  if (mode === 'quick') return quickSetup();
   if (mode === 'endless') return begin({ mode, prompts: pickFresh(BANK.length), players: [{ name: 'You' }] });
   if (mode === 'party') return partySetup();
+  if (mode === 'online') return onlineMenu();
+}
+
+// Quick launch: pick a topic (or mixed); tapping one starts right away
+function quickSetup() {
+  showGauge(false);
+  const opts = [{ id: '', name: 'Mixed', icon: '🎲', blurb: 'A bit of everything' }, ...TOPICS.map((t) => ({ ...t, blurb: `${t.ids.size} prompts` }))];
+  render(`<div class="panel setup quickpick">
+    <h2>Quick launch</h2>
+    <p class="sub">Pick a topic. Seven prompts from it, never today’s launch, and the ones you haven’t seen in a while first.</p>
+    <div class="topics">${opts.map((t) => `<button class="topic ${t.id === topicPref ? 'last' : ''} ${t.id ? '' : 'mixed'}" data-t="${t.id}"><span class="ti">${t.icon}</span><span class="tn">${esc(t.name)}</span><small>${t.id === topicPref ? 'last played' : esc(t.blurb)}</small></button>`).join('')}</div>
+    <div class="row"><button class="btn ghost" id="back">Back</button></div>
+  </div>`, 'scr-panel');
+  $('#back').onclick = title;
+  screen.querySelectorAll('.topic').forEach((b) => b.onclick = () => {
+    unlock(); sfx.click(); setTopic(b.dataset.t);
+    begin({ mode: 'quick', prompts: pickFresh(PROMPTS, topicPref), players: [{ name: 'You' }] });
+  });
+  const last = screen.querySelector('.topic.last') || screen.querySelector('.topic');
+  last.focus({ preventScroll: true });
 }
 
 function begin({ mode, prompts, players, rerun, archive }) {
@@ -192,6 +224,8 @@ function begin({ mode, prompts, players, rerun, archive }) {
   nextTurn();
 }
 const PCOL = ['#ff4f9a', '#3fa7ff', '#2fc77a', '#f5c518', '#9b6bff', '#ff8a3d', '#22d3ee', '#f87171'];
+// one player on one device, nobody to race: appeals and personal bests apply
+const solo = () => S && S.mode !== 'party' && S.mode !== 'online';
 
 // who plays next: in pass & play everyone answers each prompt; the first player rotates each prompt
 function nextTurn() {
@@ -216,6 +250,7 @@ function partySetup() {
       <p class="sub">Everyone gets the same ${PROMPTS} prompts and takes turns on this device. Answers stay hidden from the others until the end. Whoever is in last place gets <b>+${UNDERDOG_S} seconds</b> on their turn.</p>
       <div class="names">${names.map((n, k) => `<div class="nm" style="--pc:${PCOL[k]}"><span class="dot"></span><input value="${esc(n)}" maxlength="14" data-k="${k}" aria-label="Player ${k + 1} name" autocomplete="off" autocapitalize="words" spellcheck="false">${names.length > 2 ? `<button class="x" data-k="${k}" aria-label="Remove">✕</button>` : ''}</div>`).join('')}</div>
       <div class="row">${names.length < 8 ? '<button class="btn ghost" id="add">+ Add player</button>' : ''}<label class="chk"><input type="checkbox" id="pdaily"> Use today’s prompts</label></div>
+      <div class="row">${topicSelect('ptopic')}</div>
       <div class="row"><button class="btn ghost" id="back">Back</button><button class="btn go" id="go">Start</button></div>
     </div>`, 'scr-panel');
     screen.querySelectorAll('.nm input').forEach((i) => i.addEventListener('input', () => { names[+i.dataset.k] = i.value; }));
@@ -228,11 +263,200 @@ function partySetup() {
       const seen = {}; for (let k = 0; k < list.length; k++) { const b = list[k]; let c = 2; while (seen[list[k].toLowerCase()]) list[k] = b + ' ' + c++; seen[list[k].toLowerCase()] = 1; }
       try { localStorage.setItem('longshot.party', JSON.stringify(list)); } catch { /* */ }
       if (list[0] && !/^player \d+$/i.test(list[0])) setSharedName(list[0]);
-      const prompts = $('#pdaily').checked ? dailyFor(dkey()) : pickFresh(PROMPTS);
+      setTopic($('#ptopic').value);
+      const prompts = $('#pdaily').checked ? dailyFor(dkey()) : pickFresh(PROMPTS, topicPref);
       begin({ mode: 'party', prompts, players: list.map((name) => ({ name })) });
     };
   };
   draw();
+}
+
+// ================================================================= ONLINE
+// One device hosts a room and picks the prompts; everyone plays them at the same time on their
+// own device, checks their own answers, and sends each result so all screens show a live race.
+let NET = null, lastCode = '';
+function netClose() { const N = NET; NET = null; if (!N) return; try { (N.host || N.client).close(); } catch { /* */ } }
+const myNetId = () => (NET ? (NET.role === 'host' ? 'h' : NET.myId) : null);
+function uniqueName(n, list) { let b = String(n || 'Player').trim() || 'Player', x = b, c = 2; while (list.some((p) => p.name.toLowerCase() === x.toLowerCase())) x = b + ' ' + c++; return x; }
+function onlineMenu(err) {
+  netClose(); showGauge(false); setAlt(0);
+  render(`<div class="panel setup online">
+    <h2>Play online</h2>
+    <p class="sub">Race friends on their own phones or computers. Everyone gets the same ${PROMPTS} prompts at the same time, and you watch each other climb live.</p>
+    <label class="fld"><span>Your name</span><input id="oname" maxlength="14" value="${esc(sharedName() || '')}" placeholder="Your name" autocomplete="off" autocapitalize="words" spellcheck="false"></label>
+    <div class="ocols">
+      <div class="ocol"><h4>Start a room</h4><p class="sub">You get a code to send to your friends.</p><button class="btn go" id="ohost">Create room</button></div>
+      <div class="ocol"><h4>Join a room</h4><input id="ocode" class="code" maxlength="5" value="${esc(lastCode)}" placeholder="CODE" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" aria-label="Room code"><button class="btn" id="ojoin">Join</button></div>
+    </div>
+    ${err ? `<div class="oerr">${esc(err)}</div>` : ''}
+    <div class="row"><button class="btn ghost" id="back">Back</button></div>
+  </div>`, 'scr-panel');
+  const name = () => { const v = $('#oname').value.trim(); if (v) setSharedName(v); return v || 'Player'; };
+  $('#back').onclick = title;
+  $('#ohost').onclick = () => { unlock(); sfx.click(); hostRoom(name()); };
+  const join = () => { const c = $('#ocode').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); if (c.length !== 5) { $('#ocode').focus(); toast('Type the 5-letter room code'); return; } unlock(); sfx.click(); joinRoomUI(c, name()); };
+  $('#ojoin').onclick = join;
+  $('#ocode').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); join(); } });
+  $('#ocode').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase(); });
+}
+function busy(msg) {
+  render(`<div class="panel setup center"><h2>${esc(msg)}</h2><div class="spin" aria-hidden="true">🚀</div><div class="row"><button class="btn ghost" id="back">Cancel</button></div></div>`, 'scr-panel');
+  $('#back').onclick = () => onlineMenu();
+}
+async function hostRoom(name) {
+  busy('Opening a room…');
+  const N = NET = { role: 'host', players: [{ id: 'h', name, pts: 0, sq: [], at: 0, done: false }], inGame: false, game: 0 };
+  N.host = new Host({
+    onJoin: (c) => {
+      if (NET !== N) return;
+      const p = { id: c.id, name: uniqueName(c.name, N.players), pts: 0, sq: [], at: 0, done: false };
+      N.players.push(p); N.host.sendTo(c, { t: 'welcome', id: c.id, code: N.code });
+      toast(`${p.name} joined`); sfx.turn(); netBoard(); if (!N.inGame) lobby();
+    },
+    onLeave: (c) => {
+      if (NET !== N) return;
+      const p = N.players.find((x) => x.id === c.id); if (!p) return;
+      if (N.inGame) p.left = true; else N.players.splice(N.players.indexOf(p), 1);
+      toast(`${p.name} left`); netBoard(); if (!N.inGame) lobby();
+    },
+    onData: (c, d) => {
+      if (NET !== N || d.t !== 'round' || d.g !== N.game) return;
+      const p = N.players.find((x) => x.id === c.id); if (p) { applyRound(p, d); netBoard(); }
+    },
+  });
+  N.host.room = () => 7;
+  try { N.code = await N.host.start(); } catch (e) { if (NET === N) onlineMenu((e && e.message) || 'Couldn’t open a room. Check your internet and try again.'); return; }
+  if (NET === N) lobby();
+}
+async function joinRoomUI(code, name) {
+  lastCode = code;
+  busy('Joining room ' + code + '…');
+  const N = NET = { role: 'guest', players: [], inGame: false, code, game: 0 };
+  N.client = new Client({
+    onMessage: (d) => {
+      if (NET !== N) return;
+      if (d.t === 'welcome') N.myId = d.id;
+      else if (d.t === 'full') onlineMenu(d.started ? 'That room is in the middle of a game. Join when it ends.' : 'That room is full (8 players).');
+      else if (d.t === 'board') { N.players = d.players; N.inGame = d.inGame; if (!N.inGame && !(S && S.mode === 'online')) lobby(); else updateLive(); }
+      else if (d.t === 'start') { N.players = d.players; N.inGame = true; N.game = d.g; startOnline(d.ids); }
+      else if (d.t === 'lobby') { N.players = d.players; N.inGame = false; lobby(); }
+    },
+    onClose: () => {
+      if (NET !== N) return;
+      N.closed = true;
+      if (S && S.mode === 'online') { toast('The host left the room'); updateLive(); } else onlineMenu('The host closed the room.');
+    },
+  });
+  try { await N.client.join(code, name); } catch (e) { if (NET === N) onlineMenu((e && e.message) || 'Couldn’t join that room.'); }
+}
+function netBoard() {
+  const N = NET; if (!N) return;
+  if (N.role === 'host') N.host.send({ t: 'board', players: N.players, inGame: N.inGame });
+  updateLive();
+}
+function applyRound(p, d) { p.sq[d.i] = d.tier; p.pts = d.total; p.at = d.i + 1; p.done = !!d.done; }
+function netRound(rec) {
+  const N = NET; if (!N) return;
+  const msg = { t: 'round', g: N.game, i: S.i, tier: rec.tier, total: S.players[0].pts, done: isLastTurn() };
+  if (N.role === 'host') { applyRound(N.players[0], msg); netBoard(); } else if (!N.closed) N.client.send(msg);
+}
+const pcolFor = (i) => PCOL[i % PCOL.length];
+function liveHTML() {
+  const N = NET; if (!N) return '';
+  const me = myNetId();
+  const list = N.players.map((p, i) => ({ ...p, c: pcolFor(i) })).sort((a, b) => b.pts - a.pts);
+  return list.map((p, r) => `<span class="lv ${p.id === me ? 'me' : ''} ${p.left ? 'left' : ''}" style="--pc:${p.c}"><i class="rk">${r + 1}</i><b class="nm">${esc(p.name)}</b><span class="pt">${fmt(p.pts)}</span><small>${p.left ? 'left' : p.done ? '✓ done' : `${p.at}/${PROMPTS}`}</small></span>`).join('');
+}
+function lobby() {
+  const N = NET; if (!N) return;
+  stopTimer(); S = null; controls?.show(false); showGauge(false); setAlt(0); setMusic('menu'); musicLevel(0.32);
+  const host = N.role === 'host', me = myNetId();
+  render(`<div class="panel setup lobby">
+    <h2>Room <span class="rcode">${esc(N.code || '…')}</span></h2>
+    <p class="sub">${host ? 'Send this code to your friends. They open Long Shot, tap <b>Play online</b> and type it in.' : 'You’re in. The host starts the game when everyone’s here.'}</p>
+    <div class="board">${N.players.map((p, i) => `<div class="br ${p.id === me ? 'me' : ''}" style="--pc:${pcolFor(i)}"><span class="rk">${i === 0 ? '👑' : i + 1}</span><span class="nm">${esc(p.name)}${p.id === me ? ' <small>(you)</small>' : ''}</span></div>`).join('')}</div>
+    ${host ? `<div class="row">${topicSelect('otopic')}</div>` : ''}
+    <div class="row">${host ? `<button class="btn ghost" id="copyCode">Copy invite</button><button class="btn go" id="ostart" ${N.players.length < 2 ? 'disabled' : ''}>${N.players.length < 2 ? 'Waiting for friends…' : `Start (${N.players.length} players)`}</button>` : '<span class="waiting">Waiting for the host…</span>'}</div>
+    <div class="row"><button class="btn ghost" id="back">Leave room</button></div>
+  </div>`, 'scr-panel');
+  $('#back').onclick = () => onlineMenu();
+  if (host) {
+    $('#copyCode').onclick = () => share(`Join my Long Shot room: code ${N.code}\n${URL_SHARE}`);
+    $('#otopic').onchange = (e) => setTopic(e.target.value);
+    $('#ostart').onclick = () => hostStart();
+  }
+}
+function hostStart() {
+  const N = NET; if (!N || N.role !== 'host') return;
+  N.players = N.players.filter((p) => !p.left);
+  if (N.players.length < 2) { toast('Everyone else left. Waiting for friends.'); N.inGame = false; return lobby(); }
+  for (const p of N.players) Object.assign(p, { pts: 0, sq: [], at: 0, done: false });
+  const ids = pickFresh(PROMPTS, topicPref).map((P) => P.id);
+  N.inGame = true; N.host.locked = true; N.game++; N.recorded = false;
+  N.host.send({ t: 'start', g: N.game, ids, players: N.players });
+  startOnline(ids);
+}
+function hostLobby() {
+  const N = NET; if (!N || N.role !== 'host') return;
+  N.players = N.players.filter((p) => !p.left);
+  for (const p of N.players) Object.assign(p, { pts: 0, sq: [], at: 0, done: false });
+  N.inGame = false; N.host.locked = false;
+  N.host.send({ t: 'lobby', players: N.players });
+  lobby();
+}
+function startOnline(ids) {
+  const prompts = ids.map((id) => BANK.find((P) => P.id === id)).filter(Boolean);
+  if (!prompts.length) { onlineMenu('This room uses prompts your copy doesn’t have yet. Reload the page and join again.'); return; }
+  const me = NET.players.find((p) => p.id === myNetId());
+  begin({ mode: 'online', prompts, players: [{ name: me ? me.name : 'You' }] });
+}
+function onlineSummary() {
+  const p = S.players[0];
+  if (!S.rerun) {
+    stats.launches++;
+    stats.history.push({ id: 'o' + Date.now().toString(36), date: dkey(), played: dkey(), mode: 'online', pts: p.pts, sq: p.rounds.map(sqFor).join(''), tiers: p.rounds.map((r) => r.tier), pids: p.rounds.map((r) => r.pid) });
+    saveStats();
+  }
+  setAlt(p.pts * KM_PER_PT);
+  render(`<div class="panel summary onl">
+    <div class="kicker">Online${NET && NET.code ? ` · room ${esc(NET.code)}` : ''}</div>
+    <h2 class="band" id="ohead"></h2>
+    <div class="big"><b>${fmt(p.pts)}</b> points <span>· ${fmt(p.pts * KM_PER_PT)} km up</span></div>
+    <div class="squares">${p.rounds.map(sqFor).join('')}</div>
+    <div class="podium" id="opod"></div>
+    <div class="row" id="orow"></div>
+    ${roundsHTML(p)}
+  </div>`, 'scr-panel');
+  wireReveal();
+  updateLive();
+}
+function updateLive() {
+  const N = NET;
+  const el = $('#live'); if (el) el.innerHTML = liveHTML();
+  const pod = $('#opod'); if (!pod || !S || S.mode !== 'online') return;
+  const players = N ? N.players.map((q, i) => ({ ...q, c: pcolFor(i) })) : [];
+  const active = players.filter((q) => !q.left);
+  const waiting = active.filter((q) => !q.done);
+  const st = players.slice().sort((a, b) => b.pts - a.pts);
+  const top = st.length ? st[0].pts : 0, winners = st.filter((q) => q.pts === top && !q.left);
+  $('#ohead').textContent = !N ? 'Room closed' : waiting.length ? `Waiting for ${waiting.map((q) => q.name).join(', ')}…` : winners.length > 1 ? 'A tie at the top!' : `${winners[0] ? winners[0].name : 'Nobody'} flies highest`;
+  pod.innerHTML = st.map((q, r) => `<div class="pod ${q.id === myNetId() ? 'me' : ''} ${q.left ? 'left' : ''}" style="--pc:${q.c}"><span class="rk">${!waiting.length && r === 0 && !q.left ? '🏆' : r + 1}</span><span class="nm">${esc(q.name)}</span><span class="sqs">${(q.sq || []).map((t) => (t ? TIERS[t - 1].sq : MISS_SQ)).join('')}${q.done || q.left ? '' : `<small> ${q.at}/${PROMPTS}</small>`}</span><span class="km">${q.left ? 'left' : fmt(q.pts * KM_PER_PT) + ' km'}</span></div>`).join('');
+  if (N && !waiting.length && !N.recorded && active.length > 1) {
+    N.recorded = true;
+    recordResult('longshot', active.map((q) => ({ name: q.name, won: q.pts === top && winners.length === 1 })));
+    if (winners.some((q) => q.id === myNetId())) { sfx.fanfare(); sky.burst(TIERS[5].color, 40); }
+  }
+  const row = $('#orow');
+  const host = N && N.role === 'host' && !N.closed;
+  const html = host
+    ? `<button class="btn go" id="orem" ${waiting.length ? 'disabled' : ''}>Rematch</button><button class="btn" id="olob" ${waiting.length ? 'disabled' : ''}>Room lobby</button><button class="btn ghost" id="home">Leave</button>`
+    : `${N && !N.closed ? '<span class="waiting">The host can start a rematch.</span>' : ''}<button class="btn ghost" id="home">${N && !N.closed ? 'Leave' : 'Home'}</button>`;
+  if (row.dataset.h !== html) {
+    row.dataset.h = html; row.innerHTML = html;
+    $('#home').onclick = title;
+    if ($('#orem')) $('#orem').onclick = hostStart;
+    if ($('#olob')) $('#olob').onclick = hostLobby;
+  }
 }
 
 function standings() { return S.players.map((p, k) => ({ ...p, k })).sort((a, b) => b.pts - a.pts); }
@@ -281,6 +505,7 @@ function playRound(P) {
     : `<span class="prog">${S.mode === 'daily' ? `Launch #${S.no} · ` : ''}${S.i + 1} / ${S.prompts.length}</span><span class="dots">${S.prompts.map((_, k) => `<i class="${k < S.i ? 'past' : k === S.i ? 'now' : ''}">${k < S.i ? sqFor(p.rounds[k]) : ''}</i>`).join('')}</span>`;
   render(`<div class="round">
     <div class="rhead">${S.mode === 'party' ? `<span class="pl" style="--pc:${p.color}"><span class="dot"></span>${esc(p.name)}</span>` : ''}${head}<span class="sp"></span><span class="score" title="Total points"><b>${fmt(p.pts)}</b> pts</span><span class="alt">${fmt(p.pts * KM_PER_PT)} km</span></div>
+    ${S.mode === 'online' ? `<div class="live" id="live">${liveHTML()}</div>` : ''}
     <section class="prompt" aria-label="Prompt">
       <div class="clock"><i></i></div>
       <div class="pk">${S.mode === 'party' ? esc(p.name) + ', name' : 'Name'}</div>
@@ -293,7 +518,7 @@ function playRound(P) {
     </form>
     <div class="fb" id="fb" aria-live="assertive"></div>
     <div class="tried" id="tried"></div>
-    <div class="ractions"><button class="btn ghost small" id="passBtn">Pass</button>${S.mode !== 'party' ? '<button class="btn ghost small" id="quitBtn">Quit</button>' : ''}</div>
+    <div class="ractions"><button class="btn ghost small" id="passBtn">Pass</button>${S.mode !== 'party' ? `<button class="btn ghost small" id="quitBtn">${S.mode === 'online' ? 'Leave' : 'Quit'}</button>` : ''}</div>
   </div>`, 'scr-round');
   const inp = $('#ans');
   $('.answer').addEventListener('submit', (e) => { e.preventDefault(); submit(inp.value); });
@@ -311,7 +536,7 @@ function playRound(P) {
 let quitArm = 0;
 function confirmQuit() {
   if (performance.now() - quitArm < 2500) return true;
-  quitArm = performance.now(); toast('Tap Quit again to leave this game'); return false;
+  quitArm = performance.now(); toast(S && S.mode === 'online' ? 'Tap Leave again to leave the room' : 'Tap Quit again to leave this game'); return false;
 }
 const sqFor = (r) => (r ? (r.tier ? TIERS[r.tier - 1].sq : MISS_SQ) : '');
 
@@ -358,9 +583,9 @@ function submit(text) {
   if (res.kind !== 'empty') logAnswer(R.P, raw, res);
   if (res.kind === 'hit') { R.hit = res; finishRound('hit'); return; }
   if (res.kind === 'empty') return;
-  if (res.kind === 'unknown' && !res.ambiguous) res.reason = appealable(R.P) && S.mode !== 'party' ? 'Not on the answer list. If it’s a real one, it goes to appeals at the end of the game.' : (appealable(R.P) ? 'Not on the answer list.' : 'Not on the answer list, and this list is complete.');
+  if (res.kind === 'unknown' && !res.ambiguous) res.reason = appealable(R.P) && solo() ? 'Not on the answer list. If it’s a real one, it goes to appeals at the end of the game.' : (appealable(R.P) ? 'Not on the answer list.' : 'Not on the answer list, and this list is complete.');
   if (res.ambiguous) res.kind = 'unclear';
-  const miss = { kind: res.kind, name: res.name, reason: res.reason, raw, appeal: res.kind === 'unknown' && !res.ambiguous && appealable(R.P) && S.mode !== 'party' };
+  const miss = { kind: res.kind, name: res.name, reason: res.reason, raw, appeal: res.kind === 'unknown' && !res.ambiguous && appealable(R.P) && solo() };
   R.misses.push(miss);
   feedback(res.kind, res.name, res.reason);
   sfx.wrong();
@@ -393,6 +618,7 @@ function finishRound(outcome) {
   }
   setAlt(p.pts * KM_PER_PT);
   if (hit) { sfx.hit(tier); sky.burst(TIERS[tier - 1].color, 10 + tier * 8); } else if (outcome === 'timeout') sfx.timeout(); else sfx.pass();
+  if (S.mode === 'online') netRound(rec);
   resultCard(rec, before, fuelMsg);
 }
 
@@ -456,6 +682,7 @@ function resultCard(rec, beforeKm, fuelMsg) {
         ${head}
         ${total}
         ${fuelMsg ? `<div class="fuelmsg">${esc(fuelMsg)}</div>` : ''}
+        ${S.mode === 'online' ? `<div class="live col" id="live">${liveHTML()}</div>` : ''}
       </div>
     </div>
     <button class="btn go big" id="next">${last ? 'See results' : S.mode === 'party' ? 'Next player' : 'Next prompt'} <kbd>Return</kbd></button>
@@ -523,11 +750,12 @@ function nextLaunchIn() {
   const mins = Math.max(1, Math.round((m - n) / 60000));
   return `${Math.floor(mins / 60)}h ${mins % 60}m`;
 }
-const modeName = (m) => ({ daily: 'Today’s launch', quick: 'Quick launch', endless: 'Endless climb', archive: 'Past launch', party: 'Pass & play' }[m] || m);
+const modeName = (m) => ({ daily: 'Today’s launch', quick: 'Quick launch', endless: 'Endless climb', archive: 'Past launch', party: 'Pass & play', online: 'Online' }[m] || m);
 function summary() {
   stopTimer(); controls?.show(false);
   musicLevel(0.32); setMusic('menu');
   if (S.mode === 'party') return partySummary();
+  if (S.mode === 'online') return onlineSummary();
   const p = S.players[0];
   p.bonus = 0;
   let note = '';
@@ -570,7 +798,7 @@ function summary() {
   </div>`, 'scr-panel');
   wireReveal();
   $('#share').onclick = () => share(shareText(p));
-  $('#again').onclick = () => startMode(S.mode === 'daily' ? 'quick' : S.mode);
+  $('#again').onclick = () => (S.mode === 'quick' ? begin({ mode: 'quick', prompts: pickFresh(PROMPTS, topicPref), players: [{ name: 'You' }] }) : startMode(S.mode === 'daily' ? 'quick' : S.mode));
   $('#stats').onclick = statsScreen;
   $('#home').onclick = title;
   $('#share').focus({ preventScroll: true });
@@ -656,13 +884,13 @@ function partySummary() {
     <div class="kicker">Pass &amp; play · ${S.prompts.length} prompts</div>
     <h2 class="band">${winners.length > 1 ? 'A tie at the top!' : `${esc(winners[0].name)} flies highest`}</h2>
     <div class="podium">${st.map((p, r) => `<div class="pod" style="--pc:${p.color}"><span class="rk">${r === 0 ? '🏆' : r + 1}</span><span class="nm">${esc(p.name)}</span><span class="sqs">${p.rounds.map(sqFor).join('')}</span><span class="km">${fmt(p.pts * KM_PER_PT)} km</span></div>`).join('')}</div>
-    ${rivalryHTML('longshot', S.players.map((p) => p.name))}
+    <div class="rivals">${rivalryHTML('longshot', S.players.map((p) => p.name))}</div>
     ${deepest.length ? `<div class="deeplist"><h4>Deepest picks</h4>${deepest.sort((a, b) => b.r.tier - a.r.tier).slice(0, 4).map(({ p, r }) => `<span class="ex" style="--tc:${TIERS[r.tier - 1].color}">${TIERS[r.tier - 1].sq} ${esc(r.answer)} <small>${esc(p.name)}</small></span>`).join('')}</div>` : ''}
     <div class="row"><button class="btn go" id="again">Rematch</button><button class="btn ghost" id="home">Home</button></div>
     <div class="byprompt">${S.prompts.map((P, i) => `<div class="bp"><div class="rq"><span class="n">${i + 1}</span> ${esc(P.q)} <small>Moonshot: ${esc(gem(P))}</small></div>${S.players.map((p) => { const r = p.rounds[i]; const T = r && r.tier ? TIERS[r.tier - 1] : null; return `<div class="bpr" style="--pc:${p.color}"><span class="dot"></span><span class="nm">${esc(p.name)}</span> ${T ? `${T.sq} <b>${esc(r.answer)}</b> <small>${T.name}</small>` : `${MISS_SQ} <small>${r && r.outcome === 'timeout' ? 'out of time' : 'passed'}</small>`}</div>`; }).join('')}${revealHTML(P, mineFor(i, S.players))}</div>`).join('')}</div>
   </div>`, 'scr-panel');
   wireReveal();
-  $('#again').onclick = () => begin({ mode: 'party', prompts: pickFresh(PROMPTS), players: S.players.map((p) => ({ name: p.name })) });
+  $('#again').onclick = () => begin({ mode: 'party', prompts: pickFresh(PROMPTS, topicPref), players: S.players.map((p) => ({ name: p.name })) });
   $('#home').onclick = title;
 }
 
@@ -764,4 +992,4 @@ if (window.__gameLocked) { /* lock screen is up */ } else {
 }
 document.getElementById('loading')?.classList.add('done');
 // test hook (used by the automated checks): ?seed=... makes Quick launch repeatable
-window.__longshot = { get S() { return S; }, BANK, check, setAlt, submit: (t) => submit(t), finish: (o) => finishRound(o), stats };
+window.__longshot = { get NET() { return NET; }, get S() { return S; }, BANK, check, setAlt, submit: (t) => submit(t), finish: (o) => finishRound(o), stats };
