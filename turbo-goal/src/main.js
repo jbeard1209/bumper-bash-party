@@ -74,7 +74,8 @@ function buildPlayers(remote = []) {
     if (teams[t].length >= Math.max(size, 5)) t = 1 - t;
     teams[t].push(h);
   });
-  const per = Math.max(size, teams[0].length, teams[1].length);
+  // free play: only the people, no bots
+  const per = cfg.mode === 'practice' ? 0 : Math.max(size, teams[0].length, teams[1].length);
   const names = [...BOT_NAMES].sort(() => Math.random() - 0.5);
   const players = [];
   for (const t of [0, 1]) {
@@ -357,6 +358,7 @@ function netEvent(e) {
   if (e[0] === 'goal') return ['goal', e[1], e[2]];
   return e;
 }
+const _bounceP = new THREE.Vector3(), _bounceN = new THREE.Vector3();
 function handleEvents(events, game, sess) {
   const names = sess.players ? sess.players.map((p) => p.name) : game.cars.map((c) => c.name);
   const teamOf = (id) => (game ? game.cars[id].team : sess.roster[id].team);
@@ -367,10 +369,17 @@ function handleEvents(events, game, sess) {
       case 'hit':
         { const cp = view.carViews[e[1]] ? view.carViews[e[1]].view.group.position : null;
           const n = cp ? new THREE.Vector3(e[3] - cp.x, e[4] - cp.y, e[5] - cp.z).normalize() : new THREE.Vector3(0, 1, 0);
-          view.hitFx(e[3], e[4], e[5], e[6], teamOf(e[1]), n.x, n.y, n.z); }
+          view.hitFx(e[3], e[4], e[5], e[6], teamOf(e[1]), n.x, n.y, n.z);
+          view.squashBall(e[3], e[4], e[5], n.x, n.y, n.z, e[6] / 35); }
         if (!quiet) { audio.sfx('hit', e[6]); if (localIds.has(e[1])) buzz(e[1], sess, Math.min(1, 0.15 + e[6] / 45), 70); }
         break;
-      case 'bounce': if (!quiet) audio.sfx('bounce', e[4]); break;
+      case 'bounce': {
+        const ar = (game || sess).arena;
+        const bn = ar && ar.normal ? ar.normal(_bounceP.set(e[1], e[2], e[3]), _bounceN) : _bounceN.set(0, 1, 0);
+        view.squashBall(e[1], e[2], e[3], bn.x, bn.y, bn.z, e[4] / 40);
+        if (!quiet) audio.sfx('bounce', e[4]);
+        break;
+      }
       case 'jump': if (!quiet && localIds.has(e[1])) audio.sfx('jump'); break;
       case 'dodge': if (!quiet && localIds.has(e[1])) audio.sfx('dodge'); break;
       case 'pad': {
@@ -553,10 +562,10 @@ function updateHud(src, f, sess) {
   if (++keysT % 60 === 0) refreshKeyStrips(false); // a controller was plugged in or unplugged
   if (H.s0.textContent !== String(score[0])) { H.s0.textContent = score[0]; bump(H.s0); }
   if (H.s1.textContent !== String(score[1])) { H.s1.textContent = score[1]; bump(H.s1); }
-  const clock = fmtTime(time, src.overtime);
+  const clock = src.mode === 'practice' ? '∞' : fmtTime(time, src.overtime);
   setText(H.clock, clock);
   setCls(H.clock, 'ot', src.overtime);
-  tension.update(src.time, !src.overtime && sess && sess.kind !== 'attract');
+  tension.update(src.time, !src.overtime && src.mode !== 'practice' && sess && sess.kind !== 'attract');
   const mut = src.mutator ? (typeof src.mutator === 'string' ? src.mutator : src.mutator.name) : '';
   const modeName = MODES[src.mode] ? MODES[src.mode].name : '';
   setText(H.sub, [modeName !== 'Classic' ? modeName : '', mut].filter(Boolean).join(' · '));
@@ -925,7 +934,7 @@ function renderLobby() {
         <div class="pl t${cfg.together || true ? 0 : 0}">${esc(cfg.name)} <small>host</small></div>
         ${guests.map((g, i) => `<button class="pl t${g.team}" data-a="team" data-i="${i}">${esc(g.name)}</button>`).join('') || '<div class="hint">Waiting for players…</div>'}
       </div>
-      <div class="hint">${MODES[cfg.mode].name} · ${ARENAS[cfg.arena].name} · ${cfg.size}v${cfg.size} · empty spots get ${SKILLS[cfg.skill].name} bots</div>
+      <div class="hint">${MODES[cfg.mode].name} · ${ARENAS[cfg.arena].name} ${cfg.mode === 'practice' ? ' · no bots, no clock' : ` · ${cfg.size}v${cfg.size} · empty spots get ${SKILLS[cfg.skill].name} bots`}</div>
       <div class="row center">
         <button class="btn" data-a="cancel">Cancel</button>
         <button class="btn primary big" data-a="start">Start match</button>

@@ -9,6 +9,7 @@ export const MODES = {
   moon: { id: 'moon', name: 'Moon Ball', icon: '🌙', blurb: 'Low gravity and a giant ball. Long floaty aerials for everyone.' },
   twin: { id: 'twin', name: 'Twin Balls', icon: '⚽⚽', blurb: 'Two balls on the pitch at once. Chaos in front of both goals.' },
   gadget: { id: 'gadget', name: 'Gadget Ball', icon: '🧲', blurb: 'Grab glowing gadgets on the pitch: Power Hit, Magnet, Rocket boost and Shockwave.' },
+  practice: { id: 'practice', name: 'Free Play', icon: '🏋️', blurb: 'Just you and the ball: endless boost, no clock, no bots. Practise shots, flying and dashes at your own pace.' },
   mayhem: { id: 'mayhem', name: 'Mayhem', icon: '🎲', blurb: 'A new random twist after every goal: tiny ball, bouncy ball, endless boost, low gravity and more.' },
 };
 
@@ -76,7 +77,7 @@ export class Game {
     this.ballMax = 60;
     this.hitScale = 1;
     this.assist = this.opts.assist !== false; // gentle shot aim help for people
-    this.infBoost = !!this.opts.infBoost;
+    this.infBoost = !!this.opts.infBoost || this.mode === 'practice';
     this.mutator = null;
   }
   applyBallSettings() {
@@ -122,7 +123,7 @@ export class Game {
     for (const p of A.pads) p.t = 0;
     this.applyCatchup();
     this.phase = 'countdown';
-    this.phaseT = 3;
+    this.phaseT = this.mode === 'practice' ? 1 : 3; // free play: straight back to it
     this.events.push(['kickoff']);
   }
 
@@ -173,7 +174,7 @@ export class Game {
     }
     if (P === 'ended') return;
     // play
-    if (!this.overtime) {
+    if (this.mode === 'practice') { /* free play: no clock */ } else if (!this.overtime) {
       // the clock keeps running at 0 until the ball touches the ground (like the real sport's "last play")
       this.time -= dt;
       if (this.time <= 0) {
