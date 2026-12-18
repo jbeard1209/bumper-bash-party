@@ -257,6 +257,23 @@ NBA 2K = 2k
 The Binding of Isaac = isaac`,
 cartoon: `Avatar: The Last Airbender = avatar
 Rocko's Modern Life = rocko`,
+techco: `X = x.com`,
+airline: `Virgin Atlantic = virgin`,
+fairytale: `Three Billy Goats Gruff = billy goats gruff
+The Emperor's New Clothes = the kings new clothes, kings new clothes`,
+zodiac: `Taurus = bull, the bull
+Gemini = twins, the twins
+Cancer = crab, the crab
+Leo = lion, the lion
+Virgo = virgin, the virgin, maiden
+Libra = scales, the scales
+Scorpio = scorpion, the scorpion
+Sagittarius = archer, the archer
+Capricorn = sea goat, the sea goat, seagoat
+Aquarius = water bearer, the water bearer, water carrier
+Pisces = fish, the fish, fishes
+Ox = buffalo, bull ox`,
+pixar: `Monsters, Inc. = monster inc, monsters inc, monster's inc`,
 };
 
 // Extra known-wrong answers, same format as the bank's w lines.
@@ -309,4 +326,14 @@ sportsgear: `A person, not equipment = caddie, caddy`,
 worldcity: `A US city = anchorage, honolulu, vegas, las vegas, seattle, washington, washington dc, dc, houston, dallas, atlanta, denver, phoenix, detroit, nashville, new orleans, orlando, portland, philadelphia, san diego`,
 sea: `A gulf, bay or strait, not a sea = gulf of mexico, persian gulf, bay of bengal, english channel, the channel, gulf of aden, hudson bay, bay of biscay
 Not a real sea on Earth = sea of tranquility, sea of tranquillity, mare nostrum, south sea, seven seas`,
+techco: `A product or app, not a company = kindle`,
+fashion: `A shop that sells many brands, not a brand = target, walmart, gap kids, nordstrom, macys, macy's, kohls, tj maxx`,
+beer: `A brand, not a style = stella, stella artois, peroni, modelo, blue moon, miller, miller lite, carlsberg, asahi
+Not actually beer = root beer, ginger beer, butterbeer`,
+rock: `A family of rocks: name one (like granite) = igneous, sedimentary, metamorphic, igneous rock, sedimentary rock, metamorphic rock
+A metal element, not a rock or mineral (try hematite or magnetite) = iron, aluminium, aluminum, steel
+That's Dwayne Johnson, not a rock = the rock, dwayne johnson`,
+knot: `Too general: name a kind of hitch = hitch`,
+tarot: `A Minor Arcana card, not Major = ten of swords, queen of wands, king of cups, three of swords, ace of wands, ace of swords, ace of pentacles`,
+ology: `Doesn't end in -ology = oceanography, podiatry, astronomy, anatomy, geography`,
 };
