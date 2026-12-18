@@ -9,6 +9,7 @@ import { ControlsPanel } from '../../shared/controls.js';
 import { recordResult, rivalryHTML } from '../../shared/awards.js';
 import { sharedName, setSharedName } from '../../shared/profile.js';
 import { Host, Client } from './net.js';
+import { TOPICS } from './topics.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -48,12 +49,21 @@ function dailyFor(date) {
   return a.slice(0, PROMPTS);
 }
 // Quick, Endless and Pass & play: never today's daily prompts, and the ones you saw longest ago first
-function pickFresh(n) {
+function pickFresh(n, topic) {
   const todays = new Set(dailyFor(dkey()).map((P) => P.id));
   const seen = stats.seen || {};
-  const pool = pick(BANK.length).filter((P) => !todays.has(P.id));
+  const T = topic && TOPICS.find((t) => t.id === topic);
+  const pool = pick(BANK.length).filter((P) => !todays.has(P.id) && (!T || T.ids.has(P.id)));
   pool.sort((a, b) => (seen[a.id] || '').localeCompare(seen[b.id] || ''));
   return pool.slice(0, n);
+}
+// the topic picked last time for Quick launch, Pass & play and online rooms ('' = mixed)
+let topicPref = localStorage.getItem('longshot.topic') || '';
+if (topicPref && !TOPICS.some((t) => t.id === topicPref)) topicPref = '';
+const setTopic = (t) => { topicPref = t; try { localStorage.setItem('longshot.topic', t); } catch { /* */ } };
+const topicName = (t) => { const T = TOPICS.find((x) => x.id === t); return T ? T.icon + ' ' + T.name : '🎲 Mixed'; };
+function topicSelect(id) {
+  return `<label class="tsel"><span>Topic</span><select id="${id}"><option value="">🎲 Mixed: everything</option>${TOPICS.map((t) => `<option value="${t.id}" ${t.id === topicPref ? 'selected' : ''}>${t.icon} ${esc(t.name)}</option>`).join('')}</select></label>`;
 }
 const yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return dkey(d); };
 
@@ -137,7 +147,7 @@ function title() {
         <span class="mi">📅</span><span class="mt">Today’s launch <small>#${no}</small></span>
         <span class="md">${done ? `Done: <b>${fmt(stats.daily.points)} pts</b>. Tap to see it. Next launch in ${nextLaunchIn()}.` : 'Seven prompts, the same for everyone all day.'}</span>
       </button>
-      <button class="mode" data-mode="quick"><span class="mi">⚡</span><span class="mt">Quick launch</span><span class="md">Seven random prompts, any time.</span></button>
+      <button class="mode" data-mode="quick"><span class="mi">⚡</span><span class="mt">Quick launch</span><span class="md">Seven prompts, any time. Topic: <b>${esc(topicName(topicPref))}</b></span></button>
       <button class="mode" data-mode="endless"><span class="mi">♾️</span><span class="mt">Endless climb</span><span class="md">Three fuel cells. A miss costs one, a Moonshot gives one back.</span></button>
       <button class="mode online" data-mode="online"><span class="mi">🌐</span><span class="mt">Play online</span><span class="md">Race friends on their own phones or computers. Same prompts, see each other climb live.</span></button>
       <button class="mode party" data-mode="party"><span class="mi">👥</span><span class="mt">Pass &amp; play</span><span class="md">2 to 8 players on one device. Same prompts, take turns, highest climb wins.</span></button>
@@ -178,10 +188,29 @@ function startMode(mode) {
     if (stats.daily && stats.daily.date === today && stats.daily.rounds) return replayDaily();
     return begin({ mode, prompts: dailyFor(today), players: [{ name: 'You' }] });
   }
-  if (mode === 'quick') return begin({ mode, prompts: pickFresh(PROMPTS), players: [{ name: 'You' }] });
+  if (mode === 'quick') return quickSetup();
   if (mode === 'endless') return begin({ mode, prompts: pickFresh(BANK.length), players: [{ name: 'You' }] });
   if (mode === 'party') return partySetup();
   if (mode === 'online') return onlineMenu();
+}
+
+// Quick launch: pick a topic (or mixed); tapping one starts right away
+function quickSetup() {
+  showGauge(false);
+  const opts = [{ id: '', name: 'Mixed', icon: '🎲', blurb: 'A bit of everything' }, ...TOPICS.map((t) => ({ ...t, blurb: `${t.ids.size} prompts` }))];
+  render(`<div class="panel setup quickpick">
+    <h2>Quick launch</h2>
+    <p class="sub">Pick a topic. Seven prompts from it, never today’s launch, and the ones you haven’t seen in a while first.</p>
+    <div class="topics">${opts.map((t) => `<button class="topic ${t.id === topicPref ? 'last' : ''} ${t.id ? '' : 'mixed'}" data-t="${t.id}"><span class="ti">${t.icon}</span><span class="tn">${esc(t.name)}</span><small>${t.id === topicPref ? 'last played' : esc(t.blurb)}</small></button>`).join('')}</div>
+    <div class="row"><button class="btn ghost" id="back">Back</button></div>
+  </div>`, 'scr-panel');
+  $('#back').onclick = title;
+  screen.querySelectorAll('.topic').forEach((b) => b.onclick = () => {
+    unlock(); sfx.click(); setTopic(b.dataset.t);
+    begin({ mode: 'quick', prompts: pickFresh(PROMPTS, topicPref), players: [{ name: 'You' }] });
+  });
+  const last = screen.querySelector('.topic.last') || screen.querySelector('.topic');
+  last.focus({ preventScroll: true });
 }
 
 function begin({ mode, prompts, players, rerun, archive }) {
@@ -221,6 +250,7 @@ function partySetup() {
       <p class="sub">Everyone gets the same ${PROMPTS} prompts and takes turns on this device. Answers stay hidden from the others until the end. Whoever is in last place gets <b>+${UNDERDOG_S} seconds</b> on their turn.</p>
       <div class="names">${names.map((n, k) => `<div class="nm" style="--pc:${PCOL[k]}"><span class="dot"></span><input value="${esc(n)}" maxlength="14" data-k="${k}" aria-label="Player ${k + 1} name" autocomplete="off" autocapitalize="words" spellcheck="false">${names.length > 2 ? `<button class="x" data-k="${k}" aria-label="Remove">✕</button>` : ''}</div>`).join('')}</div>
       <div class="row">${names.length < 8 ? '<button class="btn ghost" id="add">+ Add player</button>' : ''}<label class="chk"><input type="checkbox" id="pdaily"> Use today’s prompts</label></div>
+      <div class="row">${topicSelect('ptopic')}</div>
       <div class="row"><button class="btn ghost" id="back">Back</button><button class="btn go" id="go">Start</button></div>
     </div>`, 'scr-panel');
     screen.querySelectorAll('.nm input').forEach((i) => i.addEventListener('input', () => { names[+i.dataset.k] = i.value; }));
@@ -233,7 +263,8 @@ function partySetup() {
       const seen = {}; for (let k = 0; k < list.length; k++) { const b = list[k]; let c = 2; while (seen[list[k].toLowerCase()]) list[k] = b + ' ' + c++; seen[list[k].toLowerCase()] = 1; }
       try { localStorage.setItem('longshot.party', JSON.stringify(list)); } catch { /* */ }
       if (list[0] && !/^player \d+$/i.test(list[0])) setSharedName(list[0]);
-      const prompts = $('#pdaily').checked ? dailyFor(dkey()) : pickFresh(PROMPTS);
+      setTopic($('#ptopic').value);
+      const prompts = $('#pdaily').checked ? dailyFor(dkey()) : pickFresh(PROMPTS, topicPref);
       begin({ mode: 'party', prompts, players: list.map((name) => ({ name })) });
     };
   };
@@ -344,12 +375,14 @@ function lobby() {
     <h2>Room <span class="rcode">${esc(N.code || '…')}</span></h2>
     <p class="sub">${host ? 'Send this code to your friends. They open Long Shot, tap <b>Play online</b> and type it in.' : 'You’re in. The host starts the game when everyone’s here.'}</p>
     <div class="board">${N.players.map((p, i) => `<div class="br ${p.id === me ? 'me' : ''}" style="--pc:${pcolFor(i)}"><span class="rk">${i === 0 ? '👑' : i + 1}</span><span class="nm">${esc(p.name)}${p.id === me ? ' <small>(you)</small>' : ''}</span></div>`).join('')}</div>
+    ${host ? `<div class="row">${topicSelect('otopic')}</div>` : ''}
     <div class="row">${host ? `<button class="btn ghost" id="copyCode">Copy invite</button><button class="btn go" id="ostart" ${N.players.length < 2 ? 'disabled' : ''}>${N.players.length < 2 ? 'Waiting for friends…' : `Start (${N.players.length} players)`}</button>` : '<span class="waiting">Waiting for the host…</span>'}</div>
     <div class="row"><button class="btn ghost" id="back">Leave room</button></div>
   </div>`, 'scr-panel');
   $('#back').onclick = () => onlineMenu();
   if (host) {
     $('#copyCode').onclick = () => share(`Join my Long Shot room: code ${N.code}\n${URL_SHARE}`);
+    $('#otopic').onchange = (e) => setTopic(e.target.value);
     $('#ostart').onclick = () => hostStart();
   }
 }
@@ -358,7 +391,7 @@ function hostStart() {
   N.players = N.players.filter((p) => !p.left);
   if (N.players.length < 2) { toast('Everyone else left. Waiting for friends.'); N.inGame = false; return lobby(); }
   for (const p of N.players) Object.assign(p, { pts: 0, sq: [], at: 0, done: false });
-  const ids = pickFresh(PROMPTS).map((P) => P.id);
+  const ids = pickFresh(PROMPTS, topicPref).map((P) => P.id);
   N.inGame = true; N.host.locked = true; N.game++; N.recorded = false;
   N.host.send({ t: 'start', g: N.game, ids, players: N.players });
   startOnline(ids);
@@ -765,7 +798,7 @@ function summary() {
   </div>`, 'scr-panel');
   wireReveal();
   $('#share').onclick = () => share(shareText(p));
-  $('#again').onclick = () => startMode(S.mode === 'daily' ? 'quick' : S.mode);
+  $('#again').onclick = () => (S.mode === 'quick' ? begin({ mode: 'quick', prompts: pickFresh(PROMPTS, topicPref), players: [{ name: 'You' }] }) : startMode(S.mode === 'daily' ? 'quick' : S.mode));
   $('#stats').onclick = statsScreen;
   $('#home').onclick = title;
   $('#share').focus({ preventScroll: true });
@@ -857,7 +890,7 @@ function partySummary() {
     <div class="byprompt">${S.prompts.map((P, i) => `<div class="bp"><div class="rq"><span class="n">${i + 1}</span> ${esc(P.q)} <small>Moonshot: ${esc(gem(P))}</small></div>${S.players.map((p) => { const r = p.rounds[i]; const T = r && r.tier ? TIERS[r.tier - 1] : null; return `<div class="bpr" style="--pc:${p.color}"><span class="dot"></span><span class="nm">${esc(p.name)}</span> ${T ? `${T.sq} <b>${esc(r.answer)}</b> <small>${T.name}</small>` : `${MISS_SQ} <small>${r && r.outcome === 'timeout' ? 'out of time' : 'passed'}</small>`}</div>`; }).join('')}${revealHTML(P, mineFor(i, S.players))}</div>`).join('')}</div>
   </div>`, 'scr-panel');
   wireReveal();
-  $('#again').onclick = () => begin({ mode: 'party', prompts: pickFresh(PROMPTS), players: S.players.map((p) => ({ name: p.name })) });
+  $('#again').onclick = () => begin({ mode: 'party', prompts: pickFresh(PROMPTS, topicPref), players: S.players.map((p) => ({ name: p.name })) });
   $('#home').onclick = title;
 }
 
