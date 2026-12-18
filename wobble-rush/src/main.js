@@ -28,7 +28,8 @@ const prof = [
   Object.assign({ name: 'Player 2', color: 1, hat: 2 }, store('wr_p2') || {}),
 ];
 const ctlPanel = new ControlsPanel(isTouch ? { top: 62, right: 12 } : { bottom: 14, right: 14 });
-const cfg = Object.assign({ bots: 6, skill: 'normal', show: 'party', round: 'sprint', duo: true, vote: true, two: false, quality: isTouch ? 'low' : 'high' }, store('wr_cfg') || {});
+const cfg = Object.assign({ bots: 6, skill: 'normal', show: 'party', round: 'sprint', teamUp: false, vote: true, two: false, quality: isTouch ? 'low' : 'high' }, store('wr_cfg') || {});
+delete cfg.duo; // old key (Team up used to be the default): two players start as Rivals now
 prof[0].name = syncName(prof[0].name);
 const saveAll = () => { setSharedName(prof[0].name); store('wr_p1', prof[0]); store('wr_p2', prof[1]); store('wr_cfg', cfg); };
 
@@ -198,7 +199,7 @@ const GO = {
 };
 
 // One Round: any round on its own (it plays as a final: last one standing / first over the line)
-const PICKABLE = ['sprint', 'doors', 'tilt', 'hammer', 'gates', 'wreck', 'hex', 'spin', 'boulder', 'yard', 'tails', 'summit'];
+const PICKABLE = ['sprint', 'doors', 'tilt', 'hammer', 'gates', 'wreck', 'flipper', 'hex', 'spin', 'boulder', 'yard', 'twister', 'tails', 'summit'];
 // personal best race times, per round, on this device
 const bests = store('wr_best') || {};
 function bestLine(id) { return ROUNDS[id].type === 'race' || id === 'summit' ? (bests[id] ? `Your best: ${bests[id].toFixed(1)} s.` : 'No best time yet.') : ''; }
@@ -232,8 +233,8 @@ function renderSetup() {
         <label class="slider">CPU players <b id="botn">${cfg.bots}</b><input type="range" id="bots" min="0" max="${maxBots}" value="${cfg.bots}"></label>
         <div class="seg"><span>CPU skill</span>${['chill', 'normal', 'sharp'].map((s) => `<button class="${cfg.skill === s ? 'on' : ''}" data-skill="${s}">${s[0].toUpperCase() + s.slice(1)}</button>`).join('')}</div>
         ${cfg.show === 'party' ? `<div class="seg"><span>Rounds</span><button class="${cfg.vote ? 'on' : ''}" data-vote="1">Vote each round</button><button class="${!cfg.vote ? 'on' : ''}" data-vote="0">Surprise me</button></div>` : ''}
-        ${cfg.show === 'party' && humans === 2 ? `<div class="seg"><span>Players</span><button class="${cfg.duo ? 'on' : ''}" data-duo="1">Team up 🤝</button><button class="${!cfg.duo ? 'on' : ''}" data-duo="0">Rivals ⚔️</button></div>
-        <p class="muted small">${cfg.duo ? 'You two are one team: you both score the better of your two results, get cut together, and win the final together.' : 'Every player for themselves.'}</p>` : ''}
+        ${cfg.show === 'party' && humans === 2 ? `<div class="seg"><span>Players</span><button class="${cfg.teamUp ? 'on' : ''}" data-duo="1">Team up 🤝</button><button class="${!cfg.teamUp ? 'on' : ''}" data-duo="0">Rivals ⚔️</button></div>
+        <p class="muted small">${cfg.teamUp ? 'You two are one team: you both score the better of your two results, get cut together, and win the final together.' : 'Every player for themselves (switch to Team up to play as one team).'}</p>` : ''}
         ${cfg.show === 'knockout' && humans + cfg.bots < 4 ? '<p class="warn small">Knockout needs at least 4 players, so CPU players will fill in.</p>' : ''}
         <div class="row"><button class="btn big primary" data-go="start">${cfg.show === 'single' ? 'Start the round' : 'Start the show'}</button></div>
         <button class="btn ghost" data-go="title">Back</button>
@@ -245,7 +246,7 @@ function renderSetup() {
   screen.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => { cfg.two = true; sfx('click'); saveAll(); refreshLobby(); renderSetup(); }));
   screen.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', () => { cfg.two = false; saveAll(); refreshLobby(); renderSetup(); }));
   screen.querySelectorAll('[data-show]').forEach((b) => b.addEventListener('click', () => { cfg.show = b.dataset.show; sfx('click'); saveAll(); renderSetup(); }));
-  screen.querySelectorAll('[data-duo]').forEach((b) => b.addEventListener('click', () => { cfg.duo = b.dataset.duo === '1'; sfx('click'); saveAll(); renderSetup(); }));
+  screen.querySelectorAll('[data-duo]').forEach((b) => b.addEventListener('click', () => { cfg.teamUp = b.dataset.duo === '1'; sfx('click'); saveAll(); renderSetup(); }));
   screen.querySelectorAll('[data-vote]').forEach((b) => b.addEventListener('click', () => { cfg.vote = b.dataset.vote === '1'; sfx('click'); saveAll(); renderSetup(); }));
   screen.querySelectorAll('[data-round]').forEach((b) => b.addEventListener('click', () => { cfg.round = b.dataset.round; sfx('click'); saveAll(); renderSetup(); }));
   screen.querySelectorAll('[data-skill]').forEach((b) => b.addEventListener('click', () => { cfg.skill = b.dataset.skill; sfx('click'); saveAll(); renderSetup(); }));
@@ -282,7 +283,7 @@ function startShow() {
   }
   // Team up: exactly two humans in a Party show play as one team
   const humansIn = roster.filter((r) => r.human);
-  if (cfg.duo && cfg.show === 'party' && humansIn.length === 2) for (const r of humansIn) r.team = 1;
+  if (cfg.teamUp && cfg.show === 'party' && humansIn.length === 2) for (const r of humansIn) r.team = 1;
   app.show = new Show({ roster, mode: cfg.show === 'single' ? 'party' : cfg.show, seed: (Math.random() * 1e9) | 0, authority: true, me: 'host' });
   if (cfg.show === 'single') app.show.plan = [PICKABLE.includes(cfg.round) ? cfg.round : 'sprint'];
   if (window.__wrPlan) app.show.plan = window.__wrPlan;

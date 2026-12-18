@@ -148,6 +148,7 @@ export class Renderer {
   clearRound() {
     const kill = (o) => o.traverse((m) => { if (m.isMesh || m.isInstancedMesh) { if (m.geometry && !m.geometry.userData.shared) m.geometry.dispose(); } });
     kill(this.round); kill(this.decor);
+    for (const { c, m } of this.colMeshes || []) if (c.glow) m.material.dispose();
     if (this.mats && this.mats.conv && this.mats.conv.map) this.mats.conv.map.dispose();
     this.round.clear(); this.decor.clear();
     this.colMeshes = []; this.hexMeshes = []; this.anim = [];
@@ -165,6 +166,9 @@ export class Renderer {
       if (!m) continue;
       this.round.add(m);
       this.colMeshes.push({ c, m });
+      // warning glow (blinking tiles): an own copy of the material so only this one lights up;
+      // same material type, so no new shader program is compiled
+      if (c.glow) { m.material = m.material.clone(); m.userData.glowC = new THREE.Color(th.hazard); }
       if (c.look === 'hammer' || c.pivot) {
         const arm = new THREE.Mesh(sharedGeo('cyl'), mats.metal); arm.castShadow = true; this.round.add(arm);
         this.anim.push({ type: 'arm', c, arm });
@@ -300,6 +304,7 @@ export class Renderer {
       for (const { c, m } of this.colMeshes) {
         if (c.look === 'door') { animDoor(c, m, W.t, this.mats); continue; }
         if (c.moving || c.motion || c.look === 'seesaw') { m.position.set(c.x, c.y, c.z); m.rotation.set(c.rx, c.ry, c.rz, 'YXZ'); }
+        if (c.glow) { const k = c.glow(W.t); m.material.emissive.copy(m.userData.glowC).multiplyScalar(k * (0.55 + 0.45 * Math.sin(W.t * 30))); }
         if (c.look === 'conveyor' && m.material.map) { /* scrolled globally */ }
       }
       if (this.mats.conv) this.mats.conv.map.offset.y = -(W.t * 2.6) / 2;
