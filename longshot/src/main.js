@@ -10,6 +10,7 @@ import { recordResult, rivalryHTML } from '../../shared/awards.js';
 import { sharedName, setSharedName } from '../../shared/profile.js';
 import { Host, Client } from './net.js';
 import { TOPICS } from './topics.js';
+import { BADGES, award } from './badges.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -21,7 +22,7 @@ const B = window.BRAND;
 
 // ---------------------------------------------------------------- saved stats (this browser only)
 const SKEY = 'longshot.stats.v1';
-const STATS0 = () => ({ bestDive: 0, bestEndless: 0, daily: null, streak: 0, bestStreak: 0, lastDaily: '', launches: 0, moonshots: 0, history: [], seen: {}, log: [], appeals: [] });
+const STATS0 = () => ({ bestDive: 0, bestEndless: 0, daily: null, streak: 0, bestStreak: 0, lastDaily: '', launches: 0, moonshots: 0, history: [], seen: {}, log: [], appeals: [], badges: {}, topicsPlayed: {} });
 function loadStats() { let s; try { s = { ...STATS0(), ...(JSON.parse(localStorage.getItem(SKEY)) || {}) }; } catch { s = STATS0(); } return s; }
 const stats = loadStats();
 // games saved before history existed: keep today's daily in it
@@ -65,6 +66,12 @@ const topicName = (t) => { const T = TOPICS.find((x) => x.id === t); return T ? 
 function topicSelect(id) {
   return `<label class="tsel"><span>Topic</span><select id="${id}"><option value="">🎲 Mixed: everything</option>${TOPICS.map((t) => `<option value="${t.id}" ${t.id === topicPref ? 'selected' : ''}>${t.icon} ${esc(t.name)}</option>`).join('')}</select></label>`;
 }
+// Hard mode (Liftoff answers don't count) and Steal mode (an answer counts once per prompt)
+let hardPref = localStorage.getItem('longshot.hard') === '1', stealPref = localStorage.getItem('longshot.steal') === '1';
+const setHard = (v) => { hardPref = !!v; try { localStorage.setItem('longshot.hard', v ? '1' : '0'); } catch { /* */ } };
+const setSteal = (v) => { stealPref = !!v; try { localStorage.setItem('longshot.steal', v ? '1' : '0'); } catch { /* */ } };
+const hardBox = (id) => `<label class="chk opt"><input type="checkbox" id="${id}" ${hardPref ? 'checked' : ''}> 🔥 Hard mode <small>Liftoff answers don’t count</small></label>`;
+const stealBox = (id) => `<label class="chk opt"><input type="checkbox" id="${id}" ${stealPref ? 'checked' : ''}> 🦝 Steal mode <small>an answer someone used is gone for everyone after</small></label>`;
 const yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return dkey(d); };
 
 // ---------------------------------------------------------------- altitude names
@@ -135,6 +142,7 @@ function title() {
     <div class="tophead">
       <a class="chip back" href="../" aria-label="All games">← All games</a>
       <span class="sp"></span>
+      <button class="chip ${hardPref ? 'hot' : ''}" id="hardChip" aria-label="Hard mode" title="Hard mode: Liftoff answers don’t count (not in Today’s launch)">🔥 Hard ${hardPref ? 'on' : 'off'}</button>
       <button class="chip icon" id="snd" aria-label="Sound">${soundOn() ? '🔊' : '🔇'}</button>
       <button class="chip" id="theme" aria-label="Light or dark">${themePref === 'auto' ? '🌓 Auto' : themePref === 'dark' ? '🌙 Dark' : '☀️ Light'}</button>
     </div>
@@ -177,6 +185,7 @@ function title() {
   if (B) requestAnimationFrame(() => B.fit($('.fe-logo')));
   screen.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => { unlock(); sfx.click(); startMode(b.dataset.mode); }));
   $('#statsBtn').onclick = () => { sfx.click(); statsScreen(); };
+  $('#hardChip').onclick = () => { setHard(!hardPref); sfx.click(); toast(hardPref ? 'Hard mode on: Liftoff answers won’t count (not in Today’s launch)' : 'Hard mode off'); title(); };
   $('#snd').onclick = () => { setSound(!soundOn()); unlock(); $('#snd').textContent = soundOn() ? '🔊' : '🔇'; };
   $('#theme').onclick = () => { themePref = { auto: 'light', light: 'dark', dark: 'auto' }[themePref]; localStorage.setItem(THKEY, themePref); applyTheme(); title(); };
 }
@@ -189,7 +198,7 @@ function startMode(mode) {
     return begin({ mode, prompts: dailyFor(today), players: [{ name: 'You' }] });
   }
   if (mode === 'quick') return quickSetup();
-  if (mode === 'endless') return begin({ mode, prompts: pickFresh(BANK.length), players: [{ name: 'You' }] });
+  if (mode === 'endless') return begin({ mode, prompts: pickFresh(BANK.length), players: [{ name: 'You' }], opts: { hard: hardPref } });
   if (mode === 'party') return partySetup();
   if (mode === 'online') return onlineMenu();
 }
@@ -202,21 +211,24 @@ function quickSetup() {
     <h2>Quick launch</h2>
     <p class="sub">Pick a topic. Seven prompts from it, never today’s launch, and the ones you haven’t seen in a while first.</p>
     <div class="topics">${opts.map((t) => `<button class="topic ${t.id === topicPref ? 'last' : ''} ${t.id ? '' : 'mixed'}" data-t="${t.id}"><span class="ti">${t.icon}</span><span class="tn">${esc(t.name)}</span><small>${t.id === topicPref ? 'last played' : esc(t.blurb)}</small></button>`).join('')}</div>
+    <div class="row">${hardBox('qhard')}</div>
     <div class="row"><button class="btn ghost" id="back">Back</button></div>
   </div>`, 'scr-panel');
   $('#back').onclick = title;
+  $('#qhard').onchange = (e) => setHard(e.target.checked);
   screen.querySelectorAll('.topic').forEach((b) => b.onclick = () => {
     unlock(); sfx.click(); setTopic(b.dataset.t);
-    begin({ mode: 'quick', prompts: pickFresh(PROMPTS, topicPref), players: [{ name: 'You' }] });
+    begin({ mode: 'quick', prompts: pickFresh(PROMPTS, topicPref), players: [{ name: 'You' }], opts: { hard: hardPref, topic: topicPref } });
   });
   const last = screen.querySelector('.topic.last') || screen.querySelector('.topic');
   last.focus({ preventScroll: true });
 }
 
-function begin({ mode, prompts, players, rerun, archive }) {
+function begin({ mode, prompts, players, rerun, archive, opts = {} }) {
   const ad = archive ? new Date(archive + 'T12:00:00') : null;
   S = { mode, prompts, i: 0, turn: 0, order: [], rerun: !!rerun, archive: archive || null, date: archive || dkey(), no: dailyNo(ad || new Date()),
-    players: players.map((p, k) => ({ name: p.name, color: PCOL[k % PCOL.length], pts: 0, rounds: [] })), fuel: FUEL };
+    players: players.map((p, k) => ({ name: p.name, color: PCOL[k % PCOL.length], pts: 0, rounds: [] })), fuel: FUEL,
+    hard: !!opts.hard && mode !== 'daily', steal: !!opts.steal, duel: !!opts.duel, topic: opts.topic || '' };
   S.order = S.players.map((_, k) => k);
   setAlt(0, true);
   sfx.launch();
@@ -226,6 +238,12 @@ function begin({ mode, prompts, players, rerun, archive }) {
 const PCOL = ['#ff4f9a', '#3fa7ff', '#2fc77a', '#f5c518', '#9b6bff', '#ff8a3d', '#22d3ee', '#f87171'];
 // one player on one device, nobody to race: appeals and personal bests apply
 const solo = () => S && S.mode !== 'party' && S.mode !== 'online';
+// Steal mode: who already used this answer on prompt i (pass & play: earlier turns; online: the room's claims)
+function takenBy(i, name) {
+  if (S.mode === 'party') { for (let k = 0; k < S.players.length; k++) { if (k === S.cur) continue; const r = S.players[k].rounds[i]; if (r && r.tier && r.answer === name) return S.players[k].name; } return null; }
+  if (S.mode === 'online' && NET && NET.taken) { const t = NET.taken[i]; if (t && t[name] && t[name] !== myNetId()) { const p = NET.players.find((x) => x.id === t[name]); return p ? p.name : 'Someone'; } }
+  return null;
+}
 
 // who plays next: in pass & play everyone answers each prompt; the first player rotates each prompt
 function nextTurn() {
@@ -251,6 +269,7 @@ function partySetup() {
       <div class="names">${names.map((n, k) => `<div class="nm" style="--pc:${PCOL[k]}"><span class="dot"></span><input value="${esc(n)}" maxlength="14" data-k="${k}" aria-label="Player ${k + 1} name" autocomplete="off" autocapitalize="words" spellcheck="false">${names.length > 2 ? `<button class="x" data-k="${k}" aria-label="Remove">✕</button>` : ''}</div>`).join('')}</div>
       <div class="row">${names.length < 8 ? '<button class="btn ghost" id="add">+ Add player</button>' : ''}<label class="chk"><input type="checkbox" id="pdaily"> Use today’s prompts</label></div>
       <div class="row">${topicSelect('ptopic')}</div>
+      <div class="opts">${hardBox('phard')}${stealBox('psteal')}</div>
       <div class="row"><button class="btn ghost" id="back">Back</button><button class="btn go" id="go">Start</button></div>
     </div>`, 'scr-panel');
     screen.querySelectorAll('.nm input').forEach((i) => i.addEventListener('input', () => { names[+i.dataset.k] = i.value; }));
@@ -263,9 +282,9 @@ function partySetup() {
       const seen = {}; for (let k = 0; k < list.length; k++) { const b = list[k]; let c = 2; while (seen[list[k].toLowerCase()]) list[k] = b + ' ' + c++; seen[list[k].toLowerCase()] = 1; }
       try { localStorage.setItem('longshot.party', JSON.stringify(list)); } catch { /* */ }
       if (list[0] && !/^player \d+$/i.test(list[0])) setSharedName(list[0]);
-      setTopic($('#ptopic').value);
+      setTopic($('#ptopic').value); setHard($('#phard').checked); setSteal($('#psteal').checked);
       const prompts = $('#pdaily').checked ? dailyFor(dkey()) : pickFresh(PROMPTS, topicPref);
-      begin({ mode: 'party', prompts, players: list.map((name) => ({ name })) });
+      begin({ mode: 'party', prompts, players: list.map((name) => ({ name })), opts: { hard: hardPref, steal: stealPref } });
     };
   };
   draw();
@@ -337,8 +356,9 @@ async function joinRoomUI(code, name) {
       if (NET !== N) return;
       if (d.t === 'welcome') N.myId = d.id;
       else if (d.t === 'full') onlineMenu(d.started ? 'That room is in the middle of a game. Join when it ends.' : 'That room is full (8 players).');
-      else if (d.t === 'board') { N.players = d.players; N.inGame = d.inGame; if (!N.inGame && !(S && S.mode === 'online')) lobby(); else updateLive(); }
-      else if (d.t === 'start') { N.players = d.players; N.inGame = true; N.game = d.g; startOnline(d.ids); }
+      else if (d.t === 'board') { N.players = d.players; N.inGame = d.inGame; if (d.taken) N.taken = d.taken; if (d.opts) N.opts = d.opts; if (!N.inGame && !(S && S.mode === 'online')) lobby(); else updateLive(); }
+      else if (d.t === 'start') { N.players = d.players; N.inGame = true; N.game = d.g; N.taken = {}; N.opts = d.opts || {}; startOnline(d.ids, N.opts); }
+      else if (d.t === 'opts') { N.opts = d.opts; if (!N.inGame && !(S && S.mode === 'online')) lobby(); }
       else if (d.t === 'lobby') { N.players = d.players; N.inGame = false; lobby(); }
     },
     onClose: () => {
@@ -351,13 +371,17 @@ async function joinRoomUI(code, name) {
 }
 function netBoard() {
   const N = NET; if (!N) return;
-  if (N.role === 'host') N.host.send({ t: 'board', players: N.players, inGame: N.inGame });
+  if (N.role === 'host') N.host.send({ t: 'board', players: N.players, inGame: N.inGame, taken: N.taken || {}, opts: roomOpts() });
   updateLive();
 }
-function applyRound(p, d) { p.sq[d.i] = d.tier; p.pts = d.total; p.at = d.i + 1; p.done = !!d.done; }
+function applyRound(p, d) {
+  p.sq[d.i] = d.tier; p.pts = d.total; p.at = d.i + 1; p.done = !!d.done;
+  // steal mode: the first claim on an answer wins it
+  if (d.ans && NET) { NET.taken = NET.taken || {}; const t = NET.taken[d.i] = NET.taken[d.i] || {}; if (!t[d.ans]) t[d.ans] = p.id; }
+}
 function netRound(rec) {
   const N = NET; if (!N) return;
-  const msg = { t: 'round', g: N.game, i: S.i, tier: rec.tier, total: S.players[0].pts, done: isLastTurn() };
+  const msg = { t: 'round', g: N.game, i: S.i, tier: rec.tier, total: S.players[0].pts, done: isLastTurn(), ans: rec.tier ? rec.answer : null };
   if (N.role === 'host') { applyRound(N.players[0], msg); netBoard(); } else if (!N.closed) N.client.send(msg);
 }
 const pcolFor = (i) => PCOL[i % PCOL.length];
@@ -375,26 +399,33 @@ function lobby() {
     <h2>Room <span class="rcode">${esc(N.code || '…')}</span></h2>
     <p class="sub">${host ? 'Send this code to your friends. They open Long Shot, tap <b>Play online</b> and type it in.' : 'You’re in. The host starts the game when everyone’s here.'}</p>
     <div class="board">${N.players.map((p, i) => `<div class="br ${p.id === me ? 'me' : ''}" style="--pc:${pcolFor(i)}"><span class="rk">${i === 0 ? '👑' : i + 1}</span><span class="nm">${esc(p.name)}${p.id === me ? ' <small>(you)</small>' : ''}</span></div>`).join('')}</div>
-    ${host ? `<div class="row">${topicSelect('otopic')}</div>` : ''}
+    ${host ? `<div class="row">${topicSelect('otopic').replace('<option value="">', `<option value="@daily" ${N.duel ? 'selected' : ''}>📅 Today’s launch (daily duel)</option><option value="">`)}</div><div class="opts">${hardBox('ohard')}${stealBox('osteal')}</div><p class="sub small" id="oduelnote" ${N.duel ? '' : 'hidden'}>Daily duel: everyone plays today’s 7 prompts. If you haven’t played today’s launch yet (and Hard and Steal are off) it counts as your daily and keeps your streak.</p>` : (N.opts ? `<p class="sub">${esc(roomOptsText(N.opts))}</p>` : '')}
     <div class="row">${host ? `<button class="btn ghost" id="copyCode">Copy invite</button><button class="btn go" id="ostart" ${N.players.length < 2 ? 'disabled' : ''}>${N.players.length < 2 ? 'Waiting for friends…' : `Start (${N.players.length} players)`}</button>` : '<span class="waiting">Waiting for the host…</span>'}</div>
     <div class="row"><button class="btn ghost" id="back">Leave room</button></div>
   </div>`, 'scr-panel');
   $('#back').onclick = () => onlineMenu();
   if (host) {
     $('#copyCode').onclick = () => share(`Join my Long Shot room: code ${N.code}\n${URL_SHARE}`);
-    $('#otopic').onchange = (e) => setTopic(e.target.value);
+    $('#otopic').value = N.duel ? '@daily' : topicPref;
+    $('#otopic').onchange = (e) => { const v = e.target.value; N.duel = v === '@daily'; if (!N.duel) setTopic(v); $('#oduelnote').hidden = !N.duel; netOpts(); };
+    $('#ohard').onchange = (e) => { setHard(e.target.checked); netOpts(); };
+    $('#osteal').onchange = (e) => { setSteal(e.target.checked); netOpts(); };
     $('#ostart').onclick = () => hostStart();
   }
 }
+function roomOpts() { const N = NET; return { duel: !!N.duel, hard: hardPref && !N.duel, steal: stealPref, topic: N.duel ? '' : topicPref }; }
+function roomOptsText(o) { return [o.duel ? '📅 Daily duel: today’s launch' : topicName(o.topic), o.hard ? '🔥 Hard mode' : '', o.steal ? '🦝 Steal mode' : ''].filter(Boolean).join(' · '); }
+function netOpts() { const N = NET; if (N && N.role === 'host') N.host.send({ t: 'opts', opts: roomOpts() }); }
 function hostStart() {
   const N = NET; if (!N || N.role !== 'host') return;
   N.players = N.players.filter((p) => !p.left);
   if (N.players.length < 2) { toast('Everyone else left. Waiting for friends.'); N.inGame = false; return lobby(); }
   for (const p of N.players) Object.assign(p, { pts: 0, sq: [], at: 0, done: false });
-  const ids = pickFresh(PROMPTS, topicPref).map((P) => P.id);
-  N.inGame = true; N.host.locked = true; N.game++; N.recorded = false;
-  N.host.send({ t: 'start', g: N.game, ids, players: N.players });
-  startOnline(ids);
+  const o = roomOpts();
+  const ids = (o.duel ? dailyFor(dkey()) : pickFresh(PROMPTS, o.topic)).map((P) => P.id);
+  N.inGame = true; N.host.locked = true; N.game++; N.recorded = false; N.taken = {};
+  N.host.send({ t: 'start', g: N.game, ids, players: N.players, opts: o });
+  startOnline(ids, o);
 }
 function hostLobby() {
   const N = NET; if (!N || N.role !== 'host') return;
@@ -404,24 +435,30 @@ function hostLobby() {
   N.host.send({ t: 'lobby', players: N.players });
   lobby();
 }
-function startOnline(ids) {
+function startOnline(ids, o = {}) {
   const prompts = ids.map((id) => BANK.find((P) => P.id === id)).filter(Boolean);
   if (!prompts.length) { onlineMenu('This room uses prompts your copy doesn’t have yet. Reload the page and join again.'); return; }
   const me = NET.players.find((p) => p.id === myNetId());
-  begin({ mode: 'online', prompts, players: [{ name: me ? me.name : 'You' }] });
+  begin({ mode: 'online', prompts, players: [{ name: me ? me.name : 'You' }], opts: o });
 }
 function onlineSummary() {
   const p = S.players[0];
   if (!S.rerun) {
     stats.launches++;
-    stats.history.push({ id: 'o' + Date.now().toString(36), date: dkey(), played: dkey(), mode: 'online', pts: p.pts, sq: p.rounds.map(sqFor).join(''), tiers: p.rounds.map((r) => r.tier), pids: p.rounds.map((r) => r.pid) });
+    // a daily duel counts as your daily if you haven't played it yet (plain rules only)
+    const today = dkey(), asDaily = S.duel && !S.hard && !S.steal && !(stats.daily && stats.daily.date === today) && dailyFor(today).map((P) => P.id).join() === S.prompts.map((P) => P.id).join();
+    if (asDaily) { saveDaily(p, today, dailyNo()); S.creditedDaily = true; }
+    stats.history.push({ id: 'o' + Date.now().toString(36), date: today, played: today, mode: asDaily ? 'daily' : 'online', no: asDaily ? dailyNo() : undefined, pts: p.pts, sq: p.rounds.map(sqFor).join(''), tiers: p.rounds.map((r) => r.tier), pids: p.rounds.map((r) => r.pid) });
+    S.newBadges = award(gameFacts(p), stats, today);
     saveStats();
   }
   setAlt(p.pts * KM_PER_PT);
   render(`<div class="panel summary onl">
-    <div class="kicker">Online${NET && NET.code ? ` · room ${esc(NET.code)}` : ''}</div>
+    <div class="kicker">${S.duel ? `Daily duel · launch #${dailyNo()}` : 'Online'}${NET && NET.code ? ` · room ${esc(NET.code)}` : ''}${S.hard ? ' · 🔥 Hard' : ''}${S.steal ? ' · 🦝 Steal' : ''}</div>
     <h2 class="band" id="ohead"></h2>
     <div class="big"><b>${fmt(p.pts)}</b> points <span>· ${fmt(p.pts * KM_PER_PT)} km up</span></div>
+    ${S.creditedDaily ? '<div class="note">📅 Counted as today’s launch. Streak kept!</div>' : ''}
+    <div id="badgeSlot">${badgesNewHTML(S.newBadges)}</div>
     <div class="squares">${p.rounds.map(sqFor).join('')}</div>
     <div class="podium" id="opod"></div>
     <div class="row" id="orow"></div>
@@ -444,7 +481,10 @@ function updateLive() {
   if (N && !waiting.length && !N.recorded && active.length > 1) {
     N.recorded = true;
     recordResult('longshot', active.map((q) => ({ name: q.name, won: q.pts === top && winners.length === 1 })));
-    if (winners.some((q) => q.id === myNetId())) { sfx.fanfare(); sky.burst(TIERS[5].color, 40); }
+    if (winners.some((q) => q.id === myNetId())) {
+      sfx.fanfare(); sky.burst(TIERS[5].color, 40);
+      if (winners.length === 1 && S.players[0]) { const nb = award(gameFacts(S.players[0], { won: true }), stats, dkey()); saveStats(); showBadges(nb); }
+    }
   }
   const row = $('#orow');
   const host = N && N.role === 'host' && !N.closed;
@@ -504,7 +544,7 @@ function playRound(P) {
     ? `<span class="prog">Prompt ${S.i + 1}</span><span class="fuel" aria-label="${S.fuel} fuel cells">${'<i class="on"></i>'.repeat(S.fuel)}${'<i></i>'.repeat(FUEL - S.fuel)}</span>`
     : `<span class="prog">${S.mode === 'daily' ? `Launch #${S.no} · ` : ''}${S.i + 1} / ${S.prompts.length}</span><span class="dots">${S.prompts.map((_, k) => `<i class="${k < S.i ? 'past' : k === S.i ? 'now' : ''}">${k < S.i ? sqFor(p.rounds[k]) : ''}</i>`).join('')}</span>`;
   render(`<div class="round">
-    <div class="rhead">${S.mode === 'party' ? `<span class="pl" style="--pc:${p.color}"><span class="dot"></span>${esc(p.name)}</span>` : ''}${head}<span class="sp"></span><span class="score" title="Total points"><b>${fmt(p.pts)}</b> pts</span><span class="alt">${fmt(p.pts * KM_PER_PT)} km</span></div>
+    <div class="rhead">${S.mode === 'party' ? `<span class="pl" style="--pc:${p.color}"><span class="dot"></span>${esc(p.name)}</span>` : ''}${head}${S.hard ? '<span class="tag hard">🔥 Hard</span>' : ''}${S.steal ? '<span class="tag steal">🦝 Steal</span>' : ''}<span class="sp"></span><span class="score" title="Total points"><b>${fmt(p.pts)}</b> pts</span><span class="alt">${fmt(p.pts * KM_PER_PT)} km</span></div>
     ${S.mode === 'online' ? `<div class="live" id="live">${liveHTML()}</div>` : ''}
     <section class="prompt" aria-label="Prompt">
       <div class="clock"><i></i></div>
@@ -562,11 +602,11 @@ function startTimer() {
 }
 function stopTimer() { if (timer) cancelAnimationFrame(timer); timer = null; }
 
-const KIND_LABEL = { wrong: 'Wrong', unknown: 'Not on the answer list', unclear: 'Unclear spelling', tried: 'Already tried' };
+const KIND_LABEL = { obvious: 'Too obvious', taken: 'Taken', wrong: 'Wrong', unknown: 'Not on the answer list', unclear: 'Unclear spelling', tried: 'Already tried' };
 const appealable = (P) => !!WK[P.id];
 function logAnswer(P, raw, res) {
   if (S.rerun) return;
-  stats.log.push({ d: dkey(), m: S.mode, p: P.id, a: String(raw).slice(0, 40), r: res.kind === 'hit' ? 'T' + res.tier + (res.typo ? '~' + res.answer.name : '') + (res.kindOf ? '<' + res.kindOf : '') : res.kind === 'wrong' ? 'wrong' : 'unlisted' });
+  stats.log.push({ d: dkey(), m: S.mode, p: P.id, a: String(raw).slice(0, 40), r: res.kind === 'hit' ? 'T' + res.tier + (res.typo ? '~' + res.answer.name : '') + (res.kindOf ? '<' + res.kindOf : '') : res.kind === 'wrong' || res.kind === 'taken' || res.kind === 'obvious' ? res.kind : 'unlisted' });
   saveStats();
 }
 function submit(text) {
@@ -575,8 +615,10 @@ function submit(text) {
   const raw = String(text || '').trim();
   if (!raw) { inp.focus(); return; }
   const key = norm(raw);
-  const res = check(R.P, raw);
-  const tryKey = res.kind === 'hit' ? 'a:' + res.answer.name : res.kind === 'wrong' ? 'w:' + res.name : 'u:' + key;
+  let res = check(R.P, raw);
+  if (res.kind === 'hit' && S.hard && res.tier === 1) res = { kind: 'obvious', name: res.answer.name, reason: 'Hard mode doesn’t count Liftoff answers. Go deeper!' };
+  if (res.kind === 'hit' && S.steal) { const by = takenBy(S.i, res.answer.name); if (by) res = { kind: 'taken', name: res.answer.name, reason: `${by} already took it. In Steal mode each answer counts once.` }; }
+  const tryKey = res.kind === 'hit' ? 'a:' + res.answer.name : res.kind === 'wrong' || res.kind === 'taken' || res.kind === 'obvious' ? 'w:' + res.name : 'u:' + key;
   inp.value = '';
   if (R.tried.has(tryKey) || R.tried.has('u:' + key)) { feedback('tried', raw, 'You already tried that one.'); sfx.again(); return; }
   R.tried.add(tryKey); R.tried.add('u:' + key);
@@ -722,7 +764,7 @@ function shareText(p) {
   const rows = p.rounds.map(sqFor).join('');
   const km = p.pts * KM_PER_PT;
   const head = S.mode === 'daily' ? `Long Shot launch #${S.no}${S.archive ? ' (played later)' : ''} 🚀` : S.mode === 'endless' ? `Long Shot endless climb 🚀 (${p.rounds.length} prompts)` : 'Long Shot quick launch 🚀';
-  return `${head}\n${rows}\n${fmt(p.pts)} points${p.bonus ? ` (incl. +${p.bonus} appeals)` : ''}, ${fmt(km)} km up\n${URL_SHARE}`;
+  return `${head}${S.hard ? ' 🔥 Hard' : ''}\n${rows}\n${fmt(p.pts)} points${p.bonus ? ` (incl. +${p.bonus} appeals)` : ''}, ${fmt(km)} km up\n${URL_SHARE}`;
 }
 async function share(text) {
   try {
@@ -764,14 +806,11 @@ function summary() {
     stats.launches++;
     if (S.mode === 'endless') { if (p.pts > stats.bestEndless) { stats.bestEndless = p.pts; note = 'New best endless climb!'; } }
     else if (!S.archive && p.pts > stats.bestDive) { stats.bestDive = p.pts; note = 'New best launch!'; }
-    if (S.mode === 'daily' && !S.archive && !(stats.daily && stats.daily.date === S.date)) {
-      stats.daily = { date: S.date, no: S.no, points: p.pts, rounds: p.rounds.map((r) => ({ pid: r.pid, q: r.q, tier: r.tier, pts: r.pts, answer: r.answer, kindOf: r.kindOf, outcome: r.outcome, misses: r.misses })) };
-      stats.streak = stats.lastDaily === yesterday() ? stats.streak + 1 : stats.lastDaily === S.date ? stats.streak : 1;
-      stats.bestStreak = Math.max(stats.bestStreak || 0, stats.streak);
-      stats.lastDaily = S.date;
-    }
+    if (S.mode === 'daily' && !S.archive && !(stats.daily && stats.daily.date === S.date)) saveDaily(p, S.date, S.no);
+    if (S.mode === 'quick' && S.topic) stats.topicsPlayed[S.topic] = 1;
     S.entry = { id: saveMode[0] + Date.now().toString(36), date: S.archive ? S.archive : dkey(), played: dkey(), mode: saveMode, no: S.mode === 'daily' ? S.no : undefined, pts: p.pts, sq: p.rounds.map(sqFor).join(''), tiers: p.rounds.map((r) => r.tier), pids: p.rounds.map((r) => r.pid) };
     stats.history.push(S.entry);
+    S.newBadges = award(gameFacts(p), stats, dkey());
     saveStats();
   }
   setAlt(p.pts * KM_PER_PT);
@@ -789,6 +828,7 @@ function summary() {
     <h2 class="band">${esc(band(p.pts * KM_PER_PT))}</h2>
     <div class="big"><b id="sumPts">${fmt(p.pts)}</b> points <span>· <span id="sumKm">${fmt(p.pts * KM_PER_PT)}</span> km up</span></div>
     ${note ? `<div class="note">🏆 ${note}</div>` : ''}
+    ${badgesNewHTML(S.newBadges)}
     <div class="squares" aria-label="Your launch">${p.rounds.map(sqFor).join('')}</div>
     ${statLine(saveMode, p.pts)}
     ${S.mode === 'daily' && !S.archive ? `<div class="sub nextin">Next launch in <b>${nextLaunchIn()}</b></div>` : ''}
@@ -798,12 +838,25 @@ function summary() {
   </div>`, 'scr-panel');
   wireReveal();
   $('#share').onclick = () => share(shareText(p));
-  $('#again').onclick = () => (S.mode === 'quick' ? begin({ mode: 'quick', prompts: pickFresh(PROMPTS, topicPref), players: [{ name: 'You' }] }) : startMode(S.mode === 'daily' ? 'quick' : S.mode));
+  $('#again').onclick = () => (S.mode === 'quick' ? begin({ mode: 'quick', prompts: pickFresh(PROMPTS, S.topic), players: [{ name: 'You' }], opts: { hard: S.hard, topic: S.topic } }) : S.mode === 'endless' ? begin({ mode: 'endless', prompts: pickFresh(BANK.length), players: [{ name: 'You' }], opts: { hard: S.hard } }) : startMode(S.mode === 'daily' ? 'quick' : S.mode));
   $('#stats').onclick = statsScreen;
   $('#home').onclick = title;
   $('#share').focus({ preventScroll: true });
   if (cands.length) runAppeals(cands, p);
 }
+function saveDaily(p, date, no) {
+  stats.daily = { date, no, points: p.pts, rounds: p.rounds.map((r) => ({ pid: r.pid, q: r.q, tier: r.tier, pts: r.pts, answer: r.answer, kindOf: r.kindOf, outcome: r.outcome, misses: r.misses })) };
+  stats.streak = stats.lastDaily === yesterday() ? stats.streak + 1 : stats.lastDaily === date ? stats.streak : 1;
+  stats.bestStreak = Math.max(stats.bestStreak || 0, stats.streak);
+  stats.lastDaily = date;
+}
+const gameFacts = (p, extra = {}) => ({ mode: S.mode, pts: p.pts, rounds: p.rounds, hard: S.hard, steal: S.steal, duel: S.duel, endlessLen: p.rounds.length, won: false, ...extra });
+function badgesNewHTML(list) {
+  if (!list || !list.length) return '';
+  setTimeout(() => { sfx.hit(5); }, 700);
+  return `<div class="newbadges"><h4>New badge${list.length > 1 ? 's' : ''}!</h4>${list.map((b, k) => `<span class="badge-card" style="--d:${(0.15 + k * 0.12).toFixed(2)}s"><span class="bi">${b.icon}</span><b>${esc(b.name)}</b><small>${esc(b.how)}</small></span>`).join('')}</div>`;
+}
+function showBadges(list) { if (list && list.length) { const box = $('#badgeSlot'); if (box) box.innerHTML = badgesNewHTML(list); else toast(`New badge: ${list.map((b) => b.icon + ' ' + b.name).join(', ')}`); } }
 const cap1 = (t) => String(t).trim().replace(/(^|\s)\S/g, (c) => c.toUpperCase());
 // how this game compares with your average for the mode
 function statLine(mode, pts) {
@@ -843,7 +896,7 @@ async function runAppeals(cands, p) {
           if (S.mode === 'endless') stats.bestEndless = Math.max(stats.bestEndless, p.pts); else if (!S.archive) stats.bestDive = Math.max(stats.bestDive, p.pts);
         }
       }
-      if (!S.rerun) stats.appeals.push({ d: dkey(), p: c.P.id, a: c.text, t: res.title });
+      if (!S.rerun) { stats.appeals.push({ d: dkey(), p: c.P.id, a: c.text, t: res.title }); const nb = award(gameFacts(p), stats, dkey()); if (nb.length) toast(`New badge: ${nb.map((b) => b.icon + ' ' + b.name).join(', ')}`); }
       saveStats();
     } else {
       row.classList.add('lost');
@@ -890,7 +943,7 @@ function partySummary() {
     <div class="byprompt">${S.prompts.map((P, i) => `<div class="bp"><div class="rq"><span class="n">${i + 1}</span> ${esc(P.q)} <small>Moonshot: ${esc(gem(P))}</small></div>${S.players.map((p) => { const r = p.rounds[i]; const T = r && r.tier ? TIERS[r.tier - 1] : null; return `<div class="bpr" style="--pc:${p.color}"><span class="dot"></span><span class="nm">${esc(p.name)}</span> ${T ? `${T.sq} <b>${esc(r.answer)}</b> <small>${T.name}</small>` : `${MISS_SQ} <small>${r && r.outcome === 'timeout' ? 'out of time' : 'passed'}</small>`}</div>`; }).join('')}${revealHTML(P, mineFor(i, S.players))}</div>`).join('')}</div>
   </div>`, 'scr-panel');
   wireReveal();
-  $('#again').onclick = () => begin({ mode: 'party', prompts: pickFresh(PROMPTS, topicPref), players: S.players.map((p) => ({ name: p.name })) });
+  $('#again').onclick = () => begin({ mode: 'party', prompts: pickFresh(PROMPTS, topicPref), players: S.players.map((p) => ({ name: p.name })), opts: { hard: S.hard, steal: S.steal } });
   $('#home').onclick = title;
 }
 
@@ -931,6 +984,8 @@ function statsScreen() {
     <h2>Your stats</h2>
     <div class="scards">${card('daily', '📅')}${card('quick', '⚡')}${card('endless', '♾️')}</div>
     <div class="ssm wide"><span><b>${streak}</b> day streak</span><span><b>${stats.bestStreak || 0}</b> best streak</span><span><b>${stats.moonshots}</b> Moonshots</span><span><b>${stats.appeals.length}</b> appeals won</span><span><b>${stats.log.length}</b> answers typed</span></div>
+    <h3>Badges <small>${Object.keys(stats.badges || {}).length} of ${BADGES.length}</small></h3>
+    <div class="bgrid">${BADGES.map((b) => { const d = (stats.badges || {})[b.id]; return `<div class="bg ${d ? 'got' : ''}" title="${esc(b.how)}"><span class="bi">${b.icon}</span><b>${esc(b.name)}</b><small>${d ? 'Earned ' + esc(d.slice(5).replace('-', '/')) : esc(b.how)}</small></div>`; }).join('')}</div>
     <h3>Daily launches</h3>
     <p class="sub">Tap a day you missed to play that launch. It goes in your history as a past launch and doesn’t touch your streak.</p>
     ${cal}
