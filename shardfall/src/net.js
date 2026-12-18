@@ -1,20 +1,9 @@
 // Online play, peer-to-peer over WebRTC (PeerJS). The host's browser runs the match;
 // guests connect with a 5-letter room code. No game server needed.
 
-const PREFIX = 'shardfall-arena-v1-';
-const peerOpts = () => ({ debug: 0, ...(window.BF_PEER_OPTS || {}) });
-let PeerLib = null;
+import { openRoom, joinRoom, keepAlive, isPing } from '../../shared/netkit.js';
 
-function loadPeerJS() {
-  if (PeerLib) return Promise.resolve(PeerLib);
-  return new Promise((resolve, reject) => {
-    const s = document.createElement('script');
-    s.src = '../vendor/peerjs.min.js';
-    s.onload = () => { PeerLib = window.peerjs.Peer; resolve(PeerLib); };
-    s.onerror = () => reject(new Error('Could not load the networking library.'));
-    document.head.appendChild(s);
-  });
-}
+const PREFIX = 'shardfall-arena-v1-';
 
 function makeCode() {
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -31,30 +20,19 @@ export class Host {
     this.open = false;
   }
   async start() {
-    const Peer = await loadPeerJS();
-    return new Promise((resolve, reject) => {
-      const tryOpen = (attempt) => {
-        this.peer = new Peer(PREFIX + this.code, peerOpts());
-        this.peer.on('open', () => { this.open = true; resolve(this.code); });
-        this.peer.on('error', (e) => {
-          if (!this.open && e.type === 'unavailable-id' && attempt < 3) { this.code = makeCode(); tryOpen(attempt + 1); return; }
-          if (!this.open) reject(new Error('Could not open a room (' + (e.type || e.message) + '). Check your internet and try again.'));
-          else console.warn('peer error', e);
-        });
-        this.peer.on('connection', (conn) => this.accept(conn));
-        this.peer.on('disconnected', () => { try { this.peer.reconnect(); } catch (e) { /* ignore */ } });
-      };
-      tryOpen(0);
-    });
+    const { peer, code } = await openRoom({ prefix: PREFIX, code: this.code, makeCode, onConnection: (conn) => this.accept(conn), peerOpts: window.BF_PEER_OPTS });
+    this.peer = peer; this.code = code; this.open = true;
+    return code;
   }
   accept(conn) {
     conn.on('open', () => {
       if (this.clients.size >= 9) { conn.send({ t: 'full' }); setTimeout(() => conn.close(), 400); return; }
       this.clients.set(conn.peer, { conn, name: 'Guest', id: null });
+      keepAlive(conn);
     });
     conn.on('data', (d) => {
       const c = this.clients.get(conn.peer);
-      if (!c || !d) return;
+      if (!c || !d || isPing(d)) return;
       if (d.t === 'hello') { c.hero = d.hero; c.name = String(d.name || 'Guest').replace(/[<>&]/g, '').slice(0, 14) || 'Guest'; this.onJoin(c); return; }
       this.onData(c, d);
     });
@@ -72,21 +50,13 @@ export class Host {
 export class Client {
   constructor({ onMessage, onClose }) { Object.assign(this, { onMessage, onClose }); }
   async join(code, name, hero) {
-    const Peer = await loadPeerJS();
     code = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
-    return new Promise((resolve, reject) => {
-      this.peer = new Peer(peerOpts());
-      let done = false;
-      const fail = (msg) => { if (!done) { done = true; reject(new Error(msg)); } };
-      setTimeout(() => fail('Could not reach that room. Check the code and try again.'), 15000);
-      this.peer.on('error', (e) => fail(e.type === 'peer-unavailable' ? `No room found with code ${code}.` : 'Connection problem: ' + (e.type || e.message)));
-      this.peer.on('open', () => {
-        this.conn = this.peer.connect(PREFIX + code, { serialization: 'json', reliable: true });
-        this.conn.on('open', () => { done = true; this.conn.send({ t: 'hello', name, hero }); resolve(); });
-        this.conn.on('data', (d) => { if (d && d.t === 'full') fail('That room is full (10 players max).'); else this.onMessage(d); });
-        this.conn.on('close', () => this.onClose());
-      });
-    });
+    const { peer, conn } = await joinRoom({ prefix: PREFIX, code, peerOpts: window.BF_PEER_OPTS, noun: 'room' });
+    this.peer = peer; this.conn = conn;
+    keepAlive(conn);
+    conn.on('data', (d) => { if (isPing(d)) return; if (d && d.t === 'full') { console.warn('That room is full (10 players max).'); return; } this.onMessage(d); });
+    conn.on('close', () => this.onClose());
+    conn.send({ t: 'hello', name, hero });
   }
   send(msg) { if (this.conn && this.conn.open) this.conn.send(msg); }
   close() { try { this.peer && this.peer.destroy(); } catch (e) { /* ignore */ } }

@@ -1,0 +1,84 @@
+# Checks every few hours that the game site is still up on GitHub Pages.
+# If Pages gets switched off or the site stops loading, it opens an issue (which emails the
+# repo owner and collaborators) with the steps to turn it back on, and closes it once fixed.
+name: Site check
+
+on:
+  schedule:
+    - cron: '17 */3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Pages setting and pages
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          owner="${REPO%%/*}"; name="${REPO#*/}"
+          site="https://${owner}.github.io/${name}/"
+          problems=""
+          has_pages=$(gh api "repos/$REPO" --jq .has_pages || echo unknown)
+          [ "$has_pages" = "true" ] || problems="$problems\n- GitHub Pages is switched off for the repository (has_pages=$has_pages)."
+          for path in "" "boxfire/" "turbo-goal/" "shardfall/" "bonkfall/" "wobble-rush/" "kart/" "gambit/" "music/" "shared/brand.js" "vendor/three.module.js"; do
+            code=""
+            for try in 1 2 3; do
+              code=$(curl -s -o /dev/null -w '%{http_code}' -L --max-time 30 "$site$path" || echo 000)
+              [ "$code" = "200" ] && break
+              sleep 20
+            done
+            [ "$code" = "200" ] || problems="$problems\n- $site$path answered HTTP $code."
+          done
+          if [ -n "$problems" ]; then down=true; else down=false; fi
+          {
+            echo "site=$site"
+            echo "down=$down"
+            echo "problems<<EOF"
+            printf "%b\n" "$problems"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          printf "down=%s%b\n" "$down" "$problems"
+
+      - name: Open or update the alert issue
+        if: ${{ steps.check.outputs.down == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SITE: ${{ steps.check.outputs.site }}
+          PROBLEMS: ${{ steps.check.outputs.problems }}
+        run: |
+          title="Game site is down"
+          num=$(gh api "repos/$REPO/issues?state=open&per_page=100" --jq "map(select(.title == \"$title\" and (.pull_request|not))) | .[0].number // empty")
+          body=$(printf '%s\n\n%s\n\n%s\n%s\n%s\n%s\n\n%s\n' \
+            "The scheduled site check could not load $SITE." \
+            "$PROBLEMS" \
+            "To fix (only the repository owner can do this):" \
+            "1. Sign in to GitHub as @${REPO%%/*} and open https://github.com/$REPO/settings/pages" \
+            "2. Under Build and deployment, set Source to **Deploy from a branch**, branch **main**, folder **/ (root)**, and press Save." \
+            "3. Wait 1-2 minutes, then open $SITE" \
+            "Backup link while it is down: https://raw.githack.com/$REPO/main/index.html  (cc @BenBeard123)")
+          if [ -n "$num" ]; then
+            gh api "repos/$REPO/issues/$num/comments" -f body="Still down at $(date -u '+%Y-%m-%d %H:%M UTC'):
+          $PROBLEMS" >/dev/null
+          else
+            gh api "repos/$REPO/issues" -f title="$title" -f body="$body" >/dev/null
+          fi
+          exit 1
+
+      - name: Close the alert issue when the site is back
+        if: ${{ steps.check.outputs.down == 'false' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          for num in $(gh api "repos/$REPO/issues?state=open&per_page=100" --jq 'map(select(.title == "Game site is down" and (.pull_request|not))) | .[].number'); do
+            gh api "repos/$REPO/issues/$num/comments" -f body="The site loads again. Closing." >/dev/null
+            gh api -X PATCH "repos/$REPO/issues/$num" -f state=closed >/dev/null
+          done
