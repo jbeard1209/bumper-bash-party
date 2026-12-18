@@ -22,7 +22,8 @@
 // Retina Macs render 2x by default, which is 2.5x the pixels of Balanced for sharpness that is
 // hard to see in motion; Balanced is the default.
 //
-// F3 (or the ` key) toggles a small frame-time overlay for diagnosing lag.
+// The ` key (left of 1) toggles a small frame-time overlay for diagnosing lag. Not F3: on a Mac
+// that key is Mission Control. ?fps in the address shows it on load and keeps it on for that tab.
 import { comfort, onComfortChange } from './feel.js';
 
 export const PERF_CAPS = { performance: 1, balanced: 1.25, quality: 3 };
@@ -102,7 +103,7 @@ export function makeResGovernor({ renderer, composer = null, bloom = null, shado
     } else goodT = 0;
   }
 
-  // ----- F3 overlay -----
+  // ----- frame-time overlay (` key or ?fps) -----
   let overlay = null, lastDraw = 0, hitches = 0;
   function drawOverlay() {
     const t = performance.now(); if (t - lastDraw < 250) return; lastDraw = t;
@@ -124,11 +125,19 @@ export function makeResGovernor({ renderer, composer = null, bloom = null, shado
   }
   addEventListener('keydown', (e) => {
     if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-    if (e.code === 'F3' || e.code === 'Backquote') { e.preventDefault(); toggleOverlay(); }
+    if (e.code === 'Backquote') { e.preventDefault(); toggleOverlay(); }
   });
 
   // ?fps in the address shows the overlay right away (for testing on someone's own browser)
-  if (typeof location !== 'undefined' && /[?&]fps\b/.test(location.search)) setTimeout(() => { if (!overlay) toggleOverlay(); }, 0);
+  let wantFps = false;
+  try {
+    wantFps = /[?&#]fps\b/.test(location.search + location.hash) || sessionStorage.getItem('gn-fps') === '1';
+    if (wantFps) sessionStorage.setItem('gn-fps', '1');
+  } catch (e) { /* storage blocked: the address alone decides */ }
+  if (wantFps) {
+    const show = () => { if (!overlay && document.body) toggleOverlay(); };
+    if (document.body) setTimeout(show, 0); else addEventListener('DOMContentLoaded', show);
+  }
 
   return { tick, reset, toggleOverlay, get scale() { return scale; }, get level() { return { scale, shadowsCheap, bloomOff }; } };
 }
