@@ -152,7 +152,11 @@ export class Renderer {
     this.r.toneMappingExposure = th.exposure;
     this.vmHemi.intensity = th.sky === 'night' ? 0.5 : 0.8;
     this.vmSun.intensity = th.sky === 'night' ? 0.6 : 1.3;
-    if (this.bloom) { this.bloom.strength = th.sky === 'night' ? 0.55 : 0.12; this.bloom.threshold = th.sky === 'night' ? 0.92 : 1.05; }
+    if (this.bloom) {
+      this.bloom.strength = th.sky === 'night' ? 0.55 : 0.12; this.bloom.threshold = th.sky === 'night' ? 0.92 : 1.05;
+      // in daylight the glow is barely visible, so on Medium skip its ~12 blur passes entirely
+      this.bloom.enabled = th.sky === 'night' || this.quality === 'high';
+    }
   }
 
   buildWorld(map) {
@@ -228,6 +232,7 @@ export class Renderer {
     this.hill.visible = false;
     W.add(this.hill);
     this.r.shadowMap.needsUpdate = true;
+    this.warmPools(); // grenade + explosion shaders compile now, with everything else
     this.warm = 2; // compile shaders on the next frames, before the action starts
   }
 
@@ -267,7 +272,7 @@ export class Renderer {
       a.g.visible = true;
       a.g.rotation.set(-ease * 1.45 * (a.fallDir > 0 ? 1 : 0.9), a.fallYaw, ease * 0.25 * a.fallDir, 'YXZ');
       a.g.position.y = (a.baseY ?? p.y) + ease * 0.05 - Math.max(0, a.deadT - 2.2) * 0.9;
-      a.crown.visible = false; a.tag.visible = false; a.boost.visible = false; if (a.shieldM) a.shieldM.visible = false;
+      a.crown.visible = false; a.tag.visible = false; a.boost.visible = false; if (a.shieldM) a.shieldM.visible = false; if (a.mark) a.mark.visible = false;
       return;
     }
     a.g.visible = !mine;
@@ -319,6 +324,7 @@ export class Renderer {
     if (a.shieldM) { a.shieldM.visible = p.spawnShield > 0; if (a.shieldM.visible) { a.shieldM.material.opacity = 0.1 + Math.sin(t * 12) * 0.04; a.shieldM.rotation.y = t; } }
     a.tag.visible = showTag && !this.endCam;
     a.tag.position.y = 2.2 - a.crouchK * 0.5;
+    if (a.mark) { a.mark.visible = !!p.enemyOfMe && !this.endCam; a.mark.position.y = 1.98 - a.crouchK * 0.52; }
     if (a.teamColor !== p.color) { a.teamColor = p.color; a.setColor(p.color); }
     const f0 = a.flash;
     a.flash = Math.max(0, a.flash - dt * 6);
@@ -514,7 +520,16 @@ export class Renderer {
   setPickupVisible(i, v) { if (this.pickupMeshes && this.pickupMeshes[i]) this.pickupMeshes[i].visible = v; }
 
   // ---------------------------------------------------------------- frame
+  // three.js draws a transparent double-sided material in two passes and marks it changed for each,
+  // which re-derives its shader setup twice a frame. All of ours are flat (rings, sight glass,
+  // decals), so one pass looks the same: switch that off wherever it shows up.
+  singlePass() {
+    const fix = (o) => { const m = o.material; if (!m) return; for (const x of Array.isArray(m) ? m : [m]) if (x.transparent && x.side === THREE.DoubleSide) x.forceSinglePass = true; };
+    this.scene.traverse(fix); this.vmScene.traverse(fix);
+  }
+
   render(view) {
+    if (this.frameN % 30 === 0) this.singlePass();
     const cam = this.camera;
     cam.position.set(view.x, view.y, view.z);
     cam.rotation.set(view.pitch, view.yaw, view.roll || 0, 'YXZ');
@@ -551,7 +566,17 @@ export class Renderer {
   flashMuzzle(x, y, z) { this.muzzleLight.position.set(x, y, z); this.muzzleLight.intensity = 5 * flashScale(); }
 
   // ---------------------------------------------------------------- grenades & explosions
-  addNade(n) {
+  // Grenades and explosions come from small pools that live for the whole session. Making and
+  // disposing them per throw released their shaders, so every explosion compiled them again (a
+  // hitch right when the screen is busiest). Idle pool items wait far below the map, where they're
+  // culled for free but still get their shaders compiled during the load-time warm-up.
+  warmPools() {
+    if (this.nadePool) return;
+    this.nadePool = []; this.boomPool = [];
+    for (let i = 0; i < 3; i++) this.nadePool.push(this.makeNadeMesh());
+    for (let i = 0; i < 3; i++) this.boomPool.push(this.makeBoom());
+  }
+  makeNadeMesh() {
     const g = new THREE.Group();
     const ball = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.08, 4, 10), new THREE.MeshStandardMaterial({ color: '#3d4434', roughness: 0.6, metalness: 0.3 }));
     const band = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.008, 6, 16), new THREE.MeshBasicMaterial({ color: '#ff5d3d', toneMapped: false }));
@@ -559,25 +584,42 @@ export class Renderer {
     g.add(ball, band);
     ball.castShadow = true;
     g.userData.band = band;
+    g.position.y = -1000; g.userData.free = true;
     this.scene.add(g);
+    return g;
+  }
+  makeBoom() {
+    const flash = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), new THREE.MeshBasicMaterial({ color: '#ffcf8a', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 40), new THREE.MeshBasicMaterial({ color: '#d8d0c0', transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+    ring.rotation.x = -Math.PI / 2;
+    flash.position.y = ring.position.y = -1000;
+    this.scene.add(flash, ring);
+    return { flash, ring, t: 0, free: true };
+  }
+  addNade(n) {
+    this.warmPools();
+    let g = this.nadePool.find((x) => x.userData.free);
+    if (!g) { g = this.makeNadeMesh(); this.nadePool.push(g); }
+    g.userData.free = false;
     this.nadeMeshes.set(n.id, { g, n });
   }
   explosion(x, y, z) {
-    const flash = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), new THREE.MeshBasicMaterial({ color: '#ffcf8a', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-    flash.position.set(x, y + 0.4, z);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 40), new THREE.MeshBasicMaterial({ color: '#d8d0c0', transparent: true, side: THREE.DoubleSide, depthWrite: false }));
-    ring.rotation.x = -Math.PI / 2; ring.position.set(x, y + 0.1, z);
-    this.scene.add(flash, ring);
-    this.booms.push({ flash, ring, t: 0 });
+    this.warmPools();
+    let b = this.boomPool.find((o) => o.free);
+    if (!b) { b = this.makeBoom(); this.boomPool.push(b); }
+    b.free = false; b.t = 0;
+    b.flash.position.set(x, y + 0.4, z); b.ring.position.set(x, y + 0.1, z);
+    b.flash.scale.setScalar(0.5); b.ring.scale.setScalar(1);
+    this.booms.push(b);
     this.burst(x, y + 0.3, z, ['#ffb35a', '#ff7a3d', '#3a3633'], 22, { speed: 7, size: 0.09, life: 0.7, up: 4 });
     this.burst(x, y + 0.3, z, ['#6d6860', '#8a847a', '#55514b'], 16, { speed: 2.5, size: 0.55, life: 1.6, up: 2.5, grav: 0.6 });
     this.muzzleLight.position.set(x, y + 1, z); this.muzzleLight.intensity = 40 * flashScale();
-    const d = this.camera.position.distanceTo(new THREE.Vector3(x, y, z));
+    const d = this.camera.position.distanceTo(_boomV.set(x, y, z));
     this.shake = Math.max(this.shake, Math.max(0, 1.2 - d / 14));
   }
   updateNadesAndBooms(dt) {
     for (const [id, o] of this.nadeMeshes) {
-      if (o.n.done || o.n.t > 3) { this.scene.remove(o.g); disposeTree(o.g); this.nadeMeshes.delete(id); continue; }
+      if (o.n.done || o.n.t > 3) { o.g.position.set(0, -1000, 0); o.g.userData.free = true; this.nadeMeshes.delete(id); continue; }
       o.g.position.set(o.n.x, o.n.y, o.n.z);
       o.g.rotation.x += dt * 8; o.g.rotation.z += dt * 5;
       o.g.userData.band.material.color.set(Math.sin(o.n.t * (6 + o.n.t * 14)) > 0 ? '#ff3d2d' : '#331010');
@@ -587,7 +629,7 @@ export class Renderer {
       const k = b.t / 0.4;
       b.flash.scale.setScalar(0.5 + k * 3.5); b.flash.material.opacity = Math.max(0, 1 - k * 1.3);
       b.ring.scale.setScalar(1 + k * 7); b.ring.material.opacity = Math.max(0, 0.5 - k * 0.5);
-      if (k >= 1) { this.scene.remove(b.flash, b.ring); disposeTree(b.flash); disposeTree(b.ring); this.booms.splice(i, 1); }
+      if (k >= 1) { b.flash.position.y = b.ring.position.y = -1000; b.free = true; this.booms.splice(i, 1); }
     }
   }
 
@@ -658,6 +700,8 @@ export class Renderer {
     const sw = this.vmSwitch;
     let rx = st.kick * (0.06 + 0.06 * hip) + sw * 0.9, rz = sw * 0.6 + (st.slide || 0) * 0.32 * hip - (st.air || 0) * 0.04 * hip, ry = 0.04 * hip;
     let ox = 0, oy = 0, oz = 0;
+    const spr = (st.sprint || 0) * hip; // sprinting: gun swung down and across the chest
+    if (spr > 0) { rx -= spr * 0.45; ry += spr * 0.55; rz += spr * 0.15; ox -= spr * 0.04; oy -= spr * 0.06; oz += spr * 0.03; }
     if (st.reload > 0) {
       const r = Math.min(1, st.reload);
       const k = smooth(0, 0.16, r) * (1 - smooth(0.8, 1, r)); // tilt the gun over to look at the mag well
@@ -722,7 +766,24 @@ function crownAndTag(g, p, y = 2.45) {
   const shieldM = new THREE.Mesh(new THREE.SphereGeometry(1.05, 24, 16), new THREE.MeshBasicMaterial({ color: '#9fe3ff', transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
   shieldM.scale.set(0.75, 1.05, 0.75); shieldM.position.y = 0.95; shieldM.visible = false;
   g.add(shieldM);
-  return { crown, boost, tag, shieldM };
+  // enemy marker: a small red diamond just above the head, a fixed size on screen so far-off enemies
+  // are easy to pick out. Walls still hide it (depth tested), so it never shows anyone through cover.
+  const mark = new THREE.Sprite(markMat());
+  mark.center.set(0.5, 0); mark.scale.set(0.026, 0.026, 1); mark.position.y = 2.0; mark.visible = false; mark.renderOrder = 6;
+  g.add(mark);
+  return { crown, boost, tag, shieldM, mark };
+}
+let MARK_MAT = null;
+function markMat() {
+  if (MARK_MAT) return MARK_MAT;
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d');
+  x.beginPath(); x.moveTo(32, 60); x.lineTo(8, 30); x.lineTo(32, 6); x.lineTo(56, 30); x.closePath();
+  x.fillStyle = '#ff3b30'; x.fill(); x.lineWidth = 6; x.strokeStyle = 'rgba(20,0,0,0.85)'; x.stroke();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  MARK_MAT = new THREE.SpriteMaterial({ map: t, sizeAttenuation: false, depthWrite: false, transparent: true, toneMapped: false });
+  MARK_MAT.userData.shared = true; t.userData = { shared: true };
+  return MARK_MAT;
 }
 
 function makeSoldierAvatar(p) {
@@ -833,4 +894,5 @@ function softSky(hdr, cap = 1.5) {
   return t;
 }
 
+const _boomV = new THREE.Vector3();
 function smooth(a, b, x) { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }

@@ -165,7 +165,17 @@ input[type=range] { padding: 0; accent-color: var(--yellow); }
 #keys kbd { justify-self: end; font-size: 11px; padding: 1px 6px; min-width: 0; }
 #keys .dim { grid-column: 1 / -1; font-size: 10.5px; color: rgba(255,255,255,0.42); text-align: right; margin-top: 2px; }
 #keys.off { display: none; }
-#keys:not(.off) ~ #feed { top: 250px; }
+#keys:not(.off) ~ #feed { top: 300px; }
+/* short windows: shrink the card so it never runs into the weapon list; wide ones use two columns */
+@media (max-height: 680px) {
+  #keys { transform: scale(0.72); transform-origin: right top; }
+  #keys:not(.off) ~ #feed { top: 215px; }
+}
+@media (max-height: 680px) and (min-width: 1150px) {
+  #keys { transform: none; grid-template-columns: auto auto auto auto; gap: 2px 7px; font-size: 11px; padding: 6px 8px; }
+  #keys:not(.off) ~ #feed { top: 170px; }
+}
+
 #feed { position: absolute; top: 12px; right: 12px; display: flex; flex-direction: column; gap: 5px; align-items: flex-end; }
 .kf { background: var(--panel); padding: 6px 11px; border-radius: 10px; font-size: 14px; display: flex; gap: 8px; align-items: center; transition: opacity .6s; border: 1px solid transparent; }
 .kf.mine { border-color: rgba(255,204,51,0.7); }
@@ -221,7 +231,7 @@ body:has(#death:not(.hidden)) #touch { visibility: hidden; }
 .tbtn { position: absolute; border: 2px solid rgba(255,255,255,0.35); background: rgba(20,23,42,0.45); border-radius: 50%; width: 64px; height: 64px; font-weight: 900; font-size: 12px; color: #fff; }
 .tbtn.big { width: 92px; height: 92px; right: 30px; bottom: 110px; background: rgba(255,77,94,0.55); font-size: 15px; }
 #t-jump { right: 140px; bottom: 40px; }
-#t-crouch { right: 30px; bottom: 26px; }
+#t-crouch { right: 30px; bottom: 26px; font-size: 12px; letter-spacing: 0; }
 #t-scope { right: 140px; bottom: 140px; }
 .tbtn.sm { width: 46px; height: 46px; right: 220px; bottom: 50px; }
 @media (pointer: coarse) {
