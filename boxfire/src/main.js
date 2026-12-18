@@ -428,7 +428,9 @@ function segDist(a, b, x, y, z) {
   return Math.hypot(a[0] + abx * t - x, a[1] + aby * t - y, a[2] + abz * t - z);
 }
 // everyone else's footsteps, by distance and direction (crouch-walking is much quieter)
-function otherFootsteps(g, me) {
+// how loud someone's steps are, from how fast they're moving: sprinting carries, crouching barely
+export function stepLoudness(p, speed) { return p.crouch ? 0.35 : speed > 5.4 ? 1.4 : speed < 2.2 ? 0.55 : 1; }
+function otherFootsteps(g, me, dt) {
   for (const p of g.players) {
     if (p === me || !p.alive) { p._fx = undefined; continue; }
     if (p._fx === undefined) { p._fx = p.x; p._fy = p.y; p._fz = p.z; p._fd = 0; continue; }
@@ -436,11 +438,12 @@ function otherFootsteps(g, me) {
     p._fx = p.x; p._fy = p.y; p._fz = p.z;
     if (d > 3 || dy > 0.05) continue; // teleport / respawn, or in the air
     p._fd += d;
+    if (dt > 0) p._sp = (p._sp || 0) + (d / dt - (p._sp || 0)) * Math.min(1, dt * 6); // smoothed speed
     const stride = p.crouch ? 1.1 : 1.6;
     if (p._fd >= stride) {
       p._fd = 0;
-      const dist = Math.hypot(p.x - me.x, p.z - me.z);
-      if (dist < 28) sfx.footstep(dist, panOf(me, p.x, p.z), !!p.crouch);
+      const dist = Math.hypot(p.x - me.x, p.z - me.z), loud = stepLoudness(p, p._sp || 0);
+      if (dist < 28 * loud) sfx.footstep(dist, panOf(me, p.x, p.z), !!p.crouch, loud);
     }
   }
 }
@@ -499,7 +502,7 @@ function runGame(dt, t) {
 
   // draw
   { const me = g.byId(S.myId); for (const p of g.players) { p.isMe = p.id === S.myId; p.enemyOfMe = !!me && p !== me && g.enemies(me, p); R.updateAvatar(p, dt, t, true); } }
-  { const me = g.byId(S.myId); if (me && me.alive) otherFootsteps(g, me); }
+  { const me = g.byId(S.myId); if (me && me.alive) otherFootsteps(g, me, dt); }
   if (S.host || S.role === 'solo') sweepAvatars(g);
   R.setHill(g.currentHill(), hillColor(g));
   const view = g.over && S.endInfo ? endView(g, dt) : cameraView(g, me, dt, inp);
@@ -655,7 +658,7 @@ function cameraView(g, me, dt, inp) {
   C.moveAmt += ((me.body.grounded ? Math.min(1, sp / 7) : 0) - C.moveAmt) * Math.min(1, dt * 8);
   const prevBob = C.bob;
   C.bob += dt * (6 + sp * 0.9) * (me.body.grounded ? 1 : 0.2);
-  if (me.body.grounded && sp > 1.2 && Math.floor(prevBob / Math.PI) !== Math.floor(C.bob / Math.PI)) sfx.step((me.crouch ? 0.45 : 1) * Math.min(1, 0.5 + sp / 9));
+  if (me.body.grounded && sp > 1.2 && Math.floor(prevBob / Math.PI) !== Math.floor(C.bob / Math.PI)) sfx.step((me.crouch ? 0.35 : sp > 5.4 ? 1.15 : 1) * Math.min(1, 0.5 + sp / 9));
   C.dashFx = Math.max(0, (C.dashFx || 0) - dt * 3);
   const targetEye = eyeHeight(me.body);
   C.eyeY += (targetEye - C.eyeY) * Math.min(1, dt * 14);
@@ -1242,7 +1245,7 @@ function openSettings() {
   const d = document.createElement('div');
   d.className = 'modal';
   d.innerHTML = `<div class="panel"><h2>Settings</h2>
-    <label class="slider">Mouse sensitivity <b id="sv">${settings.sens.toFixed(2)}</b><input type="range" id="sens" min="0.2" max="3" step="0.05" value="${settings.sens}"></label>
+    <label class="slider">Mouse / trackpad sensitivity <b id="sv">${settings.sens.toFixed(2)}</b><input type="range" id="sens" min="0.2" max="4" step="0.05" value="${settings.sens}"></label>
     <label class="slider">Field of view <b id="fv">${settings.fov}</b><input type="range" id="fov" min="70" max="110" step="1" value="${settings.fov}"></label>
     <div class="opt"><span>Graphics</span><div class="seg" id="qual">${QUALITY.map((q) => `<button class="${R.quality === q ? 'on' : ''}" data-q="${q}">${q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div></div>
     <p class="note">Medium is the best balance. High adds soft contact shadows and sharper edges. Pick Low if the game stutters. The game also lowers its resolution by itself when frames drop.</p>

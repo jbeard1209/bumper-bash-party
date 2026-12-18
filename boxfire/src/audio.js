@@ -113,8 +113,9 @@ function boot(v, crouch) {
 export const sfx = {
   shot(w, dist = 0, pan = 0) { at(pan, () => gunshot(w, 1 / (1 + dist * 0.05), dist)); },
   // footsteps: yours quietly, everyone else's by distance and direction (out to ~28 m)
-  footstep(dist = 0, pan = 0, crouch = false) {
-    const v = dist <= 0 ? 0.55 : Math.max(0, 1 - dist / 28) ** 1.6 * 0.9;
+  // loud: 1 walking, ~1.4 sprinting (carries further), ~0.35 crouched (only heard up close)
+  footstep(dist = 0, pan = 0, crouch = false, loud = 1) {
+    const v = dist <= 0 ? 0.55 : Math.max(0, 1 - dist / (28 * loud)) ** 1.6 * 0.9 * Math.min(1.15, 0.6 + loud * 0.4);
     if (v < 0.02) return;
     at(pan, () => boot(v, crouch));
   },
