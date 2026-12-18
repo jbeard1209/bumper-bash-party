@@ -6,10 +6,11 @@ import { STAGES, STAGE_BY_KEY } from './stages.js';
 import { Bot } from './ai.js';
 import { Renderer, PLAYER_COLORS, TEAM_COLORS } from './render.js';
 import { loadGLB, loadClips, Rig } from './assets.js';
-import { Controller, endInputFrame, padsConnected, setupTouch, isTouchDevice, KEY_HELP, menuKey } from './input.js';
+import { Controller, endInputFrame, padsConnected, setupTouch, isTouchDevice, KEY_HELP, CONTROL_ROWS, menuKey } from './input.js';
 import { initAudio, sfx, startMusic, stopMusic, setMuted, isMuted, setMusic, setMusicRate } from './audio.js';
 import { makeTension } from '../../shared/tension.js';
 import { Host, Client } from './net.js';
+import { ControlsPanel } from '../../shared/controls.js';
 import { comfortControls, rumble, onLeave, applyHudScale } from '../../shared/feel.js';
 import { makeResGovernor } from '../../shared/perf.js';
 import { awardsHTML, best, recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
@@ -46,6 +47,7 @@ let rules = Object.assign({ mode: 'stock', stocks: 3, time: 4, zoneTarget: 40, i
 let activeSlot = 0;
 let portraits = {};
 
+const ctlPanel = new ControlsPanel(isTouchDevice() ? { top: 10, right: 10 } : { bottom: 12, right: 12 });
 let match = null, bots = [], controllers = [], game = null; // game = { kind: 'local'|'host'|'guest'|'demo', ... }
 let paused = false, timeScale = 1, overT = 0;
 let net = null; // { host } or { client }
@@ -483,6 +485,7 @@ function localView() {
 }
 
 function endGame() {
+  ctlPanel.show(false);
   game = null; match = null; guest = null; bots = []; controllers = [];
   $('#touch').classList.add('hidden'); setHUD(false); stopMusic();
 }
@@ -552,6 +555,16 @@ function buildHUD(fighters, cfg) {
   if (cards.children.length > 6) cards.style.transform = 'scale(0.8)'; else cards.style.transform = '';
   cards.style.transformOrigin = 'bottom center';
   showBrief(cfg);
+  setControlsPanel(cfg);
+}
+// always-visible controls card: one block per player on this device
+function setControlsPanel(cfg) {
+  if (!cfg || !cfg.players || (game && game.kind === 'demo')) { ctlPanel.show(false); return; }
+  const humans = cfg.players.filter((p) => !p.cpu && !p.remoteId);
+  const list = humans.length ? humans : [{ ctrl: isTouchDevice() ? 'touch' : 'solo' }];
+  const rowsFor = (c) => (c && c.startsWith('pad') ? CONTROL_ROWS.pad : CONTROL_ROWS[c] || (isTouchDevice() ? CONTROL_ROWS.touch : CONTROL_ROWS.solo));
+  ctlPanel.set(list.slice(0, 4).map((p) => ({ label: list.length > 1 ? (p.tag || p.name || '') : '', color: list.length > 1 ? p.color : null, rows: rowsFor(p.ctrl) })));
+  ctlPanel.show(true);
 }
 
 // start-of-match card: how to win this mode, and the buttons each local player needs

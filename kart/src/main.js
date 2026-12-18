@@ -15,6 +15,7 @@ import { hasTaunt, hasPose, getPose, playTaunt, recordTaunt, recordPose, clearTa
 import { readControls, blankControls, endFrame, keyPressed, CONTROL_HELP, setupTouch, showTouch, touch } from './input.js';
 import { initAudio, sfx, startMusic, stopMusic, toggleMute, setEngine } from './audio.js';
 import { Host, Client } from './net.js';
+import { ControlsPanel } from '../../shared/controls.js';
 
 // ---------------------------------------------------------------- rendering
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -190,6 +191,33 @@ function center(text, pop = true) {
   game.netEvent('center', text, pop);
 }
 function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+// always-visible controls card in the bottom-right corner of each player's view
+// (phones skip it: the touch layer already prints its swipe help on screen)
+const ctlPanel = new ControlsPanel({ bottom: 12, right: 12 });
+const KART_CTL = [
+  [['W', 'go'], ['S', 'brake'], ['A / D', 'change lane'], ['Space', 'jump'], ['E / Shift', '⚡ action'], ['Esc', 'pause']],
+  [['↑', 'go'], ['↓', 'brake'], ['← / →', 'change lane'], ['Enter', 'jump'], ['R-Shift / /', '⚡ action']],
+];
+const KART_PAD = [['RT / ↑', 'go'], ['LT / B', 'brake'], ['Stick ← →', 'change lane'], ['A', 'jump'], ['X / Y', '⚡ action'], ['Start', 'pause']];
+let ctlKey = '';
+function updateControlsPanel(on) {
+  if (PHONE) return;
+  const views = on ? viewKarts() : [];
+  const n = views.length, cols = n === 1 ? 1 : 2, rows = n <= 2 ? 1 : 2;
+  const pads = navigator.getGamepads ? [...navigator.getGamepads()] : [];
+  const key = views.map((k, i) => k.name + (pads[i] ? 'p' : '')).join('|');
+  if (key !== ctlKey) {
+    ctlKey = key;
+    ctlPanel.set(views.map((k, i) => ({
+      label: n > 1 ? k.name : '', color: n > 1 ? '#' + new THREE.Color(k.color).getHexString() : null,
+      rows: { keys: KART_CTL[i] || KART_PAD, pad: KART_PAD },
+      device: i >= 2 ? 'pad' : pads[i] ? 'auto' : 'keys',
+      rect: n > 1 ? { x: (i % cols) / cols, y: Math.floor(i / cols) / rows, w: 1 / cols, h: 1 / rows } : null,
+    })));
+  }
+  ctlPanel.show(n > 0);
+}
 
 function viewKarts() {
   if (game.attract) return [];
@@ -983,6 +1011,7 @@ function clientTick(dt) {
   if (game.mode) game.mode.clientUpdate(dt, simTime, game.karts);
   game.particles.update(dt);
   showTouch(['countdown', 'play', 'finish'].includes(game.state));
+  updateControlsPanel(['countdown', 'play', 'finish'].includes(game.state));
   if (game.mode && !hudEl.classList.contains('hidden') && game.snap) updateHUD(dt);
   if (game.mode && !window.__noRender) render(dt);
 }
@@ -1068,6 +1097,7 @@ function tick(dt) {
   }
   if (game.state !== 'paused' && game.mode) simulate(dt);
   showTouch(['countdown', 'play', 'finish'].includes(game.state) && !game.attract);
+  updateControlsPanel(['countdown', 'play', 'finish'].includes(game.state) && !game.attract);
   if (game.mode && !hudEl.classList.contains('hidden')) updateHUD(dt);
   if (game.mode && !window.__noRender) render(dt);
   if (isHostOnline()) hostBroadcast(dt);

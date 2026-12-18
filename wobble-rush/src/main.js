@@ -4,6 +4,7 @@ import { makeEdgeMarkers } from '../../shared/markers.js';
 import { startPadMenu } from '../../shared/padmenu.js';
 import { Renderer, isTouch } from './render.js';
 import { initInput, readPlayer, keyPressed, endFrame, padPressed, releasePointer, lastDevice, padCount, padIndexFor } from './input.js';
+import { ControlsPanel } from '../../shared/controls.js';
 import { comfortControls, rumble, onLeave, applyHudScale } from '../../shared/feel.js';
 import { makeResGovernor } from '../../shared/perf.js';
 import { awardsHTML, best, recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
@@ -25,6 +26,7 @@ const prof = [
   Object.assign({ name: 'Player 1', color: 0, hat: 1 }, store('wr_p1') || {}),
   Object.assign({ name: 'Player 2', color: 1, hat: 2 }, store('wr_p2') || {}),
 ];
+const ctlPanel = new ControlsPanel(isTouch ? { top: 62, right: 12 } : { bottom: 14, right: 14 });
 const cfg = Object.assign({ bots: 6, skill: 'normal', show: 'party', two: false, quality: isTouch ? 'low' : 'high' }, store('wr_cfg') || {});
 prof[0].name = syncName(prof[0].name);
 const saveAll = () => { setSharedName(prof[0].name); store('wr_p1', prof[0]); store('wr_p2', prof[1]); store('wr_cfg', cfg); };
@@ -84,7 +86,7 @@ function bindButtons() {
 const logo = `<div class="logo"><span class="w1">WOBBLE</span><span class="w2">RUSH</span></div>`;
 
 const GO = {
-  title() { app.mode = 'menu'; marks.update([]); leaveNet(); document.body.classList.remove('ingame'); hud.classList.add('hidden'); if (!app.lobby) refreshLobby();
+  title() { app.mode = 'menu'; marks.update([]); ctlPanel.show(false); leaveNet(); document.body.classList.remove('ingame'); hud.classList.add('hidden'); if (!app.lobby) refreshLobby();
     const B = window.BRAND;
     show(B ? `<div class="fe-title" style="--acc:${B.games['wobble-rush'].accent}">
       <div class="fe-tl">
@@ -194,7 +196,7 @@ const GO = {
 };
 
 function renderSetup() {
-  app.mode = 'menu'; marks.update([]);
+  app.mode = 'menu'; marks.update([]); ctlPanel.show(false);
   const host = app.net && app.net.kind === 'host';
   const humans = 1 + (cfg.two ? 1 : 0) + (host ? [...app.net.host.clients.values()].filter((c) => c.id !== null).length : 0);
   const maxBots = Math.max(0, 10 - humans);
@@ -271,6 +273,28 @@ function startShow() {
   onRoundStart(msg);
 }
 
+// always-visible controls card (bottom right of each player's view; top right under Pause on touch)
+const WR_CTL = {
+  solo: { keys: [['W A S D / Arrows', 'move'], ['Space', 'jump'], ['Shift', 'dive'], ['Mouse / Q E', 'camera'], ['Esc', 'pause']],
+    pad: [['L stick', 'move'], ['A', 'jump'], ['X / B', 'dive'], ['R stick', 'camera'], ['Start', 'pause']],
+    touch: [['Left thumb', 'move'], ['JUMP', 'jump'], ['DIVE', 'dive'], ['Drag right', 'look']] },
+  p1: { keys: [['W A S D', 'move'], ['Space', 'jump'], ['Shift / F', 'dive'], ['Q E', 'camera']],
+    pad: [['L stick', 'move'], ['A', 'jump'], ['X / B', 'dive'], ['R stick', 'camera']] },
+  p2: { keys: [['Arrows', 'move'], ['Enter', 'jump'], ['. / R-Shift', 'dive'], [", / '", 'camera']],
+    pad: [['L stick', 'move'], ['A', 'jump'], ['X / B', 'dive'], ['R stick', 'camera']] },
+};
+function setControlsPanel() {
+  const n = app.locals.length;
+  if (n < 2) { ctlPanel.set([{ rows: WR_CTL.solo }]); return; }
+  ctlPanel.set(app.locals.map((p, i) => ({
+    label: p.name || 'Player ' + (i + 1),
+    color: '#' + COLORS[p.color % 12][1].toString(16).padStart(6, '0'),
+    rows: i ? WR_CTL.p2 : WR_CTL.p1,
+    device: padIndexFor(i, n) != null ? 'auto' : 'keys',
+    rect: { x: i / n, y: 0, w: 1 / n, h: 1 },
+  })));
+}
+
 function enterGame() {
   app.mode = 'game'; app.lobby = null; app.paused = false;
   document.body.classList.add('ingame');
@@ -291,6 +315,7 @@ function onRoundStart(msg) {
   for (let i = 0; i < nViews; i++) app.views.push({ x: 0, y: 0, z: 0, yaw: 0, pitch: S.R.cam.pitch, dist: S.R.cam.dist, fov: 62, shake: 0, user: 0, target: app.locals[i] || null });
   app.lastPhase = null; app.spect = [0, 0];
   showIntro();
+  setControlsPanel(); ctlPanel.show(true);
   playMusic(S.R.type, S.roundNo);
   renderHudFrame();
 }

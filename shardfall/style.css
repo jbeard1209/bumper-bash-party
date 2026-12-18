@@ -277,3 +277,5 @@ body.playing #touch { display: block; }
 .howsteps b { display: block; font-family: var(--font); font-weight: normal; color: var(--gold); font-size: 18px; }
 @media (max-width: 700px) { .howsteps { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) { #screen.show > .panel, #screen.show.enter > .panel > *, .overlay > .panel, .howgrid > div { animation: none !important; } }
+/* the always-on controls card sits top right on touch screens: the kill feed goes under it */
+@media (pointer: coarse) { body.playing #feed { top: 84px; } }

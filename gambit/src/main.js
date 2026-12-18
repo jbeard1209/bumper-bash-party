@@ -10,6 +10,7 @@ import { makeTension } from '../../shared/tension.js';
 import { syncName, setSharedName } from '../../shared/profile.js';
 import { recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
 import { makeResGovernor } from '../../shared/perf.js';
+import { ControlsPanel } from '../../shared/controls.js';
 
 const $ = (q) => document.querySelector(q);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -238,8 +239,15 @@ function beginMatch(m) {
 }
 
 // ---------------------------------------------------------------- HUD
+// always-visible controls card (under the pause button; top left on touch screens)
+const TOUCHY = matchMedia('(pointer: coarse)').matches;
+const ctlPanel = new ControlsPanel(TOUCHY ? { top: 10, left: 10 } : { top: 66, right: 12 }).set([{ rows: {
+  keys: [['1 – 4', 'pick a card'], ['Click', 'place it'], ['Drag', 'card onto board'], ['Right-click', 'cancel'], ['Esc', 'pause']],
+  touch: [['Tap card', 'pick it'], ['Tap square', 'place it'], ['Drag', 'card onto board']],
+} }]);
 function hud(on) {
   $('#hud').classList.toggle('hidden', !on);
+  ctlPanel.show(on);
   if (on) requestAnimationFrame(measureInsets);
   if (!on) { $('#hand').innerHTML = ''; S.handKey = ''; }
 }

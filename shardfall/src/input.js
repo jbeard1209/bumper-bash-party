@@ -14,6 +14,17 @@ export const SCHEMES = {
   touch: { label: 'Touch', help: 'Left stick move · Drag right stick to aim, let go to fire · Tap to auto-aim' },
 };
 
+// the always-on controls card (shared/controls.js): [keys, action] per scheme
+export const CONTROL_ROWS = {
+  mouse: [['W A S D', 'move'], ['Mouse', 'aim'], ['Click', 'attack'], ['R-click / E', '★ super'], ['Space', 'dodge'], ['Esc', 'pause']],
+  keysL: [['W A S D', 'move'], ['F', 'attack'], ['G', '★ super'], ['Space', 'dodge'], ['Esc', 'pause']],
+  keysR: [['Arrows', 'move'], ['. / Enter', 'attack'], ['/', '★ super'], [',', 'dodge']],
+  pad0: [['L stick', 'move'], ['R stick', 'aim'], ['RT', 'attack'], ['LT', '★ super'], ['A', 'dodge']],
+  pad1: [['L stick', 'move'], ['R stick', 'aim'], ['RT', 'attack'], ['LT', '★ super'], ['A', 'dodge']],
+  // touch: the on-screen sticks and DODGE button already carry labels, so keep this short
+  touch: [['Left stick', 'move'], ['● drag / tap', 'attack'], ['★ drag', 'super']],
+};
+
 export function initInput() {
   addEventListener('keydown', (e) => {
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;

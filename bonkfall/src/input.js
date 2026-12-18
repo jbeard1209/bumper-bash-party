@@ -36,6 +36,15 @@ export const KEY_HELP = {
   touch: 'Left thumb: move · Buttons: jump, attack, heavy, special, guard',
 };
 
+// the always-on controls card (shared/controls.js): [keys, action] per control scheme
+export const CONTROL_ROWS = {
+  solo: [['W A S D / Arrows', 'move'], ['Space', 'jump'], ['J / F', 'attack'], ['K / G', 'heavy'], ['L / H', 'special'], ['↑ + special', 'recover'], ['Shift', 'guard / dodge'], ['Esc', 'pause']],
+  kb1: [['W A S D', 'move'], ['Space', 'jump'], ['F', 'attack'], ['G', 'heavy'], ['H', 'special'], ['L-Shift', 'guard']],
+  kb2: [['Arrows', 'move'], ['I', 'jump'], ['K', 'attack'], ['L', 'heavy'], [';', 'special'], ['J', 'guard']],
+  pad: [['L stick / D-pad', 'move'], ['A', 'jump'], ['X', 'attack'], ['Y / R stick', 'heavy'], ['B', 'special'], ['↑ + B', 'recover'], ['LB / RB', 'guard'], ['Start', 'pause']],
+  touch: [['Left thumb', 'move'], ['↑ + SPECIAL', 'recover'], ['GUARD', 'block / dodge']], // buttons are labelled
+};
+
 const any = (list) => list.some((k) => keys.has(k));
 const anyPressed = (list) => list.some((k) => pressedKeys.has(k));
 
