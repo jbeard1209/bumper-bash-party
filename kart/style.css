@@ -147,7 +147,8 @@ button.small { font-size: 14px; padding: 2px 10px; }
 }
 .pcard .energy i {
   position: absolute; left: 0; top: 0; bottom: 0; border-radius: 8px;
-  background: linear-gradient(90deg, #1c7ed6, #22d3ff); transition: width .1s linear;
+  width: 100%; transform-origin: 0 50%; will-change: transform;
+  background: linear-gradient(90deg, #1c7ed6, #22d3ff); transition: transform .1s linear;
 }
 .pcard .energy.dash i { background: linear-gradient(90deg, #22d3ff, #99f6ff); }
 .pcard .energy.zap i { background: linear-gradient(90deg, #22d3ff, #fff3bf); box-shadow: 0 0 12px #66e8ff; }

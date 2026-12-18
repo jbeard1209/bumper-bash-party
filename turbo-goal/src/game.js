@@ -128,6 +128,12 @@ export class Game {
   // fixed-step update; inputs already set on cars
   update(dt, onTick) {
     this.acc += Math.min(dt, 0.1);
+    // Snap to whole steps: at 60 fps a frame is two 1/120 s steps, but frame times jitter by a
+    // fraction of a millisecond, so a plain accumulator alternates 1, 2 and 3 steps per frame and
+    // motion stutters (worst in Safari). If we're within 30% of a whole number of steps, take
+    // exactly that many; real slowdowns still catch up normally.
+    const whole = Math.round(this.acc / STEP);
+    if (whole >= 1 && Math.abs(this.acc - whole * STEP) < STEP * 0.3) this.acc = whole * STEP + 1e-9;
     let n = 0;
     while (this.acc >= STEP) { this.acc -= STEP; if (onTick) onTick(STEP); this.tick(STEP); n++; }
     return n;

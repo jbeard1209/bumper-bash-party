@@ -38,11 +38,10 @@ export function initInput() {
   addEventListener('mousemove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; mouse.moved = true; });
   addEventListener('mousedown', (e) => {
     if (e.target && e.target.closest && e.target.closest('button, .menu, input, select, .panel')) return;
-    // Mac trackpads: Control-click is a right-click
-    if (e.button === 2 || (e.button === 0 && e.ctrlKey)) { mouse.r = true; mouse.rp = true; }
-    else if (e.button === 0) { mouse.l = true; mouse.lp = true; }
+    // no right-click controls (awkward on a Mac trackpad): only the main click does anything
+    if (e.button === 0) { mouse.l = true; mouse.lp = true; }
   });
-  addEventListener('mouseup', (e) => { if (e.button === 0) mouse.l = mouse.r = false; if (e.button === 2) mouse.r = false; });
+  addEventListener('mouseup', (e) => { if (e.button === 0) mouse.l = false; });
   addEventListener('contextmenu', (e) => { if (document.body.classList.contains('playing')) e.preventDefault(); });
 }
 
@@ -61,8 +60,8 @@ export function readScheme(scheme, screenToGame, opts = {}) {
     o.mx = axis(['KeyA'], ['KeyD']); o.my = axis(['KeyW'], ['KeyS']);
     const g = screenToGame(mouse.x, mouse.y);
     if (g) o.aim = { point: g };
-    // one key per action: Space super (right-click and E still work), Shift dodge, F shoots the nearest enemy
-    const supKey = down.has('Space') || mouse.r || down.has('KeyE');
+    // one key per action: Space super (E also works), Shift dodge, F shoots the nearest enemy
+    const supKey = down.has('Space') || down.has('KeyE');
     const autoShot = down.has('KeyF');
     o.fire = mouse.l || autoShot; o.sup = supKey;
     o.dodge = pressed.has('ShiftLeft') || pressed.has('ShiftRight');

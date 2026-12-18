@@ -239,6 +239,7 @@ export function loadMap(id, seed = 1) {
   map.pickups.forEach((p) => { p.y = groundAt(map, p.x, p.z, 0.3); });
   map.hills.forEach((p) => { p.y = groundAt(map, p.x, p.z, 0.3); });
   map.spawns = findSpawns(map);
+  rateSpawns(map);
   map.nav = buildNav(map);
   return map;
 }
@@ -303,9 +304,10 @@ export function canSee(map, a, b) {
 }
 
 // ------------------------------------------------------------------ setup helpers
-function flatCell(map, cx, cz) {
+// level floor with no drop beside it; walls next to it are fine (and give cover)
+function spawnable(map, cx, cz) {
   const h = cellH(map, cx, cz);
-  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (Math.abs(cellH(map, cx + dx, cz + dz) - h) > 0.01) return false;
+  for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (cellH(map, cx + dx, cz + dz) < h - 0.01) return false;
   return true;
 }
 
@@ -314,9 +316,34 @@ function findSpawns(map) {
   for (let cz = 1; cz < map.D - 1; cz++) for (let cx = 1; cx < map.W - 1; cx++) {
     const i = cz * map.W + cx;
     if (map.pad[i] || map.h[i] > 5) continue;
-    if (flatCell(map, cx, cz) && map.navOk[i]) out.push({ x: (cx + 0.5) * CELL, z: (cz + 0.5) * CELL, y: map.h[i] });
+    if (spawnable(map, cx, cz) && map.navOk[i]) out.push({ x: (cx + 0.5) * CELL, z: (cz + 0.5) * CELL, y: map.h[i] });
   }
   return out;
+}
+
+// How exposed each spawn is: the share of walkable floor (sampled every other cell) that can see it
+// from head height within fighting range. Open corners score high, spots tucked behind cover score low.
+// Used to keep respawns in sheltered places, so nobody appears in plain view of half the arena.
+function rateSpawns(map) {
+  const pts = [];
+  for (let cz = 1; cz < map.D - 1; cz += 2) for (let cx = 1 + (cz >> 1) % 2; cx < map.W - 1; cx += 2) {
+    const i = cz * map.W + cx;
+    if (map.navOk[i]) pts.push({ x: (cx + 0.5) * CELL, y: map.h[i] + 1.6, z: (cz + 0.5) * CELL });
+  }
+  const R2 = 85 * 85;
+  for (const s of map.spawns) {
+    const eye = { x: s.x, y: s.y + 1.6, z: s.z };
+    let n = 0, seen = 0;
+    for (const p of pts) {
+      const dx = p.x - s.x, dz = p.z - s.z;
+      if (dx * dx + dz * dz > R2) continue;
+      n++;
+      if (canSee(map, eye, p)) seen++;
+    }
+    s.exp = pts.length ? seen / pts.length : 0;
+  }
+  const sorted = map.spawns.map((s) => s.exp).sort((a, b) => a - b);
+  map.expCut = sorted[Math.floor(sorted.length * 0.6)] ?? 1; // the most open 40% are only used when nothing else is safe
 }
 
 const STEP = 0.55, JUMP = 1.25;

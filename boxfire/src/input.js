@@ -5,7 +5,11 @@ import { syncName, setSharedName } from '../../shared/profile.js';
 const down = new Set();
 const pressed = new Set();
 let mouseDX = 0, mouseDY = 0;
-let fireDown = false, scopeDown = false;
+let fireDown = false;
+// Aim / scope is on a key (Q), never right-click: on a Mac trackpad right-click is awkward.
+// Tap Q to toggle the sights up/down; or hold Q and let go to drop them.
+let aimOn = false, aimPressT = 0;
+export function cancelAim() { aimOn = false; }
 export const settings = {
   sens: +(localStorage.getItem('bf_sens') || 1),
   fov: +(localStorage.getItem('bf_fov') || 85),
@@ -89,20 +93,27 @@ export function initInput(cv) {
   canvas = cv;
   addEventListener('keydown', (e) => {
     if (e.target && e.target.tagName === 'INPUT') return;
-    if (!down.has(e.code)) pressed.add(e.code);
+    if (!down.has(e.code)) {
+      pressed.add(e.code);
+      if (e.code === 'KeyQ' && locked()) { aimOn = !aimOn; aimPressT = performance.now(); }
+    }
     down.add(e.code);
     if (['Space', 'Tab', 'ControlLeft', 'KeyC', 'ShiftLeft'].includes(e.code) || (e.ctrlKey && e.code === 'KeyW')) e.preventDefault();
   });
   // macOS doesn't send keyup for keys released while Cmd is held: forget them all when Cmd goes up
-  addEventListener('keyup', (e) => { down.delete(e.code); if (e.key === 'Meta') down.clear(); });
-  const releaseAll = () => { down.clear(); fireDown = false; scopeDown = false; };
+  addEventListener('keyup', (e) => {
+    down.delete(e.code);
+    if (e.code === 'KeyQ' && aimOn && performance.now() - aimPressT > 250) aimOn = false; // held, then let go
+    if (e.key === 'Meta') down.clear();
+  });
+  const releaseAll = () => { down.clear(); fireDown = false; aimOn = false; };
   addEventListener('blur', releaseAll);
   document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
   // losing pointer lock (Esc, Cmd+Tab, a system popup) can swallow the mouseup: never keep firing after it
   let hadLock = false;
   document.addEventListener('pointerlockchange', () => {
     const has = document.pointerLockElement === canvas;
-    if (hadLock && !has) { fireDown = false; scopeDown = false; }
+    if (hadLock && !has) { fireDown = false; aimOn = false; }
     hadLock = has;
   });
   addEventListener('keydown', (e) => { if (e.code === 'Escape') lockWanted = false; });
@@ -113,7 +124,6 @@ export function initInput(cv) {
     const mv = Math.abs(e.movementX || 0) + Math.abs(e.movementY || 0);
     if (mv > 0 && mv < 150 && e.buttons !== undefined) {
       if (fireDown && !(e.buttons & 1)) fireDown = false;
-      if (scopeDown && !(e.buttons & 2)) scopeDown = false;
     }
     if (noLock && lockWanted) {
       // no pointer lock available: steer by mouse movement over the window
@@ -128,13 +138,18 @@ export function initInput(cv) {
   });
   addEventListener('mousedown', (e) => {
     if (!locked()) return;
-    if (e.button === 0 && isMac && e.ctrlKey) { scopeDown = true; return; } // Ctrl+click on a Mac means right-click
     if (e.button === 0) { fireDown = true; pressed.add('Mouse0'); }
-    if (e.button === 2) scopeDown = true;
   });
-  addEventListener('mouseup', (e) => { if (e.button === 0) { fireDown = false; if (isMac && e.ctrlKey) scopeDown = false; } if (e.button === 2) scopeDown = false; });
+  addEventListener('mouseup', (e) => { if (e.button === 0) fireDown = false; });
   addEventListener('contextmenu', (e) => e.preventDefault());
-  addEventListener('wheel', (e) => { if (locked()) pressed.add(e.deltaY > 0 ? 'WheelDown' : 'WheelUp'); }, { passive: true });
+  // a trackpad swipe sends dozens of wheel events (with momentum): one swap per swipe at most
+  let wheelT = 0;
+  addEventListener('wheel', (e) => {
+    if (!locked() || Math.abs(e.deltaY) < 8) return;
+    const now = performance.now();
+    if (now - wheelT > 450) pressed.add(e.deltaY > 0 ? 'WheelDown' : 'WheelUp');
+    wheelT = now; // keep pushing the window while the momentum lasts
+  }, { passive: true });
   if (isTouch) buildTouch();
 }
 
@@ -149,11 +164,11 @@ export function readInput() {
     jump: k('Space'),
     crouch: k('KeyC') || (!isMac && k('ControlLeft')),
     sprint: k('ShiftLeft') || k('ShiftRight'),
-    fire: fireDown, scope: scopeDown,
+    fire: fireDown, scope: aimOn,
     reload: pressed.has('KeyR'),
-    swap: pressed.has('Digit1') ? 0 : pressed.has('Digit2') ? 1 : (pressed.has('KeyQ') || pressed.has('WheelDown') || pressed.has('WheelUp')) ? 'toggle' : null,
+    swap: pressed.has('Digit1') ? 0 : pressed.has('Digit2') ? 1 : (pressed.has('KeyF') || pressed.has('WheelDown') || pressed.has('WheelUp')) ? 'toggle' : null,
     nade: pressed.has('KeyG'),
-    dash: pressed.has('KeyE') || pressed.has('KeyF'),
+    dash: pressed.has('KeyE'),
     tab: k('Tab'),
     dYaw: -mouseDX * 0.0022 * settings.sens, dPitch: -mouseDY * 0.0022 * settings.sens,
   };

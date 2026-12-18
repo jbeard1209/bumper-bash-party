@@ -233,7 +233,7 @@ export class Renderer {
     W.add(this.hill);
     this.r.shadowMap.needsUpdate = true;
     this.warmPools(); // grenade + explosion shaders compile now, with everything else
-    this.warm = 2; // compile shaders on the next frames, before the action starts
+    this.warm = 3; // compile shaders on the next frames, before the action starts (avatars arrive a frame later)
   }
 
   setHill(h, color) {
@@ -520,6 +520,31 @@ export class Renderer {
   setPickupVisible(i, v) { if (this.pickupMeshes && this.pickupMeshes[i]) this.pickupMeshes[i].visible = v; }
 
   // ---------------------------------------------------------------- frame
+  // Compile every shader the match can need *now*, during the countdown, instead of the first time
+  // something appears (first shot, first crown, first enemy marker...). On a Mac, Safari stalls
+  // for a moment on each new shader, which felt like random lag spikes mid-fight.
+  //  - hidden things are briefly made visible, because compile() only looks at visible objects
+  //  - with post-processing the scene is drawn into a render target, whose shader variants differ
+  //    from the screen's, so compile against that target
+  warmUp(cam) {
+    if (!this.r.compile) return;
+    if (!this.tracers.length) { this.tracer({ x: 0, y: -1000, z: 0 }, { x: 1, y: -1000, z: 0 }, 'bullet'); this.tracers[0].life = 0; this.tracers[0].m.visible = false; }
+    if (!this.shells.length) {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.03, 8), new THREE.MeshStandardMaterial({ color: '#c9a050', metalness: 0.9, roughness: 0.3 }));
+      m.visible = false; this.vmScene.add(m); this.shells.push({ m, life: 0 });
+    }
+    const hidden = [];
+    const show = (o) => o.traverse((c) => { if (!c.visible) { hidden.push(c); c.visible = true; } });
+    show(this.scene); show(this.vmScene);
+    const prev = this.r.getRenderTarget();
+    try {
+      this.singlePass();
+      if (this.composer) this.r.setRenderTarget(this.composer.renderTarget1);
+      this.r.compile(this.scene, cam); this.r.compile(this.vmScene, this.vmCamera);
+    } catch (e) { /* older browsers: shaders just compile on first use */ }
+    finally { this.r.setRenderTarget(prev); for (const c of hidden) c.visible = false; }
+  }
+
   // three.js draws a transparent double-sided material in two passes and marks it changed for each,
   // which re-derives its shader setup twice a frame. All of ours are flat (rings, sight glass,
   // decals), so one pass looks the same: switch that off wherever it shows up.
@@ -547,7 +572,7 @@ export class Renderer {
     // shadows: the arena is still, so only refresh them every few frames for moving players
     this.frameN++;
     if (this.frameN % SHADOW_EVERY[this.quality] === 0 || this.warm > 0) this.r.shadowMap.needsUpdate = true;
-    if (this.warm > 0) { this.warm--; if (this.r.compile) { try { this.r.compile(this.scene, cam); this.r.compile(this.vmScene, this.vmCamera); } catch (e) { /* older browsers */ } } }
+    if (this.warm > 0) { this.warm--; this.warmUp(cam); }
     if (this.composer) {
       this.grade.uniforms.hurt.value = view.hurt || 0;
       this.vmPass.enabled = !!(view.showGun && this.vm);

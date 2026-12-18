@@ -255,6 +255,17 @@ for (const id of LETTER_BASES) {
   }
 }
 
+// The one line players see: the whole prompt, no extra rules hidden elsewhere.
+const PROMPTS = {"countries": "Name a country","countries-EU": "Name a country in Europe","countries-AS": "Name a country in Asia","countries-AF": "Name a country in Africa","countries-AM": "Name a country in North or South America","states": "Name a US state","capitals": "Name a capital city","cities": "Name a city anywhere in the world","rivers": "Name a river","languages": "Name a language","currencies": "Name a currency (money)","animals": "Name an animal","birds": "Name a bird","sea": "Name a sea creature","insects": "Name a bug or creepy-crawly","dogs": "Name a dog breed","dinos": "Name a dinosaur","flowers": "Name a flower","trees": "Name a kind of tree","weather": "Name a kind of weather","solar": "Name something in our solar system","elements": "Name a chemical element","fruits": "Name a fruit","veggies": "Name a vegetable","cheeses": "Name a cheese","pasta": "Name a pasta or noodle","desserts": "Name a dessert or sweet treat","drinks": "Name a drink","spices": "Name a herb or spice","fastfood": "Name a fast food chain","candy": "Name a candy or chocolate","nba": "Name an NBA team","nfl": "Name an NFL team","mlb": "Name an MLB team","sports": "Name a sport","dances": "Name a dance","cars": "Name a car brand","heroes": "Name a superhero","animated": "Name an animated movie","pixar": "Name a Pixar movie","boardgames": "Name a board game","tech": "Name a tech company or app","presidents": "Name a US president","painters": "Name a famous painter","gods": "Name a Greek god or titan","instruments": "Name a musical instrument","body": "Name a part of the body","colors": "Name a color","jobs": "Name a job","kitchen": "Name something in a kitchen","clothes": "Name something you wear","shapes": "Name a shape","tools": "Name a tool","fridge": "Name something in a fridge","beach": "Name something at the beach","bathroom": "Name something in a bathroom","yellow": "Name something yellow","wheels": "Name something with wheels","breakfast": "Name a breakfast food","pizza": "Name a pizza topping","party": "Name something at a birthday party","classroom": "Name something in a classroom","fly": "Name something that flies","cardgames": "Name a card game","spooky": "Name something spooky","sounds": "Name a sound word, like BOOM or MOO","cold": "Name something cold","round": "Name something round","plugs": "Name something you plug in","holidays": "Name a holiday","emotions": "Name a feeling or mood","big": "Name something really big"};
+function wordPrompt(name) { // "Words that rhyme with NIGHT" -> "Name a word that rhymes with NIGHT"
+  return name.replace(/^Words that rhyme/, 'Name a word that rhymes').replace(/^Words with an? ([A-Z]) in them$/, 'Name a word with $1 in it')
+    .replace(/^Words /, 'Name a word ').replace(/"([A-Z]+)" hidden inside/, '$1 hidden inside it');
+}
+for (const t of TOPICS) {
+  const base = PROMPTS[t.base || t.id] || (t.group === 'words' ? wordPrompt(t.name) : `Name one: ${t.name}`);
+  t.prompt = t.letter ? `${base} that starts with ${t.letter}` : base;
+}
+
 export { TOPICS };
 export const topicById = (id) => TOPICS.find((t) => t.id === id);
 

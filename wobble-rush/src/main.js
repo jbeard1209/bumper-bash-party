@@ -36,7 +36,7 @@ const R = new Renderer($('#game'), { quality: cfg.quality, hdriBase: window.WR_H
 initInput(R.canvas);
 
 const app = { mode: 'menu', show: null, net: null, me: 'host', locals: [], views: [], paused: false, lobby: null, sendT: 0, lastPhase: null, msgs: [], spect: [0, 0] };
-window.__wr = app; window.__wrPhaseT = PHASE_T;
+window.__wr = app; window.__wrR = R; window.__wrPhaseT = PHASE_T;
 
 // ---------------- menu lobby scene ----------------
 function startLobby(players) {
@@ -345,6 +345,14 @@ function onNet(d) {
 // ---------------- the loop ----------------
 let lastT = performance.now(), acc = 0;
 const STEP = 1 / 60;
+// Safari's frame times jitter around 16.7 ms (16.2, 17.1...), so a plain accumulator lands on
+// 0 steps one frame and 2 the next: the game stutters at a steady "60 fps". Snap the
+// accumulator to a whole number of steps when it's close, so a 60 Hz screen gets exactly one
+// step per frame. Over many frames the jitter averages out. (Same fix as Bolt Brawl.)
+function snapAcc(a) {
+  const n = Math.round(a / STEP);
+  return n >= 1 && Math.abs(a - n * STEP) < STEP * 0.3 ? n * STEP + 1e-9 : a;
+}
 function frame(now) {
   requestAnimationFrame(frame);
   resGov.tick(now);
@@ -361,7 +369,7 @@ function frame(now) {
   if (!S) { endFrame(); return; }
   if (keyPressed('Escape') || keyPressed('KeyP') || padPressed(9)) togglePause();
   if (!app.paused || (app.net)) {
-    acc += dt;
+    acc = snapAcc(acc + dt);
     let n = 0;
     while (acc >= STEP && n < 4) { stepGame(STEP); acc -= STEP; n++; }
     if (n === 4) acc = 0;
@@ -623,10 +631,13 @@ function controlChips() {
 function showIntro() {
   const S = app.show, Rd = S.R;
   const type = { race: 'RACE', survival: 'SURVIVAL', tag: 'HUNT', final: 'THE FINAL' }[Rd.type];
-  const goal = Rd.type === 'final' ? 'First to the crown wins the show' : S.mode === 'knockout' ? `Top ${S.Q} of ${S.world.players.length} go through` : 'Everyone scores points by placing';
+  const partyFinal = S.mode === 'party' && S.lastRound && Rd.type !== 'final';
+  const goal = Rd.type === 'final' ? 'First to the crown wins the show' : partyFinal ? 'Last one standing wins the show' : S.mode === 'knockout' ? `Top ${S.Q} of ${S.world.players.length} go through` : 'Everyone scores points by placing';
+  const tip = Rd.respawnFalls ? '🛟 Stay on the course. Fall in and you pop back up, but every fall costs you: fewest falls wins.'
+    : partyFinal && Rd.type === 'survival' ? '🛟 Stay on the course. Fall into the goo and you are out of the show.' : ROUND_TIPS[Rd.type] || '';
   const el = $('#intro');
   el.innerHTML = `<div class="card t-${Rd.type}"><div class="ricon">${Rd.icon}</div><div class="rtype">${type}</div><div class="rname">${esc(Rd.name)}</div><div class="rdesc">${esc(Rd.desc)}</div><div class="rgoal">${goal}</div>
-    <div class="rtip">${ROUND_TIPS[Rd.type] || ''}</div>
+    <div class="rtip">${tip}</div>
     <div class="rkeys">${controlChips()}</div>
     <div class="rno">${S.totalRounds ? `Round ${S.roundNo + 1} of ${S.totalRounds}` : `Round ${S.roundNo + 1}`}</div></div>`;
   el.classList.remove('hidden'); el.classList.remove('out'); void el.offsetWidth; el.classList.add('in');

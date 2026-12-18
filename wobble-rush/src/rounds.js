@@ -50,6 +50,34 @@ function ring(cx, top, cz, r, n = 12, face = true) {
   for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; s.push({ x: cx + Math.sin(a) * r, y: top + 0.05, z: cz + Math.cos(a) * r, yaw: face ? a + Math.PI : 0 }); }
   return s;
 }
+// ---- fair starts ----
+// Every slot is the same distance from the first place everyone has to reach (a narrow
+// bridge, the first step...), so nobody is a stride behind at the gun. Formations are built
+// for the real player count, centred, so 4 players don't all bunch on one side.
+// arcStart: slots on an arc of radius rad around (ex, ez); th0 is the arc's middle direction
+// seen from that point (x = sin, z = cos, so PI = straight back down the course).
+function arcStart(ex, top, ez, rad, th0 = Math.PI) {
+  return (n) => {
+    const step = Math.min(0.34, 1.3 / rad), s = [];
+    for (let i = 0; i < n; i++) {
+      const th = th0 + (i - (n - 1) / 2) * step;
+      s.push({ x: ex + Math.sin(th) * rad, y: top + 0.05, z: ez + Math.cos(th) * rad, yaw: th + Math.PI });
+    }
+    return s;
+  };
+}
+// lineStart: one straight row across a wide course, same distance to the finish for all.
+function lineStart(cx, top, z, width) {
+  return (n) => {
+    const gap = Math.max(1.2, Math.min(1.6, width / Math.max(1, n))), s = [];
+    for (let i = 0; i < n; i++) s.push({ x: cx + (i - (n - 1) / 2) * gap, y: top + 0.05, z, yaw: 0 });
+    return s;
+  };
+}
+// ringStart: arenas, evenly round the circle for however many are playing.
+function ringStart(cx, top, cz, r) {
+  return (n) => ring(cx, top, cz, r, Math.max(1, n));
+}
 function finishArch(R, z, top, w) { R.decor.push({ type: 'arch', x: 0, y: top, z, w, label: 'FINISH' }); }
 
 function base(id, seed) {
@@ -118,7 +146,7 @@ function buildSprint(R, w, K, r) {
   K.plat(0, 5, 106, 14, 16, { look: 'finish' });
   finishArch(R, 108, 5, 14);
   R.finishZ = 108; R.finishMinY = 3;
-  R.spawns = grid(0, 0, 2);
+  R.spawns = grid(0, 0, 2); R.spawnsFor = arcStart(0, 0, 6, 8);
   R.checkpoints = [{ i: 0, x: 0, y: 0, z: 0, w: 8 }, { i: 1, x: 0, y: 0, z: 25, w: 3 }, { i: 2, x: 0, y: 0, z: 43, w: 3 }, { i: 3, x: 0, y: 0, z: 67, w: 8 }, { i: 4, x: 0, y: 5, z: 100, w: 8 }];
   R.path = [{ x: 0, y: 0, z: 3 }, { x: 0, y: 0, z: 8 }, { x: 3.2, y: 0, z: 16 }, { x: 0, y: 0, z: 25 }, { x: -3.2, y: 0, z: 34 }, { x: 0, y: 0, z: 43 },
     { x: 0, y: 0, z: 52 }, { x: 0, y: 0, z: 62 }, { x: 0, y: 0, z: 70 }, { x: 0, y: 2.5, z: 84 }, { x: 0, y: 5, z: 99 }, { x: 0, y: 5, z: 110 }];
@@ -161,7 +189,7 @@ function buildDoors(R, w, K, r) {
   R.setDyn = (d, W) => d.forEach((v, i) => { const c = R.doors[i]; if (!c) return; if ((v & 1) && c.active) { c.active = false; c.brokeAt = W.t; } if (v & 2) c.revealed = true; });
   R.finishZ = 76; R.finishMinY = -1;
   finishArch(R, 76, 0, 20);
-  R.spawns = grid(0, 0, 2);
+  R.spawns = grid(0, 0, 2); R.spawnsFor = lineStart(0, 0, 2, 18.5);
   R.checkpoints = [{ i: 0, x: 0, y: 0, z: 0, w: 10 }];
   R.path = [{ x: 0, y: 0, z: 3 }];
   rows.forEach((z, ri) => { R.path.push({ x: 0, y: 0, z: z - 3, doorRow: ri }); R.path.push({ x: 0, y: 0, z: z + 2.5, doorRow: ri }); });
@@ -229,7 +257,7 @@ function buildTilt(R, w, K, r) {
   };
   R.getDyn = () => R.seesaws.map((c) => [+c.ang.toFixed(3), +c.av.toFixed(3)]);
   R.setDyn = (d) => d.forEach((v, i) => { const c = R.seesaws[i]; if (c) { c.ang = v[0]; c.av = v[1]; } });
-  R.spawns = grid(0, 0, 2);
+  R.spawns = grid(0, 0, 2); R.spawnsFor = arcStart(-2, 0, 6, 7.5, Math.PI - 0.22);
   R.checkpoints = [{ i: 0, x: 0, y: 0, z: 0, w: 8 }, { i: 1, x: 0, y: 0, z: 44, w: 4 }, { i: 2, x: 0, y: 0, z: 74.5, w: 5 }];
   R.path = [{ x: 0, y: 0, z: 4 }, { x: -2, y: 0, z: 8 }, { x: -2, y: 0, z: 14 }, { x: 0, y: 0, z: 17.5 }, { x: 2, y: 0, z: 21 }, { x: 2, y: 0, z: 27 },
     { x: 0, y: 0, z: 30.5 }, { x: -2, y: 0, z: 34 }, { x: -2, y: 0, z: 40 }, { x: 0, y: 0, z: 44.5 }];
@@ -272,7 +300,7 @@ function buildHammer(R, w, K, r) {
   });
   finishArch(R, 100, 0, 16);
   R.finishZ = 100; R.finishMinY = -1;
-  R.spawns = grid(0, 0, 2);
+  R.spawns = grid(0, 0, 2); R.spawnsFor = arcStart(0, 0, 6, 8);
   R.checkpoints = [{ i: 0, x: 0, y: 0, z: 0, w: 8 }, { i: 1, x: 0, y: 0, z: 25, w: 2 }, { i: 2, x: 0, y: 0, z: 41, w: 2 }, { i: 3, x: 0, y: 0, z: 62, w: 6 }];
   R.path = [{ x: 0, y: 0, z: 4 }, { x: 0, y: 0, z: 9 }];
   for (let z = 13; z <= 53; z += 8) R.path.push({ x: 0, y: 0, z: z - 3.5, wait: true }, { x: 0, y: 0, z: z + 3 });
@@ -306,7 +334,7 @@ function buildGates(R, w, K, r) {
   K.plat(0, 0, 102, 14, 12, { look: 'finish' });
   finishArch(R, 102, 0, 14);
   R.finishZ = 102; R.finishMinY = -1;
-  R.spawns = grid(0, 0, 2);
+  R.spawns = grid(0, 0, 2); R.spawnsFor = lineStart(0, 0, 2, 13); // the bridge is 13 wide
   R.checkpoints = [{ i: 0, x: 0, y: 0, z: 0, w: 8 }, { i: 1, x: 0, y: 0, z: 30, w: 4 }, { i: 2, x: 0, y: 0, z: 54, w: 8 }, { i: 3, x: 0, y: 0, z: 76, w: 4 }];
   R.path = [{ x: 0, y: 0, z: 4 }];
   for (const g of gates) R.path.push({ x: 0, y: 0, z: g.z - 2.2, gate: g }, { x: 0, y: 0, z: g.z + 1.4, gate: g });
@@ -346,6 +374,8 @@ function buildBoulder(R, w, K, r) {
     } });
   }
   R.spawns = ring(0, 0, 0, 6.5, 12);
+  // inside the bumpers (they sit 6.3 m out), so no start slot is bounced at the bell
+  R.spawnsFor = ringStart(0, 0, 0, 4);
   R.respawnAt = (p, rr) => { const a = (rr ? rr() : Math.random()) * 6.283; return { x: Math.sin(a) * 6.5, y: 1.5, z: Math.cos(a) * 6.5, yaw: a + Math.PI }; };
   R.botMode = 'spin';
   R.decor.push({ type: 'balloons', z0: -20, z1: 20, spread: 34, ring: true });
@@ -385,6 +415,16 @@ function buildHex(R, w, K, r) {
   R.getDyn = () => { const o = []; R.tiles.forEach((c, i) => { if (c.trig >= 0) o.push(i, +c.trig.toFixed(2)); }); return o; };
   R.setDyn = (d) => { for (let k = 0; k < d.length; k += 2) { const c = R.tiles[d[k]]; if (c && c.trig < 0) { c.trig = d[k + 1]; c.moving = true; } } };
   R.spawns = ring(0, 0, 0, 5.2, 12);
+  // the 12 top-floor tiles that sit exactly 5.2 m out, spread evenly for however many play
+  // (the round tiles leave gaps, so slots go on tile centres, all the same distance from the edge)
+  R.spawnsFor = (n) => {
+    const shell = R.tiles.filter((c) => c.layer === 0 && Math.abs(Math.hypot(c.x, c.z) - 5.22) < 0.05)
+      .sort((p, q) => Math.atan2(p.x, p.z) - Math.atan2(q.x, q.z));
+    return Array.from({ length: n }, (_, i) => {
+      const c = shell[Math.floor((i * shell.length) / n) % shell.length], a = Math.atan2(c.x, c.z);
+      return { x: c.x, y: 0.05, z: c.z, yaw: a + Math.PI };
+    });
+  };
   // Party Points respawn: drop back onto an untouched tile, on the highest floor that still has one
   R.respawnAt = (p, rr) => {
     for (let layer = 0; layer < 3; layer++) {
@@ -404,12 +444,30 @@ function buildSpin(R, w, K, r) {
   K.cyl(0, -0.5, 0, 11, 1, { look: 'arena' });
   // the hub is a tall pillar: a short one let players hop on top and sit out the round safely
   K.cyl(0, 3.5, 0, 1.15, 7, { look: 'hub', motion: (t) => ({ ry: t }) });
+  // the bars spin up over the first 2.5 s, so whoever starts nearest a bar still has time to see it and jump
+  const ease = (t) => (t < 2.5 ? t * t / 5 : t - 1.25);
   const ang = (t, w0, acc, cap) => { const tc = Math.min(t, cap); return w0 * tc + 0.5 * acc * tc * tc + (t - tc) * (w0 + acc * cap); };
   const bar = (y, high, w0, acc, off) => K.box(0, y, 0, 10.6, 0.56, 0.56, { look: high ? 'sweeperHigh' : 'sweeper', hazard: true, push: 10, alwaysPush: true,
-    motion: (t) => { const a = ang(t, w0, acc, 70) + off; return { ry: a, x: Math.cos(a) * 6.45, z: -Math.sin(a) * 6.45 }; } });
+    motion: (t) => { const a = ang(ease(t), w0, acc, 70) + off; return { ry: a, x: Math.cos(a) * 6.45, z: -Math.sin(a) * 6.45 }; } });
   bar(0.42, false, 1.05, 0.024, 0);
   bar(1.62, true, -0.85, -0.02, Math.PI);
   R.spawns = ring(0, 0, 0, 6.5, 12);
+  // turn the ring so nobody starts right under a bar: pick the rotation whose unluckiest
+  // slot gets the longest wait before the first bar reaches it
+  R.spawnsFor = (n) => {
+    const wait = (phi) => {
+      const lo = (((phi - Math.PI / 2) % 6.2832) + 6.2832) % 6.2832 / 1.05;
+      const hi = (((1.5 * Math.PI - phi) % 6.2832) + 6.2832) % 6.2832 / 0.85;
+      return Math.min(lo, hi);
+    };
+    let best = 0, bw = -1;
+    for (let k = 0; k < 64; k++) {
+      const off = (k / 64) * (6.2832 / Math.max(1, n));
+      let w = 1e9; for (let i = 0; i < n; i++) w = Math.min(w, wait(off + (i / n) * 6.2832));
+      if (w > bw) { bw = w; best = off; }
+    }
+    return ring(0, 0, 0, 6.5, Math.max(1, n)).map((sp, i) => { const a = best + (i / n) * 6.2832; return Object.assign(sp, { x: Math.sin(a) * 6.5, z: Math.cos(a) * 6.5, yaw: a + Math.PI }); });
+  };
   R.respawnAt = (p, rr) => { const a = (rr ? rr() : Math.random()) * 6.283; return { x: Math.sin(a) * 6.5, y: 1.5, z: Math.cos(a) * 6.5, yaw: a + Math.PI }; };
   R.botMode = 'spin';
   R.decor.push({ type: 'balloons', z0: -20, z1: 20, spread: 34, ring: true });
@@ -428,7 +486,7 @@ function buildTails(R, w, K, r) {
   K.cyl(0, -0.46, 0, 4.6, 1, { look: 'disc', motion: (t) => ({ ry: 0.5 * t }) });
   K.box(0, 0.45, 0, 9, 0.5, 0.5, { look: 'sweeper', hazard: true, push: 7, alwaysPush: true, motion: (t) => ({ ry: 1.5 * t }) });
   for (const [x, z] of [[-7, 0], [7, 0], [0, -7], [0, 7]]) K.cyl(x, 0.75, z, 0.75, 1.5, { look: 'bumper', bounce: 9 });
-  R.spawns = ring(0, 0, 0, 9, 12);
+  R.spawns = ring(0, 0, 0, 9, 12); R.spawnsFor = ringStart(0, 0, 0, 9);
   R.botMode = 'tag';
   R.onPlayerTouch = (a, b, W) => tryTail(a, b, W) || tryTail(b, a, W);
   const tryTail = (taker, holder, W) => {
@@ -470,6 +528,7 @@ function buildSummit(R, w, K, r) {
   R.path.push({ x: 0, y: H + 0.6, z: 0, step: true });
   R.spawns = [];
   for (let i = 0; i < 12; i++) { const a = -1.2 + (i % 6) * 0.22, rr = 7.5 + Math.floor(i / 6) * 1.6; R.spawns.push({ x: Math.sin(a) * rr, y: 0.05, z: Math.cos(a) * rr, yaw: a + Math.PI }); }
+  R.spawnsFor = arcStart(0, 0, 5.2, 4.5, 0); // all the same distance from the first step
   R.respawnAt = (p) => { const a = r() * 6.28; return { x: Math.sin(a) * 8, y: 0.2, z: Math.cos(a) * 8, yaw: a + Math.PI }; };
   R.botMode = 'climb';
   R.decor.push({ type: 'balloons', z0: -24, z1: 24, spread: 40, ring: true });

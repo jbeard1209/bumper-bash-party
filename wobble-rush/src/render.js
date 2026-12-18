@@ -10,6 +10,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as TX from './textures.js';
 import { makeWobbler, animateWobbler, makeCrown, COLORS } from './character.js';
 
@@ -17,6 +18,16 @@ export const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart'
 const V = new THREE.Vector3(), V2 = new THREE.Vector3();
 // scratch objects for the per-frame update (no allocations per frame: GC pauses show up as hitches)
 const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), S1 = new THREE.Vector3(1, 1, 1), P = new THREE.Vector3(), COL = new THREE.Color(), WHITE = new THREE.Color(0xffffff), UP = new THREE.Vector3(0, 1, 0);
+
+// World surfaces (floors, obstacles, goo, scenery) use the standard PBR shader instead of the
+// physical one: clearcoat and sheen made every pixel of the course run a second specular lobe,
+// which was most of the GPU time on big Retina screens. A little less roughness keeps the candy shine.
+function worldMat(o = {}) {
+  const { clearcoat = 0, clearcoatRoughness, sheen, sheenColor, sheenRoughness, ...rest } = o;
+  void clearcoatRoughness; void sheen; void sheenColor; void sheenRoughness;
+  if (clearcoat && rest.roughness !== undefined) rest.roughness = Math.max(0.08, rest.roughness - clearcoat * 0.12);
+  return new THREE.MeshStandardMaterial(rest);
+}
 
 export class Renderer {
   constructor(host, { quality = 'high', hdriBase = '../vendor/hdri/' } = {}) {
@@ -80,8 +91,8 @@ export class Renderer {
 
     // goo sea
     const nm = TX.rippleNormal(); nm.repeat.set(60, 60);
-    this.goo = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), new THREE.MeshPhysicalMaterial({ color: 0xff5fa2, roughness: 0.28, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.15, normalMap: nm, normalScale: new THREE.Vector2(0.4, 0.4) }));
-    this.goo.rotation.x = -Math.PI / 2; this.goo.position.y = -7; this.goo.receiveShadow = true;
+    this.goo = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), worldMat({ color: 0xff5fa2, roughness: 0.28, metalness: 0, clearcoat: 0.5, clearcoatRoughness: 0.15, normalMap: nm, normalScale: new THREE.Vector2(0.22, 0.22) }));
+    this.goo.rotation.x = -Math.PI / 2; this.goo.position.y = -7; this.goo.receiveShadow = false;
     S.add(this.goo);
     S.fog = new THREE.Fog(0xffe0f0, 90, 420);
 
@@ -192,7 +203,7 @@ export class Renderer {
     const cols = [[0xffd23f, 0xff9f1c], [0x4cc9ff, 0x3a86ff], [0xff5fa2, 0xc77dff]];
     for (const k of Object.keys(layers)) {
       const list = layers[k];
-      const mat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.12, emissive: 0x000000 });
+      const mat = worldMat({ color: 0xffffff, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.12, emissive: 0x000000 });
       const im = new THREE.InstancedMesh(geo, mat, list.length);
       im.castShadow = true; im.receiveShadow = true;
       const [a, b] = cols[k % 3].map((x) => new THREE.Color(x));
@@ -226,7 +237,7 @@ export class Renderer {
         if (d.ring) { const a = rnd() * 6.28, rr = d.spread * (0.8 + rnd() * 0.9); x = Math.sin(a) * rr; z = Math.cos(a) * rr; }
         else { x = (rnd() < 0.5 ? -1 : 1) * (d.spread * 0.9 + rnd() * d.spread * 1.4); z = d.z0 + rnd() * (d.z1 - d.z0); }
         const col = COLORS[Math.floor(rnd() * COLORS.length)][1];
-        const b = new THREE.Mesh(sharedGeo('balloon'), new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.05, sheen: 0.5 }));
+        const b = new THREE.Mesh(sharedGeo('balloon'), worldMat({ color: col, roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.05, sheen: 0.5 }));
         const s = 1.2 + rnd() * 1.8; b.scale.set(s, s * 1.15, s);
         b.position.set(x, 6 + rnd() * 16, z);
         this.decor.add(b); this.anim.push({ type: 'bob', o: b, y: b.position.y, ph: rnd() * 6 });
@@ -238,15 +249,27 @@ export class Renderer {
   buildScenery(R, th) {
     const rnd = mulberry(R.seed * 3 + 11);
     const cz = R.arena || R.id === 'summit' ? 0 : 50;
-    const islandMat = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(th.floor2).lerp(new THREE.Color(0xffffff), 0.2), roughness: 0.6, clearcoat: 0.3 });
-    const grassMat = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(th.accent).lerp(new THREE.Color(0xffffff), 0.35), roughness: 0.55, sheen: 0.6, sheenColor: new THREE.Color(0xffffff) });
+    const islandMat = worldMat({ color: new THREE.Color(th.floor2).lerp(new THREE.Color(0xffffff), 0.2), roughness: 0.6, clearcoat: 0.3 });
+    const grassMat = worldMat({ color: new THREE.Color(th.accent).lerp(new THREE.Color(0xffffff), 0.35), roughness: 0.55, sheen: 0.6, sheenColor: new THREE.Color(0xffffff) });
+    const islandVC = worldMat({ vertexColors: true, roughness: 0.5 });
     for (let i = 0; i < 14; i++) {
       const a = (i / 14) * Math.PI * 2 + rnd() * 0.3, rr = 110 + rnd() * 120;
       const g = new THREE.Group(); g.position.set(Math.sin(a) * rr, -10 + rnd() * 30, cz + Math.cos(a) * rr);
       const s = 8 + rnd() * 16;
-      const rock = new THREE.Mesh(sharedGeo('island'), islandMat); rock.scale.set(s, s * 1.2, s); g.add(rock);
-      const top = new THREE.Mesh(sharedGeo('cap'), grassMat); top.scale.set(s * 1.02, s * 0.35, s * 1.02); top.position.y = 0.02 * s; g.add(top);
-      for (let k = 0; k < 3; k++) { const tree = new THREE.Mesh(sharedGeo('balloon'), new THREE.MeshPhysicalMaterial({ color: COLORS[Math.floor(rnd() * 12)][1], roughness: 0.35, clearcoat: 0.6 })); const ts = s * (0.15 + rnd() * 0.12); tree.scale.set(ts, ts * 1.3, ts); tree.position.set((rnd() - 0.5) * s, s * 0.38 + ts, (rnd() - 0.5) * s); g.add(tree); }
+      // one merged, vertex-coloured mesh per island (was 5 draw calls each, 14 islands)
+      const parts = [];
+      const part = (geo, color, sx, sy, sz, x, y, z) => {
+        const gg = geo.clone(); gg.scale(sx, sy, sz); gg.translate(x, y, z);
+        const n = gg.attributes.position.count, cc = new Float32Array(n * 3), c = new THREE.Color(color);
+        for (let v = 0; v < n; v++) { cc[v * 3] = c.r; cc[v * 3 + 1] = c.g; cc[v * 3 + 2] = c.b; }
+        gg.setAttribute('color', new THREE.BufferAttribute(cc, 3)); parts.push(gg.index ? gg.toNonIndexed() : gg); if (gg.index) gg.dispose();
+      };
+      part(sharedGeo('island'), islandMat.color, s, s * 1.2, s, 0, 0, 0);
+      part(sharedGeo('cap'), grassMat.color, s * 1.02, s * 0.35, s * 1.02, 0, 0.02 * s, 0);
+      for (let k = 0; k < 3; k++) { const col = COLORS[Math.floor(rnd() * 12)][1]; const ts = s * (0.15 + rnd() * 0.12); part(sharedGeo('balloon'), col, ts, ts * 1.3, ts, (rnd() - 0.5) * s, s * 0.38 + ts, (rnd() - 0.5) * s); }
+      for (const a of parts) for (const k of Object.keys(a.attributes)) if (!['position', 'normal', 'color'].includes(k)) a.deleteAttribute(k);
+      const merged = mergeGeometries(parts); for (const a of parts) a.dispose();
+      g.add(new THREE.Mesh(merged, islandVC));
       this.decor.add(g); this.anim.push({ type: 'bob', o: g, y: g.position.y, ph: rnd() * 6, amp: 1.5, sp: 0.3 });
     }
   }
@@ -344,6 +367,11 @@ export class Renderer {
   }
   // hide floors above whoever this view follows (multi-layer rounds)
   fadeLayers(v) {
+    // faces are 9 tiny meshes per Wobbler; past ~45 m they are a few pixels, so skip them
+    for (const w of this.chars.values()) {
+      const p = w.root.position, dx = p.x - v.x, dy = p.y - v.y, dz = p.z - v.z;
+      w.face.visible = dx * dx + dy * dy + dz * dz < 45 * 45;
+    }
     for (const h of this.hexMeshes || []) {
       const above = h.top > v.y + 2.5;
       h.mat.transparent = above; h.mat.opacity = above ? 0.12 : 1; h.mat.depthWrite = !above; h.im.castShadow = true;
@@ -391,7 +419,7 @@ function jiggle(g, a) {
 function mulberry(a) { return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
 function makeMats(th) {
-  const phys = (o) => new THREE.MeshPhysicalMaterial(Object.assign({ roughness: 0.45, clearcoat: 0.4, clearcoatRoughness: 0.35 }, o));
+  const phys = (o) => worldMat(Object.assign({ roughness: 0.45, clearcoat: 0.4, clearcoatRoughness: 0.35 }, o));
   const tile = TX.tileTex();
   const conv = TX.arrowTex().clone(); conv.needsUpdate = true;
   return {
@@ -406,7 +434,7 @@ function makeMats(th) {
     ball: phys({ map: TX.ballTex(), roughness: 0.2, clearcoat: 1 }),
     door: phys({ map: TX.doorTex(), vertexColors: true, roughness: 0.35, clearcoat: 0.8 }),
     doorX: phys({ map: TX.doorXTex(), vertexColors: true, roughness: 0.35, clearcoat: 0.8 }),
-    glass: new THREE.MeshPhysicalMaterial({ color: 0xbfe9ff, roughness: 0.05, transparent: true, opacity: 0.22, depthWrite: false, clearcoat: 1 }),
+    glass: worldMat({ color: 0xbfe9ff, roughness: 0.05, transparent: true, opacity: 0.22, depthWrite: false, clearcoat: 1 }),
     conv: phys({ map: conv, vertexColors: true, roughness: 0.4 }),
     metal: phys({ color: 0xdfe3f2, metalness: 0.6, roughness: 0.25, clearcoat: 0.6 }),
     inflate: phys({ color: new THREE.Color(th.accent), roughness: 0.25, clearcoat: 1, sheen: 0.5, sheenColor: new THREE.Color(0xffffff) }),

@@ -568,11 +568,13 @@ function buildStands(A, theme) {
     group.add(frame, scr);
     screens.push({ cv, tex });
   }
-  // sweeping spotlight beams from the roof
+  // sweeping spotlight beams from the roof. pow() inputs are clamped: with 4x MSAA, Apple GPUs
+  // evaluate edge samples slightly outside the triangle, so vY dips below 0 and pow() returned
+  // NaN; bloom then smeared the NaN over the whole frame (the all-black match screen on Macs).
   const beamMat = (c) => new THREE.ShaderMaterial({
     uniforms: { uColor: { value: new THREE.Color(c) }, uI: { value: 0.3 } },
     vertexShader: 'varying float vY; varying vec3 vN; varying vec3 vV; void main(){ vY = uv.y; vec4 mv = modelViewMatrix * vec4(position,1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
-    fragmentShader: 'uniform vec3 uColor; uniform float uI; varying float vY; varying vec3 vN; varying vec3 vV; void main(){ float rim = pow(abs(dot(vN, vV)), 1.2); float a = uI * pow(vY, 1.3) * rim; gl_FragColor = vec4(uColor * a, a); }',
+    fragmentShader: 'uniform vec3 uColor; uniform float uI; varying float vY; varying vec3 vN; varying vec3 vV; void main(){ float rim = pow(clamp(abs(dot(vN, vV)), 0.0, 1.0), 1.2); float a = uI * pow(clamp(vY, 0.0, 1.0), 1.3) * rim; gl_FragColor = vec4(uColor * a, a); }',
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
   });
   const beams = [];

@@ -27,7 +27,7 @@
         'Press E to dash out of trouble, then turn and fight.',
         'Reload behind cover, not in the open.',
         'Bot Siege: team up and survive 10 waves together.',
-        'Right-click to scope with the long guns. Headshots hit harder.',
+        'Press Q to aim or scope (tap or hold). Headshots hit harder.',
       ],
     },
     'turbo-goal': {
@@ -49,7 +49,7 @@
       accent: '#a45cff', a: ['#ffe9a8', '#ffb627'], b: ['#d7b8ff', '#a45cff'], ink: '#1b1440',
       tips: [
         'Space dodges through attacks. Use it, then punish.',
-        'Your super charges as you land hits. Right-click or E to fire it.',
+        'Your super charges as you land hits. Press Space to fire it, or F to auto-shoot the nearest enemy.',
         'Shard Rush: your team wins by holding 10 shards for 15 seconds.',
         'Strike Ball: attack kicks the ball, your super is a power kick through walls.',
         'Heroes menu: tap a robot to see its health, damage, range and speed.',
@@ -71,16 +71,17 @@
     },
     crown: {
       title: 'Crown Snatch', lines: ['CROWN', 'SNATCH'], kicker: 'Strategy party',
-      tagline: 'Grab the crown. Everyone else drops chess pieces on you.',
+      tagline: 'Command, don’t chase. Your pieces think for themselves.',
       accent: '#ffc83d', a: ['#fff7d6', '#ffc83d'], b: ['#ffb3c1', '#ff4d6d'], ink: '#24124a',
       tips: [
-        'Wear the crown to score a point on every beat. First to the goal wins.',
-        'Glowing tiles get struck on the next beat. Striped ones are still warming up.',
-        'Hit the crown wearer and the crown jumps to you.',
-        'Walk into an enemy piece to kick it apart. Big ones take two kicks.',
-        'Lancers strike whole rows and columns, Slicers the diagonals, Jumpers in L-shapes.',
-        'Pieces block walking and long strikes: hide behind a Bulwark.',
-        'The crown gets heavier the closer you are to winning. Players behind charge energy faster.',
+        'You never move a piece. Pick a card, pick a tile, and the piece decides what to do.',
+        'A Pawn carries the crown home. It kneels at your throne for 1.2 seconds to score.',
+        'Spend energy right before the crown lands, not long before: the other side sees your pieces coming.',
+        'A Thief steals the crown just by touching the carrier.',
+        'Powder Kegs blow 1 second after landing. Aim where the carrier will be, not where it is.',
+        'Rooks ignore the crown and march on the throne. Break it and you win on the spot.',
+        'Dotted lines show who each piece is hunting. Gold lines show the carrier’s road home.',
+        'Behind on crowns? Your energy charges faster.',
       ],
     },
     longshot: {

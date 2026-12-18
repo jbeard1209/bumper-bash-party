@@ -910,9 +910,11 @@ export class Renderer {
       const v = this.heroes.get(p.id); if (!v) continue;
       if (!v.g.visible || !p.alive) { v.label.style.display = 'none'; continue; }
       v3.set(v.g.position.x, v.g.position.y + 1.45 * (HEROES[p.hero].scale || 1), v.g.position.z).project(this.camera);
-      if (v3.z > 1) { v.label.style.display = 'none'; continue; }
-      v.label.style.display = '';
-      v.label.style.transform = `translate(${(v3.x * 0.5 + 0.5) * w}px, ${(-v3.y * 0.5 + 0.5) * h}px)`;
+      if (v3.z > 1) { if (!v._hid) { v.label.style.display = 'none'; v._hid = true; } continue; }
+      // only touch the page when something visible changed (Safari re-styles on every write)
+      if (v._hid) { v.label.style.display = ''; v._hid = false; }
+      const tr = `translate(${((v3.x * 0.5 + 0.5) * w).toFixed(1)}px, ${((-v3.y * 0.5 + 0.5) * h).toFixed(1)}px)`;
+      if (v._tr !== tr) { v.label.style.transform = tr; v._tr = tr; }
       const isLocal = localIds.has(p.id);
       const col = this.heroColor(p, view);
       const key = p.name + '|' + col.getHexString() + '|' + isLocal;
@@ -922,14 +924,16 @@ export class Renderer {
       }
       const f = Math.max(0, p.hp / p.maxHp);
       v.hurtW = Math.max(f, v.hurtW - 0.6 / 60); if (v.hurtW < f) v.hurtW = f;
-      v.lhp.style.width = (f * 100).toFixed(1) + '%'; v.lhurt.style.width = (v.hurtW * 100).toFixed(1) + '%';
-      v.label.dataset.hp = Math.ceil(p.hp);
+      const hw = (f * 100).toFixed(1) + '%', uw = (v.hurtW * 100).toFixed(1) + '%';
+      if (v._hw !== hw) { v.lhp.style.width = hw; v._hw = hw; }
+      if (v._uw !== uw) { v.lhurt.style.width = uw; v._uw = uw; }
+      const hpN = Math.ceil(p.hp); if (v._hpN !== hpN) { v.label.dataset.hp = hpN; v._hpN = hpN; }
       if (isLocal) {
         const H = HEROES[p.hero].attack;
-        let s = '';
-        for (let i = 0; i < H.ammo; i++) { const fill = Math.max(0, Math.min(1, p.ammo - i)); s += `<b style="--f:${(fill * 100).toFixed(0)}%"></b>`; }
-        if (v._ammo !== s) { v.lammo.innerHTML = s; v._ammo = s; }
-      } else if (v._ammo) { v.lammo.innerHTML = ''; v._ammo = ''; }
+        // build the ammo pips once, then only update each pip's fill
+        if (v._ammo !== H.ammo) { v.lammo.innerHTML = '<b></b>'.repeat(H.ammo); v._ammo = H.ammo; v._pips = [...v.lammo.children]; v._pf = []; }
+        for (let i = 0; i < H.ammo; i++) { const fv = (Math.max(0, Math.min(1, p.ammo - i)) * 100).toFixed(0) + '%'; if (v._pf[i] !== fv) { v._pips[i].style.setProperty('--f', fv); v._pf[i] = fv; } }
+      } else if (v._ammo) { v.lammo.innerHTML = ''; v._ammo = 0; }
       let ex = '';
       if (p.shards) ex = `💎${p.shards}`;
       if (view.mode === 'bounty') ex = `⭐${p.bounty}`;
@@ -1333,6 +1337,6 @@ export class Renderer {
   }
 
   render() {
-    if (this.composer) this.composer.render(); else this.r.render(this.scene, this.camera);
+    if (this.composer && !this.noPost) this.composer.render(); else this.r.render(this.scene, this.camera);
   }
 }
