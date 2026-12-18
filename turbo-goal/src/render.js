@@ -229,6 +229,14 @@ export class View {
     this.mvp = new MultiViewPass(this.scene, this.views);
     this.composer.addPass(this.mvp);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.5, 1.15);
+    // Safety net: bloom's blur spreads a single NaN/Inf pixel over the whole frame, which turns the
+    // match screen black. Drop bad pixels at the bloom's input (isnan survives ANGLE-Metal; checked
+    // on an M2 with a deliberately NaN shader: 1035 bad pixels stayed 1035 instead of the whole frame).
+    {
+      const hp = this.bloom.materialHighPassFilter;
+      hp.fragmentShader = hp.fragmentShader.replace('vec4 texel = texture2D( tDiffuse, vUv );',
+        'vec4 texel = texture2D( tDiffuse, vUv );\n if (any(isnan(texel)) || any(isinf(texel))) texel = vec4(0.0);\n texel = min(texel, vec4(64.0));');
+    }
     this.bloom.enabled = !lo;
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
@@ -825,10 +833,10 @@ function makeSkyDome(theme) {
       void main(){ vec3 d = normalize(vDir); float y = d.y;
         vec3 c = mix(uHor, uMid, smoothstep(-0.02, 0.18, y)); c = mix(c, uTop, smoothstep(0.18, 0.75, y));
         float sd = max(dot(d, uSunDir), 0.0);
-        c += uSun * (pow(sd, 600.0) * 3.0 + pow(sd, 12.0) * 0.35 + pow(sd, 3.0) * 0.12);
+        c += uSun * (pow(clamp(sd, 0.0, 1.0), 600.0) * 3.0 + pow(clamp(sd, 0.0, 1.0), 12.0) * 0.35 + pow(clamp(sd, 0.0, 1.0), 3.0) * 0.12);
         if (y > 0.0) { vec2 uv = d.xz / (y + 0.12) * 1.6 + vec2(uTime * 0.01, 0.0);
           float cl = smoothstep(0.55 - uCloud * 0.25, 0.95, fbm(uv)); cl *= smoothstep(0.0, 0.25, y);
-          vec3 cc = mix(uCloudCol, vec3(1.0), 0.4) * (0.75 + 0.35 * pow(sd, 4.0));
+          vec3 cc = mix(uCloudCol, vec3(1.0), 0.4) * (0.75 + 0.35 * pow(clamp(sd, 0.0, 1.0), 4.0));
           c = mix(c, cc, cl * 0.85); }
         gl_FragColor = vec4(c * 0.85, 1.0);
         #include <colorspace_fragment>
