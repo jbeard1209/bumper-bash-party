@@ -15,12 +15,16 @@ import { makeWobbler, animateWobbler, makeCrown, COLORS } from './character.js';
 
 export const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const V = new THREE.Vector3(), V2 = new THREE.Vector3();
+// scratch objects for the per-frame update (no allocations per frame: GC pauses show up as hitches)
+const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), S1 = new THREE.Vector3(1, 1, 1), P = new THREE.Vector3(), COL = new THREE.Color(), WHITE = new THREE.Color(0xffffff), UP = new THREE.Vector3(0, 1, 0);
 
 export class Renderer {
   constructor(host, { quality = 'high', hdriBase = '../vendor/hdri/' } = {}) {
     this.quality = quality;
     const r = this.r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: !!window.__wrTest });
-    r.setPixelRatio(Math.min(devicePixelRatio, quality === 'low' ? 1 : isTouch ? 1.5 : 2));
+    // Pretty caps at 1.5x: on a Retina Mac 2x is 1.8x the pixels through bloom and 4x MSAA,
+    // which Safari can't keep at 60 fps, for sharpness that is hard to see
+    r.setPixelRatio(Math.min(devicePixelRatio, quality === 'low' ? 1 : 1.5));
     r.setSize(innerWidth, innerHeight);
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 0.92;
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
@@ -62,6 +66,10 @@ export class Renderer {
 
     // lights
     this.hemi = new THREE.HemisphereLight(0xdff3ff, 0xffc0dd, 0.85); S.add(this.hemi);
+    // The crown's glow light lives in the scene for good and is dimmed to 0 on rounds without a
+    // crown. Adding or removing a light changes every lit shader, so three.js recompiles them all,
+    // and Safari stalls for a long moment (or drops the WebGL context) each time.
+    this.crownLight = new THREE.PointLight(0xffc04d, 0, 14, 2); S.add(this.crownLight);
     const sun = this.sun = new THREE.DirectionalLight(0xfff1d6, 2.3);
     sun.castShadow = true;
     const sm = quality === 'low' ? 1024 : 2048;
@@ -129,6 +137,7 @@ export class Renderer {
   clearRound() {
     const kill = (o) => o.traverse((m) => { if (m.isMesh || m.isInstancedMesh) { if (m.geometry && !m.geometry.userData.shared) m.geometry.dispose(); } });
     kill(this.round); kill(this.decor);
+    if (this.mats && this.mats.conv && this.mats.conv.map) this.mats.conv.map.dispose();
     this.round.clear(); this.decor.clear();
     this.colMeshes = []; this.hexMeshes = []; this.anim = [];
   }
@@ -156,9 +165,24 @@ export class Renderer {
       const cr = makeCrown(0.75); cr.position.set(R.crown.x, R.crown.y, R.crown.z); this.decor.add(cr); this.crownMesh = cr;
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: TX.dotTex(), color: 0xffd36b, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending }));
       glow.scale.setScalar(4.5); cr.add(glow);
-      const pl = new THREE.PointLight(0xffc04d, 40, 14, 2); cr.add(pl);
-    } else this.crownMesh = null;
+      this.crownLight.position.copy(cr.position); this.crownLight.intensity = 40;
+    } else { this.crownMesh = null; this.crownLight.intensity = 0; }
     this.buildScenery(R, th);
+    this.warmUp();
+  }
+
+  // Compile every shader the round can need while it is being set up, objects that start hidden
+  // included. Otherwise they compile the first time they appear, mid-round, and Safari stalls.
+  warmUp() {
+    const r = this.r, prev = r.getRenderTarget(), hidden = [];
+    this.scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+    try {
+      // the composer's target (one view) and the canvas (split screen) need different programs
+      if (this.composer) { r.setRenderTarget(this.composer.renderTarget1); r.compile(this.scene, this.cam[0]); }
+      r.setRenderTarget(null); r.compile(this.scene, this.cam[0]);
+    } catch (e) { console.warn('shader warm-up failed', e); }
+    r.setRenderTarget(prev);
+    for (const o of hidden) o.visible = false;
   }
 
   buildHex(R, th) {
@@ -260,17 +284,17 @@ export class Renderer {
         if (a.type === 'arm') {
           const piv = a.c.pivot; V.set(a.c.x, a.c.y, a.c.z); V2.set(piv.x, piv.y, piv.z);
           const len = V.distanceTo(V2); a.arm.position.copy(V).add(V2).multiplyScalar(0.5); a.arm.scale.set(0.22, len, 0.22);
-          a.arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), V2.sub(V).normalize());
+          a.arm.quaternion.setFromUnitVectors(UP, V2.sub(V).normalize());
         }
       }
-      const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), S1 = new THREE.Vector3(1, 1, 1), P = new THREE.Vector3(), col = new THREE.Color();
+      const col = COL;
       for (const { im, list } of this.hexMeshes) {
         for (const c of list) {
           let y = c.y, shake = 0, sc = 1;
           if (c.trig >= 0) {
             const e = W.t - c.trig;
-            if (e < 0.95) { shake = Math.sin(e * 60) * 0.05 * Math.min(1, e * 3); col.copy(c._base).lerp(new THREE.Color(0xffffff), 0.45 + 0.3 * Math.sin(e * 25)); }
-            else col.copy(c._base).lerp(new THREE.Color(0xffffff), 0.3);
+            if (e < 0.95) { shake = Math.sin(e * 60) * 0.05 * Math.min(1, e * 3); col.copy(c._base).lerp(WHITE, 0.45 + 0.3 * Math.sin(e * 25)); }
+            else col.copy(c._base).lerp(WHITE, 0.3);
             if (!c.active) sc = 0.0001;
             im.setColorAt(c._hexI, col);
           }
