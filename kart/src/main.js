@@ -306,6 +306,10 @@ function applyTheme(theme) {
   scene.environmentIntensity = theme.night ? 0.45 : 0.6;
   bloom.strength = theme.bloom ?? (theme.night ? 0.7 : 0.3);
   // daytime rounds barely glow, so skip the glow pass there: it is one of the most expensive steps
+  // rounds without glow skip the post-processing chain entirely and draw straight to the screen:
+  // no offscreen HDR buffer, no MSAA resolve, no full-screen copy (decided per theme, never mid-round,
+  // because the two paths use different shader versions)
+  game.direct = !theme.night;
   bloom.__perfWas = !!theme.night;
   bloom.enabled = !!theme.night && !resGov.level.bloomOff;
   hills.visible = theme.hills !== undefined;
@@ -338,7 +342,7 @@ function warmShaders() {
   scene.add(show);
   // compile for the off-screen buffer the views draw into (it has its own shader variants)
   // (compileAsync lets browsers with parallel shader compiling do it without blocking the page)
-  try { renderer.setRenderTarget(composer.readBuffer); renderer.compileAsync(scene, mainCam).catch(() => {}); } catch (e) { /* only an optimisation */ }
+  try { renderer.setRenderTarget(game.direct ? null : composer.readBuffer); renderer.compileAsync(scene, mainCam).catch(() => {}); } catch (e) { /* only an optimisation */ }
   renderer.setRenderTarget(null);
   scene.remove(show);
   show.traverse((o) => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); });
@@ -850,7 +854,17 @@ function render(dt) {
   if (views.length) placeSun(Math.min(...views.map((k) => k.z)), Math.max(...views.map((k) => k.z)));
   viewsPass.views = list;
   renderer.shadowMap.needsUpdate = true;
-  composer.render(dt);
+  if (!game.direct) { composer.render(dt); return; }
+  renderer.setRenderTarget(null);
+  renderer.setScissorTest(true);
+  for (const v of list) {
+    renderer.setViewport(v.x, v.y, v.w, v.h);
+    renderer.setScissor(v.x, v.y, v.w, v.h);
+    v.before && v.before();
+    renderer.render(scene, v.cam);
+  }
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, W, H);
 }
 
 // ---------------------------------------------------------------- online play

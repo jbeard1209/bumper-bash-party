@@ -120,6 +120,16 @@ export class Track {
     }
   }
 
+  // chunk geometry is built once per shape and shared by every chunk (kept relative to the chunk's
+  // start), so scrolling the track never uploads new vertex data to the GPU
+  geo(key, make) {
+    const c = this.geoCache || (this.geoCache = new Map());
+    let g = c.get(key);
+    if (!g) { g = make(); g.userData.shared = true; c.set(key, g); }
+    return g;
+  }
+  disposeGeos() { if (this.geoCache) { this.geoCache.forEach((g) => g.dispose()); this.geoCache.clear(); } }
+
   build(ci) {
     const z0 = ci * CHUNK;
     const r = rng(this.seed * 7919 + ci * 104729 + 17);
@@ -132,8 +142,11 @@ export class Track {
     const hasGaps = items.some((it) => it.type === 'gap');
     const dashGeos = [];
     const slab = (x, w, a, b) => {
-      const geo = new THREE.BoxGeometry(w, depth, b - a);
-      if (w > LANE_W) { const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * w / LANE_W); }
+      const geo = this.geo(`slab|${w}|${depth}|${(b - a).toFixed(2)}`, () => {
+        const g = new THREE.BoxGeometry(w, depth, b - a);
+        if (w > LANE_W) { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * w / LANE_W); }
+        return g;
+      });
       const seg = new THREE.Mesh(geo, roadMats);
       seg.position.set(x, -depth / 2, a + (b - a) / 2);
       seg.receiveShadow = true;
@@ -147,11 +160,20 @@ export class Track {
       if (z < z0 + CHUNK) segs.push([z, z0 + CHUNK]);
       for (const [a, b] of segs) {
         if (hasGaps) slab(laneX(l), LANE_W, a, b);
-        if (l > 0) for (let dz = a + 1.5; dz < b - 1; dz += 5) dashGeos.push(G.dash.clone().rotateX(-Math.PI / 2).translate(laneX(l) - LANE_W / 2, 0.02, dz));
+        if (l > 0) for (let dz = a + 1.5; dz < b - 1; dz += 5) dashGeos.push(dz - z0, l);
       }
     }
     if (!hasGaps) slab(0, ROAD_W, z0, z0 + CHUNK);
-    if (dashGeos.length) { const d = new THREE.Mesh(mergeGeometries(dashGeos), this.dashMat); group.add(d); dashGeos.forEach((g) => g.dispose()); }
+    if (dashGeos.length) {
+      // dashGeos holds (z offset, lane) pairs; the merged mesh is shared by every chunk with the same layout
+      const key = 'dash|' + dashGeos.map((v) => (typeof v === 'number' && v % 1 ? v.toFixed(2) : v)).join(',');
+      const geo = this.geo(key, () => {
+        const parts = [];
+        for (let i = 0; i < dashGeos.length; i += 2) parts.push(G.dash.clone().rotateX(-Math.PI / 2).translate(laneX(dashGeos[i + 1]) - LANE_W / 2, 0.02, dashGeos[i]));
+        const m = mergeGeometries(parts); parts.forEach((g) => g.dispose()); return m;
+      });
+      const d = new THREE.Mesh(geo, this.dashMat); d.position.z = z0; group.add(d);
+    }
     // red-and-white curbs along both edges
     for (const side of [-1, 1]) {
       const cb = new THREE.Mesh(G.curbStrip, this.curbStripMat);
@@ -163,15 +185,18 @@ export class Track {
       const rail = new THREE.Mesh(G.rail, this.railMat); rail.position.set(rx, 0.45, z0 + CHUNK / 2); rail.castShadow = true; rail.receiveShadow = true; group.add(rail);
       const gl = new THREE.Mesh(G.railGlow, this.railGlowMat); gl.position.set(rx - side * 0.36, 0.62, z0 + CHUNK / 2); group.add(gl);
     } else {
-      const byMat = this.curbMats.map(() => []);
-      for (let k = 0; k < CHUNK / 2; k++) for (const side of [-1, 1]) {
-        byMat[k % byMat.length].push(new THREE.BoxGeometry(0.8, 0.35, 2).translate(side * (ROAD_W / 2 + 0.4), 0, z0 + k * 2 + 1));
-      }
-      byMat.forEach((gs, i) => { const cb = new THREE.Mesh(mergeGeometries(gs), this.curbMats[i]); cb.receiveShadow = true; group.add(cb); gs.forEach((g) => g.dispose()); });
+      this.curbMats.forEach((mat, i) => {
+        const geo = this.geo(`curb|${i}|${this.curbMats.length}`, () => {
+          const gs = [];
+          for (let k = i; k < CHUNK / 2; k += this.curbMats.length) for (const side of [-1, 1]) gs.push(new THREE.BoxGeometry(0.8, 0.35, 2).translate(side * (ROAD_W / 2 + 0.4), 0, k * 2 + 1));
+          const m = mergeGeometries(gs); gs.forEach((g) => g.dispose()); return m;
+        });
+        const cb = new THREE.Mesh(geo, mat); cb.position.z = z0; cb.receiveShadow = true; group.add(cb);
+      });
     }
     if (this.groundMat) {
       for (const side of [-1, 1]) {
-        const gnd = new THREE.Mesh(new THREE.PlaneGeometry(220, CHUNK), this.groundMat);
+        const gnd = new THREE.Mesh(this.geo('ground', () => new THREE.PlaneGeometry(220, CHUNK)), this.groundMat);
         gnd.rotation.x = -Math.PI / 2; gnd.position.set(side * (ROAD_W / 2 + 0.8 + 110), -0.05, z0 + CHUNK / 2);
         gnd.receiveShadow = true; group.add(gnd);
       }
