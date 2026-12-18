@@ -8,6 +8,14 @@ import { mesh } from './world.js';
 import { sfx } from './audio.js';
 
 const at = (r, a, b) => a + r() * (b - a);
+// Zap bolts reuse a few materials made once (a new material per zap meant a shader rebuild,
+// a visible freeze in Safari). They are never disposed with a round.
+export const BOLT_MATS = Array.from({ length: 6 }, () => {
+  const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 1.6, 2.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  m.userData.shared = true;
+  return m;
+});
+let boltNext = 0;
 const KART_FRONT = 2.35, KART_BACK = 2.0, KART_HALF_W = 1.3;
 
 class Mode {
@@ -109,7 +117,7 @@ class Mode {
   }
   onZap(k, t) { if (t.hit(0.7, 0.45)) this.onCrash(t); }
   addBolt(a, b) {
-    const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 1.6, 2.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const mat = BOLT_MATS[boltNext++ % BOLT_MATS.length];
     const m = new THREE.Mesh(new THREE.BufferGeometry(), mat);
     m.frustumCulled = false;
     this.root.add(m);
@@ -203,7 +211,8 @@ class Mode {
       g.particles.emit(it.x, 1.2, it.z, 0xff8cf0, 26, 10, 7); sfx.shock();
       return;
     }
-    if (k.phasing) { if (!it.hits.has(k)) { it.hits.add(k); g.particles.emit(it.x, 1.2, it.z, 0x66e8ff, 10, 5); } return; }
+    // (a Dash that runs out halfway through a barrier finishes passing through it)
+    if (k.phasing || it.hits.has(k)) { if (!it.hits.has(k)) { it.hits.add(k); g.particles.emit(it.x, 1.2, it.z, 0x66e8ff, 10, 5); } return; }
     const wasBefore = k.prevZ + KART_FRONT * s <= it.z - o.hd + 0.6;
     const pz = front - (it.z - o.hd);
     if ((wasBefore || pz < px) && px > 0.9) {
@@ -219,6 +228,14 @@ class Mode {
         }
       }
     } else {
+      // stuck inside with nowhere sideways to go (shoved in, or a lane change that can't be
+      // undone): pop out through the nearest end instead of being pulled back in every frame
+      if (k.prevLane === k.lane || Math.abs(laneX(k.prevLane) - it.x) < halfW) {
+        if (k.z < it.z) { k.z = it.z - o.hd - KART_FRONT * s - 0.01; k.speed = Math.min(k.speed, 0); }
+        else k.z = Math.max(k.z, it.z + o.hd + KART_BACK * s + 0.01);
+        k.prevZ = k.z;
+        return;
+      }
       // side swipe while changing lanes: bounce back out
       const side = Math.sign(k.x - it.x) || 1;
       k.x = it.x + side * (halfW + 0.01);

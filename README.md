@@ -20,7 +20,7 @@ There's one glowing star. **Whoever holds it scores every second**, and points c
 |---|---|---|---|
 | Go / brake | `W` / `S` | `↑` / `↓` | automatic, with a BRAKE button |
 | Change lanes | `A` / `D` | `←` / `→` | swipe |
-| Jump | `Space` | `Enter` | swipe up or tap |
+| Jump | `Space` | `Return` (Enter) | swipe up or tap |
 | ⚡ Action | `E` or `Left Shift` | `Right Shift` or `/` | ⚡ button |
 
 Gamepads work too: stick to steer, RT to go, A to jump, X to use Action.
@@ -28,6 +28,8 @@ Gamepads work too: stick to steer, RT to go, A to jump, X to use Action.
 **Energy** (the blue bar) fills up over time and when you grab blue sparks. **Action** does the smart thing: **Zap** (half a bar) if the star holder is just ahead of you, otherwise **Dash** (a third of a bar), a burst of speed that blasts you straight through barriers.
 
 **Air tricks:** press jump again in mid-air to flip. Land it for a speed boost and energy; land mid-flip and you wipe out. **Close calls** fill energy too: hop a wall, or skim right past one at speed.
+
+**Between rounds:** Space or Return presses Ready, Next round, Rematch and Resume.
 
 **Barriers are solid.** Hop the low red-and-white walls. The tall purple towers can't be jumped, so steer around them or Dash through. Rainbow **?** boxes give a power-up right away: 🚀 Turbo, 🛡️ Shield, 🧲 Magnet, ⚡ Full charge, 🦖 Mega, ☄️ Comet.
 

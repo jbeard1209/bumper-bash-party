@@ -220,7 +220,16 @@ export class Kart {
     this.body.rotation.x = this.grounded ? -Math.min(0.06, Math.max(0, this.speed - 20) * 0.004) : -this.vy * 0.02;
     for (const w of this.wheels) w.rotation.x += this.speed * dt * 2;
     this.body.position.y = this.grounded ? Math.abs(Math.sin(t * 22)) * 0.04 * Math.min(1, Math.abs(this.speed) / 10) : 0;
-    this.driver.rotation.z = this.tilt * 0.3;
+    // squash on landing, stretch on take-off (looked up from grounded changes so guests see it too)
+    if (this.grounded && this._air) this.squash = 1;
+    this._air = !this.grounded;
+    this.squash = (this.squash || 0) * Math.exp(-9 * dt);
+    const stretch = this.grounded ? 0 : Math.max(-0.08, Math.min(0.12, this.vy * 0.012));
+    const sq = this.squash * Math.cos(this.squash * 7) * 0.22 + stretch;
+    this.body.scale.set(1 + sq * 0.5, 1 - sq, 1 + sq * 0.5);
+    // driver: leans into lane changes, ducks on landing, wobbles when stunned, sits back on boost
+    this.driver.rotation.z = this.tilt * 0.3 + (this.stun > 0 ? Math.sin(t * 28) * 0.25 : 0);
+    this.driver.rotation.x = (this.boost > 0 || this.dashT > 0 ? -0.18 : 0) + this.squash * 0.25;
     const fire = this.boost > 0 || this.dashT > 0 || this.comet > 0;
     for (const f of this.flames) {
       f.visible = fire;

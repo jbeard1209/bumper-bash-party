@@ -9,13 +9,15 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { Kart, collideKarts, laneX, DASH_COST, ZAP_COST, CLASSES, CLASS_IDS } from './kart.js';
-import { MODES, StarMode, BombMode } from './modes.js';
+import { MODES, StarMode, BombMode, BOLT_MATS } from './modes.js';
+import { itemShowcase } from './track.js';
 import { makeSky, makeHills, Particles } from './world.js';
 import { hasTaunt, hasPose, getPose, playTaunt, recordTaunt, recordPose, clearTaunt, clearPose, Puppet, showPodium } from './record.js';
 import { readControls, blankControls, endFrame, keyPressed, CONTROL_HELP, setupTouch, showTouch, touch } from './input.js';
 import { initAudio, sfx, startMusic, stopMusic, toggleMute, setEngine } from './audio.js';
 import { Host, Client } from './net.js';
 import { ControlsPanel } from '../../shared/controls.js';
+import { continueKey } from '../../shared/continuekey.js';
 
 // ---------------------------------------------------------------- rendering
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -24,6 +26,7 @@ const isTouchDevice = matchMedia('(pointer: coarse)').matches;
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, isTouchDevice ? 1.25 : 1.5));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.autoUpdate = false; // drawn once per frame in render(), not once per view
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 0.92;
@@ -98,6 +101,8 @@ bloom.setSize = (w, h) => bloomSetSize(Math.max(1, Math.round(w / 2)), Math.max(
 composer.addPass(viewsPass);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
+// frame-time quality ladder (shared): lowers resolution, then glow, only while frames are slow
+const resGov = makeResGovernor({ renderer, composer, bloom });
 
 
 function resize() { renderer.setSize(window.innerWidth, window.innerHeight); composer.setSize(window.innerWidth, window.innerHeight); }
@@ -107,6 +112,12 @@ resize();
 // ---------------------------------------------------------------- game state
 const $ = (id) => document.getElementById(id);
 const screenEl = $('screen');
+// Space or Return presses the main button on the round intro, results, winner and pause screens
+continueKey({
+  active: () => ['intro', 'results', 'winner', 'paused'].includes(game.state),
+  root: () => screenEl,
+  selector: '#b-ready, #b-next, #b-again, #b-resume',
+});
 const hudEl = $('hud');
 
 const CPU_NAMES = ['Zippy', 'Bonk', 'Pip', 'Sprocket', 'Nova', 'Gizmo', 'Taffy', 'Mochi', 'Dash'];
@@ -160,6 +171,7 @@ function updateHolos(dt) {
 }
 window.__game = game;
 game.renderer = renderer; game.composer = composer; game.bloom = bloom; game.sun = sun;
+game.nextRound = () => nextRound(); game.beginCountdown = () => beginCountdown(); // for automated tests
 const isHostOnline = () => game.role === 'host' && game.net && !game.attract;
 game.netEvent = (...e) => { if (isHostOnline()) game.net.event(...e); };
 
@@ -195,11 +207,13 @@ function esc(s) { return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 // always-visible controls card in the bottom-right corner of each player's view
 // (phones skip it: the touch layer already prints its swipe help on screen)
 const ctlPanel = new ControlsPanel({ bottom: 12, right: 12 });
+const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const RET = MAC ? 'Return' : 'Enter';
 const KART_CTL = [
-  [['W', 'go'], ['S', 'brake'], ['A / D', 'change lane'], ['Space', 'jump'], ['E / Shift', '⚡ action'], ['Esc', 'pause']],
-  [['↑', 'go'], ['↓', 'brake'], ['← / →', 'change lane'], ['Enter', 'jump'], ['R-Shift / /', '⚡ action']],
+  [['W', 'go'], ['S', 'brake'], ['A / D', 'change lane'], ['Space', 'jump'], ['Space in air', '🤸 flip (boost)'], ['E / Left Shift', '⚡ zap / dash'], ['Esc', 'pause']],
+  [['↑', 'go'], ['↓', 'brake'], ['← / →', 'change lane'], [RET, 'jump'], [RET + ' in air', '🤸 flip (boost)'], ['Right Shift / /', '⚡ zap / dash']],
 ];
-const KART_PAD = [['RT / ↑', 'go'], ['LT / B', 'brake'], ['Stick ← →', 'change lane'], ['A', 'jump'], ['X / Y', '⚡ action'], ['Start', 'pause']];
+const KART_PAD = [['RT / ↑', 'go'], ['LT / B', 'brake'], ['Stick ← →', 'change lane'], ['A', 'jump'], ['A in air', '🤸 flip (boost)'], ['X / Y', '⚡ zap / dash'], ['Start', 'pause']];
 let ctlKey = '';
 function updateControlsPanel(on) {
   if (PHONE) return;
@@ -292,7 +306,8 @@ function applyTheme(theme) {
   scene.environmentIntensity = theme.night ? 0.45 : 0.6;
   bloom.strength = theme.bloom ?? (theme.night ? 0.7 : 0.3);
   // daytime rounds barely glow, so skip the glow pass there: it is one of the most expensive steps
-  bloom.enabled = !!theme.night;
+  bloom.__perfWas = !!theme.night;
+  bloom.enabled = !!theme.night && !resGov.level.bloomOff;
   hills.visible = theme.hills !== undefined;
   if (hills.visible) hills.userData.mat.color.set(theme.hills);
   scene.environment = studioEnv;
@@ -311,17 +326,22 @@ function loadMode(ModeClass, seed) {
 
 // Compile every shader this round can use now, while the intro card is up, instead of
 // mid-race the first time a shield, flame, crown or callout appears (that caused hitches).
-let warmSprite = null;
 function warmShaders() {
   if (window.__noRender) return;
   const hidden = [];
   for (const k of game.karts) for (const o of [k.shieldMesh, k.aura, k.crown, ...k.flames]) if (!o.visible) { o.visible = true; hidden.push(o); }
-  if (!warmSprite) { warmSprite = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false, fog: false })); }
-  scene.add(warmSprite);
+  for (const sp of popPool) if (!sp.visible) { sp.visible = true; hidden.push(sp); }
+  // every road item and a zap bolt, so nothing new has to compile when it first scrolls into view
+  const show = itemShowcase();
+  show.add(new THREE.Mesh(new THREE.TetrahedronGeometry(0.1), BOLT_MATS[0]));
+  show.position.set(0, 0, game.karts.length ? game.karts[0].z + 20 : 20);
+  scene.add(show);
   // compile for the off-screen buffer the views draw into (it has its own shader variants)
-  try { renderer.setRenderTarget(composer.readBuffer); renderer.compile(scene, mainCam); } catch (e) { /* only an optimisation */ }
+  // (compileAsync lets browsers with parallel shader compiling do it without blocking the page)
+  try { renderer.setRenderTarget(composer.readBuffer); renderer.compileAsync(scene, mainCam).catch(() => {}); } catch (e) { /* only an optimisation */ }
   renderer.setRenderTarget(null);
-  scene.remove(warmSprite);
+  scene.remove(show);
+  show.traverse((o) => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); });
   for (const o of hidden) o.visible = false;
 }
 
@@ -590,7 +610,7 @@ function showIntro(M) {
       <div class="tip">💡 ${info.tip}</div>
       ${mp.length ? `<div class="mpinfo">🔥 <b>${mp.map((k) => esc(k.name)).join(' & ')}</b> ${mp.length > 1 ? 'are' : 'is'} on MATCH POINT: win this round to win it all!${game.karts.length > mp.length ? ' Everyone else: stop them!' : ''}</div>` : ''}
       ${game.round > 1 ? standingsHTML() : ''}
-      <button id="b-ready">Ready! (Enter)</button>
+      <button id="b-ready">Ready!</button>
     </div>`;
   $('b-ready').onclick = beginCountdown;
 }
@@ -619,7 +639,7 @@ function showResults(res) {
       ${missed.length ? `<div class="mpinfo">${missed.map((k) => esc(k.name)).join(' & ')} didn't close it out. The match goes on!</div>` : ''}
       <div id="podium" class="podium"></div>
       ${standingsHTML(gains)}
-      <button id="b-next">Next round (Enter)</button>
+      <button id="b-next">Next round</button>
       <button class="alt" id="b-quit">Quit</button>
     </div>`;
   celebrate(res.rows[0].k);
@@ -732,9 +752,14 @@ function chaseCamera(cam, k, dt, aspect, snap) {
   cam.aspect = aspect; cam.updateProjectionMatrix();
 }
 
-function placeSun(z) {
-  sun.position.set(18, 45, z - 10);
-  sun.target.position.set(0, 0, z + 20);
+// The sun's shadow map is drawn once per frame (not once per split-screen view), framed to
+// cover every kart on screen. renderer.shadowMap.autoUpdate stays off; render() asks for it.
+function placeSun(zMin, zMax = zMin) {
+  const zc = (zMin + zMax) / 2, half = (zMax - zMin) / 2;
+  sun.position.set(18, 45, zc - 10);
+  sun.target.position.set(0, 0, zc + 20);
+  const c = sun.shadow.camera, top = 70 + half, bottom = -30 - half;
+  if (c.top !== top || c.bottom !== bottom) { c.top = top; c.bottom = bottom; c.updateProjectionMatrix(); }
 }
 
 // floating 3D callouts above a kart ("TRICK!", "CLOSE CALL"), drawn on a small canvas sprite
@@ -752,19 +777,28 @@ function popTexture(text, css) {
   popTexCache.set(key, tex);
   return tex;
 }
+// a fixed pool of callout sprites, made once: a new sprite material per callout made the
+// browser build (and later throw away) a shader each time, a visible freeze in Safari
+const popPool = Array.from({ length: 10 }, () => {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: popTexture('!', '#fff'), transparent: true, depthTest: false, fog: false }));
+  sp.scale.set(6, 1.5, 1); sp.renderOrder = 10; sp.visible = false; scene.add(sp);
+  return sp;
+});
+let popNext = 0;
 game.popText = (k, text) => {
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: popTexture(text, k.css), transparent: true, depthTest: false, fog: false }));
-  sp.scale.set(6, 1.5, 1); sp.renderOrder = 10;
+  const sp = popPool[popNext]; popNext = (popNext + 1) % popPool.length;
+  sp.material.map = popTexture(text, k.css);
+  sp.visible = true;
   sp.position.set(k.x, 4.5, k.z);
-  scene.add(sp);
+  const old = pops.findIndex((p) => p.sp === sp); if (old >= 0) pops.splice(old, 1);
   pops.push({ sp, k, t: 0 });
 };
 function updatePops(dt) {
   for (const p of pops) {
     p.t += dt;
     p.sp.position.set(p.k.x, 4.2 + Math.max(0, p.k.y) + p.t * 2.2, p.k.z + 1);
-    p.sp.material.opacity = Math.min(1, (1.1 - p.t) * 3);
-    if (p.t > 1.1) { scene.remove(p.sp); p.sp.material.dispose(); }
+    p.sp.material.opacity = Math.max(0, Math.min(1, (1.1 - p.t) * 3));
+    if (p.t > 1.1) p.sp.visible = false;
   }
   for (let i = pops.length - 1; i >= 0; i--) if (pops[i].t > 1.1) pops.splice(i, 1);
 }
@@ -799,7 +833,7 @@ function render(dt) {
       const x = (i % cols) * w, y = H - (Math.floor(i / cols) + 1) * h;
       chaseCamera(cam, k, dt, w / h, !cam.userData.init);
       cam.userData.init = true;
-      list.push({ cam, x, y, w, h, before: () => { clearView(cam, k); placeSun(k.z); sky.position.copy(cam.position); hills.position.z = k.z; } });
+      list.push({ cam, x, y, w, h, before: () => { clearView(cam, k); sky.position.copy(cam.position); hills.position.z = k.z; } });
     });
   } else {
     // menu: sweeping side shot of the CPU pack
@@ -810,9 +844,12 @@ function render(dt) {
     mainCam.position.set(a * 16, 7 + Math.cos(game.attractT * 0.2) * 2, z - 14);
     mainCam.lookAt(0, 1, z + 10);
     mainCam.fov = 60; mainCam.aspect = W / H; mainCam.updateProjectionMatrix();
-    list.push({ cam: mainCam, x: 0, y: 0, w: W, h: H, before: () => { clearView(mainCam, null); placeSun(z); sky.position.copy(mainCam.position); hills.position.z = z; } });
+    placeSun(z);
+    list.push({ cam: mainCam, x: 0, y: 0, w: W, h: H, before: () => { clearView(mainCam, null); sky.position.copy(mainCam.position); hills.position.z = z; } });
   }
+  if (views.length) placeSun(Math.min(...views.map((k) => k.z)), Math.max(...views.map((k) => k.z)));
   viewsPass.views = list;
+  renderer.shadowMap.needsUpdate = true;
   composer.render(dt);
 }
 
@@ -1026,7 +1063,7 @@ function trail(k) {
   if ((k.boost > 0 || k.dashT > 0 || k.comet > 0) && Math.random() < 0.5) game.particles.emitFx(k.x + (Math.random() - 0.5), 0.7 + k.y, k.z - 2.6, k.comet ? 0xffb020 : k.dashT > 0 ? 0x66e8ff : 0x74c0fc, 2, 2, 1);
 }
 
-function simulate(dt) {
+function simulate(dt, first = true) {
   const m = game.mode;
   const playing = game.state === 'play' || game.attract;
   simTime += dt;
@@ -1045,6 +1082,8 @@ function simulate(dt) {
       else if (k.isBot) ctl = m.botControls(k, dt, game.attract ? 0.8 : game.botSkill);
       else if (k.remote) ctl = game.net.controlsFor(k);
       else ctl = readControls(hi++);
+      // a button press counts once per frame, not once per sub-step
+      if (!first && !k.isBot) ctl = { ...ctl, left: false, right: false, jump: false, action: false };
       k.update(dt, ctl, m);
       k.syncMesh(dt, simTime);
       trail(k);
@@ -1061,11 +1100,10 @@ function simulate(dt) {
   updateHolos(dt);
 }
 
-const resGov = makeResGovernor({ renderer, composer });
 function loop(now) {
   requestAnimationFrame(loop);
   resGov.tick(now);
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   tick(dt);
 }
@@ -1079,10 +1117,6 @@ function tick(dt) {
     if (game.state === 'play' || game.state === 'countdown') showPause();
     else if (game.state === 'paused') resume();
   }
-  if (keyPressed('Enter') || keyPressed('NumpadEnter')) {
-    if (game.state === 'intro') beginCountdown();
-    else if (game.state === 'results') nextRound();
-  }
   if (game.state === 'countdown') {
     game.countdown -= dt;
     const n = Math.ceil(game.countdown - 0.2);
@@ -1095,7 +1129,12 @@ function tick(dt) {
     game.finishT -= dt;
     if (game.finishT <= 0) { center('', false); showResults(scoreRound()); }
   }
-  if (game.state !== 'paused' && game.mode) simulate(dt);
+  // slow frames must not slow the game down (that made the 3-2-1 take 9 seconds): step the
+  // simulation in small pieces so the game clock always keeps up with the real one
+  if (game.state !== 'paused' && game.mode) {
+    const steps = Math.max(1, Math.ceil(dt / (1 / 30 + 1e-6)));
+    for (let i = 0; i < steps; i++) simulate(dt / steps, i === 0);
+  }
   showTouch(['countdown', 'play', 'finish'].includes(game.state) && !game.attract);
   updateControlsPanel(['countdown', 'play', 'finish'].includes(game.state) && !game.attract);
   if (game.mode && !hudEl.classList.contains('hidden')) updateHUD(dt);
