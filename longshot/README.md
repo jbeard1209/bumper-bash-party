@@ -1,0 +1,27 @@
+# Long Shot
+
+Daily trivia launch. Each prompt asks you to name something in a category ("Name a bird").
+You have 25 seconds; wrong answers only cost time. The rarer your answer, the more points,
+and every point lifts your rocket 10 km. A perfect 7-prompt launch reaches 7,000 km.
+
+## Modes
+- **Today's launch**: 7 prompts seeded by the local date, the same for everyone all day (#1 = 1 Jan 2026). The first finished run each day is saved; replays don't change it.
+- **Quick launch**: 7 random prompts.
+- **Endless climb**: 3 fuel cells. A miss, pass or timeout costs one; a Moonshot gives one back.
+- **Pass & play**: 2-8 players on one device take turns on the same prompts. Whoever is last gets +5 s on their turn.
+
+## Tiers
+Liftoff 10 · Trick Shot 15 (the "clever" pick lots of people reach for) · Cloud Nine 30 · Stratosphere 60 · Orbit 85 · Moonshot 100.
+
+## Files
+- `src/bank1.js`..`bank4.js`: the prompts. Format is documented at the top of `bank1.js`. Only ever **append** prompts in `src/bank.js` (the daily seed depends on the order).
+- `src/match.js`: answer matching (normalising, strip words, wrong-answer reasons, typo rules, "a kind of X").
+- `test/match.test.mjs`: real typos that must be fixed and junk that must be rejected. Run `node longshot/test/match.test.mjs`.
+- `data/words.txt`: common English words (from the wordfreq project's English list, CC BY-SA 4.0). A typed real word is judged as typed, never "corrected" into a different answer.
+
+## Typo rules
+0 edits up to 3 letters, 1 for 4-7, 2 for 8+, and never more than a quarter of the word. The first letter must match
+(or the first two are swapped). In words of 5 letters or fewer a substituted letter must be a QWERTY neighbour.
+If the input is as close to two different entries, nothing is guessed. A single common English word is never corrected.
+
+Everything here (names, tiers, theme, question bank) is original to this project.

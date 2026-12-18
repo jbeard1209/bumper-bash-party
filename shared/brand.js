@@ -83,6 +83,19 @@
         'The crown gets heavier the closer you are to winning. Players behind charge energy faster.',
       ],
     },
+    longshot: {
+      title: 'Long Shot', lines: ['LONG', 'SHOT'], kicker: 'Daily trivia launch',
+      tagline: 'Name the thing nobody else will.',
+      accent: '#ff4f9a', a: ['#ffffff', '#bfe6ff'], b: ['#ffe066', '#ff4f9a'], ink: '#140c34',
+      tips: [
+        'Obvious answers barely leave the pad. Rare ones send you into orbit.',
+        'A wrong answer only costs time. Keep guessing until the clock runs out.',
+        'Small typos are fixed for you, but a real word is judged as you typed it.',
+        'Everyone gets the same 7 prompts in Today’s launch. Compare scores with friends.',
+        'Endless: three fuel cells. A miss costs one, a Moonshot gives one back.',
+        'Pass and play: whoever is last gets 5 extra seconds on every turn.',
+      ],
+    },
   };
   const ids = Object.keys(G);
   // Which game is this page? The first folder in the path after the site root.

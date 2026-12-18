@@ -361,7 +361,40 @@ const crown = {
   }],
 };
 
-export const SOUNDTRACKS = { boxfire, shardfall, 'wobble-rush': wobble, 'turbo-goal': turbo, kart, crown };
+const longshot = {
+  menu: {
+    id: 'ls-menu', title: 'Countdown Glow', genre: 'Space lo-fi', bpm: 80, key: 52, scale: 'lydian', verb: 0.5,
+    prog: { A: [0, 3, 5, 4], B: [5, 3, 0, 4] },
+    form: [['A', 8, 1], ['B', 8, 2], ['A', 8, 2]],
+    lead: { density: 0.32, start: 4 },
+    tracks: [
+      { c: 'pad', p: 'x_______________', verb: 0.55, vol: 0.75 },
+      { a: 'glock', p: '0.2.4.2.0.2.4.2.', oct: 1, verb: 0.4, delay: 0.35, vol: 0.55 },
+      { b: 'sub', p: '0_______0_______', e: 1, vol: 0.7 },
+      { d: 'kick', p: 'X.......X..x....', e: 2, vol: 0.5 },
+      { d: 'snap', p: '....x.......x...', e: 2, vol: 0.4 },
+      { d: 'shaker', p: '..x...x...x...x.', e: 2, vol: 0.35 },
+      { m: 'bell', oct: 1, verb: 0.45, delay: 0.3 },
+    ],
+  },
+  play: [{
+    id: 'ls-think', title: 'Thinking Orbit', genre: 'Quiz synthwave', bpm: 96, key: 50, scale: 'dorian', verb: 0.4, loopFrom: 1,
+    prog: { A: [0, 5, 3, 4], B: [3, 4, 0, 0] },
+    form: [['A', 4, 1], ['A', 8, 2], ['B', 8, 2], ['A', 8, 3]],
+    lead: { density: 0.28, start: 2 },
+    tracks: [
+      { c: 'epiano', p: 'x.....x.....x...', verb: 0.35, vol: 0.7 },
+      { a: 'pluck', p: '0.2.1.2.0.2.1.2.', oct: 1, delay: 0.3, vol: 0.5 },
+      { b: 'pluckbass', p: '0...0...0..00...', e: 1, vol: 0.75 },
+      { d: 'kick', p: 'X.......X.......', e: 2, vol: 0.55 },
+      { d: 'rim', p: '....x.......x...', e: 2, vol: 0.45 },
+      { d: 'hat', p: '..x...x...x...x.', e: 2, vol: 0.4 },
+      { m: 'keys', e: 3, oct: 1, verb: 0.35, delay: 0.25 },
+    ],
+  }],
+};
+
+export const SOUNDTRACKS = { boxfire, shardfall, 'wobble-rush': wobble, 'turbo-goal': turbo, kart, crown, longshot };
 
 // Flat list for the jukebox page.
 export function allSongs() {
