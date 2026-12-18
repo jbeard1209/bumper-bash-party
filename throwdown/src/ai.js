@@ -5,6 +5,16 @@
 // and guard pressure, lots of jabs gets you blocked and countered).
 import { MOVES, COMBOS } from './sim.js';
 
+// how each style likes to fight (the CPU leans into it): range it wants, how often it kicks,
+// shoots for takedowns, slips high shots and digs uppercuts/hooks
+const FLAVOR = {
+  balanced: { kickR: 0.45, punchR: 0.35, kick: 1, shoot: 1, slip: 1, hook: 1, guard: 1 },
+  wrestler: { kickR: 0.2, punchR: 0.65, kick: 0.6, shoot: 2.6, slip: 0.8, hook: 1, guard: 1.05 },
+  muaythai: { kickR: 0.7, punchR: 0.2, kick: 1.7, shoot: 0.5, slip: 0.6, hook: 0.8, guard: 0.95 },
+  boxer:    { kickR: 0.12, punchR: 0.75, kick: 0.35, shoot: 0.4, slip: 2.2, hook: 1.6, guard: 1.1 },
+};
+// the recorded fighters: a high guard keeps it up more, low hands and live legs kick more
+const HABITS = { p1: { guard: 1.12 }, p2: { kick: 1.25, guard: 0.92 } };
 export const LEVELS = {
   easy:   { label: 'Easy',   react: 24, guard: 0.35, punish: 0.25, combo: 0.3, aggro: 0.35, read: 0.2 },
   normal: { label: 'Normal', react: 17, guard: 0.6,  punish: 0.55, combo: 0.6, aggro: 0.5,  read: 0.5 },
@@ -47,6 +57,7 @@ export function makeCPU(level = 'normal', seed = 1) {
       return inp;
     }
     const busy = !['idle', 'walk', 'block', 'duck'].includes(me.st);
+    const FL = { ...(FLAVOR[me.style] || FLAVOR.balanced) }; const hb = HABITS[me.moves]; if (hb) for (const k in hb) FL[k] *= hb[k];
 
     // keep a combo going when the last punch landed
     if (me.st === 'attack' && me.connected && !me.buf && rnd() < L.combo * 0.25) {
@@ -75,16 +86,16 @@ export function makeCPU(level = 'normal', seed = 1) {
         // sprawl on a shot it sees coming (blocking doesn't stop takedowns)
         if (rnd() < 0.25 + 0.65 * L.read) { inp.duck = true; return inp; }
       } else if (inRange && left > 0) {
-        if (holdT > 0 || rnd() < L.guard) {
+        if (holdT > 0 || rnd() < Math.min(0.97, L.guard * FL.guard)) {
           holdT = Math.max(holdT, 8);
-          if (m.height === 'high' && rnd() < 0.35 * L.read) { inp.duck = true; return inp; }
+          if (m.height === 'high' && rnd() < Math.min(0.9, 0.35 * L.read * FL.slip)) { inp.duck = true; return inp; }
           inp.block = true; return inp;
         }
       }
     }
     if (holdT > 0) { holdT--; inp.block = true; return inp; }
     // shoot for a takedown, more often against someone who likes to block
-    if (dist < 1.05 && rnd() < 0.016 * L.aggro * (1 + 4 * habits.block / habits.total)) { inp.grab = true; return inp; }
+    if (dist < 1.05 && rnd() < 0.016 * L.aggro * FL.shoot * (1 + 4 * habits.block / habits.total)) { inp.grab = true; return inp; }
     // guess: when the other fighter is in striking range, sometimes keep the guard up ahead of time
     if (dist < 1.25 && rnd() < L.guard * 0.03) { holdT = 10 + rnd() * 18; inp.block = true; return inp; }
 
@@ -92,8 +103,9 @@ export function makeCPU(level = 'normal', seed = 1) {
     if ((v.st === 'attack' && v.sf > o.mv[v.move].startup + o.mv[v.move].active) || o.st === 'dizzy' || o.st === 'blockstun' && v.st === 'blockstun') {
       if (rnd() < L.punish) {
         if (dist <= MOVES.jab.reach) { inp.punch = true; if (rnd() < 0.4) Object.assign(inp, dirTo(me, 1)); return inp; }
-        if (dist <= MOVES.lowKick.reach && rnd() < 0.5) { inp.kick = true; inp.duck = true; return inp; }
-        if (dist <= MOVES.frontKick.reach) { inp.kick = true; return inp; }
+        if (dist <= MOVES.lowKick.reach && rnd() < Math.min(0.9, 0.5 * FL.kick)) { inp.kick = true; inp.duck = true; return inp; }
+        if (dist <= MOVES.frontKick.reach && rnd() < Math.min(1, FL.kick)) { inp.kick = true; return inp; }
+        if (FL.kick < 1) { Object.assign(inp, dirTo(me, 1)); return inp; } // a puncher closes in instead
       }
     }
 
@@ -102,7 +114,7 @@ export function makeCPU(level = 'normal', seed = 1) {
     if (planT <= 0 || !plan) {
       const r = rnd();
       const dRate = habits.duck / habits.total, bRate = habits.block / habits.total, aRate = habits.attack / habits.total;
-      want = r < 0.45 ? 1.3 : r < 0.8 ? 0.92 : 1.6; // kick range, punch range, or just outside
+      want = r < FL.kickR ? 1.3 : r < FL.kickR + FL.punchR ? 0.92 : 1.6; // kick range, punch range, or just outside
       if (me.hp < 35 && o.hp > 60) want += 0.25;    // careful when hurt
       plan = { want, aggro: L.aggro * (me.hp > o.hp ? 0.9 : 1.15), dRate, bRate, aRate };
       planT = 30 + rnd() * 50;
@@ -111,17 +123,24 @@ export function makeCPU(level = 'normal', seed = 1) {
     // 4. attack when the distance is right
     if (rnd() < plan.aggro * 0.11) {
       const read = L.read;
-      if (dist <= MOVES.uppercut.reach && rnd() < 0.2 + plan.dRate * read * 2) { inp.punch = true; inp.duck = true; return inp; }
-      if (dist <= MOVES.lowKick.reach && dist > 0.9 && rnd() < 0.2 + plan.bRate * read * 1.5) { inp.kick = true; inp.duck = true; return inp; }
+      if (dist <= MOVES.uppercut.reach && rnd() < (0.2 + plan.dRate * read * 2) * FL.hook) { inp.punch = true; inp.duck = true; return inp; }
+      if (dist <= MOVES.lowKick.reach && dist > 0.9 && rnd() < (0.2 + plan.bRate * read * 1.5) * FL.kick) { inp.kick = true; inp.duck = true; return inp; }
       if (dist <= MOVES.jab.reach) {
         const r2 = rnd();
-        if (r2 < 0.55) inp.punch = true;
-        else if (r2 < 0.8) { inp.punch = true; Object.assign(inp, dirTo(me, 1)); }
+        const hk = 0.2 * FL.hook;
+        if (r2 < 0.75 - hk) inp.punch = true;
+        else if (r2 < 1 - hk) { inp.punch = true; Object.assign(inp, dirTo(me, 1)); }
         else { inp.punch = true; Object.assign(inp, dirTo(me, -1)); }
         return inp;
       }
-      if (dist <= MOVES.roundhouse.reach && dist > 1.05 && rnd() < 0.45) { inp.kick = true; Object.assign(inp, dirTo(me, 1)); return inp; }
-      if (dist <= MOVES.frontKick.reach && dist > 1.0) { inp.kick = true; return inp; }
+      if (dist > MOVES.jab.reach && dist <= MOVES.frontKick.reach) {
+        // out of punching range: kick, or (a puncher, mostly) step in to punch
+        if (rnd() > Math.min(0.92, 0.55 * FL.kick)) { Object.assign(inp, dirTo(me, 1)); planT = Math.max(planT, 20); plan.want = 0.9; return inp; }
+        const r3 = rnd();
+        if (dist <= MOVES.roundhouse.reach && dist > 1.05 && r3 < 0.42) { inp.kick = true; Object.assign(inp, dirTo(me, 1)); return inp; }
+        if (dist <= MOVES.lowKick.reach && r3 < 0.68) { inp.kick = true; inp.duck = true; return inp; }
+        inp.kick = true; return inp;
+      }
     }
 
     // 5. footwork: move to the wanted distance, with a little sway so it isn't robotic

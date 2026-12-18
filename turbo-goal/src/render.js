@@ -8,7 +8,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { guardContext } from '../../shared/glguard.js';
-import { buildArena, THEMES, TEAM_COLORS } from './arenaview.js';
+import { buildArena, THEMES, TEAM_COLORS, netBulge } from './arenaview.js';
 import { CarView, glowTex } from './cars.js';
 import { GADGETS } from './game.js';
 
@@ -665,6 +665,9 @@ export class View {
   goalFx(x, y, z, team) {
     const col = TEAM_COLORS[team];
     const A = this.arena;
+    // the back net bulges where the ball went in
+    const net = this.arenaView && this.arenaView.nets && this.arenaView.nets[z > 0 ? 1 : 0];
+    if (net) this.anims.push(netBulge(net, x, Math.min(y, A.goalH - 1)));
     for (let i = 0; i < 700; i++) {
       const d = new THREE.Vector3(rand(1), Math.random(), rand(1)).normalize().multiplyScalar(10 + Math.random() * 38);
       this.sparks.emit(x, y, z, d.x, d.y, d.z, Math.random() < 0.7 ? col : _white, 0.7 + Math.random() * 0.7, 0.8 + Math.random() * 1.4, { grav: 8, drag: 1.2 });

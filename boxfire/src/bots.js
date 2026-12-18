@@ -91,14 +91,14 @@ export function thinkBot(game, p, dt) {
 
   // ---------------------------------------------------------- choose where to go
   let goal = null, kind = 'roam';
-  const hill = game.currentHill();
+  const hill = game.botHill ? game.botHill(p) : game.currentHill();
   if (lowHp && Math.random() < L.retreat * dt * 8) B.wantHealth = true;
   if (p.hp > 75) B.wantHealth = false;
   if (B.wantHealth) {
     let bd = 1e9;
     for (const pk of game.pickups) if (pk.up && pk.type === 'health') { const d = Math.hypot(pk.x - p.x, pk.z - p.z); if (d < bd) { bd = d; goal = pk; kind = 'health'; } }
   }
-  const hill0 = game.currentHill();
+  const hill0 = hill;
   if (!goal && hill0 && Math.hypot(hill0.x - p.x, hill0.z - p.z) > hill0.r * 0.7) { goal = hill0; kind = 'hill'; }
   if (!goal && T) {
     const d = Math.hypot(T.x - p.x, T.z - p.z);

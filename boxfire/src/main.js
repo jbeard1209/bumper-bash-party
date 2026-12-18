@@ -242,6 +242,7 @@ function applySnap(d) {
   if (!g) return;
   g.time = d.time; g.countdown = d.cd; g.over = d.over;
   g.hillIdx = d.hill; g.hillT = d.hillT; g.hillOwner = d.owner; g.teamScore = d.ts;
+  if (d.rd) { [g.round, g.attack, g.roundT, g.plantP, g.planted, g.bombT, g.defuseP, g.roundEndT] = d.rd; g.planted = !!g.planted; }
   if (d.wv !== undefined) { g.wave = d.wv; g.waveLeft = d.wl; g.waveT = d.wt; g.lives = d.lv; }
   d.pk.forEach((u, i) => { if (g.pickups[i]) { g.pickups[i].up = !!u; R.setPickupVisible(i, !!u); } });
   const seen = new Set();
@@ -360,6 +361,12 @@ function handleEvent(e, demo) {
     }
     case 'rung': if (!demo && e.id === S.myId) { const p = g.byId(S.myId); if (p) { p.weapon = e.w; p.ammo = WEAPONS[e.w].mag; p.reloadT = 0; } sfx.rung(); centerPop(`NEW GUN<small>${WEAPONS[e.w].name}</small>`, 'teal'); } break;
     case 'msg': if (!demo) toast(e.text); break;
+    case 'round': if (!demo && me) {
+      const atk = me.team === e.attack;
+      centerPop(`ROUND ${e.n}<small>${atk ? 'You attack: get to the glowing site and stand in it to plant the charge' : 'You defend: keep them off the site, or defuse if they plant'}</small>`, atk ? 'gold big' : 'teal big'); sfx.countdown(false);
+    } break;
+    case 'planted': if (!demo) { centerPop('CHARGE PLANTED<small>defenders: stand in the site to defuse it</small>', 'gold'); sfx.countdown(true); toast('Charge planted!'); } break;
+    case 'roundEnd': if (!demo && me) { const won = me.team === e.team; centerPop(`${won ? 'ROUND WON' : 'ROUND LOST'}<small>${e.why}</small>`, won ? 'green big' : 'gold'); if (won) sfx.streak(); } break;
     case 'wave': if (!demo) { centerPop(`WAVE ${e.n}<small>${e.count} bots · ${({ rookie: 'warming up', chill: 'easy targets', normal: 'getting smarter', sharp: 'sharp shooters', elite: 'elite squad' })[e.level] || ''}</small>`, e.n >= 8 ? 'gold big' : 'teal'); sfx.countdown(true); } break;
     case 'nade': {
       let n = g.nadeList.find((q) => q.id === e.id);
@@ -428,7 +435,9 @@ function segDist(a, b, x, y, z) {
   return Math.hypot(a[0] + abx * t - x, a[1] + aby * t - y, a[2] + abz * t - z);
 }
 // everyone else's footsteps, by distance and direction (crouch-walking is much quieter)
-function otherFootsteps(g, me) {
+// how loud someone's steps are, from how fast they're moving: sprinting carries, crouching barely
+export function stepLoudness(p, speed) { return p.crouch ? 0.35 : speed > 5.4 ? 1.4 : speed < 2.2 ? 0.55 : 1; }
+function otherFootsteps(g, me, dt) {
   for (const p of g.players) {
     if (p === me || !p.alive) { p._fx = undefined; continue; }
     if (p._fx === undefined) { p._fx = p.x; p._fy = p.y; p._fz = p.z; p._fd = 0; continue; }
@@ -436,11 +445,12 @@ function otherFootsteps(g, me) {
     p._fx = p.x; p._fy = p.y; p._fz = p.z;
     if (d > 3 || dy > 0.05) continue; // teleport / respawn, or in the air
     p._fd += d;
+    if (dt > 0) p._sp = (p._sp || 0) + (d / dt - (p._sp || 0)) * Math.min(1, dt * 6); // smoothed speed
     const stride = p.crouch ? 1.1 : 1.6;
     if (p._fd >= stride) {
       p._fd = 0;
-      const dist = Math.hypot(p.x - me.x, p.z - me.z);
-      if (dist < 28) sfx.footstep(dist, panOf(me, p.x, p.z), !!p.crouch);
+      const dist = Math.hypot(p.x - me.x, p.z - me.z), loud = stepLoudness(p, p._sp || 0);
+      if (dist < 28 * loud) sfx.footstep(dist, panOf(me, p.x, p.z), !!p.crouch, loud);
     }
   }
 }
@@ -499,7 +509,7 @@ function runGame(dt, t) {
 
   // draw
   { const me = g.byId(S.myId); for (const p of g.players) { p.isMe = p.id === S.myId; p.enemyOfMe = !!me && p !== me && g.enemies(me, p); R.updateAvatar(p, dt, t, true); } }
-  { const me = g.byId(S.myId); if (me && me.alive) otherFootsteps(g, me); }
+  { const me = g.byId(S.myId); if (me && me.alive) otherFootsteps(g, me, dt); }
   if (S.host || S.role === 'solo') sweepAvatars(g);
   R.setHill(g.currentHill(), hillColor(g));
   const view = g.over && S.endInfo ? endView(g, dt) : cameraView(g, me, dt, inp);
@@ -655,7 +665,7 @@ function cameraView(g, me, dt, inp) {
   C.moveAmt += ((me.body.grounded ? Math.min(1, sp / 7) : 0) - C.moveAmt) * Math.min(1, dt * 8);
   const prevBob = C.bob;
   C.bob += dt * (6 + sp * 0.9) * (me.body.grounded ? 1 : 0.2);
-  if (me.body.grounded && sp > 1.2 && Math.floor(prevBob / Math.PI) !== Math.floor(C.bob / Math.PI)) sfx.step((me.crouch ? 0.45 : 1) * Math.min(1, 0.5 + sp / 9));
+  if (me.body.grounded && sp > 1.2 && Math.floor(prevBob / Math.PI) !== Math.floor(C.bob / Math.PI)) sfx.step((me.crouch ? 0.35 : sp > 5.4 ? 1.15 : 1) * Math.min(1, 0.5 + sp / 9));
   C.dashFx = Math.max(0, (C.dashFx || 0) - dt * 3);
   const targetEye = eyeHeight(me.body);
   C.eyeY += (targetEye - C.eyeY) * Math.min(1, dt * 14);
@@ -688,6 +698,7 @@ function objectiveText(g) {
     case 'ladder': return `Every 2 eliminations swaps you to the next gun. Get a kill with all ${goal / 2} guns first to win.`;
     case 'hill': return `Stand inside the glowing zone with no enemies in it to score points. First to ${goal} wins. The zone moves every 40 seconds.`;
     case 'squad': return `Two teams. Every elimination scores for your team. First team to ${goal} wins.`;
+    case 'defuse': return `Siege-style rounds with one life each. Attackers: stand in the glowing site for ${3} s to plant the charge, then guard it. Defenders: hold the site, or stand in it ${8} s to defuse. Sides swap every round. First to ${goal} rounds wins.`;
     case 'siege': return `Co-op! Survive ${goal} waves of bots together. Your team shares ❤ lives: each knockout costs one, each cleared wave gives one back. Run out with everyone down and the siege is lost.`;
     default: return `Everyone for themselves. First to ${goal} eliminations wins. The leader wears a crown and is worth 2 points.`;
   }
@@ -805,7 +816,11 @@ function updateHUD(g, me, dt, inp) {
   const left = Math.max(0, g.timeLimit - g.time);
   const mm = Math.floor(left / 60), ss = String(Math.floor(left % 60)).padStart(2, '0');
   let mid = '';
-  if (g.mode.coop) {
+  if (g.mode.rounds) {
+    const atk = me.team === g.attack;
+    const t = g.planted ? `<b class="bomb">CHARGE ${Math.ceil(g.bombT || 0)}s</b>` : `${Math.floor((g.roundT || 0) / 60)}:${String(Math.floor((g.roundT || 0) % 60)).padStart(2, '0')}`;
+    mid = `<span class="team" style="--c:${TEAM_COLORS[0]}">${g.teamScore[0]}</span><span class="goal">Round ${g.round || 1} · ${atk ? 'attack' : 'defend'} · ${t}</span><span class="team" style="--c:${TEAM_COLORS[1]}">${g.teamScore[1]}</span>`;
+  } else if (g.mode.coop) {
     const status = g.waveT > 0 ? (g.wave ? `next wave in ${Math.ceil(g.waveT)}s` : `first wave in ${Math.ceil(g.waveT)}s`) : `${g.waveLeft} bot${g.waveLeft === 1 ? '' : 's'} left`;
     mid = `<span class="team" style="--c:${TEAM_COLORS[0]}">Wave ${Math.max(1, g.wave)}/${g.goal}</span><span class="goal">${status}</span><span class="lives">❤ ${Math.max(0, g.lives)}</span>`;
   } else if (g.mode.teams) {
@@ -823,13 +838,21 @@ function updateHUD(g, me, dt, inp) {
     const who = o === null || o === undefined ? 'Empty' : o === -1 ? 'Contested!' : o === S.myId ? 'You hold it!' : esc(g.byId(o)?.name || '?') + ' holds it';
     extra = `<div class="sub">Hill: ${who} · moves in ${Math.ceil(g.hillT)}s</div>`;
   }
+  if (g.mode.rounds) {
+    // plant / defuse progress in 10% steps (so the bar isn't rebuilt every frame)
+    const bar = (k) => '▮'.repeat(Math.round(k * 10)) + '▯'.repeat(10 - Math.round(k * 10));
+    if (!g.planted && g.plantP > 0) extra = `<div class="sub">Planting ${bar(g.plantP)}</div>`;
+    else if (g.planted && g.defuseP > 0) extra = `<div class="sub">Defusing ${bar(g.defuseP)}</div>`;
+    else if (g.planted) extra = `<div class="sub">${me.team === g.attack ? 'Guard the charge until it goes off' : 'Get to the site and defuse!'}</div>`;
+    else if (g.roundEndT > 0) extra = `<div class="sub">Next round soon</div>`;
+  }
   if (g.s.mode === 'ladder') {
     const steps = LADDER.map((k, i) => `<i class="${i < me.rung ? 'done' : i === me.rung ? 'cur' : ''}">${WEAPONS[k].short}</i>`).join('');
     extra = `<div class="sub ladder">${steps}</div>`;
   }
-  tension.update(g.mode.coop ? 999 : left, !g.over && g.countdown <= 0);
+  tension.update(g.mode.coop ? 999 : g.mode.rounds ? (g.planted ? g.bombT : g.roundT) : left, !g.over && g.countdown <= 0);
   const tcls = left <= 10 ? ' tn-30 tn-10 tn-beat' : left <= 30 ? ' tn-30' : '';
-  const tb = `<div class="row"><span class="mode">${g.mode.name}</span>${mid}${g.mode.coop ? '' : `<span class="time${tcls}">${mm}:${ss}</span>`}</div>${extra}`;
+  const tb = `<div class="row"><span class="mode">${g.mode.name}</span>${mid}${g.mode.coop || g.mode.rounds ? '' : `<span class="time${tcls}">${mm}:${ss}</span>`}</div>${extra}`;
   if (tb !== S.lastTop) { S.lastTop = tb; topbar.innerHTML = tb; }
 
   // catch-up badges
@@ -845,7 +868,7 @@ function updateHUD(g, me, dt, inp) {
     // before your first spawn this is a "get ready" card, not a death
     const first = !me.deaths && !S.killer && !me.life;
     setText(deathTitle, first ? 'Get ready' : S.killer ? `Taken out by ${S.killer}` : 'You fell!');
-    setText(deathTimer, me.respawnT > 0 ? `Back in ${Math.max(0, me.respawnT).toFixed(1)}s` : 'Respawning…');
+    setText(deathTimer, g.mode.rounds ? 'Out until the next round. Your team can still win it.' : me.respawnT > 0 ? `Back in ${Math.max(0, me.respawnT).toFixed(1)}s` : 'Respawning…');
     renderLoadoutPicker($('#death-loadout'), g);
   } else death.classList.toggle('hidden', true);
 
@@ -926,6 +949,7 @@ function drawMinimap(g, me) {
 }
 
 function hillColor(g) {
+  if (g.mode.rounds) return g.planted ? '#ff4d5e' : '#ffcc33';
   const o = g.hillOwner;
   if (o === S.myId) return '#7dff6a';
   if (o === -1) return '#ffcc33';
@@ -1242,7 +1266,7 @@ function openSettings() {
   const d = document.createElement('div');
   d.className = 'modal';
   d.innerHTML = `<div class="panel"><h2>Settings</h2>
-    <label class="slider">Mouse sensitivity <b id="sv">${settings.sens.toFixed(2)}</b><input type="range" id="sens" min="0.2" max="3" step="0.05" value="${settings.sens}"></label>
+    <label class="slider">Mouse / trackpad sensitivity <b id="sv">${settings.sens.toFixed(2)}</b><input type="range" id="sens" min="0.2" max="4" step="0.05" value="${settings.sens}"></label>
     <label class="slider">Field of view <b id="fv">${settings.fov}</b><input type="range" id="fov" min="70" max="110" step="1" value="${settings.fov}"></label>
     <div class="opt"><span>Graphics</span><div class="seg" id="qual">${QUALITY.map((q) => `<button class="${R.quality === q ? 'on' : ''}" data-q="${q}">${q[0].toUpperCase() + q.slice(1)}</button>`).join('')}</div></div>
     <p class="note">Medium is the best balance. High adds soft contact shadows and sharper edges. Pick Low if the game stutters. The game also lowers its resolution by itself when frames drop.</p>

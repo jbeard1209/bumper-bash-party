@@ -28,7 +28,7 @@ const prof = [
   Object.assign({ name: 'Player 2', color: 1, hat: 2 }, store('wr_p2') || {}),
 ];
 const ctlPanel = new ControlsPanel(isTouch ? { top: 62, right: 12 } : { bottom: 14, right: 14 });
-const cfg = Object.assign({ bots: 6, skill: 'normal', show: 'party', round: 'sprint', two: false, quality: isTouch ? 'low' : 'high' }, store('wr_cfg') || {});
+const cfg = Object.assign({ bots: 6, skill: 'normal', show: 'party', round: 'sprint', duo: true, vote: true, two: false, quality: isTouch ? 'low' : 'high' }, store('wr_cfg') || {});
 prof[0].name = syncName(prof[0].name);
 const saveAll = () => { setSharedName(prof[0].name); store('wr_p1', prof[0]); store('wr_p2', prof[1]); store('wr_cfg', cfg); };
 
@@ -231,6 +231,9 @@ function renderSetup() {
         <p class="muted small">${cfg.show === 'single' ? `Play just ${esc(ROUNDS[cfg.round].name)}: practise it, or settle a rematch. ${bestLine(cfg.round)}` : cfg.show === 'party' ? '6 rounds. Score points by placing. The lowest totals are cut after rounds 3, 4 and 5, then the last one standing in the final wins the show.' : 'Miss the cut and you are out. Last one standing in the final wins.'}</p>
         <label class="slider">CPU players <b id="botn">${cfg.bots}</b><input type="range" id="bots" min="0" max="${maxBots}" value="${cfg.bots}"></label>
         <div class="seg"><span>CPU skill</span>${['chill', 'normal', 'sharp'].map((s) => `<button class="${cfg.skill === s ? 'on' : ''}" data-skill="${s}">${s[0].toUpperCase() + s.slice(1)}</button>`).join('')}</div>
+        ${cfg.show === 'party' ? `<div class="seg"><span>Rounds</span><button class="${cfg.vote ? 'on' : ''}" data-vote="1">Vote each round</button><button class="${!cfg.vote ? 'on' : ''}" data-vote="0">Surprise me</button></div>` : ''}
+        ${cfg.show === 'party' && humans === 2 ? `<div class="seg"><span>Players</span><button class="${cfg.duo ? 'on' : ''}" data-duo="1">Team up 🤝</button><button class="${!cfg.duo ? 'on' : ''}" data-duo="0">Rivals ⚔️</button></div>
+        <p class="muted small">${cfg.duo ? 'You two are one team: you both score the better of your two results, get cut together, and win the final together.' : 'Every player for themselves.'}</p>` : ''}
         ${cfg.show === 'knockout' && humans + cfg.bots < 4 ? '<p class="warn small">Knockout needs at least 4 players, so CPU players will fill in.</p>' : ''}
         <div class="row"><button class="btn big primary" data-go="start">${cfg.show === 'single' ? 'Start the round' : 'Start the show'}</button></div>
         <button class="btn ghost" data-go="title">Back</button>
@@ -242,6 +245,8 @@ function renderSetup() {
   screen.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => { cfg.two = true; sfx('click'); saveAll(); refreshLobby(); renderSetup(); }));
   screen.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', () => { cfg.two = false; saveAll(); refreshLobby(); renderSetup(); }));
   screen.querySelectorAll('[data-show]').forEach((b) => b.addEventListener('click', () => { cfg.show = b.dataset.show; sfx('click'); saveAll(); renderSetup(); }));
+  screen.querySelectorAll('[data-duo]').forEach((b) => b.addEventListener('click', () => { cfg.duo = b.dataset.duo === '1'; sfx('click'); saveAll(); renderSetup(); }));
+  screen.querySelectorAll('[data-vote]').forEach((b) => b.addEventListener('click', () => { cfg.vote = b.dataset.vote === '1'; sfx('click'); saveAll(); renderSetup(); }));
   screen.querySelectorAll('[data-round]').forEach((b) => b.addEventListener('click', () => { cfg.round = b.dataset.round; sfx('click'); saveAll(); renderSetup(); }));
   screen.querySelectorAll('[data-skill]').forEach((b) => b.addEventListener('click', () => { cfg.skill = b.dataset.skill; sfx('click'); saveAll(); renderSetup(); }));
   const bs = $('#bots'); bs.addEventListener('input', () => { cfg.bots = +bs.value; $('#botn').textContent = bs.value; saveAll(); });
@@ -275,6 +280,9 @@ function startShow() {
     let h = Math.floor(Math.random() * HATS.length); if (usedH.has(h)) h = (h + 3) % HATS.length;
     add({ id: 20 + i, name: names[i], human: false, bot: cfg.skill, color: c, hat: h, owner: 'host' });
   }
+  // Team up: exactly two humans in a Party show play as one team
+  const humansIn = roster.filter((r) => r.human);
+  if (cfg.duo && cfg.show === 'party' && humansIn.length === 2) for (const r of humansIn) r.team = 1;
   app.show = new Show({ roster, mode: cfg.show === 'single' ? 'party' : cfg.show, seed: (Math.random() * 1e9) | 0, authority: true, me: 'host' });
   if (cfg.show === 'single') app.show.plan = [PICKABLE.includes(cfg.round) ? cfg.round : 'sprint'];
   if (window.__wrPlan) app.show.plan = window.__wrPlan;
@@ -427,10 +435,51 @@ function stepGame(dt) {
 
 function advance() {
   const S = app.show;
-  if (!S || !S.results) return;
+  if (!S || !S.results || S.phase === 'vote') return;
   if (S.results.last) { S.phase = 'champion'; if (app.net && app.net.kind === 'host') app.net.host.send({ t: 'champ' }); showChampion(); return; }
+  const opts = cfg.vote && S.mode === 'party' && S.authority && S.phase !== 'vote' ? S.voteOptions(S.roundNo + 1) : null;
+  if (opts && opts.length > 1) { startVote(S, opts); return; }
   const msg = S.next();
   onRoundStart(msg);
+}
+
+// ---------------- round voting ----------------
+// Between rounds everyone picks the next round from three that fit the show's plan. Local players
+// vote with 1 2 3 (player 2: 7 8 9) or a click, CPUs vote at random, most votes wins (ties: random).
+function startVote(S, opts) {
+  S.phase = 'vote';
+  const votes = new Map();
+  const humans = app.locals.map((p) => p.id);
+  for (const p of S.world.players) if (!p.human && S.roster.some((r) => r.id === p.id && r.alive)) votes.set(p.id, Math.floor(Math.random() * opts.length));
+  let left = 10, done = false;
+  const tally = () => opts.map((_, i) => [...votes.values()].filter((v) => v === i).length);
+  const draw = () => {
+    const t = tally();
+    show(`<div class="panel vote"><h2>Vote for the next round</h2><p class="muted">${humans.length > 1 ? 'Player 1: 1 2 3 · Player 2: 7 8 9 · or click' : 'Press 1 2 3 or click'} · <b>${left}</b> s</p>
+      <div class="vopts">${opts.map((id, i) => { const Rd = ROUNDS[id]; const mine = humans.filter((h) => votes.get(h) === i).map((h) => (S.roster.find((r) => r.id === h) || {}).name);
+        return `<button class="vopt ${mine.length ? 'mine' : ''}" data-vote-i="${i}"><span class="vk">${i + 1}</span><span class="vicon">${Rd.icon}</span><b>${esc(Rd.name)}</b><small>${esc(Rd.desc)}</small><span class="vcount">${'●'.repeat(t[i])}</span>${mine.length ? `<em>${mine.map(esc).join(' & ')}</em>` : ''}</button>`; }).join('')}</div></div>`);
+    screen.querySelectorAll('[data-vote-i]').forEach((b) => b.addEventListener('click', () => cast(humans[0], +b.dataset.voteI)));
+  };
+  const cast = (id, i) => { if (done || id === undefined || i >= opts.length) return; votes.set(id, i); sfx('click'); draw(); if (humans.every((h) => votes.has(h))) setTimeout(finish, 900); };
+  const onKey = (e) => {
+    const k1 = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code), k2 = ['Digit7', 'Digit8', 'Digit9'].indexOf(e.code);
+    if (k1 >= 0) cast(humans[0], k1); else if (k2 >= 0 && humans[1] !== undefined) cast(humans[1], k2);
+  };
+  addEventListener('keydown', onKey);
+  const timer = setInterval(() => { left--; if (left <= 0) finish(); else { const el = screen.querySelector('.vote b'); if (el) el.textContent = left; } }, 1000);
+  function finish() {
+    if (done) return; done = true; clearInterval(timer); removeEventListener('keydown', onKey);
+    if (app.show !== S) return;
+    // humans decide (a CPU vote only breaks a tie between them)
+    const t = opts.map((_, i) => [...votes].reduce((n, [id, v]) => n + (v === i ? (humans.includes(id) ? 100 : 1) : 0), 0)), top = Math.max(...t), win = t.map((v, i) => (v === top ? i : -1)).filter((i) => i >= 0);
+    S.plan[S.roundNo + 1] = opts[win[Math.floor(Math.random() * win.length)]];
+    S.phase = 'results';
+    const msg = S.next();
+    onRoundStart(msg);
+  }
+  window.__wrVote = { opts, cast, finish, votes };
+  draw();
+  if (!humans.length) setTimeout(finish, 3000); // everyone local is out: the CPUs pick quickly
 }
 
 function onPhase(ph) {
@@ -677,7 +726,7 @@ function showResults() {
   const byId = (id) => S.roster.find((r) => r.id === id) || S.world.players.find((p) => p.id === id);
   const rows = res.map((x) => { const r = byId(x.id); const mine = app.locals.some((p) => p.id === x.id);
     return `<div class="rrow ${x.q ? 'q' : 'nq'} ${mine ? 'me' : ''}"><span class="place">${x.place + 1}</span><span class="dot" style="--c:#${COLORS[(r.color || 0) % 12][1].toString(16).padStart(6, '0')}"></span><span class="nm">${esc(r.name)}</span>
-      <span class="tagq">${S.mode === 'knockout' ? (x.q ? '✔ Through' : '✖ Out') : x.dnf ? `DNF −${-x.pts}` : `+${x.pts}`}</span></div>`; }).join('');
+      <span class="tagq">${S.mode === 'knockout' ? (x.q ? '✔ Through' : '✖ Out') : x.dnf ? `DNF −${-x.pts}` : `+${x.pts}${x.team ? ' 🤝' : ''}`}</span></div>`; }).join('');
   let standings = '';
   if (S.mode === 'party') {
     const sorted = [...S.roster].sort((a, b) => (b.alive - a.alive) || b.score - a.score); const max = Math.max(1, ...sorted.map((r) => r.score));
@@ -712,10 +761,12 @@ function showChampion() {
     spl && spl.v >= 2 && { title: 'Gravity fan', name: spl.p.name, value: `${spl.v} splats`, color: hex(spl.p) },
   ]);
   const localNames = app.locals.map((p) => (S.roster.find((x) => x.id === p.id) || {}).name).filter(Boolean);
-  if (!S.recorded && !(app.net && app.net.kind === 'client')) { S.recorded = true; recordResult('wobble-rush', app.locals.map((p) => ({ name: (S.roster.find((x) => x.id === p.id) || {}).name, won: p.id === id }))); }
+  if (!S.recorded && !(app.net && app.net.kind === 'client')) { S.recorded = true; recordResult('wobble-rush', app.locals.map((p) => ({ name: (S.roster.find((x) => x.id === p.id) || {}).name, won: p.id === id || !!(S.results && S.results.champTeam && S.results.champTeam.includes(p.id)) }))); }
   const rivalry = app.net && app.net.kind === 'client' ? '' : rivalryHTML('wobble-rush', localNames);
-  show(`<div class="panel champ"><div class="crownbig">👑</div><div class="cname" style="--c:#${COLORS[r.color % 12][1].toString(16).padStart(6, '0')}">${esc(r.name)}</div>
-    <div class="csub">${mine ? 'YOU WON THE SHOW!' : 'wins the show!'}</div>
+  const team = S.results && S.results.champTeam ? S.results.champTeam.map((tid) => S.roster.find((x) => x.id === tid)).filter(Boolean) : null;
+  const teamMine = team && team.some((x) => app.locals.some((p) => p.id === x.id));
+  show(`<div class="panel champ"><div class="crownbig">👑</div><div class="cname" style="--c:#${COLORS[r.color % 12][1].toString(16).padStart(6, '0')}">${team ? team.map((x) => esc(x.name)).join(' & ') : esc(r.name)}</div>
+    <div class="csub">${team ? (teamMine ? 'YOUR TEAM WON THE SHOW!' : 'win the show together!') : mine ? 'YOU WON THE SHOW!' : 'wins the show!'}</div>
     <div class="podium">${sorted.slice(0, 3).map((x, i) => `<div class="pod p${i}"><span>${['🥇', '🥈', '🥉'][i]}</span>${esc(x.name)}${S.mode === 'party' ? `<b>${x.score}</b>` : ''}</div>`).join('')}</div>
     <div class="row">${S.authority ? '<button class="btn primary big" data-go="rematch">Play again</button>' : ''}<button class="btn" data-go="leave">Menu</button></div>
     ${awards}${rivalry ? `<div style="text-align:center">${rivalry}</div>` : ''}</div>`);

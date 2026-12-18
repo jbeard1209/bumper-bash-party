@@ -35,10 +35,10 @@ export const CARDS = {
               blurb: 'Marches straight on and never stops for shrines. Hits a throne for 5. Weak against pieces.' },
   champion: { name: 'Champion', cost: 6, kind: 'unit', hp: 11, dmg: 2, cd: 1.6, step: 2.4, move: 'march', zone: 'champ', siege: 1, turns: true, unique: true,
               blurb: 'Big and smart: turns to face the nearest enemy. Guards all around it and 2 ahead. One at a time.' },
-  wall:     { name: 'Wall',     cost: 1, kind: 'unit', hp: 8, dmg: 0, cd: 0,   step: 0,   move: 'stay',  zone: 'none',   siege: 0, life: 25,
-              blurb: 'Blocks a square, and lines of fire, for 25 s. Hoppers jump it.' },
-  frost:    { name: 'Frost',    cost: 2, kind: 'spell', dur: 4, r: 1,
-              blurb: 'Freezes enemy pieces in a 3x3 for 4 s: they stop, strike nothing and claim nothing.' },
+  wall:     { name: 'Wall',     cost: 1, kind: 'unit', hp: 14, dmg: 0, cd: 0,   step: 0,   move: 'stay',  zone: 'none',   siege: 0, life: 40, thorns: 2,
+              blurb: 'Blocks a square, and lines of fire, for 40 s. Bites back: 2 damage to any piece that hits it from next door. Hoppers jump it.' },
+  frost:    { name: 'Frost',    cost: 2, kind: 'spell', dur: 5, r: 1, dmg: 2,
+              blurb: 'Freezes enemy pieces in a 3x3 for 5 s (and chips 2 health): they stop, strike nothing and claim nothing.' },
   keg:      { name: 'Powder Keg', cost: 3, kind: 'spell', fuse: 1.2, dmg: 4, r: 1,
               blurb: 'Lands within 2 of your ground and blows up 1.2 s later: 4 damage in a 3x3 (2 to a throne).' },
 };
@@ -98,6 +98,9 @@ export function makeBoard(n) {
       shrines.push(snap(sa, R * (n === 4 ? 0.62 : 0.55)));
       for (const s of [-1, 1]) { const p = snap(a + s * Math.PI / n * 0.5, R * 0.5); const k = p.x + ',' + p.y; if (!pts.has(k)) { pts.add(k); rocks.push(p); } }
     }
+    // 6 seats: keep the 8 straight lines out of the centre clear, so a seat whose lane to the
+    // centre runs diagonally is not blocked while a seat facing straight up or down walks right in
+    if (n === 6) rocks = rocks.filter((p) => { const dx = p.x - c, dy = p.y - c; return !(dx === 0 || dy === 0 || Math.abs(dx) === Math.abs(dy)); });
   }
   for (const r of rocks) kind[r.y * W + r.x] = 2;
   for (const s of shrines) kind[s.y * W + s.x] = 1;
@@ -252,7 +255,7 @@ export class Match {
   }
   frost(side, x, y) {
     const c = CARDS.frost;
-    for (const u of this.units) if (u.side !== side && u.hp > 0 && cheb(u.x, u.y, x, y) <= c.r) u.frozen = Math.max(u.frozen, c.dur);
+    for (const u of this.units) if (u.side !== side && u.hp > 0 && cheb(u.x, u.y, x, y) <= c.r) { u.frozen = Math.max(u.frozen, c.dur); this.damage(u, c.dmg, { side }); }
     this.ev.push({ e: 'frost', side, x, y });
   }
   spawn(side, card, x, y, f) {
@@ -267,6 +270,9 @@ export class Match {
   damage(u, dmg, from) {
     if (u.hp <= 0) return;
     u.hp -= dmg;
+    // a wall bites back at a piece that strikes it from next door
+    const th = CARDS[u.card].thorns;
+    if (th && from && from.id && from.hp > 0 && from.side !== u.side && cheb(u.x, u.y, from.x, from.y) <= 1) { this.ev.push({ e: 'hit', id: u.id, side: u.side, to: from.id, x: from.x, y: from.y }); this.damage(from, th, u); }
     if (u.hp <= 0) {
       u.hp = 0;
       if (this.occ[this.idx(u.x, u.y)] === u.id) this.occ[this.idx(u.x, u.y)] = 0;
@@ -349,7 +355,9 @@ export class Match {
       // a rock ahead: slide round it by a side step (keeps its facing)
       const a = N8[(u.f + 1) % 8], b = N8[(u.f + 7) % 8];
       const ok = (e) => this.floor(u.x + e[0], u.y + e[1]) && this.occ[this.idx(u.x + e[0], u.y + e[1])] === 0;
-      const first = u.id % 2 ? [a, b] : [b, a];
+      // prefer the side step that ends nearer the middle of the board (the same rule for every seat)
+      const dc = (e) => Math.hypot(u.x + e[0] - this.b.cx, u.y + e[1] - this.b.cy);
+      const first = dc(a) <= dc(b) ? [a, b] : [b, a];
       const e = ok(first[0]) ? first[0] : ok(first[1]) ? first[1] : null;
       if (e) d = e;
     }

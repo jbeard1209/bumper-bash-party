@@ -14,6 +14,7 @@ import { syncName, setSharedName } from '../../shared/profile.js';
 import { recordResult, rivalryHTML, welcomeHTML, awardsHTML, best } from '../../shared/awards.js';
 import { ControlsPanel } from '../../shared/controls.js';
 import { loadCommonWords } from '../../shared/answermatch.js';
+import { playDaily, savedResult, todayKey, scoreOf, dailyTopics, shareText, decode, resultHTML } from './daily.js';
 import { startPadMenu } from '../../shared/padmenu.js';
 import { continueKey } from '../../shared/continuekey.js';
 
@@ -677,6 +678,7 @@ function showTitle() {
         ${welcomeHTML()}
         <div class="fe-menu">
           <button class="fe-item primary" data-act="play">Play<small>${S.setup.length} PLAYERS · ${esc(PACES[S.pace].label.toUpperCase())}</small></button>
+          ${(() => { const d = savedResult(); return `<button class="fe-item daily" data-act="daily">Daily challenge<small>${d ? `DONE · ${scoreOf(dailyTopics(todayKey()), d.answers)} PTS` : 'NEW EVERY DAY'}</small></button>`; })()}
           <div class="fe-pair"><button class="fe-item" data-act="host">Host online</button><button class="fe-item" data-act="join">Join code</button></div>
           <div class="fe-pair"><button class="fe-item" data-act="how">How to play</button><button class="fe-item" data-act="set">Sound</button></div>
         </div>
@@ -695,9 +697,54 @@ function showTitle() {
     if (a === 'join') showJoin();
     if (a === 'how') showHow();
     if (a === 'set') showSound();
+    if (a === 'daily') showDaily();
   }));
   if (!S.seen) { const hb = $('[data-act=how]'); if (hb) hb.innerHTML = 'How to play<small>NEW? START HERE</small>'; }
 }
+// ---------------------------------------------------------------- Daily challenge
+let stopDaily = null;
+function showDaily() {
+  const key = todayKey();
+  if (savedResult(key)) return showDailyResult(key);
+  const ids = dailyTopics(key);
+  screen(`<div class="panel" style="max-width:520px"><h2>Daily challenge</h2>
+    <p class="sub">Everyone gets the same 5 prompts today. You have <b>30 seconds</b> on each to type as many answers as you can. Rare answers score more: <b>1</b>, <b>2</b>, <b>3</b> or <b>5</b> points.</p>
+    <p class="sub">When you’re done, send your result to a friend. Paste theirs in to see who won and what you both said.</p>
+    <div class="dprev">${ids.map((id) => `<span>${topicById(id).emoji}</span>`).join('')}<small>One try a day, so the prompts stay hidden until you start.</small></div>
+    <div class="row"><button class="btn go big primary" data-act="go">Start</button><button class="btn" data-act="back">Back</button></div></div>`, 'dim');
+  $('#screen').querySelector('[data-act=go]').addEventListener('click', () => { initAudio(); sfx('click'); playMusic(1);
+    stopDaily = playDaily({ $, esc, screen, fx, done: (k) => { stopDaily = null; sfx('win'); fx.confetti(); showDailyResult(k); } }); });
+  $('#screen').querySelector('[data-act=back]').addEventListener('click', () => { sfx('click'); showTitle(); });
+}
+function showDailyResult(key, theirs = null) {
+  const mine = savedResult(key); if (!mine) return showTitle();
+  playMusic('menu');
+  const { head, rows } = resultHTML(key, mine, theirs, esc);
+  const share = shareText(key, mine.answers);
+  screen(`<div class="panel dres" style="max-width:640px">${head}
+    <div class="share"><pre>${esc(share)}</pre><div class="row"><button class="btn go" data-act="copy">${navigator.share && TOUCHY ? 'Share result' : 'Copy result'}</button></div></div>
+    <div class="cmp"><label>Paste a friend’s result to compare</label><textarea rows="2" placeholder="Paste their whole message here"></textarea><p class="sub cmsg"></p></div>
+    ${rows}
+    <div class="row center" style="margin-top:12px"><button class="btn" data-act="back">Menu</button></div></div>`, 'dim');
+  const box = $('#screen');
+  box.querySelector('[data-act=copy]').addEventListener('click', async (e) => {
+    sfx('click');
+    try {
+      if (navigator.share && TOUCHY) await navigator.share({ text: share });
+      else { await navigator.clipboard.writeText(share); e.target.textContent = 'Copied!'; }
+    } catch (err) { const pre = box.querySelector('pre'); const r = document.createRange(); r.selectNodeContents(pre); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); e.target.textContent = 'Selected: copy it'; }
+  });
+  const ta = box.querySelector('textarea');
+  ta.addEventListener('input', () => {
+    const d = decode(ta.value); const m = box.querySelector('.cmsg');
+    if (!ta.value.trim()) { m.textContent = ''; return; }
+    if (!d) { m.textContent = 'That doesn’t look like a Pop Off Daily result. Paste the whole message.'; return; }
+    if (d.key !== key) { m.textContent = `That result is from ${d.key}. Compare results from the same day.`; return; }
+    sfx('ok'); showDailyResult(key, d);
+  });
+  box.querySelector('[data-act=back]').addEventListener('click', () => { sfx('click'); showTitle(); });
+}
+
 function setName(n) {
   S.name = String(n || '').trim().slice(0, 14); save('po_name', JSON.stringify(S.name)); setSharedName(S.name);
   const me = S.setup.find((p) => !p.cpu); if (me && S.name) { me.name = S.name; saveSetup(); }

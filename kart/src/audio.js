@@ -70,13 +70,20 @@ function tone(freq, dur, { type = 'square', vol = 0.2, slide = 0, delay = 0, des
   o.start(t); o.stop(t + dur + 0.02);
 }
 
+const noiseBufs = new Map();
 function noise(dur, vol = 0.2, delay = 0) {
   if (!ctx) return;
   const t = ctx.currentTime + delay;
   const len = Math.floor(ctx.sampleRate * dur);
-  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-  const d = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  // one noise buffer per length, made once: a fresh buffer (and a loop filling it) on every bump
+  // made garbage the browser had to sweep up mid-race
+  let buf = noiseBufs.get(len);
+  if (!buf) {
+    buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+    noiseBufs.set(len, buf);
+  }
   const s = ctx.createBufferSource(); s.buffer = buf;
   const g = ctx.createGain(); g.gain.value = vol;
   s.connect(g); g.connect(master); s.start(t);
@@ -101,6 +108,12 @@ export const sfx = {
   lap: () => { tone(660, 0.12, { vol: 0.15 }); tone(880, 0.2, { vol: 0.15, delay: 0.12 }); },
   bad: () => tone(200, 0.3, { type: 'square', vol: 0.15, slide: -100 }),
 };
+// the same sound at most once every 60 ms: a pile-up of CPU karts used to fire a dozen identical
+// bump sounds in one frame (all audio nodes the browser has to build and clean up)
+for (const name of Object.keys(sfx)) {
+  const fn = sfx[name]; let last = -1;
+  sfx[name] = (...a) => { const now = performance.now(); if (now - last < 60) return; last = now; return fn(...a); };
+}
 
 // Original disco-funk soundtrack (shared/music.js + soundtracks.js). Each theme passes a root
 // pitch, which picks the track and transposes it, so every level sounds a little different.

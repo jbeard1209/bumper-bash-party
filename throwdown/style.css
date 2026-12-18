@@ -122,3 +122,28 @@ kbd { font: 700 12px/1 system-ui, -apple-system, sans-serif; background: rgba(25
 #touch .grab { background: rgba(255,170,40,.45); }
 #touch .surge { background: rgba(255,61,240,.35); }
 body.ingame #screen:not(.hidden) { background: rgba(0,0,0,.35); }
+/* training panel */
+#hud .train { position: absolute; left: max(12px, env(safe-area-inset-left)); top: 128px; width: 214px; pointer-events: auto; background: rgba(8,9,14,.72); border: 1px solid rgba(255,255,255,.08); border-radius: 12px; padding: 10px 12px; font-family: 'Nunito', system-ui, sans-serif; color: #fff; }
+#hud .train h4 { margin: 0 0 6px; font: 700 15px 'Oswald', sans-serif; letter-spacing: .06em; text-transform: uppercase; display: flex; justify-content: space-between; }
+#hud .train h4 span { color: #ffd166; }
+#hud .train ul { list-style: none; margin: 0; padding: 0; }
+#hud .train li { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; padding: 2px 0; opacity: .82; }
+#hud .train li.cb { color: #9fdcff; }
+#hud .train li.ok { opacity: .45; }
+#hud .train li.ok b::before { content: '✓ '; color: #4ade80; }
+#hud .train kbd { font: 700 11px system-ui, sans-serif; background: rgba(255,255,255,.12); border-radius: 4px; padding: 1px 5px; white-space: nowrap; }
+#hud .train .dm { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+#hud .train .dm small { width: 100%; opacity: .7; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+#hud .train .dm button { border: 0; border-radius: 6px; padding: 4px 7px; font: 700 11px system-ui, sans-serif; background: rgba(255,255,255,.1); color: #fff; cursor: pointer; }
+#hud .train .dm button.on { background: var(--red, #ff2e4d); }
+#hud .ladtag { position: absolute; top: 112px; left: 50%; transform: translateX(-50%); font: 700 13px 'Oswald', sans-serif; letter-spacing: .1em; text-transform: uppercase; color: #ffd166; text-shadow: 0 2px 6px #000; white-space: nowrap; }
+@media (max-width: 700px) { #hud .train { top: auto; bottom: 150px; width: 170px; font-size: 11px; } #hud .train li { font-size: 11px; } }
+/* arcade ladder */
+.ladder .lad { margin: 12px 0; padding: 0; list-style: none; counter-reset: l; display: grid; gap: 6px; }
+.ladder .lad li { counter-increment: l; display: flex; align-items: baseline; gap: 10px; padding: 8px 12px; border-radius: 10px; background: rgba(255,255,255,.05); }
+.ladder .lad li::before { content: counter(l); font: 700 20px 'Oswald', sans-serif; color: #ffd166; width: 20px; }
+.ladder .lad b { font: 700 18px 'Oswald', sans-serif; }
+.ladder .lad span { font-size: 12px; opacity: .65; margin-left: auto; }
+.ladres { text-align: center; margin: 10px 0 4px; font-size: 15px; opacity: .9; }
+.ladres.champ { font: 700 22px 'Oswald', sans-serif; color: #ffd166; letter-spacing: .04em; }
+.fe-pair.three > .fe-item { padding: 0 4px 0 22px; font-size: 14px; white-space: nowrap; }
