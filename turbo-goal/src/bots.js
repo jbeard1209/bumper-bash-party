@@ -6,7 +6,7 @@ import { Ball, G, RIDE, THROTTLE_MAX, BOOST_MAX } from './physics.js';
 
 export const SKILLS = {
   rookie: { name: 'Rookie', shadow: 0, react: 0.42, aim: 4.5, aerial: false, dodge: 0.1, jumpH: 5.2, boostUse: 0.3, speed: 0.78, rotate: 0.5 },
-  pro: { name: 'Pro', shadow: 0.7, react: 0.2, aim: 2, aerial: true, aerialH: 9, dodge: 0.5, jumpH: 6.2, boostUse: 0.75, speed: 0.83, rotate: 0.8 },
+  pro: { name: 'Pro', shadow: 0.8, react: 0.17, aim: 1.7, aerial: true, aerialH: 10, dodge: 0.6, jumpH: 6.2, boostUse: 0.85, speed: 0.85, rotate: 0.85 },
   allstar: { name: 'All-Star', shadow: 1, react: 0.05, aim: 0.5, aerial: true, aerialH: 20, dodge: 0.95, jumpH: 6.6, boostUse: 1, speed: 0.9, rotate: 1 },
 };
 
