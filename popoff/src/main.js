@@ -192,9 +192,10 @@ function render() {
     U.head = head;
     const tp = $('#topic');
     const em = tp.querySelector('.em');
-    em.textContent = topic.letter || topic.emoji; em.classList.toggle('letter', !!topic.letter);
-    tp.querySelector('small').textContent = topic.letter ? `Topic ${v.round.n} · must start with ${topic.letter}` : `Topic ${v.round.n} · name one of these`;
-    tp.querySelector('b').textContent = topic.letter ? topicById(topic.base).name : topic.name;
+    em.textContent = topic.emoji;
+    tp.querySelector('b').textContent = topic.prompt;
+    tp.title = topic.prompt;
+    tp.classList.toggle('long', topic.prompt.length > 26); tp.classList.toggle('xlong', topic.prompt.length > 40);
     tp.style.setProperty('--tc', COLORS[v.round.n % COLORS.length]);
     tp.classList.remove('new'); void tp.offsetWidth; tp.classList.add('new');
     $('#chips').innerHTML = ''; U.chips = 0;
@@ -229,7 +230,7 @@ function render() {
 
   // whose turn
   let whose = '', wcls = '';
-  if (v.phase === 'intro') { whose = 'New topic!'; wcls = 'idle'; }
+  if (v.phase === 'intro') { whose = 'New prompt!'; wcls = 'idle'; }
   else if (v.phase === 'turn' && cur) {
     const m = mine(cur.id, v), solo = humansHere(v).length <= 1;
     whose = m ? (solo ? 'Your turn!' : `${esc(cur.name)}, you’re up!`) : `${esc(possessive(cur.name))} turn`;
@@ -301,7 +302,7 @@ function render() {
     if (open) { $('#ans').value = ''; S.typed = ''; if (!TOUCHY) $('#ans').focus(); }
   }
   let ph = '';
-  if (open && cur) ph = topic.letter ? `${humansHere(v).length > 1 ? cur.name + ': ' : ''}starts with ${topic.letter}…` : humansHere(v).length > 1 ? `${cur.name}: type ${articleFor(topic)}…` : `Type ${articleFor(topic)}…`;
+  if (open && cur) ph = humansHere(v).length > 1 ? `${cur.name}: type your answer…` : 'Type your answer…';
   else if (v.phase === 'turn' && cur) ph = `Wait for ${cur.name}…`;
   else if (v.phase === 'intro') ph = 'Get ready…';
   else ph = '';
@@ -313,23 +314,15 @@ function render() {
       const st = v.players.find((p) => p.id === v.round.starter);
       setNote(st && mine(st.id, v) ? (humansHere(v).length > 1 ? `${esc(st.name)} goes first. Get ready!` : 'You go first. Get ready!') : `${esc(pName(v, v.round.starter))} goes first`, 'warn');
     } else if (v.phase === 'turn' && cur) {
-      if (open) setNote(`${v.turn.bonus ? `<b>+${v.turn.bonus}s</b> bonus this turn. ` : ''}${cur.hearts === 1 ? `Last heart: +${LAST_STAND}s. ` : ''}Name ${articleFor(topic)} nobody has said · ${TOUCHY ? 'tap GO' : '<kbd>Return</kbd> to send'}`, 'good');
+      if (open) setNote(`${v.turn.bonus ? `<b>+${v.turn.bonus}s</b> bonus this turn. ` : ''}${cur.hearts === 1 ? `Last heart: +${LAST_STAND}s. ` : ''}Anything not said yet · ${TOUCHY ? 'tap GO' : '<kbd>Return</kbd> to send'}`, 'good');
       else {
         const meNext = next && mine(next.id, v) && S.role !== 'local';
         setNote(meNext ? `🔒 ${esc(possessive(cur.name))} turn. You’re next, get ready!` : `🔒 ${esc(possessive(cur.name))} turn. Watch and wait.`, meNext ? 'warn' : '');
       }
-    } else if (v.phase === 'pop') setNote('New topic coming…');
+    } else if (v.phase === 'pop') setNote('New prompt coming…');
     else setNote('');
   }
 }
-function articleFor(topic) {
-  const n = topic.name;
-  if (topic.letter) return `one starting with ${topic.letter}`;
-  if (topic.group === 'words') return 'a word';
-  if (/^(US presidents|Famous painters|Superheroes|Greek gods)/.test(n)) return 'a name';
-  return 'an answer';
-}
-
 // ---------------------------------------------------------------- events (sounds, cards, flashes)
 let cardT = 0;
 function topicCard(v, e) {
@@ -337,13 +330,19 @@ function topicCard(v, e) {
   const st = v.players.find((p) => p.id === e.starter);
   clearTimeout(cardT);
   const ms = (e.dur || 2800) - 250;
-  $('#card').innerHTML = `<div class="tc" style="--tc:${COLORS[e.n % COLORS.length]}">
-    <div class="k">${e.n === 1 ? 'First topic' : e.quick ? `Topic switch · #${e.n}` : `New topic · #${e.n}`}</div>
-    <div class="em">${t.emoji}</div><h2>${esc(t.name)}</h2>
-    <div class="sub">${st ? `<b>${esc(st.name)}</b> starts` : ''} · <b>${e.secs}s</b> per turn${t.letter ? ` · must start with <b>${t.letter}</b>` : ''}</div>
-    <div class="sub2">${t.hint ? esc(t.hint) + ' · ' : ''}switches after ${PER_TOPIC} answers</div>
-    <div class="bar"><i style="animation-duration:${ms}ms"></i></div></div>`;
-  cardT = setTimeout(() => { const c = $('#card .tc'); if (c) c.classList.add('out'); setTimeout(() => { if ($('#card .tc.out')) $('#card').innerHTML = ''; }, 380); }, ms);
+  const col = COLORS[e.n % COLORS.length];
+  // a full-screen burst in the new prompt's colour, a slammed-in banner and card, a screen shake and confetti:
+  // impossible to miss, and over in under two seconds
+  $('#card').innerHTML = `<div class="swap" style="--tc:${col}"><div class="rays"></div>
+    <div class="ban">${e.n === 1 ? 'First prompt!' : 'New prompt!'}</div>
+    <div class="tc"><div class="em">${t.emoji}</div><h2>${esc(t.prompt)}</h2>
+    <div class="sub">${st ? `<b>${esc(st.name)}</b> starts` : ''} · <b>${e.secs}s</b> per turn</div>
+    <div class="bar"><i style="animation-duration:${ms}ms"></i></div></div></div>`;
+  app.classList.remove('jolt'); void app.offsetWidth; app.classList.add('jolt');
+  fx.burst(innerWidth / 2, innerHeight * 0.45, col, 40);
+  { const r = $('#topic').getBoundingClientRect(); fx.sparkle(r.left + r.width / 2, r.top + r.height / 2, col, 18); }
+  rumble(0.35, 120, 'all');
+  cardT = setTimeout(() => { const c = $('#card .swap'); if (c) c.classList.add('out'); setTimeout(() => { if ($('#card .swap.out')) $('#card').innerHTML = ''; }, 330); }, ms);
 }
 function bigCard(html, ms = 1500) {
   clearTimeout(cardT);
@@ -383,7 +382,7 @@ function onEvent(e) {
       const why = e.reason === 'used' ? `<b>${esc(e.answer)}</b> already said${e.by ? ` by ${esc(pName(v, e.by))}` : ''}`
         : e.reason === 'ambiguous' ? `<b>${esc(e.typed)}</b> ${esc(e.options.join(' or '))}? Type a bit more`
           : e.reason === 'empty' ? '<b>Type something first</b>'
-            : `<b>${esc(e.typed)}</b> isn’t on our ${esc(topicById(v.round.topicId).name)} list`;
+            : `<b>${esc(e.typed)}</b> isn’t on our list for this one`;
       if (mine(e.pid, v)) {
         sfx('deny'); S.noteHold = performance.now() + 2200;
         setNote(`✗ ${why.replace(/<\/?b>/g, '')}`, 'bad');
@@ -598,7 +597,7 @@ function quitToTitle() {
 // ---------------------------------------------------------------- menus
 function howHTML(short = false) {
   return `<div class="how">
-    <div><div class="i">🎈</div><b>Quick-fire topics</b><p>Take turns naming things that fit the topic at the top. The topic switches every ${PER_TOPIC} answers, with a card so you always see it change.</p></div>
+    <div><div class="i">🎈</div><b>Quick-fire prompts</b><p>Take turns answering the prompt at the top, like “Name a fruit”. It changes every ${PER_TOPIC} answers, with a big flash so you can’t miss it.</p></div>
     <div><div class="i">⏱️</div><b>The number is your time</b><p>The seconds on the balloon are yours. Answer and it flies to the next player. You can only type on your turn.</p></div>
     <div><div class="i">💥</div><b>Pop = lose a heart</b><p>Run out and it pops: lose a heart, then a new topic starts with you. Turns get shorter in steps, and the top-right box always says when.</p></div>
     ${short ? '' : `<div><div class="i">✨</div><b>Rare answers buy time</b><p>Less obvious answers bank +1 to +3 seconds for your next turn (up to +${BANK_MAX}s), shown by your name. Last heart? +${LAST_STAND}s per turn.</p></div>
