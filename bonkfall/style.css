@@ -203,3 +203,5 @@ button { font-family: inherit; }
   #brief { top: 8px; width: min(520px, 70vw); padding: 6px 12px; }
   #brief .bgoal { font-size: 13px; margin: 3px 0 2px; } #brief .bk, #brief .btip { display: none; }
 }
+/* the always-on controls card sits top right on touch screens: the feed goes under it */
+@media (pointer: coarse) { #feed { top: 90px; } }
