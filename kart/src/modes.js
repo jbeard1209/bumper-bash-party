@@ -244,6 +244,18 @@ class Mode {
       sfx.bump();
     }
   }
+  // after the round ends karts coast on with scoring stopped: barriers still stop them (no crash)
+  finishCollide(k) {
+    const s = k.scale;
+    for (const it of this.track.near(k.z, 4)) {
+      if (it.taken || (it.type !== 'wall' && it.type !== 'block')) continue;
+      const o = OBST[it.type];
+      if (k.y >= o.h - 0.05 || Math.abs(k.x - it.x) >= LANE_W / 2 + KART_HALF_W * s - 0.35) continue;
+      if (k.z + KART_FRONT * s > it.z - o.hd && k.prevZ + KART_FRONT * s <= it.z - o.hd + 0.6) {
+        k.z = it.z - o.hd - KART_FRONT * s - 0.01; k.speed = Math.min(k.speed, 0);
+      }
+    }
+  }
   rollerZ(it) { return it.z - (it.v || 8) * this.time; }
   animRollers(dt) {
     for (const it of this.track.allItems()) if (it.type === 'roller' && it.mesh) { it.mesh.position.z = this.rollerZ(it); it.mesh.rotation.x -= dt * 6; }

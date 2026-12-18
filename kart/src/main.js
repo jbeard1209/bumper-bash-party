@@ -1090,6 +1090,7 @@ function simulate(dt, first = true) {
     }
     collideKarts(game.karts, onBump);
     if (game.state !== 'finish') m.update(dt, game.karts, simTime);
+    else for (const k of game.karts) if (!k.out && m.finishCollide) m.finishCollide(k);
     if (game.state === 'play' && m.isOver()) finishRound();
     if (game.attract && (m.isOver() || m.time > 40)) startAttract();
   } else if (m) {
