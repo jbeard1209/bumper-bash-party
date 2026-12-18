@@ -23,7 +23,7 @@ const store = {
 };
 const isTouch = matchMedia('(pointer: coarse)').matches;
 const cfg = store.get('cfg', {
-  mode: 'classic', arena: 'sunset', size: 2, locals: 1, together: true, skill: 'pro', minutes: 5, demos: true,
+  mode: 'classic', arena: 'sunset', size: 2, locals: 1, together: true, skill: 'pro', minutes: 5, demos: true, replays: false,
   quality: isTouch ? 'low' : 'medium', ballCam: true, name: 'Player', body0: 0, paint0: 'team', body1: 1, paint1: 'team',
 });
 cfg.name = syncName(cfg.name);
@@ -96,7 +96,7 @@ function setupViews(n) {
 async function startLocal() {
   stopAttract();
   const players = buildPlayers();
-  const game = new Game({ arena: cfg.arena, mode: cfg.mode, minutes: cfg.minutes, demos: cfg.demos, players });
+  const game = new Game({ arena: cfg.arena, mode: cfg.mode, minutes: cfg.minutes, demos: cfg.demos, players }); game.replays = !!cfg.replays;
   S = makeSession('local', game);
   await prepMatch(game, players);
 }
@@ -393,7 +393,7 @@ function handleEvents(events, game, sess) {
           for (const id of localIds) { const mineScored = teamOf(id) === e[1]; buzz(id, sess, mineScored ? 0.9 : 0.5, mineScored ? 450 : 250); }
           if (sess.kind === 'local') stop.trigger(0.13, 0.08); // a beat of freeze as the ball explodes
           const kmh = Math.round(g.speed * 3.6);
-          big(`<div class="goaltxt t${e[1]}">GOAL!</div><div class="goalsub">${scorer ? esc(scorer) : g.own >= 0 ? 'Own goal by ' + esc(names[g.own]) : (e[1] ? 'Orange' : 'Blue')}${g.assist >= 0 ? ` <span>· assist ${esc(names[g.assist])}</span>` : ''} <span>· ${kmh} km/h</span></div>`, 2.6);
+          big(`<div class="goaltxt t${e[1]}">GOAL!</div><div class="goalsub">${scorer ? esc(scorer) : g.own >= 0 ? 'Own goal by ' + esc(names[g.own]) : (e[1] ? 'Orange' : 'Blue')}${g.assist >= 0 ? ` <span>· assist ${esc(names[g.assist])}</span>` : ''} <span>· ${kmh} km/h</span></div>`, 1.9);
           feed(`⚽ <b class="t${e[1]}">${esc(scorer || (e[1] ? 'Orange' : 'Blue'))}</b> scored${g.assist >= 0 ? ` (assist ${esc(names[g.assist])})` : ''} · ${kmh} km/h`);
         }
         break;
@@ -818,6 +818,8 @@ function settingsScreen() {
       <div class="hint">Changing quality reloads the page.</div>
       <div class="sec">Camera</div>
       <div class="row">${opt('ballCam', 'true', 'Ball cam', cfg.ballCam)}${opt('ballCam', 'false', 'Car cam', cfg.ballCam)}</div>
+      <div class="sec">Goal replays</div>
+      <div class="row">${opt('replays', 'false', 'Off (quick kickoff)', cfg.replays)}${opt('replays', 'true', 'On', cfg.replays)}</div>
       <div class="sec">Sound</div>
       <div class="row"><button class="chip ${audio.isMuted() ? '' : 'on'}" data-a="mute">${audio.isMuted() ? 'Off' : 'On'}</button></div>
       <div class="sec">Music</div>
@@ -906,7 +908,7 @@ async function hostStart() {
   const players = buildPlayers(guests.map((g) => ({ name: g.name, body: g.body, paint: g.paint, team: g.team, ref: g })));
   cfg.locals = savedLocals;
   players[0].want = undefined;
-  const game = new Game({ arena: cfg.arena, mode: cfg.mode, minutes: cfg.minutes, demos: cfg.demos, players });
+  const game = new Game({ arena: cfg.arena, mode: cfg.mode, minutes: cfg.minutes, demos: cfg.demos, players }); game.replays = !!cfg.replays;
   game.cars.forEach((c, i) => { const r = players[i].remote; if (r) { r.ref.car = c; c.remote = true; } });
   S = makeSession('host', game, { host });
   host.onLeave = (c) => { feed(`👋 ${esc(c.name)} left (a bot takes over)`); if (c.car) S.brains[c.car.id] = new BotBrain(c.car, game); };
