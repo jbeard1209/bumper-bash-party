@@ -39,7 +39,7 @@ Everyone also has a **dodge roll** with a split second of invulnerability, **3 a
 The team that's behind gets an **Underdog** boost (harder hits, faster supers, quicker respawns). Whoever lost the last match starts the next one with super charge. Knockout round losers get a shield.
 
 ## Controls
-- Mouse + WASD: aim with the mouse, click to attack, right-click / E for super, Space to dodge.
+- Mouse + WASD: aim with the mouse, click to attack, F to auto-shoot the nearest enemy, Space for super (right-click and E also work), Shift to dodge. Settings has an Auto-aim switch.
 - Keyboard left (WASD + F/G/Space) and keyboard right (arrows + . / ,) for two players on one keyboard, with auto-aim.
 - Gamepads: sticks to move and aim, RT attack, LT super, A dodge.
 - Touch: floating move stick, drag the attack stick to aim and release, tap to auto-aim.

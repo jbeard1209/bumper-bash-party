@@ -85,7 +85,7 @@ export const RULES = {
   dodgeDist: 2.0, dodgeTime: 0.24, dodgeCd: 5.5, dodgeInvuln: 0.16,
   bushReveal: 2.3,                           // enemies this close can see you in a bush
   cubeBonus: 0.1,                            // showdown power cubes
-  underdogDmg: 0.12, underdogCharge: 0.45,
+  underdogDmg: 0.12, underdogCharge: 0.45, ballUnderdogPerGoal: 0.05,
 };
 
 // ---------- Modes ----------
@@ -99,7 +99,7 @@ export const MODES = {
   knockout: { name: 'Knockout', icon: '🥊', teams: true, time: 0, respawn: 0,
     desc: 'No respawns. Wipe out the other team to win the round. Best of 3. The storm closes in after 40 seconds.' },
   ball: { name: 'Strike Ball', icon: '⚽', teams: true, time: 150, respawn: 3, maps: 'ball', goals: 2,
-    heroMods: { ember: { dmg: 0.8, spd: 0.96 }, tusk: { dmg: 0.88, spd: 1.02 }, vex: { dmg: 0.9, spd: 0.95 }, moss: { dmg: 0.8, hp: 0.95 }, nova: { hp: 1.35, dmg: 1.2, spd: 1.18 }, gizmo: { hp: 1.15, dmg: 1.1, spd: 1.12 }, pip: { hp: 1.15, dmg: 1.1, spd: 1.12 }, tide: { hp: 1.05, spd: 1.08 } },
+    heroMods: { ember: { dmg: 0.74, spd: 0.95 }, tusk: { dmg: 0.88, spd: 1.02 }, vex: { dmg: 0.9, spd: 0.95 }, moss: { dmg: 0.76, hp: 0.92 }, nova: { hp: 1.45, dmg: 1.28, spd: 1.2 }, gizmo: { hp: 1.15, dmg: 1.1, spd: 1.12 }, pip: { hp: 1.3, dmg: 1.22, spd: 1.15 }, tide: { hp: 1.05, spd: 1.08 } },
     desc: 'Grab the ball and carry it into the other team\'s goal. Attack to kick, use your Super for a power kick that smashes walls. First to 2 goals wins.' },
   showdown: { name: 'Showdown', icon: '☠️', teams: false, time: 0, respawn: 0,
     desc: 'Everyone for themselves. Break boxes for power cubes, stay out of the closing storm, be the last one standing.' },
