@@ -339,3 +339,43 @@ button.statrow { border: 0; background: none; padding: 0; cursor: pointer; text-
   .ladder .rkt, .rung { transition: none; }
   .flash { display: none; }
 }
+
+/* ---------------------------------------------------------------- online */
+.online .fld { display: grid; gap: 6px; font-weight: 800; margin: 4px 0 14px; }
+.online .fld span { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+.online input, .online .code { border: 0; border-radius: 14px; background: var(--card2); color: var(--ink); font: 800 18px var(--font); padding: 12px 14px; outline: none; box-shadow: 0 0 0 2px var(--line) inset; min-width: 0; }
+.online input:focus { box-shadow: 0 0 0 3px #ff4f9a inset; }
+.ocols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ocol { background: var(--card2); border-radius: 18px; padding: 14px; display: grid; gap: 8px; align-content: start; }
+.ocol h4 { margin: 0; font-size: 17px; }
+.ocol .sub { margin: 0; font-size: 14px; }
+.online .code { text-align: center; letter-spacing: .3em; text-transform: uppercase; font-size: 22px; }
+.oerr { margin: 12px 0 0; padding: 10px 14px; border-radius: 12px; background: rgba(255, 79, 79, .14); color: #e0315a; font-weight: 800; }
+[data-theme="dark"] .oerr { color: #ff8aa5; }
+.setup.center { text-align: center; }
+.spin { font-size: 44px; margin: 14px auto; display: inline-block; animation: spinUp 1.2s ease-in-out infinite; }
+@keyframes spinUp { 0%, 100% { transform: translateY(4px) rotate(-45deg); } 50% { transform: translateY(-8px) rotate(-45deg); } }
+.lobby h2 { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.rcode { font-family: var(--disp); letter-spacing: .14em; background: linear-gradient(90deg, #ff4f9a, #ffb627); color: #fff; padding: 4px 14px; border-radius: 14px; }
+.waiting { font-weight: 800; color: var(--muted); align-self: center; }
+.live { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.live.col { flex-direction: column; margin-top: 10px; }
+.lv { display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px 5px 6px; border-radius: 999px; background: var(--card2); box-shadow: 0 0 0 2px var(--pc) inset; font-size: 14px; transition: transform .25s; }
+.lv .rk { font-style: normal; font-weight: 900; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--pc); color: #fff; font-size: 12px; }
+.lv .nm { max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lv .pt { font-weight: 900; font-variant-numeric: tabular-nums; }
+.lv small { color: var(--muted); font-weight: 800; }
+.lv.me { background: color-mix(in srgb, var(--pc) 22%, var(--card2)); }
+.lv.left, .pod.left { opacity: .5; }
+.pod.me { box-shadow: 0 0 0 2px var(--pc) inset; }
+.pod .sqs small { color: var(--muted); font-weight: 800; letter-spacing: 0; }
+/* head-to-head records under the pass & play podium */
+.rivals { display: grid; gap: 8px; margin: 6px 0 14px; justify-items: stretch; }
+.rivals br { display: none; }
+.rivals .rv { width: auto; max-width: none; margin: 0; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 2px 12px; padding: 10px 14px; border-radius: 14px; background: var(--card2); font-weight: 900; text-align: center; }
+.rivals .rv > span { font-size: 20px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rivals .rv small { grid-column: 1 / -1; color: var(--muted); font-weight: 700; }
+@media (max-width: 560px) {
+  .ocols { grid-template-columns: 1fr; }
+  .lv { font-size: 13px; }
+}
