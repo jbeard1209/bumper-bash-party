@@ -9,6 +9,7 @@ import b7 from './bank7.js';
 import b8 from './bank8.js';
 import b9 from './bank9.js';
 import b10 from './bank10.js';
+import b11 from './bank11.js';
 import AL, { WRONG } from './alias.js';
-export const BANK = [...b1, ...b2, ...b3, ...b4, ...b5, ...b6, ...b7, ...b8, ...b9, ...b10];
+export const BANK = [...b1, ...b2, ...b3, ...b4, ...b5, ...b6, ...b7, ...b8, ...b9, ...b10, ...b11];
 for (const P of BANK) { if (AL[P.id]) P.al = AL[P.id]; if (WRONG[P.id]) P.w = (P.w || '') + '\n' + WRONG[P.id]; }

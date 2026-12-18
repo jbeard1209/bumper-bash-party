@@ -109,6 +109,18 @@ export const WK = {
   apple: { q: 'apple cultivar', re: R('apple|\\bcultivar\\b|\\bmalus\\b') },
   berry: { q: 'berry', re: R('\\bberr(y|ies)\\b|\\bfruit\\b|\\bshrub\\b|\\brubus\\b|\\bvaccinium\\b|\\bribes\\b') },
   bean: { q: 'bean', re: R('\\bbeans?\\b|\\blegumes?\\b|\\bpulse\\b|\\bphaseolus\\b|\\bvigna\\b|fabaceae') },
+  grain: { q: 'cereal grain', re: R('\\bgrains?\\b|\\bcereal\\b|pseudocereal|\\bmillet\\b|\\bgrass\\b') },
+  winegrape: { q: 'grape variety', re: R('grape variety|wine grape|\\bgrape\\b|\\bvitis\\b|cultivar') },
+  beer: { q: 'beer style', re: R('\\bbeer\\b|\\bale\\b|\\blager\\b|\\bstout\\b|brew') },
+  cereal: { q: 'breakfast cereal', re: R('breakfast cereal|\\bcereal\\b') },
+  rock: { q: 'rock mineral', re: R('\\brocks?\\b|\\bminerals?\\b|igneous|sedimentary|metamorphic|gemstone|\\bore\\b') },
+  moon: { q: 'moon', re: R('natural satellite|\\bmoon\\b|satellite of|moonlet') },
+  knot: { q: 'knot', re: R('\\bknots?\\b|\\bhitch\\b|\\bbend\\b|\\bloop\\b|\\blashing\\b|necktie') },
+  yoga: { q: 'yoga asana', re: R('\\basanas?\\b|yoga') },
+  fairytale: { q: 'fairy tale', re: R('fairy tale|fairytale|folk tale|folktale|fable|legend|folklore|literary tale') },
+  nursery: { q: 'nursery rhyme', re: R('nursery rhyme|children\\W?s song|folk song|rhyme') },
+  weather: { q: 'weather', re: R('weather|meteorolog|\\bwind\\b|precipitation|\\bstorm\\b|atmospheric|\\bfog\\b|\\bcloud\\b') },
+  ology: { q: 'study', re: R('\b\w+ology\b') },
 };
 const SKIP = /disambiguation|topic referred to by the same term|wikimedia list article/i;
 const nrm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s*\(.*?\)\s*/g, ' ').replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
