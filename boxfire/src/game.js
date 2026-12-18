@@ -7,6 +7,8 @@ import { thinkBot, newBrain } from './bots.js';
 
 // Siege-like pace: sprint is only a little faster than walking (4.8 -> 6.0 m/s)
 export const SPRINT_MUL = 1.25;
+// Defuse round timings (seconds)
+export const ROUND = { time: 120, prep: 4, plant: 3, defuse: 8, fuse: 30, after: 4 };
 // after anyone spawns, enemies may not spawn near them (or near where they appeared) for this long
 export const SPAWN_GUARD_T = 20, SPAWN_GUARD_R = 26, SPAWN_BACK_R = 65;
 
@@ -15,6 +17,7 @@ export const MODES = {
   ladder: { name: 'Weapon Ladder', blurb: 'Every 2 kills swaps your gun. First through all 5 wins.', goal: LADDER.length * 2 },
   hill: { name: 'Hill Hold', blurb: 'Stand in the zone alone to score. It moves every 40s.', goal: 75 },
   squad: { name: 'Squad Clash', blurb: 'Two teams. Humans team up by default.', goal: 30, teams: true },
+  defuse: { name: 'Defuse', blurb: 'Siege-style rounds, one life each. Plant the charge or stop it. First to 4.', goal: 4, teams: true, rounds: true },
   siege: { name: 'Bot Siege', blurb: 'Co-op: survive 10 waves of bots together. They get bigger and smarter.', goal: 10, teams: true, coop: true },
 };
 
@@ -37,7 +40,7 @@ export class Game {
     this.onEvent = onEvent;
     this.players = [];
     this.time = 0;
-    this.timeLimit = settings.timeLimit || 480;
+    this.timeLimit = this.mode.rounds ? 1e9 : settings.timeLimit || 480; // Defuse runs on rounds, not a clock
     this.over = false;
     this.teamScore = [0, 0];
     this.pickups = map.pickups.map((p) => ({ ...p, up: true, t: 0 }));
@@ -118,6 +121,7 @@ export class Game {
   // Candidates are scored by distance to the nearest enemy, minus heavy penalties for every enemy
   // who can see the spot (more if they are looking toward it); one of the best few is chosen.
   spawnPoint(p) {
+    if (this.mode.rounds && this.round) return this.roundSpawn(p);
     // Fair spawns: never put someone where a living enemy can already see them (or is about to,
     // from where they're running), and prefer sheltered spots over open corners. Every spawn spot is
     // checked, so the hard rule only bends when the whole arena is covered.
@@ -213,6 +217,7 @@ export class Game {
   update(dt, localInputs) {
     this.time += dt;
     if (this.countdown > 0) this.countdown -= dt;
+    if (this.mode.rounds && this.authority) this.updateRounds(dt);
     this.updateTiers();
     for (const p of this.players) {
       p.fireCd = Math.max(0, p.fireCd - dt);
@@ -222,7 +227,7 @@ export class Game {
       p.radarT = Math.max(0, p.radarT - dt);
       p.pingT = Math.max(0, p.pingT - dt);
       if (!p.alive) {
-        if (this.authority && !this.over && !(this.mode.coop && p.kind === 'bot')) {
+        if (this.authority && !this.over && !(this.mode.coop && p.kind === 'bot') && !this.mode.rounds) { // Defuse: one life per round
           p.respawnT -= dt;
           if (p.respawnT <= 0) this.respawn(p);
         }
@@ -521,6 +526,7 @@ export class Game {
       bounty = vic.leader && this.s.mode === 'frenzy';
       if (this.s.mode === 'frenzy') att.score += bounty ? 2 : 1;
       if (this.s.mode === 'squad') { att.score++; if (att.team >= 0) this.teamScore[att.team]++; }
+      if (this.s.mode === 'defuse') att.score++; // rounds, not kills, win Defuse
       if (this.s.mode === 'siege' && att.kind !== 'bot') att.score++;
       if (this.s.mode === 'ladder') {
         att.rungKills++;
@@ -566,7 +572,98 @@ export class Game {
     });
   }
 
-  currentHill() { return this.s.mode === 'hill' ? this.map.hills[this.hillIdx % this.map.hills.length] : null; }
+  currentHill() { return this.s.mode === 'hill' || this.s.mode === 'defuse' ? this.map.hills[this.hillIdx % this.map.hills.length] : null; }
+
+  // ------------------------------------------------------------- Defuse (Siege-style rounds)
+  // One life per round. The attacking team plants a charge by standing in the site (4 s, no
+  // defender inside); defenders win by running out the clock, wiping the attackers before a plant,
+  // or defusing (6 s in the site, no attacker inside). Teams swap sides every round. First to 4.
+  // where a bot should be in Defuse: the side that has to get onto the site goes to it; the side
+  // guarding it spreads out to a spot overlooking it (not all stacked inside, which made pushes hopeless)
+  botHill(p) {
+    const site = this.currentHill();
+    if (!this.mode.rounds || !site) return site;
+    const guarding = (p.team === this.attack) === !!this.planted;
+    if (!guarding) return site;
+    if (!p._guard || p._guard.key !== this.round * 2 + (this.planted ? 1 : 0)) {
+      const a = (p.id * 2.39) % (Math.PI * 2), R = this.planted ? site.r * 0.6 : site.r + 7; // after a plant, attackers sit on the charge
+      const tx = site.x + Math.cos(a) * R, tz = site.z + Math.sin(a) * R;
+      let best = null, bd = 1e9;
+      for (const c of this.map.spawns) { const d = Math.hypot(c.x - tx, c.z - tz); if (d < bd) { bd = d; best = c; } }
+      p._guard = { key: this.round * 2 + (this.planted ? 1 : 0), spot: { x: best.x, y: best.y, z: best.z, r: 2.5 } };
+    }
+    return p._guard.spot;
+  }
+  startRound() {
+    this.round = (this.round || 0) + 1;
+    this.attack = (this.round + 1) % 2; // round 1: Blue attacks, then they swap
+    const hills = this.map.hills;
+    let idx = Math.floor(Math.random() * hills.length);
+    if (hills.length > 1 && idx === this.hillIdx && this.round > 1) idx = (idx + 1) % hills.length;
+    this.hillIdx = idx;
+    this.roundT = ROUND.time; this.plantP = 0; this.defuseP = 0; this.planted = false; this.bombT = 0; this.roundEndT = 0;
+    this.roundSpawns = null; this.taken = [];
+    for (const p of this.players) { p.alive = false; p.hp = 100; this.respawn(p); }
+    this.countdown = this.round === 1 ? Math.max(this.countdown, 3) : ROUND.prep; // everyone frozen while the round sets up
+    this.emit({ e: 'round', n: this.round, attack: this.attack, site: idx });
+  }
+  roundSpawn(p) {
+    // attackers start far from the site, defenders near it; teammates spread a few metres apart
+    const site = this.map.hills[this.hillIdx % this.map.hills.length];
+    if (!this.roundSpawns) {
+      const sp = this.map.spawns.map((c) => ({ c, d: Math.hypot(c.x - site.x, c.z - site.z) })).sort((a, b) => a.d - b.d);
+      const n = sp.length;
+      this.roundSpawns = {
+        def: sp.filter((q) => q.d > site.r + 3).slice(0, Math.max(8, Math.floor(n * 0.15))).map((q) => q.c),
+        att: sp.slice(Math.floor(n * 0.8)).map((q) => q.c),
+      };
+    }
+    const list = p.team === this.attack ? this.roundSpawns.att : this.roundSpawns.def;
+    let best = null, bestS = -1;
+    for (let k = 0; k < 40; k++) {
+      const c = list[(Math.random() * list.length) | 0];
+      if (!c) break;
+      let near = 99;
+      for (const t of this.taken) near = Math.min(near, Math.hypot(t.x - c.x, t.z - c.z));
+      if (near > bestS) { bestS = near; best = c; }
+      if (near > 4) break;
+    }
+    if (best) this.taken.push(best);
+    return best || this.map.spawns[0];
+  }
+  updateRounds(dt) {
+    if (this.over) return;
+    if (!this.round) { if (this.players.length) this.startRound(); return; }
+    if (this.roundEndT > 0) { this.roundEndT -= dt; if (this.roundEndT <= 0) this.startRound(); return; }
+    if (this.countdown > 0) return;
+    const site = this.currentHill();
+    const alive = (t) => this.players.filter((p) => p.alive && p.team === t);
+    const att = alive(this.attack), def = alive(1 - this.attack);
+    const inSite = (list) => list.filter((p) => Math.hypot(p.x - site.x, p.z - site.z) < site.r && p.y > site.y - 1 && p.y < site.y + 4);
+    const aIn = inSite(att), dIn = inSite(def);
+    let win = null, why = '';
+    if (!this.planted) {
+      this.roundT -= dt;
+      if (aIn.length && !dIn.length) this.plantP = Math.min(1, this.plantP + dt / ROUND.plant);
+      else this.plantP = Math.max(0, this.plantP - dt / (ROUND.plant * 2));
+      if (this.plantP >= 1) { this.planted = true; this.bombT = ROUND.fuse; this.defuseP = 0; this.emit({ e: 'planted', id: aIn[0].id }); }
+      else if (!att.length) { win = 1 - this.attack; why = 'attackers wiped out'; }
+      else if (!def.length) { win = this.attack; why = 'defenders wiped out'; }
+      else if (this.roundT <= 0) { win = 1 - this.attack; why = 'time ran out'; }
+    } else {
+      this.bombT -= dt;
+      if (dIn.length && !aIn.length) this.defuseP = Math.min(1, this.defuseP + dt / ROUND.defuse);
+      else if (!dIn.length) this.defuseP = Math.max(0, this.defuseP - dt / ROUND.defuse);
+      if (this.defuseP >= 1) { win = 1 - this.attack; why = 'charge defused'; }
+      else if (this.bombT <= 0) { win = this.attack; why = 'charge went off'; this.emit({ e: 'boom', x: site.x, y: site.y, z: site.z }); }
+      else if (!def.length) { win = this.attack; why = 'defenders wiped out'; }
+    }
+    if (win === null) return;
+    this.teamScore[win]++;
+    this.emit({ e: 'roundEnd', team: win, why, n: this.round });
+    if (this.teamScore[win] >= this.goal) { this.over = true; this.emit({ e: 'end', team: win }); return; }
+    this.roundEndT = ROUND.after;
+  }
 
   updateMode(dt) {
     if (this.over || this.countdown > 0) return;
@@ -664,6 +761,7 @@ export class Game {
       t: 'snap',
       time: r(this.time), cd: r(this.countdown), over: this.over,
       hill: this.hillIdx, hillT: r(this.hillT), owner: this.hillOwner, ts: this.teamScore, wv: this.wave, wl: this.waveLeft, wt: r(this.waveT), lv: this.lives,
+      rd: this.mode.rounds ? [this.round || 0, this.attack || 0, r(this.roundT || 0), r(this.plantP || 0), this.planted ? 1 : 0, r(this.bombT || 0), r(this.defuseP || 0), r(this.roundEndT || 0)] : undefined,
       pk: this.pickups.map((p) => (p.up ? 1 : 0)),
       p: this.players.map((p) => ({
         id: p.id, n: p.name, k: p.kind === 'bot' ? 'b' : 'h', c: p.color, tm: p.team,
