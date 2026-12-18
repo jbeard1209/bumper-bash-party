@@ -448,7 +448,55 @@ const popoff = {
   }],
 };
 
-export const SOUNDTRACKS = { boxfire, shardfall, 'wobble-rush': wobble, 'turbo-goal': turbo, kart, crown, longshot, popoff };
+
+// ------------------------------------------------------------------ THROWDOWN: fight-night boom bap / phonk
+const throwdown = {
+  menu: {
+    id: 'td-menu', title: 'Walkout', genre: 'Boom bap', bpm: 88, key: 50, scale: 'minor', verb: 0.4,
+    prog: { A: [0, 0, 5, 4], B: [3, 3, 0, 4] },
+    form: [['A', 8, 1], ['A', 8, 2], ['B', 8, 2]],
+    lead: { density: 0.3, start: 4, maxLen: 8 },
+    tracks: [
+      { d: 'kick', p: 'X.....X...X.....', vol: 0.9 },
+      { d: 'snare', p: '....X.......X...', vol: 0.8, verb: 0.2 },
+      { d: 'hat', p: 'x.x.x.x.x.x.x.xx', vol: 0.45, pan: 0.2 },
+      { b: 'sub', p: '0.....0...0.....', duck: true },
+      { c: 'epiano', p: 'x_______x_______', voicing: 'seventh', verb: 0.35, delay: 0.2 },
+      { m: 'bell', e: 2, oct: 1, verb: 0.4, delay: 0.3, v: 0.7 },
+    ],
+  },
+  play: [{
+    id: 'td-phonk', title: 'Corner Pressure', genre: 'Drift phonk', bpm: 130, key: 49, scale: 'phrygian', fill: 'snare', loopFrom: 1,
+    prog: { A: [0, 0, 1, 0], B: [5, 1, 0, 0] },
+    form: [['A', 4, 1], ['A', 8, 2], ['B', 8, 3], ['A', 8, 2]],
+    lead: { density: 0.5, sync: 0.5, start: 4, stacc: 0.4 },
+    tracks: [
+      { d: 'kick', p: { 1: 'X.......X.......', 2: 'X.....X.X.......' } },
+      { d: 'clap', p: { 2: '....X.......X...' }, vol: 0.85 },
+      { d: 'cowbell', p: { 2: 'x..x..x...x..x..', 3: 'x..x..x.x.x..x.x' }, vol: 0.55, pan: -0.2 },
+      { d: 'hat', p: { 1: HAT8, 3: HATROLL }, vol: 0.55, pan: 0.25 },
+      { b: '808', p: { 1: '0_______0_______', 2: '0_____0_..0_0___' }, duck: true, glide: 1, dist: 1 },
+      { m: 'brass', e: 3, oct: 1, v: 0.8 },
+      { a: 'pluck', p: '0.2.1.0.2.1.0.1.', e: 2, oct: 1, delay: 0.2, vol: 0.6 },
+    ],
+  }, {
+    id: 'td-boom', title: 'Twelve Rounds', genre: 'Hard boom bap', bpm: 94, key: 52, scale: 'minor', fill: 'snare', loopFrom: 1,
+    prog: { A: [0, 3, 4, 0], B: [5, 3, 6, 4] },
+    form: [['A', 4, 1], ['A', 8, 2], ['B', 8, 3], ['A', 8, 2]],
+    lead: { density: 0.45, start: 4, stacc: 0.5 },
+    tracks: [
+      { d: 'kick', p: 'X.....X..X..X...' },
+      { d: 'snare', p: '....X.......X..x', vol: 0.9, verb: 0.15 },
+      { d: 'hat', p: { 1: 'x.x.x.x.x.x.x.x.', 3: 'x.xxx.x.x.xxx.x.' }, vol: 0.5, pan: 0.2 },
+      { b: 'pluckbass', p: '0.....0...0..o..', duck: true },
+      { c: 'organ', p: 'x.......x.......', e: 2, duck: true, vol: 0.7 },
+      { m: 'brass', e: 2, oct: 1, v: 0.85, harm: true },
+      { a: 'marimba', p: { 3: '0.2.o.2.0.2.o.2.' }, oct: 1, vol: 0.5 },
+    ],
+  }],
+};
+
+export const SOUNDTRACKS = { throwdown, boxfire, shardfall, 'wobble-rush': wobble, 'turbo-goal': turbo, kart, crown, longshot, popoff };
 
 // Flat list for the jukebox page.
 export function allSongs() {

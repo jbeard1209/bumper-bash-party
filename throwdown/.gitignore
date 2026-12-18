@@ -1,0 +1,7 @@
+# raw videos stay private: only the derived joint motion (assets/clips-*.json) is committed
+*.mp4
+*.mov
+*.MOV
+*.MP4
+*.m4v
+tools/pose/*.task

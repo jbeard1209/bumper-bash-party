@@ -1,0 +1,126 @@
+// CPU fighter. It plays by the same rules and inputs as a person, with a human-like reaction delay:
+// it only "sees" what the other fighter did a few ticks ago. It keeps its distance on purpose,
+// blocks or ducks what it sees coming, punishes whiffs, follows up with combos, and learns your
+// habits during the match (lots of ducking gets you uppercuts, lots of blocking gets you leg kicks
+// and guard pressure, lots of jabs gets you blocked and countered).
+import { MOVES, COMBOS } from './sim.js';
+
+export const LEVELS = {
+  easy:   { label: 'Easy',   react: 24, guard: 0.35, punish: 0.25, combo: 0.3, aggro: 0.35, read: 0.2 },
+  normal: { label: 'Normal', react: 17, guard: 0.6,  punish: 0.55, combo: 0.6, aggro: 0.5,  read: 0.5 },
+  hard:   { label: 'Hard',   react: 12, guard: 0.78, punish: 0.8,  combo: 0.85, aggro: 0.6, read: 0.8 },
+  pro:    { label: 'Pro',    react: 9,  guard: 0.88, punish: 0.95, combo: 0.95, aggro: 0.65, read: 1 },
+};
+
+export function makeCPU(level = 'normal', seed = 1) {
+  const L = LEVELS[level] || LEVELS.normal;
+  let s = seed >>> 0 || 1;
+  const rnd = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 100000) / 100000; };
+  const seen = []; // delayed view of the opponent
+  const habits = { duck: 1, block: 1, attack: 1, jab: 1, kick: 1, total: 3 };
+  let plan = null, planT = 0, holdT = 0, lastOppSt = 'idle', want = 1.05;
+
+  const dirTo = (me, sign) => (sign * me.face > 0 ? { r: true } : { l: true });
+
+  return function think(fight, me) {
+    const o = fight.f[1 - me.i];
+    seen.push({ st: o.st, sf: o.sf, move: o.move, x: o.x });
+    if (seen.length > L.react) seen.shift();
+    const v = seen[0];
+    const inp = {};
+    if (fight.phase !== 'fight') return inp;
+    const dist = Math.abs(o.x - me.x);
+
+    // learn habits (from what it has actually seen)
+    if (v.st !== lastOppSt) {
+      if (v.st === 'duck') habits.duck++;
+      if (v.st === 'block') habits.block++;
+      if (v.st === 'attack') { habits.attack++; if (v.move === 'jab') habits.jab++; if (MOVES[v.move]?.limb.startsWith('foot')) habits.kick++; }
+      habits.total++;
+      lastOppSt = v.st;
+    }
+    const busy = !['idle', 'walk', 'block', 'duck'].includes(me.st);
+
+    // keep a combo going when the last punch landed
+    if (me.st === 'attack' && me.connected && !me.buf && rnd() < L.combo * 0.25) {
+      const chain = me.chain || [me.move];
+      const nexts = COMBOS.filter((c) => c.seq.length > chain.length && chain.every((m, i) => c.seq[i] === m)).map((c) => c.seq[chain.length]);
+      if (nexts.length) {
+        const nx = nexts[Math.floor(rnd() * nexts.length)], fwdKey = me.face > 0 ? 'r' : 'l', backKey = me.face > 0 ? 'l' : 'r';
+        if (nx === 'cross') { inp.punch = true; inp[fwdKey] = true; }
+        else if (nx === 'hook') { inp.punch = true; inp[backKey] = true; }
+        else if (nx === 'roundhouse') { inp.kick = true; inp[fwdKey] = true; }
+        else inp.punch = true;
+        return inp;
+      }
+    }
+    if (busy) return inp;
+
+    // Surge when it's behind and close enough to use it
+    if (me.meter >= 100 && dist < 1.6 && (me.hp < o.hp || rnd() < 0.02)) { inp.surge = true; return inp; }
+
+    // 1. defend what it can see coming
+    if (v.st === 'attack') {
+      const m = MOVES[v.move];
+      const inRange = dist <= m.reach + 0.25;
+      const left = m.startup + m.active - (v.sf + L.react); // ticks until it's over, as of now
+      if (inRange && left > 0) {
+        if (holdT > 0 || rnd() < L.guard) {
+          holdT = Math.max(holdT, 8);
+          if (m.height === 'high' && rnd() < 0.35 * L.read) { inp.duck = true; return inp; }
+          inp.block = true; return inp;
+        }
+      }
+    }
+    if (holdT > 0) { holdT--; inp.block = true; return inp; }
+    // guess: when the other fighter is in striking range, sometimes keep the guard up ahead of time
+    if (dist < 1.25 && rnd() < L.guard * 0.03) { holdT = 10 + rnd() * 18; inp.block = true; return inp; }
+
+    // 2. punish a whiffed or blocked strike while it recovers
+    if ((v.st === 'attack' && v.sf > MOVES[v.move].startup + MOVES[v.move].active) || o.st === 'dizzy' || o.st === 'blockstun' && v.st === 'blockstun') {
+      if (rnd() < L.punish) {
+        if (dist <= MOVES.jab.reach) { inp.punch = true; if (rnd() < 0.4) Object.assign(inp, dirTo(me, 1)); return inp; }
+        if (dist <= MOVES.lowKick.reach && rnd() < 0.5) { inp.kick = true; inp.duck = true; return inp; }
+        if (dist <= MOVES.frontKick.reach) { inp.kick = true; return inp; }
+      }
+    }
+
+    // 3. pick a plan every so often: where to stand and what to throw
+    planT--;
+    if (planT <= 0 || !plan) {
+      const r = rnd();
+      const dRate = habits.duck / habits.total, bRate = habits.block / habits.total, aRate = habits.attack / habits.total;
+      want = r < 0.45 ? 1.3 : r < 0.8 ? 0.92 : 1.6; // kick range, punch range, or just outside
+      if (me.hp < 35 && o.hp > 60) want += 0.25;    // careful when hurt
+      plan = { want, aggro: L.aggro * (me.hp > o.hp ? 0.9 : 1.15), dRate, bRate, aRate };
+      planT = 30 + rnd() * 50;
+    }
+
+    // 4. attack when the distance is right
+    if (rnd() < plan.aggro * 0.11) {
+      const read = L.read;
+      if (dist <= MOVES.uppercut.reach && rnd() < 0.2 + plan.dRate * read * 2) { inp.punch = true; inp.duck = true; return inp; }
+      if (dist <= MOVES.lowKick.reach && dist > 0.9 && rnd() < 0.2 + plan.bRate * read * 1.5) { inp.kick = true; inp.duck = true; return inp; }
+      if (dist <= MOVES.jab.reach) {
+        const r2 = rnd();
+        if (r2 < 0.55) inp.punch = true;
+        else if (r2 < 0.8) { inp.punch = true; Object.assign(inp, dirTo(me, 1)); }
+        else { inp.punch = true; Object.assign(inp, dirTo(me, -1)); }
+        return inp;
+      }
+      if (dist <= MOVES.roundhouse.reach && dist > 1.05 && rnd() < 0.45) { inp.kick = true; Object.assign(inp, dirTo(me, 1)); return inp; }
+      if (dist <= MOVES.frontKick.reach && dist > 1.0) { inp.kick = true; return inp; }
+    }
+
+    // 5. footwork: move to the wanted distance, with a little sway so it isn't robotic
+    const err = dist - plan.want;
+    if (Math.abs(err) > 0.12) {
+      Object.assign(inp, dirTo(me, err > 0 ? 1 : -1));
+      // pressured near the wall? step forward instead of backing into it
+      if (err < 0 && Math.abs(me.x) > 3.1 && Math.sign(me.x) === -Math.sign(o.x - me.x)) Object.assign(inp, { l: false, r: false }, dirTo(me, 1));
+    } else if (rnd() < 0.04) Object.assign(inp, dirTo(me, rnd() < 0.5 ? 1 : -1));
+    // read a duck-happy opponent: duck jabs sometimes
+    if (v.st === 'attack' && v.move === 'jab' && rnd() < habits.jab / habits.total * L.read * 0.4) { inp.l = inp.r = false; inp.duck = true; }
+    return inp;
+  };
+}

@@ -1,0 +1,27 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Throwdown move viewer</title>
+<script type="importmap">{ "imports": { "three": "../../vendor/three.module.js", "three/addons/": "../../vendor/addons/" } }</script>
+<style>body{margin:0;background:#222}</style></head><body><script type="module">
+// Dev tool: shows moves frozen at chosen times, side by side.
+//   tools/viewer.html?file=clips-p1&side=1&clips=jab@0.3,cross@0.45&body=male
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import * as SU from 'three/addons/utils/SkeletonUtils.js';
+import { loadClips } from '../src/clips.js';
+const q = new URLSearchParams(location.search);
+const W = +(q.get('w') || innerWidth), Hh = +(q.get('h') || innerHeight);
+const R = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true }); R.setSize(W, Hh); document.body.appendChild(R.domElement);
+R.outputColorSpace = THREE.SRGBColorSpace; R.toneMapping = THREE.ACESFilmicToneMapping;
+const S = new THREE.Scene(); S.background = new THREE.Color(0x30343c);
+S.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.5)); const d = new THREE.DirectionalLight(0xffffff, 2.5); d.position.set(2, 4, 3); S.add(d);
+const C = new THREE.PerspectiveCamera(35, W / Hh, 0.1, 50);
+const clips = await loadClips('../assets/' + (q.get('file') || 'clips-standin') + '.json');
+const g = await new GLTFLoader().loadAsync('../assets/' + (q.get('body') || 'male') + '.glb');
+const list = (q.get('clips') || 'idle@0').split(',');
+C.position.set(0, 1.2, 2.2 + list.length * 1.1); C.lookAt(0, 0.9, 0);
+list.forEach((item, i) => {
+  const [c, t] = item.split('@'); const o = SU.clone(g.scene); o.position.x = (i - (list.length - 1) / 2) * 1.2;
+  if (q.get('side')) o.rotation.y = Math.PI / 2; S.add(o);
+  const m = new THREE.AnimationMixer(o); m.clipAction(clips[c]).play(); m.setTime(+(t || 0));
+});
+R.render(S, C); window.done = true;
+</script></body></html>
