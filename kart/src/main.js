@@ -702,45 +702,55 @@ function stopAttract() { game.attract = false; }
 
 // ---------------------------------------------------------------- HUD
 let hudTimer = 0;
+// HUD writes only touch the page when something actually changed: rebuilding the board and
+// cards (with emoji) 10 times a second made Safari re-lay-out and repaint the overlay each time
+function setHTML(el, html) { if (el.__h !== html) { el.__h = html; el.innerHTML = html; } }
+function setText(el, txt) { txt = String(txt); if (el.__t !== txt) { el.__t = txt; el.textContent = txt; } }
 function updateHUD(dt) {
   hudTimer -= dt;
   if (hudTimer > 0) return;
   hudTimer = 0.1;
   const m = game.mode;
-  $('hud-mode').textContent = `${m.constructor.info.icon} ${m.constructor.info.name}`;
+  setText($('hud-mode'), `${m.constructor.info.icon} ${m.constructor.info.name}`);
   const tl = game.role === 'client' ? (game.snap && game.snap.tl) : m.timeLeft;
   const tEl = $('hud-timer');
   if (tl === null || tl === undefined) tEl.classList.add('hidden');
-  else { tEl.classList.remove('hidden'); tEl.textContent = Math.ceil(tl); tEl.classList.toggle('urgent', tl < 10); }
+  else { tEl.classList.remove('hidden'); setText(tEl, Math.ceil(tl)); tEl.classList.toggle('urgent', tl < 10); }
   // humans get big cards at the bottom; everyone is listed on the live leaderboard
   const humans = game.karts.filter((k) => !k.isBot);
   const vk = viewKarts();
   const shown = vk.length ? vk : humans.length ? humans.slice(0, 1) : game.karts.slice(0, 1);
   const rank = game.role === 'client' ? [...game.karts] : [...game.karts].sort((a, b) => m.standing(b) - m.standing(a));
-  $('hud-board').innerHTML = rank.map((k, i) => {
+  setHTML($('hud-board'), rank.map((k, i) => {
     const txt = game.role === 'client' ? (game.snap.hud[game.karts.indexOf(k)] ?? '') : m.hudText(k);
     const short = String(txt).split(' · ')[0];
     return `<div class="brow${k.isBot ? '' : ' me'}" style="--c:${k.css}"><b>${i + 1}</b><span>${k.isBot ? '🤖' : ''}${esc(k.name)}${k.hasCrown ? '👑' : ''}</span><em>${esc(short)}</em></div>`;
-  }).join('');
-  $('hud-players').className = 'v' + shown.length;
-  $('hud-players').innerHTML = shown.map((k) => {
+  }).join(''));
+  const pEl = $('hud-players');
+  if (pEl.className !== 'v' + shown.length) pEl.className = 'v' + shown.length;
+  setHTML(pEl, shown.map((k) => {
     const tags = [];
     if (k.hasCrown) tags.push('<span class="tag crown">👑 −7% speed</span>');
     if (k.underdog > 0.08) tags.push(`<span class="tag under">⚡ +${Math.round(k.underdog * 14)}%</span>`);
     if (game.matchPoint && game.matchPoint.includes(k)) tags.push('<span class="tag mp">MATCH POINT</span>');
     const fx = [k.comet > 0 && '☄️', k.mega > 0 && '🦖', k.shield > 0 && '🛡️', k.magnet > 0 && '🧲', k.boost > 0 && '🚀'].filter(Boolean).join('');
-    const txt = game.role === 'client' ? (game.snap.hud[game.karts.indexOf(k)] ?? '') : m.hudText(k);
     const en = Math.floor(k.energy || 0);
     const act = en >= ZAP_COST ? 'zap' : en >= DASH_COST ? 'dash' : '';
     return `<div class="pcard ${k.isBot ? 'bot' : ''}" style="--c:${k.css}">
       <div class="name">${k.isBot ? '🤖' : ''}${k.remote ? '🌐' : ''}${esc(k.name)}${k === game.myKart ? ' (you)' : ''}</div>
-      <div class="rs">${esc(txt)}</div>
+      <div class="rs"></div>
       <div class="ms">★ ${k.matchScore} / ${game.target}</div>
-      <div class="energy ${act}"><i style="width:${en}%"></i><span>${act === 'zap' ? '⚡ ZAP/DASH' : act === 'dash' ? '⚡ DASH' : ''}</span></div>
+      <div class="energy ${act}"><i></i><span>${act === 'zap' ? '⚡ ZAP/DASH' : act === 'dash' ? '⚡ DASH' : ''}</span></div>
       <div class="tags">${tags.join('')}</div>
       ${fx ? `<div class="item">${fx}</div>` : ''}
     </div>`;
-  }).join('');
+  }).join(''));
+  // the energy bars move every update: scale them (compositor only) instead of rebuilding the cards
+  const bars = pEl.querySelectorAll('.energy i'), rs = pEl.querySelectorAll('.rs');
+  shown.forEach((k, i) => {
+    if (rs[i]) setText(rs[i], game.role === 'client' ? (game.snap.hud[game.karts.indexOf(k)] ?? '') : m.hudText(k));
+    const b = bars[i]; if (!b) return; const v = `scaleX(${(Math.floor(k.energy || 0) / 100).toFixed(2)})`; if (b.__t !== v) { b.__t = v; b.style.transform = v; }
+  });
 }
 
 // ---------------------------------------------------------------- cameras
