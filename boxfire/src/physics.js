@@ -5,13 +5,15 @@ import { CELL, cellH, groundAt, padAt } from './maps.js';
 export const R = 0.4;             // body half-width
 export const HEIGHT = 1.8, CROUCH_H = 1.15;
 export const EYE = 1.6, CROUCH_EYE = 1.0;
-const GRAV = 21, JUMP_V = 6.6, STEP = 0.55;
+// grounded, Siege-like movement: a short hop (~0.9 m, still clears every ledge the maps use)
+// with a pause after each landing, so jump-spam strafing doesn't work
+const GRAV = 21, JUMP_V = 6.1, STEP = 0.55, JUMP_CD = 0.65, LAND_SLOW = 0.55;
 const MAX_GROUND = 4.8, CROUCH_SPEED = 2.3, ACCEL = 10, FRICTION = 8;
 const AIR_ACCEL = 10, AIR_WISH = 0.6, MAX_SPEED = 11;
 const SLIDE_FRICTION = 0.9;
 
 export function newBody(x, y, z) {
-  return { x, y, z, vx: 0, vy: 0, vz: 0, grounded: true, crouch: false, slide: 0, slideCd: 0, jumpHeld: false, landT: 0, padCd: 0, airT: 0 };
+  return { x, y, z, vx: 0, vy: 0, vz: 0, grounded: true, crouch: false, slide: 0, slideCd: 0, jumpHeld: false, jumpCd: 0, landT: 0, padCd: 0, airT: 0 };
 }
 
 // input: { fwd, side (-1..1), jump (held), crouch (held), yaw } or { wishX, wishZ } for bots
@@ -32,6 +34,7 @@ export function stepBody(map, b, inp, dt, speedMul = 1) {
 
   b.slideCd = Math.max(0, b.slideCd - dt);
   b.padCd = Math.max(0, b.padCd - dt);
+  b.jumpCd = Math.max(0, (b.jumpCd || 0) - dt);
 
   // crouch / slide
   const wantCrouch = !!inp.crouch;
@@ -46,7 +49,7 @@ export function stepBody(map, b, inp, dt, speedMul = 1) {
   // jump needs a fresh press each time: holding it does not bunny-hop
   const jumpPress = inp.jump && !b.jumpHeld;
   b.jumpHeld = !!inp.jump;
-  if (jumpPress && b.grounded && !b.crouch) {
+  if (jumpPress && b.grounded && !b.crouch && !(b.jumpCd > 0)) {
     b.vy = JUMP_V; b.grounded = false; b.slide = 0; ev.push('jump');
   }
 
@@ -80,7 +83,7 @@ export function stepBody(map, b, inp, dt, speedMul = 1) {
   b.y += b.vy * dt;
   const g = groundAt(map, b.x, b.z, R);
   if (b.y <= g) {
-    if (!wasGrounded && b.vy < -4) { ev.push('land'); b.landT = Math.min(1, -b.vy / 14); }
+    if (!wasGrounded && b.vy < -4) { ev.push('land'); b.landT = Math.min(1, -b.vy / 14); b.jumpCd = JUMP_CD; b.vx *= LAND_SLOW; b.vz *= LAND_SLOW; }
     b.y = g; b.vy = 0; b.grounded = true;
   } else if (wasGrounded && b.vy <= 0 && b.y - g < STEP + 0.05 && b.y - g > 0) {
     b.y = g; b.vy = 0; // stick to small step-downs

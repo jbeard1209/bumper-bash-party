@@ -5,6 +5,11 @@ import { newBody, stepBody, eyeHeight, R } from './physics.js';
 import { WEAPONS, LADDER, falloff, SWAP_TIME, NADE, DASH, STREAKS } from './weapons.js';
 import { thinkBot, newBrain } from './bots.js';
 
+// Siege-like pace: sprint is only a little faster than walking (4.8 -> 6.0 m/s)
+export const SPRINT_MUL = 1.25;
+// after anyone spawns, enemies may not spawn near them (or near where they appeared) for this long
+export const SPAWN_GUARD_T = 20, SPAWN_GUARD_R = 26, SPAWN_BACK_R = 65;
+
 export const MODES = {
   frenzy: { name: 'Frenzy', blurb: 'Everyone for themselves. First to the kill target wins.', goal: 25 },
   ladder: { name: 'Weapon Ladder', blurb: 'Every 2 kills swaps your gun. First through all 5 wins.', goal: LADDER.length * 2 },
@@ -122,19 +127,35 @@ export class Game {
       if (!o.alive || o === p) continue;
       if (this.enemies(p, o)) {
         const b = o.body || {};
-        foes.push({ x: o.x, y: o.y + 1.6, z: o.z, px: o.x + (b.vx || 0) * 1.2, pz: o.z + (b.vz || 0) * 1.2, yaw: o.yaw });
+        // a person who just spawned: keep enemies out of their back yard (bots don't need it, and guarding
+        // every bot would leave nowhere to spawn). simHuman marks a bot standing in for a person in tests.
+        const fresh = (o.kind !== 'bot' || o.simHuman) && this.time - (o.spawnT ?? -99) < SPAWN_GUARD_T;
+        foes.push({ x: o.x, y: o.y + 1.6, z: o.z, px: o.x + (b.vx || 0) * 1.2, pz: o.z + (b.vz || 0) * 1.2, yaw: o.yaw, fresh, sx: o.spawnX ?? o.x, sz: o.spawnZ ?? o.z, fx: -Math.sin(o.yaw), fz: -Math.cos(o.yaw) });
       } else if (this.mode.teams) mates.push(o);
     }
     // cheap pass: distance and shelter score for every spot, then test sight lines best-first so
     // usually only a handful of rays are cast (respawns must never cause a hitch)
-    const good = [], okay = [];
+    const good = [], okay = [], late = [];
     for (const c of sp) {
       let minD = 999;
-      for (const f of foes) { const d = Math.hypot(c.x - f.x, c.z - f.z); if (d < minD) minD = d; }
+      let guarded = false;
+      for (const f of foes) {
+        const d = Math.hypot(c.x - f.x, c.z - f.z); if (d < minD) minD = d;
+        if (f.fresh && !guarded) {
+          // someone who just spawned: no enemy spawns close to them, or anywhere behind them
+          // (relative to where they are looking now, and to where they appeared)
+          const ds = Math.hypot(c.x - f.sx, c.z - f.sz);
+          const behind = (d < SPAWN_BACK_R && (c.x - f.x) * f.fx + (c.z - f.z) * f.fz < 0.2 * d) ||
+            (ds < SPAWN_BACK_R && (c.x - f.sx) * f.fx + (c.z - f.sz) * f.fz < 0.2 * ds);
+          if (d < SPAWN_GUARD_R || ds < SPAWN_GUARD_R || behind) guarded = true;
+        }
+      }
+      c._g = guarded;
       let m = 0;
       for (const o of mates) if (Math.hypot(c.x - o.x, c.z - o.z) < 25) m++;
       c._s = Math.min(minD, 60) - (c.exp || 0) * 60 + Math.min(m, 2) * 5 + Math.random() * 8;
       c._d = minD;
+      if (guarded) { if (minD > 18) late.push(c); continue; } // not right behind someone who just spawned
       if (minD > 18 && (c.exp || 0) <= map.expCut) good.push(c);
       else if (minD > 10) okay.push(c);
     }
@@ -153,7 +174,7 @@ export class Game {
       return seen;
     };
     const byScore = (a, b) => b._s - a._s;
-    for (const list of [good.sort(byScore), okay.sort(byScore)]) {
+    for (const list of [good.sort(byScore), okay.sort(byScore), late.sort(byScore)]) {
       for (let k = 0; k < list.length && k < 100; k++) if (!seenBy(list[k], false)) return list[k];
     }
     // the whole arena is covered: least-bad spot among a sample
@@ -162,7 +183,7 @@ export class Game {
       const c = sp[(Math.random() * sp.length) | 0];
       let near = 0;
       for (const f of foes) if (Math.hypot(c.x - f.x, c.z - f.z) < 26) near++;
-      const s = c._s - seenBy(c, true) * 40 - near * 10 - (c._d < 18 ? 30 : 0);
+      const s = c._s - seenBy(c, true) * 40 - near * 10 - (c._d < 18 ? 30 : 0) - (c._g ? 60 : 0);
       if (s > bestS) { bestS = s; best = c; }
     }
     return best || sp[0];
@@ -176,6 +197,7 @@ export class Game {
     p.yaw = Math.atan2(-(this.map.width / 2 - c.x), -(this.map.depth / 2 - c.z));
     p.pitch = 0;
     p.alive = true; p.hp = 100; p.spawnShield = SPAWN_SHIELD;
+    p.spawnT = this.time; p.spawnX = c.x; p.spawnZ = c.z;
     p.weapon = this.s.mode === 'ladder' ? LADDER[Math.min(p.rung, LADDER.length - 1)] : p.loadout;
     p.slots = this.s.mode === 'ladder' ? [p.weapon] : [p.weapon, 'pistol'];
     p.slot = 0; p.mags = {};
@@ -327,7 +349,7 @@ export class Game {
 
   movePlayer(p, inp, dt) {
     const w = WEAPONS[p.weapon];
-    const mul = w.speed * (p.ads ? 0.72 : 1) * (inp.sprint && !p.ads ? 1.4 : 1) * (1 + 0.05 * p.tier) * (p.overdriveT > 0 ? 1.15 : 1) * (this.countdown > 0 ? 0 : 1);
+    const mul = w.speed * (p.ads ? 0.72 : 1) * (inp.sprint && !p.ads ? SPRINT_MUL : 1) * (1 + 0.05 * p.tier) * (p.overdriveT > 0 ? 1.15 : 1) * (this.countdown > 0 ? 0 : 1);
     const ev = stepBody(this.map, p.body, inp, dt, mul);
     // players are solid to each other (gentle push apart)
     for (const o of this.players) {
