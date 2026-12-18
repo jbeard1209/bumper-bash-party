@@ -319,3 +319,61 @@ body.playing #bg .bb { display: none; }
 .recap .ans { font-size: 12px; font-weight: 700; padding: 2px 7px; border-radius: 10px; background: rgba(255,255,255,.07); opacity: .85; }
 .recap .ans.rare { color: #ffe066; } .recap .ans.deep { color: #ff9ccf; }
 .recap .ans.got { opacity: 1; background: color-mix(in srgb, var(--c) 45%, transparent); color: #fff; font-weight: 900; }
+
+/* ---------------------------------------------------------------- Daily challenge */
+#screen.daily { background: radial-gradient(circle at 50% 30%, rgba(60,20,110,.92), rgba(14,6,36,.96)); overflow: hidden; }
+.fe-item.daily { border-color: var(--gold); }
+.dly { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); max-width: 760px; margin: 0 auto; }
+.dly .dh { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 18px; background: linear-gradient(180deg, #fff, #ffeaf5); color: var(--ink); box-shadow: 0 5px 0 rgba(0,0,0,.25); }
+.dly .dh .em { font-size: 34px; flex: none; }
+.dly .dh .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.dly .dh small { font-weight: 900; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: #7a3d8f; }
+.dly .dh b { font-family: 'Lilita One', sans-serif; font-weight: 400; font-size: clamp(19px, 4.4vw, 30px); line-height: 1.05; }
+.dly .pts { flex: none; text-align: center; padding: 4px 10px; border-radius: 14px; background: var(--ink); color: #fff; }
+.dly .pts b { display: block; font: 400 26px 'Lilita One', sans-serif; color: var(--gold); line-height: 1; }
+.dly .pts small { color: #fff; opacity: .7; letter-spacing: .08em; font-size: 10px; }
+.dly .pts.bump { animation: bump .35s; }
+.dly .tbar { flex: none; height: 12px; border-radius: 6px; background: rgba(255,255,255,.14); overflow: hidden; }
+.dly .tbar i { display: block; height: 100%; background: linear-gradient(90deg, #ff5fa2, var(--gold)); transform-origin: 0 50%; }
+.dly .dsecs { flex: none; text-align: center; font: 400 clamp(54px, 13vh, 110px) 'Lilita One', sans-serif; line-height: 1; color: #fff; text-shadow: 0 5px 0 rgba(0,0,0,.25); }
+.dly .dsecs.low { color: #ff8a8a; animation: pulse .5s ease-in-out infinite alternate; }
+.dly .dchips { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-wrap: wrap; align-content: flex-start; justify-content: center; gap: 6px; }
+.dly .chip .fx { color: var(--gold); font-size: 11px; }
+.dly .dnote { flex: none; min-height: 22px; text-align: center; font-weight: 800; }
+.dly .dnote.bad { color: #ffb3b9; } .dly .dnote.good { color: var(--good); } .dly .dnote.gold { color: var(--gold); }
+.dly .dbar { flex: none; display: flex; gap: 8px; }
+.dly .dans { flex: 1; min-width: 0; font: 800 20px 'Nunito', sans-serif; padding: 14px 16px; border-radius: 18px; border: 0; background: #fff; color: var(--ink); box-shadow: 0 0 0 4px #ff5fa2; }
+.dly .dans:disabled { opacity: .6; }
+.dly .dans.shake { animation: hit .35s; }
+.dly .dcard { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.dly .dcard:empty { display: none; }
+.dly .dcard .tc { width: min(540px, 90vw); text-align: center; padding: 20px; border-radius: 26px; color: var(--ink); background: linear-gradient(180deg, #fff, #ffeaf5); box-shadow: 0 0 0 5px #ff5fa2, 0 16px 0 rgba(0,0,0,.25), 0 0 80px rgba(0,0,0,.5); animation: slam .5s cubic-bezier(.2,1.5,.4,1) both; }
+.dly .dcard .k { font-weight: 900; font-size: 13px; letter-spacing: .24em; text-transform: uppercase; color: #7a3d8f; }
+.dly .dcard .em { font-size: 60px; }
+.dly .dcard h2 { margin: 0; font: 400 clamp(28px, 7vw, 48px) 'Lilita One', sans-serif; line-height: 1.05; }
+.dly .dcard .sub { margin-top: 8px; font-weight: 800; color: #4a2a6a; }
+.dly .dcard .big { font: 400 clamp(56px, 15vw, 110px) 'Lilita One', sans-serif; color: #fff; text-align: center; text-shadow: 0 6px 0 rgba(0,0,0,.3); animation: cardIn .4s cubic-bezier(.2,1.6,.4,1) both; background: rgba(14,6,36,.75); padding: 18px 24px; border-radius: 26px; }
+.dly .dcard .big small { display: block; font: 900 20px 'Nunito', sans-serif; margin-top: 6px; }
+.dly .dcard .big .ideas { display: block; margin-top: 10px; font: 800 15px 'Nunito', sans-serif; }
+.dly .dcard .big .ideas b { color: var(--gold); }
+.dprev { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 10px 0; font-size: 34px; }
+.dprev small { flex-basis: 100%; text-align: center; font-size: 13px; opacity: .7; }
+.dres .share pre { white-space: pre-wrap; word-break: break-all; font: 700 14px/1.4 'Nunito', sans-serif; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.08); margin: 10px 0 6px; }
+.dres .cmp label { display: block; font-weight: 900; margin-top: 10px; }
+.dres .cmp textarea { width: 100%; box-sizing: border-box; margin-top: 6px; padding: 10px; border-radius: 12px; border: 0; font: 700 14px 'Nunito', sans-serif; resize: vertical; }
+.drow { margin-top: 10px; padding: 8px 10px; border-radius: 14px; background: rgba(255,255,255,.06); text-align: left; }
+.drow .dt { display: flex; align-items: center; gap: 8px; }
+.drow .dt b { flex: 1; } .drow .dp { font-weight: 900; color: var(--gold); }
+.drow .dc { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.drow .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 4px; }
+.drow .cols small { font-weight: 900; opacity: .8; }
+.drow .chip.both { box-shadow: inset 0 0 0 2px var(--gold); }
+.drow .none { font-size: 12px; opacity: .6; }
+#app.tight .dly { gap: 5px; } #app.tight .dly .dsecs { font-size: 40px; } #app.tight .dly .dh .em { font-size: 24px; } #app.tight .dly .dans { padding: 10px 12px; font-size: 17px; }
+/* short but wide (phone in landscape): a bigger balloon, everything centred */
+@media (min-width: 700px) {
+  #app.tight #stage { grid-template-columns: minmax(160px, 30%) minmax(0, 520px); justify-content: center; column-gap: 28px; }
+  #app.tight #stage { min-height: 0; overflow: hidden; }
+  #app.tight #balloonwrap { max-height: 100%; height: 100%; justify-self: center; }
+  #app.tight #whose { font-size: 24px; }
+}
