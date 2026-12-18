@@ -1,0 +1,4 @@
+shared/words.txt: about 26,000 common English words, taken from wordfreq
+(https://github.com/rspeer/wordfreq) by Robyn Speer, whose word data is licensed
+CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Used by
+shared/answermatch.js so everyday words are never "typo-corrected" into answers.
