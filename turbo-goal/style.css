@@ -189,7 +189,7 @@ table.stats small { opacity: .5; }
 #sb, #pviews, #feed { transition: opacity .5s; }
 
 /* tips */
-#tip { position: absolute; left: 50%; bottom: 26px; transform: translate(-50%, 30px); max-width: min(720px, 80vw); background: rgba(10,14,30,.82); backdrop-filter: blur(10px); border: 1px solid rgba(255,212,59,.5); border-radius: 14px; padding: 12px 20px; font-size: 19px; text-align: center; opacity: 0; transition: opacity .35s, transform .35s; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+#tip { position: absolute; left: 50%; bottom: 58px; transform: translate(-50%, 30px); max-width: min(720px, 80vw); background: rgba(10,14,30,.82); backdrop-filter: blur(10px); border: 1px solid rgba(255,212,59,.5); border-radius: 14px; padding: 12px 20px; font-size: 19px; text-align: center; opacity: 0; transition: opacity .35s, transform .35s; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
 #tip.show { opacity: 1; transform: translate(-50%, 0); }
 #tip kbd { font-size: 16px; }
 @media (max-width: 760px) { #tip { bottom: 120px; font-size: 16px; } }
@@ -229,3 +229,10 @@ body.touchui .tboost.low::after { color: #ff6b6b; }
   .setup .chip { padding: 5px 10px; font-size: 13px; }
   .setup .row.center { position: sticky; bottom: -8px; padding: 8px 0; background: linear-gradient(transparent, rgba(10,12,26,.95) 35%); z-index: 2; }
 }
+
+/* always-on controls strip (bottom left of each player's view) */
+.pkeys { position: absolute; left: 14px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 4px 10px; max-width: min(860px, calc(100% - 190px)); font-size: 13px; letter-spacing: .3px; opacity: .78; pointer-events: none; text-shadow: 0 1px 3px #000; }
+.pkeys span { white-space: nowrap; }
+.pkeys kbd { display: inline-block; font: 700 12px/1 var(--tx, system-ui); background: rgba(10,14,30,.7); border: 1px solid rgba(255,255,255,.35); border-radius: 5px; padding: 3px 5px; margin-right: 4px; }
+body.touchui .pkeys { display: none; }
+@media (max-width: 700px), (max-height: 450px) { .pkeys { display: none; } }

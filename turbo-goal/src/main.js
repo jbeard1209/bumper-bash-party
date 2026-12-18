@@ -6,7 +6,7 @@ import { BotBrain, assignRoles, predictBall, SKILLS } from './bots.js';
 import { View, CamRig } from './render.js';
 import { BODIES, PAINTS } from './cars.js';
 import { TEAM_HEX } from './arenaview.js';
-import { readInput, endFrame, setupTouch, showTouch, HELP, PAD_HELP, bindMouse, anyMenuPress, padIndexFor } from './input.js';
+import { readInput, endFrame, setupTouch, showTouch, HELP, PAD_HELP, STRIP, bindMouse, anyMenuPress, padIndexFor } from './input.js';
 import { comfortControls, rumble, HitStop, onLeave, applyHudScale } from '../../shared/feel.js';
 import { makeResGovernor } from '../../shared/perf.js';
 import { awardsHTML, best, recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
@@ -479,10 +479,27 @@ function layoutHudViews(n) {
       <div class="arrow">▲</div>
       <div class="ptoast"></div>
       <div class="pcam"></div>
+      <div class="pkeys"></div>
       ${n > 1 ? `<div class="pname">P${i + 1}</div>` : ''}`;
     pv.appendChild(d);
   }
+  refreshKeyStrips(true);
 }
+// always-on controls strip in each player's view (keyboard keys or controller buttons, whichever
+// that player is using; hidden on touch screens, which show their own buttons)
+let keysSig = '';
+function refreshKeyStrips(force) {
+  const pvs = document.querySelectorAll('#pviews .pview');
+  const n = pvs.length;
+  const sig = [...pvs].map((_, i) => (padIndexFor(i, n) != null ? 'pad' : n === 1 ? 'kb0solo' : 'kb' + Math.min(i, 1))).join(',');
+  if (!force && sig === keysSig) return;
+  keysSig = sig;
+  sig.split(',').forEach((k, i) => {
+    const box = pvs[i] && pvs[i].querySelector('.pkeys');
+    if (box) box.innerHTML = (STRIP[k] || []).map(([key, what]) => `<span><kbd>${key}</kbd>${what}</span>`).join('');
+  });
+}
+
 let bigT = 0;
 function big(html, dur) {
   const b = $('#big');
@@ -509,10 +526,12 @@ function toast(text, i = 0) {
 const fmtTime = (t, ot) => { const s = Math.max(0, Math.ceil(t)); return (ot ? '+' : '') + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 let lastScreenKey = '';
 const tension = makeTension({ el: () => $('#clock'), setRate: audio.setMusicRate, tick: (n) => audio.sfx('count', n <= 3 ? 0.8 : 0.45), announce: (t) => document.querySelectorAll('.pview .ptoast').forEach((_, i) => toast(t, i)) });
+let keysT = 0;
 function updateHud(src, f, sess) {
   const score = src.score, time = src.overtime ? src.otTime : src.time;
   const s0 = $('#s0'), s1 = $('#s1');
   if (!s0) return;
+  if (++keysT % 60 === 0) refreshKeyStrips(false); // a controller was plugged in or unplugged
   if (s0.textContent !== String(score[0])) { s0.textContent = score[0]; bump(s0); }
   if (s1.textContent !== String(score[1])) { s1.textContent = score[1]; bump(s1); }
   $('#clock').textContent = fmtTime(time, src.overtime);
@@ -763,7 +782,7 @@ function setupScreen(forHost = false) {
 
 function helpScreen(back, tab = 'kb') {
   const rows = (list) => list.map(([a, k]) => `<tr><td>${a}</td><td>${k.split(' or ').map((x) => `<kbd>${x}</kbd>`).join(' or ')}</td></tr>`).join('');
-  const TOUCH = [['Drive and steer', 'Left stick'], ['Jump (tap twice to flip)', 'JUMP'], ['Boost (also drives forward)', 'BOOST'], ['Powerslide / air roll', 'SLIDE'], ['Ball cam on/off', 'CAM']];
+  const TOUCH = [['Drive and steer (in the air: pull back to climb)', 'Left stick'], ['Jump (tap again with a direction = dash)', 'JUMP'], ['Boost (also drives forward)', 'BOOST'], ['Powerslide', 'SLIDE'], ['Ball cam on/off', 'CAM']];
   const tabs = { kb: ['Keyboard', HELP[0]], kb2: ['Player 2 keyboard', HELP[1]], pad: ['Controller', PAD_HELP], touch: ['Phone / tablet', TOUCH] };
   const step = (n, title, keys, text) => `<div class="hstep"><div class="hn">${n}</div><div><div class="ht">${title} <span class="hk">${keys}</span></div><div class="hd">${text}</div></div></div>`;
   openScreen(`
@@ -788,9 +807,9 @@ function helpScreen(back, tab = 'kb') {
       <div class="hsteps">
         ${step(1, 'Drive', '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>', 'W is gas, S is brake and reverse, A and D steer.')}
         ${step(2, 'Boost', '<kbd>Shift</kbd>', 'Rocket speed. Uses the boost meter (bottom right). Refill it on glowing pads.')}
-        ${step(3, 'Jump', '<kbd>Space</kbd>', 'Tap to hop, hold for higher. Tap again in the air for a double jump.')}
-        ${step(4, 'Flip', '<kbd>Space</kbd> + <kbd>W</kbd>', 'Jump, then hold a direction and tap Space again. The flip hits the ball really hard.')}
-        ${step(5, 'Fly', '<kbd>Space</kbd> <kbd>S</kbd> <kbd>Shift</kbd>', 'Jump, tilt your nose up with S, hold boost. Steer in the air with W A S D, roll with Q and E.')}
+        ${step(3, 'Jump', '<kbd>Space</kbd>', 'Jumps straight up. Hold for higher. Your car always stays wheels-down in the air.')}
+        ${step(4, 'Dash', '<kbd>Space</kbd> + <kbd>W</kbd>', 'Jump, then hold a direction and tap Space again for a burst of speed. Great for power shots. No direction = double jump.')}
+        ${step(5, 'Fly', '<kbd>Space</kbd> <kbd>Shift</kbd> <kbd>S</kbd>', 'Jump, then hold boost to fly. Hold S to climb, W to dive, A and D to turn.')}
         ${step(6, 'Powerslide', '<kbd>Ctrl</kbd>', 'Hold it to drift around tight turns.')}
       </div>
       <div class="htabs">${Object.entries(tabs).map(([k, [n]]) => `<button class="chip ${tab === k ? 'on' : ''}" data-a="tab" data-t="${k}">${n}</button>`).join('')}</div>
@@ -1014,7 +1033,7 @@ function clientMenu() {
 
 
 // ------------------------------------------------------------------ intro flyover
-const INTRO_T = 5;
+const INTRO_T = 3; // short: players want to get to kickoff (jump skips it)
 function startIntro(arena, mode) {
   if (!S) return;
   S.introT = INTRO_T;
@@ -1094,9 +1113,9 @@ function runTips(sess, src, car, f) {
   tip('boost', el2 > 8 && !T.boosted, `🚀 Hold ${K('boost')} to boost. You go way faster, and you can fly with it.`);
   tip('pads', car.boost < 15 && el2 > 12, `⚡ Out of boost? Drive over the glowing pads. Big orange orbs refill it all the way.`);
   tip('jump', ball.pos.y > 4 && car.pos.distanceTo(ball.pos) < 18 && !T.jumped, `🦘 Ball in the air? Tap ${K('jump')} to jump. Tap it again in the air to jump higher.`);
-  tip('flip', el2 > 35, `💥 Power shot: jump, then hold ${K('fwd')} and tap ${K('jump')} again to flip into the ball.`);
+  tip('flip', el2 > 35, `💥 Power shot: jump, then hold ${K('fwd')} and tap ${K('jump')} again to dash into the ball.`);
   tip('wall', el2 > 60, `🧱 You can drive up the curved walls. Great for reaching high balls.`);
-  tip('aerial', el2 > 85, `✈️ Flying: jump, hold ${K('back')} to tilt your nose up, then hold ${K('boost')}.`);
+  tip('aerial', el2 > 85, `✈️ Flying: jump, then hold ${K('boost')}. Hold ${K('back')} to climb, ${K('fwd')} to dive.`);
   tip('cam', el2 > 110, `📷 Lost the ball? Ball cam keeps it on screen. Toggle it with ${hasTouch ? 'CAM' : pad() ? '<kbd>Y</kbd>' : '<kbd>F</kbd>'}.`);
 }
 const pad = () => navigator.getGamepads && [...navigator.getGamepads()].some((p) => p && p.connected);
