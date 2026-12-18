@@ -7,7 +7,7 @@ A fast, gritty tactical first-person arena shooter that runs in any modern brows
 ## What's in it
 - **Movement:** tactical pace like Siege: walk, crouch-walk, short hops, a quick sidestep dash and glowing launch pads. No bunny-hopping or slides.
 - **5 guns:** Pulse Rifle, Buzz SMG, Scatter Cannon, Longshot Rail (scope), Hand Cannon.
-- **5 modes:** Frenzy (free-for-all), Weapon Ladder (gun swaps every 2 kills), Hill Hold (king of the hill that moves), Squad Clash (teams; humans team up by default), Bot Siege (co-op: survive 10 waves of bots with shared lives).
+- **6 modes:** Frenzy (free-for-all), Weapon Ladder (gun swaps every 2 kills), Hill Hold (king of the hill that moves), Squad Clash (teams; humans team up by default), Defuse (Siege-style rounds, one life each: attackers plant a charge at the site in 3 s, defenders stop them or defuse it in 8 s; 30 s fuse; sides swap; first to 4), Bot Siege (co-op: survive 10 waves of bots with shared lives).
 - **5 arenas:** Sunbaked Plaza, Frostline Depot, Neon Heights, Canopy Ruins, and Random Remix (a new fair arena every match).
 - **Bots (0-9):** 5 skill levels, Rookie / Easy / Normal / Hard / Elite. They use real line of sight, hear gunfire, path-find, strafe, grab health and play the objective.
 - **Catch-up:** players behind become Underdogs (up to +30% damage, faster respawn). The leader wears a crown visible through walls and is worth 2 points in Frenzy.
