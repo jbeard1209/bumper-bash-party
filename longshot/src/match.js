@@ -1,6 +1,6 @@
 // Answer matching for Long Shot. No network: everything is checked against the built-in lists.
 // Order: listed answer, known wrong answer, listed answer with a typo, known wrong answer with a typo,
-// "a kind of X" for open categories, otherwise "not on the list".
+// "a kind of X" for open categories (scores as X: extra words never add points), otherwise "not on the answer list".
 
 export const TIERS = [
   { n: 1, name: 'Liftoff', pts: 10, sq: '🟦', color: '#3fa7ff', blurb: 'The first answer on everyone’s lips.' },
@@ -191,7 +191,7 @@ export function check(P, raw) {
   const fz = allWords(fs[0]) ? null : fuzzy(C, fs);
   if (fz && fz.kind === 'hit') return { kind: 'hit', answer: fz.a, tier: fz.a.tier, typo: true };
   if (fz && fz.kind === 'wrong') return wrongRes(fz.w, raw);
-  if (fz && fz.kind === 'ambiguous') return { kind: 'unknown', name: cap(String(raw).trim()), reason: 'That spelling is close to more than one answer, so we can’t tell which you meant. Try typing it again.' };
+  if (fz && fz.kind === 'ambiguous') return { kind: 'unknown', ambiguous: true, name: cap(String(raw).trim()), reason: 'That spelling is close to more than one answer, so we can’t tell which you meant. Try typing it again.' };
   const k = fs[0];
   // 5. a kind of something we list ("bald eagle" -> eagle), for open categories
   if (P.kind) {
@@ -204,7 +204,7 @@ export function check(P, raw) {
       }
     }
   }
-  return { kind: 'unknown', name: cap(String(raw).trim()), reason: 'It might be right, but it isn’t on our list yet, so it can’t be checked.' };
+  return { kind: 'unknown', name: cap(String(raw).trim()), reason: 'Not on the answer list.' };
 }
 function wrongRes(w, raw) {
   return { kind: 'wrong', name: w.name, reason: w.reason.replace(/\{name\}/g, w.name) };

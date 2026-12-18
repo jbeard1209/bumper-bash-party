@@ -1,0 +1,71 @@
+// Appeals: at the end of a game, answers that weren't on our list get a second look on Wikipedia.
+// If Wikipedia has an article with that exact name and it says it's the right kind of thing,
+// the answer wins a bonus. Closed lists (every capital, every element...) have no appeals:
+// they are complete, so an answer that's missing from them is simply wrong.
+// q: extra search words, re: what the article's description or first lines must say.
+export const APPEAL_PTS = 40;
+const R = (s) => new RegExp(s, 'i');
+export const WK = {
+  fruit: { q: 'fruit', re: R('\\bfruits?\\b|\\bberr(y|ies)\\b|citrus|cultivar|melon') },
+  dog: { q: 'dog breed', re: R('\\bdog breeds?\\b|breed of (domestic )?dogs?|\\bhound\\b|\\bterrier\\b|\\bspaniel\\b|\\bretriever\\b|crossbreed') },
+  instrument: { q: 'musical instrument', re: R('musical instrument|\\binstrument\\b|\\bdrum\\b|\\bflute\\b|\\blute\\b|\\bzither\\b|\\bhorn\\b|percussion|aerophone|chordophone|idiophone|membranophone') },
+  bird: { q: 'bird', re: R('\\bbirds?\\b|species of (\\w+ )?(duck|owl|hawk|gull|finch|warbler|parrot|pigeon)|\\bpasserine\\b') },
+  veg: { q: 'vegetable', re: R('vegetable|\\bleaf\\b|\\broot\\b|\\btuber\\b|\\blegume\\b|\\bbean\\b|\\bcultivar\\b|edible plant|\\bgreens\\b') },
+  ballsport: { q: 'ball sport', re: R('\\bball\\b') },
+  cheese: { q: 'cheese', re: R('\\bcheeses?\\b') },
+  shark: { q: 'shark', re: R('\\bsharks?\\b') },
+  boardgame: { q: 'board game', re: R('board game|tabletop game|strategy game played on') },
+  gem: { q: 'gemstone', re: R('gemstone|\\bgem\\b|\\bmineral\\b|semi-precious|precious stone') },
+  colour: { q: 'colour', re: R('\\bcolou?rs?\\b|\\bshade\\b|\\bhue\\b|\\btint\\b|\\bpigment\\b') },
+  painter: { q: 'painter', re: R('\\bpainter\\b|\\bartist\\b') },
+  code: { q: 'programming language', re: R('programming language|scripting language|query language') },
+  breakfast: { q: 'breakfast food', re: R('breakfast') },
+  car: { q: 'car manufacturer', re: R('automobile|\\bcar\\b|\\bcars\\b|automaker|automotive|vehicle manufacturer|motor company') },
+  scientist: { q: 'scientist', re: R('scientist|physicist|chemist|biologist|astronomer|mathematician|geologist|naturalist|inventor|engineer|physician|psychologist|botanist|zoologist|geneticist|ecologist|researcher') },
+  cat: { q: 'cat breed', re: R('cat breed|breed of (domestic )?cats?') },
+  tree: { q: 'tree', re: R('\\btrees?\\b') },
+  spice: { q: 'spice herb', re: R('\\bspice\\b|\\bherb\\b|seasoning|condiment|culinary') },
+  language: { q: 'language', re: R('\\blanguages?\\b|\\bdialect\\b|\\bcreole\\b|\\bpidgin\\b') },
+  mammal: { q: 'mammal', re: R('\\bmammals?\\b|\\bmarsupial\\b|\\brodent\\b|\\bprimate\\b|\\bungulate\\b|species of (bat|deer|antelope|monkey|rat|mouse|squirrel|whale|dolphin)') },
+  seacreature: { q: 'marine animal', re: R('marine|\\bsea\\b|ocean|mollus[ck]|crustacean|cnidarian|echinoderm|invertebrate') },
+  superhero: { q: 'superhero', re: R('superhero|super hero|vigilante|comic book character|comics character') },
+  currency: { q: 'currency', re: R('\\bcurrency\\b|\\bcoin\\b|monetary unit|money') },
+  flower: { q: 'flower', re: R('flower|flowering plant|\\bgenus\\b of (flowering )?plants|ornamental plant|\\bperennial\\b|\\bshrub\\b') },
+  pokemon: { q: 'Pokémon', re: R('pok[eé]mon') },
+  olympic: { q: 'Olympic sport', re: R('olympic') },
+};
+const SKIP = /disambiguation|topic referred to by the same term|wikimedia list article/i;
+const nrm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s*\(.*?\)\s*/g, ' ').replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const API = 'https://en.wikipedia.org/w/api.php?format=json&origin=*&redirects=1&prop=description|extracts&exintro=1&explaintext=1&exsentences=3&action=query';
+
+// -> {ok:true, title, url} | {ok:false, why} ; throws only on network failure
+export async function appeal(P, typed, fetchFn = fetch) {
+  const W = WK[P.id];
+  if (!W) return { ok: false, why: 'This list is complete, so nothing outside it counts.' };
+  const want = nrm(typed);
+  if (want.length < 3) return { ok: false, why: 'Too short to check.' };
+  const cap = typed.trim().replace(/\s+/g, ' ');
+  const titles = [cap, cap + ' (' + W.q.split(' ').pop() + ')', cap + ' ' + W.q.split(' ').pop()].join('|');
+  const pages = [], from = {};
+  const grab = async (url) => {
+    const r = await fetchFn(url); if (!r.ok) throw new Error('http ' + r.status);
+    const j = await r.json();
+    for (const rd of (j.query && j.query.redirects) || []) (from[rd.to] = from[rd.to] || []).push(rd.from);
+    for (const p of Object.values((j.query && j.query.pages) || {})) if (!('missing' in p) && p.title) pages.push(p);
+  };
+  await grab(API + '&titles=' + encodeURIComponent(titles));
+  if (!pages.some((p) => match(p))) await grab(API + '&generator=search&gsrlimit=4&gsrsearch=' + encodeURIComponent(cap + ' ' + W.q));
+  const hit = pages.find((p) => match(p));
+  if (hit) return { ok: true, title: hit.title, url: 'https://en.wikipedia.org/wiki/' + encodeURIComponent(hit.title.replace(/ /g, '_')) };
+  const named = pages.find((p) => nameOk(p));
+  return { ok: false, why: named ? `Wikipedia has “${named.title}”, but it isn’t described as one.` : 'No Wikipedia article by that name.' };
+  function nameOk(p) {
+    const sfx = ' ' + nrm(W.q.split(' ').pop());
+    return [p.title, ...(from[p.title] || [])].some((x) => { const t = nrm(x); return t === want || t.replace(/ /g, '') === want.replace(/ /g, '') || t === want + sfx; });
+  }
+  function match(p) {
+    const text = (p.description || '') + ' ' + (p.extract || '').slice(0, 600);
+    if (SKIP.test(p.description || '') || SKIP.test(p.title)) return false;
+    return nameOk(p) && W.re.test(text);
+  }
+}
