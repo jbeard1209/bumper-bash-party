@@ -1,0 +1,29 @@
+# Renders Turbo Goal in WebKit (Safari's engine) and Chromium on every push and pull request,
+# and fails on NaN/Inf pixels, an all-black frame, page errors or an unclamped pow() in a shader
+# (the cause of the black match screen on Macs). See tests/render-check.mjs.
+name: Render check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright with WebKit and Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1
+          npx playwright install --with-deps webkit chromium
+      - name: Render Turbo Goal in WebKit and Chromium
+        run: node tests/render-check.mjs webkit chromium

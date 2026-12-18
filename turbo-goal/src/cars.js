@@ -212,7 +212,7 @@ const flameMat = (color) => new THREE.ShaderMaterial({
       float t = vUv.y; // 0 tip .. 1 base
       float flick = 0.75 + 0.25 * sin(uTime * 60.0 + vUv.x * 20.0);
       vec3 hot = mix(uColor, vec3(1.0, 0.95, 0.85), smoothstep(0.55, 1.0, t));
-      float a = pow(t, 1.4) * flick * uPower;
+      float a = pow(clamp(t, 0.0, 1.0), 1.4) * flick * uPower; // clamp: MSAA edge samples can push t below 0 (NaN)
       gl_FragColor = vec4(hot * 2.2 * a, a);
     }`,
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
