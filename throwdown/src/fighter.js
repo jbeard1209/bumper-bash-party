@@ -29,7 +29,7 @@ const shared = { skinRef: new THREE.Color('#b77a56').convertSRGBToLinear() };
 // Bind-pose landmarks of each body (metres, mesh space: +Y up, +Z forward, arms straight out along X)
 const FIT = {
   male: { shorts: [0.56, 1.03], top: [9, 9], hem: 0.975, waist: 1.005, neck: 1.475, armY: 1.455, shoulder: 0.17, tee: 0.35, long: 0.69, ankle: 0.1 },
-  female: { shorts: [0.6, 1.0], top: [1.11, 1.37], hem: 0.985, waist: 1.0, neck: 1.43, armY: 1.418, shoulder: 0.14, tee: 0.29, long: 0.615, ankle: 0.09 },
+  female: { shorts: [0.6, 1.0], top: [1.11, 1.37], hem: 1.06, waist: 1.075, neck: 1.43, armY: 1.418, shoulder: 0.14, tee: 0.29, long: 0.615, ankle: 0.09 },
 };
 // Outfits: 'fight' = MMA shorts (+ sports top on the female body) in the gear colour; 'tee' and
 // 'longsleeve' = street clothes (a top, long trousers, trainers), for fighters who should wear what

@@ -80,21 +80,38 @@ export const STYLES = {
   muaythai: { name: 'Muay Thai', blurb: 'Faster, harder kicks', kick: { dmg: 1.2, startup: -2 }, punch: { dmg: 0.95 } },
   boxer: { name: 'Boxer', blurb: 'Quicker, harder hands; slower to shoot', punch: { dmg: 1.12, startup: -1 }, kick: { dmg: 0.85 }, grab: { startup: 2 } },
 };
+// Each recorded fighter's own signature, read from how they actually move in their videos.
+// The animations are never changed; these numbers make the fight play the way the footage looks:
+//   speed: frames added to punch/kick start-up (negative = quicker than the default timing)
+//   headTaken: damage taken from head strikes that land (a low guard leaves the chin open)
+//   guardDrain: how fast blocking wears the guard down (a tight high guard holds up better)
+//   kick / punch: damage of their kicks and punches
+export const TRAITS = {
+  p1: { name: 'High guard', blurb: 'Tight high guard: blocks wear it down slowly, and the hands come straight back', guardDrain: 0.85, punch: { speed: 0, dmg: 1.05 }, kick: { speed: 1, dmg: 0.95 }, headTaken: 0.95 },
+  p2: { name: 'Low hands, live legs', blurb: 'Hands sit low (open to head shots) but the kicks come quick and sharp', guardDrain: 1.05, punch: { speed: 0, dmg: 0.95 }, kick: { speed: -2, dmg: 1.12 }, headTaken: 1.12 },
+};
+// Win-rate balance per fighter (moves:style), tuned with CPU-vs-CPU round robins: tests/balance.mjs.
+// pow scales all damage dealt so every fighter wins about as often as every other.
+export const BALANCE = {"p1:balanced":1.168,"p2:balanced":0.768,"standin:wrestler":1.13,"standin:muaythai":0.696,"standin-sp:boxer":1.158,"standin:balanced":1.082};
 const styleCache = {};
-export function movesFor(style = 'balanced') {
-  if (styleCache[style]) return styleCache[style];
-  const S = STYLES[style] || STYLES.balanced, out = {};
+export function movesFor(style = 'balanced', moves = '') {
+  const key = style + '|' + moves;
+  if (styleCache[key]) return styleCache[key];
+  const S = STYLES[style] || STYLES.balanced, T = TRAITS[moves] || {}, out = {};
   for (const [k, m] of Object.entries(MOVES)) {
-    const mod = m.height === 'grab' ? S.grab : m.limb.startsWith('foot') ? S.kick : S.punch;
-    out[k] = mod ? { ...m, dmg: m.dmg * (mod.dmg || 1), startup: Math.max(4, m.startup + (mod.startup || 0)), reach: m.reach + (mod.reach || 0) } : m;
+    const kind = m.height === 'grab' ? 'grab' : m.limb.startsWith('foot') ? 'kick' : 'punch';
+    const mod = S[kind] || {}, tm = T[kind] || {};
+    out[k] = { ...m, dmg: m.dmg * (mod.dmg || 1) * (tm.dmg || 1), startup: Math.max(4, m.startup + (mod.startup || 0) + (tm.speed || 0)), reach: m.reach + (mod.reach || 0) };
   }
-  return (styleCache[style] = out);
+  return (styleCache[key] = out);
 }
 
 export function makeFighter(i, opts = {}) {
-  const style = STYLES[opts.style] ? opts.style : 'balanced';
+  const style = STYLES[opts.style] ? opts.style : 'balanced', moves = opts.moves || '';
+  const T = TRAITS[moves] || {};
+  const tr = { pow: opts.pow ?? BALANCE[moves + ':' + style] ?? 1, headTaken: T.headTaken || 1, guardDrain: T.guardDrain || 1 };
   return {
-    i, name: opts.name || `Player ${i + 1}`, cpu: !!opts.cpu, style, mv: movesFor(style), sty: STYLES[style],
+    i, name: opts.name || `Player ${i + 1}`, cpu: !!opts.cpu, style, moves, tr, mv: movesFor(style, moves), sty: STYLES[style],
     x: i === 0 ? -1.3 : 1.3, face: i === 0 ? 1 : -1, vx: 0,
     hp: 100, meter: 0, guard: GUARD_MAX, surge: 0, armor: 0,
     st: 'idle', sf: 0, move: null, moveT: 0, hit: false, connected: false, counterable: false,
@@ -311,7 +328,7 @@ export class Fight {
       a.connected = true;
       const chip = Math.max(0.5, m.dmg * 0.12);
       d.hp = Math.max(1, d.hp - chip);
-      d.guard -= m.dmg * 4.2;
+      d.guard -= m.dmg * 4.2 * d.tr.guardDrain;
       if (this.comeback) d.meter = Math.min(100, d.meter + m.dmg * 0.6);
       d.stats.blocked++;
       if (d.guard <= 0) {
@@ -327,7 +344,7 @@ export class Fight {
     // it lands
     a.connected = true;
     const counter = d.st === 'stuffed' || (d.st === 'attack' && d.sf < this.sc(d, d.mv[d.move].startup));
-    let dmg = m.dmg * DMG_SCALE * (counter ? 1.4 : 1) * (a.surge > 0 ? 1.3 : 1);
+    let dmg = m.dmg * DMG_SCALE * a.tr.pow * (m.height === 'high' ? d.tr.headTaken : 1) * (counter ? 1.4 : 1) * (a.surge > 0 ? 1.3 : 1);
     // catch-up: big leads shrink a little, a fighter who is far behind takes a bit less
     if (this.comeback && d.hp < 30 && a.hp - d.hp > 25) dmg *= 0.85;
     if (d.st === 'dizzy') dmg *= 1.2;
@@ -369,7 +386,7 @@ export class Fight {
       return;
     }
     a.connected = true;
-    const dmg = Math.round(a.mv.takedown.dmg * DMG_SCALE * (a.surge > 0 ? 1.3 : 1) * 10) / 10;
+    const dmg = Math.round(a.mv.takedown.dmg * DMG_SCALE * a.tr.pow * (a.surge > 0 ? 1.3 : 1) * 10) / 10;
     d.hp = Math.max(1, d.hp - dmg);
     if (this.comeback) d.meter = Math.min(100, d.meter + dmg * 1.1);
     a.meter = Math.min(100, a.meter + dmg * 0.4); a.stats.landed++; a.stats.dmg += dmg;
@@ -383,7 +400,7 @@ export class Fight {
   }
 
   groundHit(a, d) {
-    let dmg = 4.5 * DMG_SCALE * (a.sty.gp || 1) * (a.surge > 0 ? 1.3 : 1) * (d.covering ? 0.35 : 1);
+    let dmg = 4.5 * DMG_SCALE * a.tr.pow * (a.sty.gp || 1) * (a.surge > 0 ? 1.3 : 1) * (d.covering ? 0.35 : 1);
     dmg = Math.round(dmg * 10) / 10;
     d.hp = Math.max(0, d.hp - dmg); d.gh = 18;
     if (this.comeback) d.meter = Math.min(100, d.meter + dmg * 1.1);

@@ -35,7 +35,7 @@ for (const f of inputs) {
   for (const [name, c] of Object.entries(j.clips)) recorded[name] = { ...c, fps: j.fps };
 }
 const res = { fps: 30, bones: BONES, fighter, stance: lead === 'r' ? 'southpaw' : 'orthodox', clips: {} };
-const MOVE_NAMES = { jab: 1, cross: 1, hook: 1, uppercut: 1, frontKick: 1, roundhouse: 1, lowKick: 1, block: 1, duck: 1, idle: 1, knockdown: 1, getup: 1 };
+const MOVE_NAMES = { jab: 1, cross: 1, hook: 1, uppercut: 1, frontKick: 1, roundhouse: 1, lowKick: 1, block: 1, duck: 1, idle: 1, knockdown: 1, getup: 1, hitHead: 1, hitBody: 1, victory: 1, taunt: 1 };
 // the person's proportions, from every recorded frame
 const toL = (fr) => { const L = {}; for (const k in fr) L[k] = V(fr[k]); return L; };
 const dims = measure(Object.values(recorded).flatMap((c) => c.frames.map(toL)));
@@ -65,7 +65,7 @@ for (const [name, c] of Object.entries(recorded)) {
   const holdMove = name === 'block' || name === 'duck';
   const punch = c.limb && c.limb.startsWith('hand_') && c.impact != null;
   const cleaned = cleanClip(align(c.frames.map(toL), name), dims, { fps: c.fps, loop: !!c.loop, guard: name === 'idle' || name === 'getup' ? null : guard, easeIn: name === 'knockdown' ? 0.2 : 0.12, easeOut: holdMove || name === 'knockdown' ? 0 : 0.15,
-    strike: punch ? { side: c.limb.slice(-1), impact: c.impact, reach: name === 'hook' || name === 'uppercut' ? 0.8 : 0.95 } : null });
+    strike: punch ? { side: c.limb.slice(-1), impact: c.impact, reach: name === 'hook' || name === 'uppercut' ? 0.8 : 0.95, keepHeight: name === 'hook' || name === 'uppercut' } : null });
   if (name === 'getup' && guard) { const n = Math.round(0.2 * c.fps); for (let i = 0; i < n; i++) { const j = cleaned.length - 1 - i, t = 1 - (i / n) ** 2; for (const k in cleaned[j]) if (guard[k]) cleaned[j][k].lerp(guard[k], t * 0.999); } }
   const frames = cleaned.map((L) => rt.solve(L));
   // light rotation smoothing on top of the tracking smoothing: removes the last bit of shimmer

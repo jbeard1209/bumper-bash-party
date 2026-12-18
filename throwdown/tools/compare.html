@@ -17,7 +17,7 @@ S.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.6)); const d = new THREE.D
 const { FighterView } = await import('/throwdown/src/fighter.js');
 const looks = {
   pro: { name: 'X', body: 'male', skin: '#b97a55', hairStyle: 'buzz', hair: '#2f1f17', gloves: '#111318', gear: '#1f6dff', moves: 'standin', outfit: 'fight' }, male: { name: 'P1', body: 'male', skin: '#f6d3bd', hairStyle: 'swept', hair: '#d9b25e', gloves: '#e8173c', gear: '#111318', moves: 'p1', outfit: 'tee', top: (new URLSearchParams(location.search)).get('top') || '#b4b6b8', pants: '#ebe6d8' },
-  female: { name: 'P2', body: 'female', skin: '#eebb99', hairStyle: 'long', hair: '#121010', gloves: '#1f6dff', gear: '#ff5aa5', moves: 'p2', outfit: 'longsleeve', top: '#f6a3c3', pants: '#efe7d3' } };
+  female: { name: 'P2', body: 'female', skin: '#eebb99', hairStyle: 'long', hair: '#121010', gloves: '#1f6dff', gear: '#ff5aa5', moves: 'p2', outfit: 'longsleeve', top: '#f8b4cd', pants: '#efe7d3' } };
 const view = new FighterView(S, 0);
 await view.build(looks[q.get('body') || 'male'], q.get('file') || 'clips-p1');
 view.root.rotation.y = 0;

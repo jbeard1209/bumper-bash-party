@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 import { Renderer, ARENAS, isTouch } from './render.js';
 import { FighterView, SKIN_TONES, HAIR_COLORS, GEAR_COLORS, HAIR_STYLES, OUTFITS, loadBody, loadClipSet } from './fighter.js';
-const CLOTH_COLORS = ['#b4b6b8', '#2b2d31', '#f2f0ea', '#ebe6d8', '#f6a3c3', '#2f4a7a', '#6b8f5e', '#b23a3a'];
-import { Fight, TICK, ROUND_TIME, ROUNDS_TO_WIN, MOVES, STYLES } from './sim.js';
+const CLOTH_COLORS = ['#b4b6b8', '#2b2d31', '#f2f0ea', '#ebe6d8', '#f8b4cd', '#2f4a7a', '#6b8f5e', '#b23a3a'];
+import { Fight, TICK, ROUND_TIME, ROUNDS_TO_WIN, MOVES, STYLES, TRAITS } from './sim.js';
 import { makeCPU, LEVELS } from './ai.js';
 import { readPlayer, endFrame, keyPressed, touch, KEY_HELP, MOVE_HELP, PAD_HELP, padCount } from './input.js';
 import { initAudio, sfx, playMusic, stopMusic, crowd, setVolumes, vol } from './audio.js';
@@ -28,7 +28,7 @@ export const MOVESETS = { p1: 'Recorded moves 1', p2: 'Recorded moves 2', standi
 const DEFAULTS = [
   // the two recorded fighters wear what they filmed in: a grey tee and light trousers; a pink long-sleeve top and cream trousers
   { name: sharedName() || 'Player 1', body: 'male', skin: SKIN_TONES[0], hairStyle: 'swept', hair: HAIR_COLORS[1], gloves: '#e8173c', gear: '#111318', moves: 'p1', style: 'balanced', outfit: 'tee', top: '#b4b6b8', pants: '#ebe6d8' },
-  { name: 'Player 2', body: 'female', skin: SKIN_TONES[1], hairStyle: 'long', hair: HAIR_COLORS[5], gloves: '#1f6dff', gear: '#ff5aa5', moves: 'p2', style: 'balanced', outfit: 'longsleeve', top: '#f6a3c3', pants: '#efe7d3' },
+  { name: 'Player 2', body: 'female', skin: SKIN_TONES[1], hairStyle: 'long', hair: HAIR_COLORS[5], gloves: '#1f6dff', gear: '#ff5aa5', moves: 'p2', style: 'balanced', outfit: 'longsleeve', top: '#f8b4cd', pants: '#efe7d3' },
 ];
 // original pro fighters, each with their own style (pickable for either corner)
 const PROS = [
@@ -158,7 +158,7 @@ function handleEvents(events) {
 function startFight({ kind, cpu = [false, true], net = null, role = null }) {
   app.kind = kind; app.net = net; app.role = role;
   app.cpu = cpu.map((c, i) => (c ? makeCPU(app.level, 1 + i * 17 + (Date.now() & 255)) : null));
-  app.fight = new Fight({ p1: { name: app.looks[0].name, cpu: cpu[0], style: app.looks[0].style }, p2: { name: app.looks[1].name, cpu: cpu[1], style: app.looks[1].style } });
+  app.fight = new Fight({ p1: { name: app.looks[0].name, cpu: cpu[0], style: app.looks[0].style, moves: app.looks[0].moves }, p2: { name: app.looks[1].name, cpu: cpu[1], style: app.looks[1].style, moves: app.looks[1].moves } });
   app.mode = 'fight'; app.paused = false; app.camMode = 'intro'; R.camT = 0; app.acc = 0; trails[0] = trails[1] = 100;
   screen.innerHTML = ''; screen.classList.add('hidden');
   buildHUD(); hud.classList.remove('hidden'); document.body.classList.add('ingame');
@@ -309,7 +309,7 @@ const GO = {
     const corner = (i, label) => { const f = pick(i), st = STYLES[f.style] || STYLES.balanced;
       return `<div class="corner c${i}"><small>${label}</small>
         <div class="cyc"><button class="btn ghost sm" data-a="cycle" data-i="${i}" data-d="-1" aria-label="Previous fighter">◀</button><b>${esc(f.name)}</b><button class="btn ghost sm" data-a="cycle" data-i="${i}" data-d="1" aria-label="Next fighter">▶</button></div>
-        <span>${f.nick ? '“' + esc(f.nick) + '” · ' : ''}${st.name}</span><em>${st.blurb}</em></div>`; };
+        <span>${f.nick ? '“' + esc(f.nick) + '” · ' : ''}${st.name}${TRAITS[f.moves] ? ' · ' + TRAITS[f.moves].name : ''}</span><em>${TRAITS[f.moves] ? TRAITS[f.moves].blurb : st.blurb}</em></div>`; };
     const pads = padCount();
     show(`<div class="panel setup"><h2>${kind === 'cpu' ? 'Fight the computer' : 'Two players'}</h2>
       <div class="vs">
@@ -518,6 +518,6 @@ async function boot() {
   await GO.title();
   requestAnimationFrame(frame);
   // test hook (playwright): window.__td
-  window.__td = { app, R, ACT, GO, startFight, step: (n = 1, inp) => { for (let k = 0; k < n; k++) { app.fight.step(inp || inputsFor(app.fight)); handleEvents(app.fight.events.splice(0)); } } };
+  window.__td = { app, R, ACT, GO, startFight, setLooks, allFighters, step: (n = 1, inp) => { for (let k = 0; k < n; k++) { app.fight.step(inp || inputsFor(app.fight)); handleEvents(app.fight.events.splice(0)); } } };
 }
 boot().catch((e) => { console.error(e); const l = document.getElementById('loading'); if (l) l.textContent = 'Could not load the game: ' + e.message; });

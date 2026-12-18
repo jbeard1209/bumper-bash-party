@@ -172,14 +172,18 @@ export function cleanClip(frames, dims, { guard = null, easeIn = 0.12, easeOut =
   if (strike && strike.side && strike.impact != null) {
     const sd = strike.side, k = Math.min(out.length - 1, Math.max(0, strike.impact)), full = RIG.upper + RIG.lower + RIG.hand;
     const H0 = V(out[0][sd + '_hand']), Pk = out[k][sd + '_hand'], Sk = out[k][sd + '_shoulder'];
-    const reachAt = (sc) => V(H0).add(V(Pk).sub(H0).multiplyScalar(sc)).distanceTo(Sk);
+    // a rising punch (hook or uppercut that climbs from the guard) keeps its recorded height: only the
+    // squashed depth is stretched, otherwise the fist would be flung up over the head
+    const D0 = V(Pk).sub(H0), steep = strike.keepHeight || Math.abs(D0.y) > Math.hypot(D0.x, D0.z);
+    const grow = (P, sc) => { const d = V(P).sub(H0); if (steep) { d.x *= sc; d.z *= sc; } else d.multiplyScalar(sc); return V(H0).add(d); };
+    const reachAt = (sc) => grow(Pk, sc).distanceTo(Sk);
     const want = full * (strike.reach || 0.95);
     if (reachAt(1) < want) {
       let lo = 1, hi = 3; for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2; if (reachAt(m) < want) lo = m; else hi = m; }
       const sk = lo, n = out.length;
       const w = (i) => { const t = i <= k ? i / Math.max(1, k) : (n - 1 - i) / Math.max(1, n - 1 - k); return t <= 0 ? 0 : t * t * (3 - 2 * t); };
       prev = null;
-      out = frames.map((L, i) => { const P = out[i][sd + '_hand']; const tgt = V(H0).add(V(P).sub(H0).multiplyScalar(1 + (sk - 1) * w(i))); return (prev = cleanFrame(L, dims, prev, { [sd]: tgt })); });
+      out = frames.map((L, i) => { const P = out[i][sd + '_hand']; const tgt = grow(P, 1 + (sk - 1) * w(i)); return (prev = cleanFrame(L, dims, prev, { [sd]: tgt })); });
     }
   }
   // short gaussian on the rebuilt joints (sigma ~1 frame at 30 fps)
