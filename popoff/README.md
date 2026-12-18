@@ -27,11 +27,15 @@ heart and a new topic starts with you. Last one floating wins.
   and alias matches first, then a small edit budget that grows with word length, first letter
   must be right, short words only allow slip-shaped edits (neighbouring key, missing/extra/swapped
   letter), and if two answers are equally close nothing is accepted ("Iran or Iraq?").
-- **Catch-up:** whoever pops starts the next topic (easiest turn), +2 s per turn on your last heart,
-  and rare answers fill a bonus bar that wins hearts back.
+- **Quick-fire topics:** the topic switches every 2 correct answers (short topic card), so nobody is
+  stuck grinding one list.
+- **Rare answers buy time:** less obvious answers bank +1 / +2 / +3 s for your next turn (max +4 s),
+  shown as a badge by your name and on the balloon.
+- **Catch-up:** whoever pops starts the next topic (easiest turn), +2 s per turn on your last heart.
 
 ## Files
-- `src/data.js` 75+ topics (plus "starting with B" twists); lists run from most to least famous, which sets rarity
+- `src/data.js` 130+ topics in 8 groups (plus "starting with B" twists), including "Things that…" prompts; lists run from most to least famous, which sets rarity
+- `src/wordtopics.js` generated Wordplay topics (rhymes, hidden words, endings) from `tools/wordtopics.py` (wordfreq + CMU dict + a dictionary filter + blocklist); topics are drawn group by group
 - `src/game.js` rules, pure and deterministic; the host runs it online
 - `src/cpu.js` CPU players (Easy / Normal / Hard): knowledge per topic, thinking time, live typing, fumbles
 - `src/main.js` menus, play screen, pass-and-play, online lobby, results
