@@ -11,6 +11,9 @@
 //   * the first letter has to be right (or a neighbouring key on the keyboard, or swapped
 //     with the second letter); slips almost never hit the first letter, junk often does
 //   * the input has to be nearly as long as the answer (no completing "Ger" into Germany)
+//   * a real everyday English word is taken as typed, never "corrected" ("mail" is not Mali,
+//     "money" is not Monet). The word list (shared/words.txt, from wordfreq, CC BY-SA 4.0) is
+//     loaded once by loadCommonWords(); until it arrives only the other rules apply.
 //   * if two different answers are about equally close, nothing is accepted: we say
 //     "did you mean A or B?" instead of picking for the player
 //
@@ -21,6 +24,14 @@
 //   m.match('Irax')    // -> { ok: false, reason: 'ambiguous', options: [Iran, Iraq] }
 
 const STRIP_ARTICLE = /^(the|a|an)\s+/;
+
+let COMMON = null;
+export function setCommonWords(words) { COMMON = words instanceof Set ? words : new Set(words); }
+let loading = null;
+export function loadCommonWords(url = new URL('./words.txt', import.meta.url).href) {
+  if (!loading) loading = fetch(url).then((r) => (r.ok ? r.text() : '')).then((t) => { if (t) setCommonWords(t.split(/\s+/).filter(Boolean)); }).catch(() => {});
+  return loading;
+}
 
 // lower case, no accents, '&' -> 'and', punctuation to spaces, collapsed spaces
 export function normalize(s) {
@@ -114,6 +125,7 @@ export function makeMatcher(entries, { plurals = true } = {}) {
     if (exact.has(s)) return { ok: true, entry: exact.get(s), typed, via: 'exact', distance: 0 };
     if (plurals) for (const v of variants(s)) if (exact.has(v)) return { ok: true, entry: exact.get(v), typed, via: 'plural', distance: 0 };
     if (s.length < 4) return { ok: false, reason: 'unknown', typed };
+    if (COMMON && !normalize(typed).includes(' ') && COMMON.has(s)) return { ok: false, reason: 'unknown', typed, word: true };
     // typo search
     let best = null, bestD = 99, second = null, secondD = 99;
     for (const [f, e] of forms) {

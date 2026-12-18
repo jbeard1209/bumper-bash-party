@@ -13,6 +13,7 @@ import { onLeave, rumble } from '../../shared/feel.js';
 import { syncName, setSharedName } from '../../shared/profile.js';
 import { recordResult, rivalryHTML, welcomeHTML, awardsHTML, best } from '../../shared/awards.js';
 import { ControlsPanel } from '../../shared/controls.js';
+import { loadCommonWords } from '../../shared/answermatch.js';
 import { startPadMenu } from '../../shared/padmenu.js';
 import { continueKey } from '../../shared/continuekey.js';
 
@@ -831,6 +832,7 @@ continueKey({ active: () => S.results || !!$('#screen .panel'), root: () => $('#
 
 // ---------------------------------------------------------------- go
 window.__po = S; // for tests
+loadCommonWords();
 $('#loading').classList.add('done');
 showTitle();
 if (/[?&]autostart\b/.test(location.search)) startLocal();

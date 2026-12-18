@@ -2,7 +2,9 @@
 // genuine slips are fixed, junk and near-misses that could be two answers are not.
 //   node popoff/tests/match.mjs
 import { TOPICS } from '../src/data.js';
-import { makeMatcher } from '../../shared/answermatch.js';
+import { readFileSync } from 'node:fs';
+import { makeMatcher, setCommonWords } from '../../shared/answermatch.js';
+setCommonWords(readFileSync(new URL('../../shared/words.txt', import.meta.url), 'utf8').split(/\s+/).filter(Boolean));
 
 const get = (id) => makeMatcher(TOPICS.find((t) => t.id === id).answers);
 const cases = [
@@ -17,6 +19,7 @@ const cases = [
   ['animals', 'lions', 'Lion'], ['animals', 'girafe', 'Giraffe'], ['animals', 'foxes', 'Fox'], ['animals', 'ponies', 'Pony'],
   ['animals', 'fish', null], ['animals', 'bta', null], ['animals', 'doge', null], ['animals', 'foz', null],
   ['elements', 'sodum', 'Sodium'], ['elements', 'tine', null],
+  ['countries', 'mail', null], ['painters', 'money', null], ['animals', 'beat', null], ['countries', 'china', 'China'], ['countries', 'turkey', 'Turkey'],
 ];
 let bad = 0;
 for (const [id, s, want] of cases) {
