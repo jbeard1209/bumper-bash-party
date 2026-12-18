@@ -1,9 +1,9 @@
 // Online play, peer-to-peer over WebRTC (PeerJS via the shared netkit). The host's browser
-// runs the match; one friend joins with a 5-letter room code. No game server needed.
+// runs the match; up to five friends join with a 5-letter room code. No game server needed.
 import { openRoom, joinRoom, keepAlive, isPing } from '../../shared/netkit.js';
 
-const PREFIX = 'crown-snatch-v1-';
-export const MAX_GUESTS = 1;
+const PREFIX = 'crown-snatch-v3-';
+export const MAX_GUESTS = 5;
 
 function makeCode() {
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
