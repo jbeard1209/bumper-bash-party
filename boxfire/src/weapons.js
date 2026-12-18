@@ -1,30 +1,31 @@
-// Weapons. All are instant-hit ("hitscan"): the shot lands where you aim the moment you click.
+// Weapons. zoom = how much aiming down sights magnifies (the rail has a real scope).
+// All are instant-hit ("hitscan"): the shot lands where you aim the moment you click.
 
 export const WEAPONS = {
   rifle: {
     name: 'Pulse Rifle', short: 'Rifle', desc: 'Full-auto all-rounder.',
     auto: true, rate: 9.5, dmg: 19, head: 1.6, pellets: 1, spread: 0.008, moveSpread: 0.03,
-    mag: 30, reload: 1.5, range: 120, recoil: 0.012, speed: 1, color: '#33d1ff', falloff: [30, 70, 0.6],
+    mag: 30, reload: 1.5, range: 120, recoil: 0.012, speed: 1, color: '#33d1ff', falloff: [30, 70, 0.6], zoom: 1.5, adsTime: 0.2,
   },
   smg: {
     name: 'Buzz SMG', short: 'SMG', desc: 'Sprays fast, moves fastest.',
     auto: true, rate: 15, dmg: 13, head: 1.4, pellets: 1, spread: 0.02, moveSpread: 0.03,
-    mag: 40, reload: 1.3, range: 80, recoil: 0.008, speed: 1.08, color: '#7dff6a', falloff: [18, 45, 0.55],
+    mag: 40, reload: 1.3, range: 80, recoil: 0.008, speed: 1.08, color: '#7dff6a', falloff: [18, 45, 0.55], zoom: 1.35, adsTime: 0.15,
   },
   scatter: {
     name: 'Scatter Cannon', short: 'Scatter', desc: 'Close-range pellet blast.',
     auto: false, rate: 1.6, dmg: 13, head: 1.3, pellets: 9, spread: 0.065, moveSpread: 0.01,
-    mag: 6, reload: 1.7, range: 45, recoil: 0.05, speed: 1.05, color: '#ffb23d', falloff: [10, 26, 0.4],
+    mag: 6, reload: 1.7, range: 45, recoil: 0.05, speed: 1.05, color: '#ffb23d', falloff: [10, 26, 0.4], zoom: 1.2, adsTime: 0.2, adsSpread: 0.8,
   },
   rail: {
-    name: 'Longshot Rail', short: 'Rail', desc: 'Right-click to scope. Headshot = one hit.',
+    name: 'Longshot Rail', short: 'Rail', desc: 'Right-click for the 6x scope. Headshot = one hit.',
     auto: false, rate: 0.9, dmg: 80, head: 1.5, pellets: 1, spread: 0.0, moveSpread: 0.06, hipSpread: 0.045,
-    mag: 5, reload: 1.8, range: 200, recoil: 0.06, speed: 0.95, color: '#ff4fd8', scope: true, falloff: [200, 200, 1],
+    mag: 5, reload: 1.8, range: 200, recoil: 0.06, speed: 0.95, color: '#ff4fd8', scope: true, falloff: [200, 200, 1], zoom: 6, adsTime: 0.32,
   },
   cannon: {
     name: 'Hand Cannon', short: 'Cannon', desc: 'Slow, heavy pistol.',
     auto: false, rate: 3.0, dmg: 40, head: 1.7, pellets: 1, spread: 0.004, moveSpread: 0.025,
-    mag: 8, reload: 1.4, range: 100, recoil: 0.04, speed: 1.05, color: '#ffe14d', falloff: [25, 60, 0.6],
+    mag: 8, reload: 1.4, range: 100, recoil: 0.04, speed: 1.05, color: '#ffe14d', falloff: [25, 60, 0.6], zoom: 1.4, adsTime: 0.18,
   },
 };
 
@@ -32,7 +33,7 @@ export const WEAPONS = {
 WEAPONS.pistol = {
   name: 'Snap Pistol', short: 'Pistol', desc: 'Quick backup sidearm.',
   auto: false, rate: 5.5, dmg: 24, head: 1.6, pellets: 1, spread: 0.006, moveSpread: 0.02,
-  mag: 12, reload: 1.1, range: 90, recoil: 0.025, speed: 1.06, color: '#e9ecf2', falloff: [18, 50, 0.6],
+  mag: 12, reload: 1.1, range: 90, recoil: 0.025, speed: 1.06, color: '#e9ecf2', falloff: [18, 50, 0.6], zoom: 1.3, adsTime: 0.14,
 };
 
 export const LOADOUTS = ['rifle', 'smg', 'scatter', 'rail', 'cannon'];

@@ -16,8 +16,9 @@ export const MODES = {
 export const PLAYER_COLORS = ['#ffcc33', '#33d1ff', '#ff5d8f', '#7dff6a', '#b28dff', '#ff8a3d', '#4df0d0', '#ff4d5e', '#f6f6f6', '#3d8bff'];
 export const TEAM_COLORS = ['#3d8bff', '#ff4d5e'];
 export const TEAM_NAMES = ['Blue', 'Red'];
-const BOT_NAMES = ['Pixel', 'Mochi', 'Turbo', 'Nugget', 'Biscuit', 'Zappy', 'Waffles', 'Gizmo', 'Noodle', 'Sprocket', 'Pebble', 'Jinx'];
+const BOT_NAMES = ['Viper', 'Ghost', 'Havoc', 'Rook', 'Nomad', 'Specter', 'Bishop', 'Raven', 'Atlas', 'Kilo', 'Sable', 'Echo'];
 
+export const SPAWN_SHIELD = 2.5; // seconds of spawn protection (ends early if you shoot)
 const RESPAWN = 3.0, REGEN_DELAY = 4.5, REGEN_RATE = 18;
 const PICKUP_RESPAWN = { health: 14, overdrive: 35 };
 
@@ -108,22 +109,33 @@ export class Game {
   byId(id) { return this.players.find((p) => p.id === id); }
 
   // --------------------------------------------------------------- spawning
+  // Pick a spawn away from enemies and out of their sight, so nobody spawns straight into a fight.
+  // Candidates are scored by distance to the nearest enemy, minus heavy penalties for every enemy
+  // who can see the spot (more if they are looking toward it); one of the best few is chosen.
   spawnPoint(p) {
     const sp = this.map.spawns;
-    let best = null, bestScore = -Infinity;
-    for (let k = 0; k < 24; k++) {
+    const scored = [];
+    const tries = Math.min(sp.length, 70);
+    for (let k = 0; k < tries; k++) {
       const c = sp[(Math.random() * sp.length) | 0];
-      let minD = 999, seen = 0;
+      let minD = 999, danger = 0, mates = 0;
       for (const o of this.players) {
         if (!o.alive || o === p) continue;
-        const d = Math.hypot(o.x - c.x, o.z - c.z);
-        if (this.enemies(p, o)) { minD = Math.min(minD, d); if (d < 40 && canSee(this.map, { x: c.x, y: c.y + 1.6, z: c.z }, { x: o.x, y: o.y + 1.6, z: o.z })) seen++; }
-        else if (this.mode.teams) minD = Math.min(minD, d + 15); // near teammates is good
+        const dx = c.x - o.x, dz = c.z - o.z, d = Math.hypot(dx, dz);
+        if (this.enemies(p, o)) {
+          minD = Math.min(minD, d);
+          if (d < 85 && canSee(this.map, { x: c.x, y: c.y + 1.6, z: c.z }, { x: o.x, y: o.y + 1.6, z: o.z })) {
+            const facing = Math.cos(Math.atan2(-dx, -dz) - o.yaw) > 0.5; // spot is in front of them
+            danger += (facing ? 2 : 1) * (d < 30 ? 1.5 : 1);
+          }
+        } else if (this.mode.teams && d < 25) mates++;
       }
-      const score = Math.min(minD, 40) - seen * 25 + Math.random() * 4;
-      if (score > bestScore) { bestScore = score; best = c; }
+      const score = Math.min(minD, 60) - danger * 30 + mates * 4 + Math.random() * 6;
+      scored.push([score, c]);
     }
-    return best || sp[0];
+    scored.sort((a, b) => b[0] - a[0]);
+    const pick = scored[(Math.random() * Math.min(3, scored.length)) | 0];
+    return pick ? pick[1] : sp[0];
   }
 
   respawn(p) {
@@ -133,7 +145,7 @@ export class Game {
     // face the middle of the arena
     p.yaw = Math.atan2(-(this.map.width / 2 - c.x), -(this.map.depth / 2 - c.z));
     p.pitch = 0;
-    p.alive = true; p.hp = 100; p.spawnShield = 1.2;
+    p.alive = true; p.hp = 100; p.spawnShield = SPAWN_SHIELD;
     p.weapon = this.s.mode === 'ladder' ? LADDER[Math.min(p.rung, LADDER.length - 1)] : p.loadout;
     p.slots = this.s.mode === 'ladder' ? [p.weapon] : [p.weapon, 'pistol'];
     p.slot = 0; p.mags = {};
@@ -170,7 +182,7 @@ export class Game {
         const inp = this.countdown > 0 || this.over ? { wishX: 0, wishZ: 0 } : thinkBot(this, p, dt);
         this.movePlayer(p, inp, dt);
         if (inp.swap !== undefined && inp.swap !== p.slot) this.swapWeapon(p, inp.swap);
-        if (inp.fire && this.countdown <= 0) this.tryFire(p, true, inp.aimErr || 0, !!WEAPONS[p.weapon].scope);
+        if (inp.fire && this.countdown <= 0) this.tryFire(p, true, inp.aimErr || 0, true);
         if (inp.reload) this.startReload(p);
         if (inp.nadeVel && this.countdown <= 0) this.throwNade(p, inp.nadeVel);
         if (inp.dash && this.countdown <= 0) this.tryDash(p, inp.wishX, inp.wishZ);
@@ -285,7 +297,7 @@ export class Game {
 
   movePlayer(p, inp, dt) {
     const w = WEAPONS[p.weapon];
-    const mul = w.speed * (1 + 0.05 * p.tier) * (p.overdriveT > 0 ? 1.15 : 1) * (this.countdown > 0 ? 0 : 1);
+    const mul = w.speed * (p.ads ? 0.72 : 1) * (1 + 0.05 * p.tier) * (p.overdriveT > 0 ? 1.15 : 1) * (this.countdown > 0 ? 0 : 1);
     const ev = stepBody(this.map, p.body, inp, dt, mul);
     // players are solid to each other (gentle push apart)
     for (const o of this.players) {
@@ -314,12 +326,12 @@ export class Game {
   }
 
   // spread in radians for the current state
-  spreadOf(p, scoped) {
+  spreadOf(p, ads) {
     const w = WEAPONS[p.weapon];
     const sp = Math.hypot(p.body.vx, p.body.vz);
-    let s = w.spread + w.moveSpread * Math.min(1, sp / 7);
+    let s = w.spread * (ads ? w.adsSpread ?? 0.5 : 1) + w.moveSpread * Math.min(1, sp / 7) * (ads ? 0.6 : 1);
     if (!p.body.grounded) s += 0.035;
-    if (w.scope && !scoped) s += w.hipSpread;
+    if (w.scope && !ads) s += w.hipSpread;
     if (p.crouch && p.body.grounded) s *= 0.6;
     return s;
   }
@@ -333,6 +345,7 @@ export class Game {
     if (!w.auto && !edge && p.kind !== 'bot') return null;
     if (p.ammo <= 0) { this.startReload(p); return null; }
     p.ammo--; p.fireCd = 1 / w.rate;
+    p.spawnShield = 0; // shooting ends your spawn protection
     const shot = this.traceShot(p, this.spreadOf(p, scoped) + aimErr);
     if (this.authority) this.applyShot(p, shot);
     if (p.ammo <= 0) this.startReload(p);
@@ -363,13 +376,13 @@ export class Game {
       for (const o of this.players) {
         if (o === p || !o.alive || !this.enemies(p, o) && this.mode.teams) continue;
         const k2 = o.crouch ? 0.62 : 1;
-        const bodyTop = o.y + 1.42 * k2;
-        const tb = rayBox(ex, ey, ez, dx, dy, dz, o.x - 0.4, o.y, o.z - 0.4, o.x + 0.4, bodyTop, o.z + 0.4);
-        const th = rayBox(ex, ey, ez, dx, dy, dz, o.x - 0.3, bodyTop, o.z - 0.3, o.x + 0.3, bodyTop + 0.52, o.z + 0.3);
+        const bodyTop = o.y + 1.5 * k2;
+        const tb = rayBox(ex, ey, ez, dx, dy, dz, o.x - 0.38, o.y, o.z - 0.38, o.x + 0.38, bodyTop, o.z + 0.38);
+        const th = rayBox(ex, ey, ez, dx, dy, dz, o.x - 0.24, bodyTop, o.z - 0.24, o.x + 0.24, bodyTop + 0.36 * k2 + 0.06, o.z + 0.24);
         if (th !== null && th < best) { best = th; hit = o; head = true; }
         if (tb !== null && tb < best) { best = tb; hit = o; head = false; }
       }
-      out.to.push([ex + dx * best, ey + dy * best, ez + dz * best, hit ? 1 : wall.n ? 2 : 0]);
+      out.to.push(hit || !wall.n ? [ex + dx * best, ey + dy * best, ez + dz * best, hit ? 1 : 0] : [ex + dx * best, ey + dy * best, ez + dz * best, 2, ...wall.n]);
       if (hit) out.hits.push({ id: hit.id, head, dist: best });
     }
     return out;
@@ -396,7 +409,7 @@ export class Game {
 
   damage(att, vic, dmg, head, nade = false) {
     if (!vic.alive || this.over || this.countdown > 0) return;
-    if (vic.spawnShield > 0) dmg *= 0.25;
+    if (vic.spawnShield > 0) return; // spawn protection: no damage at all
     if (att !== vic) {
       dmg *= 1 + 0.15 * att.tier;                // underdogs hit harder
       if (this.mode.coop && att.kind === 'bot') dmg *= Math.min(1, 0.55 + 0.05 * this.wave); // early waves hit softer
@@ -520,7 +533,7 @@ export class Game {
   siegeWave(n) {
     const humans = this.players.filter((p) => p.kind !== 'bot').length || 1;
     const count = Math.min(10 - humans, Math.ceil(n * 0.7) + humans);
-    const level = n <= 3 ? 'chill' : n <= 7 ? 'normal' : 'sharp';
+    const level = n <= 2 ? 'rookie' : n <= 4 ? 'chill' : n <= 6 ? 'normal' : n <= 8 ? 'sharp' : 'elite';
     const hp = 100 + Math.max(0, n - 5) * 15;
     const LO = n < 3 ? ['smg', 'rifle', 'scatter'] : ['rifle', 'smg', 'scatter', 'cannon', 'rail', 'rifle'];
     return { count, level, hp, LO };
@@ -541,7 +554,7 @@ export class Game {
           const name = BOT_NAMES.find((x) => !used.has(x)) || 'Bot' + i;
           const p = this.addPlayer({ name, kind: 'bot', loadout: W.LO[i % W.LO.length], team: 1 });
           p.brain = newBrain(W.level); p.team = 1;
-          this.respawn(p); p.hp = W.hp; p.spawnShield = 2;
+          this.respawn(p); p.hp = W.hp; p.spawnShield = 1.5;
         }
         this.assignColors();
         this.waveLeft = W.count;
@@ -578,7 +591,7 @@ export class Game {
       p: this.players.map((p) => ({
         id: p.id, n: p.name, k: p.kind === 'bot' ? 'b' : 'h', c: p.color, tm: p.team,
         x: r(p.x), y: r(p.y), z: r(p.z), vx: r(p.vx || 0), vz: r(p.vz || 0), yw: r(p.yaw), pt: r(p.pitch),
-        a: p.alive ? 1 : 0, cr: p.crouch ? 1 : 0, hp: Math.ceil(p.hp), w: p.weapon, am: p.ammo,
+        a: p.alive ? 1 : 0, cr: p.crouch ? 1 : 0, ad: p.ads ? 1 : 0, ss: p.spawnShield > 0 ? 1 : 0, hp: Math.ceil(p.hp), w: p.weapon, am: p.ammo,
         s: p.score, ki: p.kills, de: p.deaths, ti: p.tier, l: p.leader ? 1 : 0, od: p.overdriveT > 0 ? 1 : 0,
         rs: r(p.respawnT), rg: p.rung, rk: p.rungKills,
         sh: Math.ceil(p.shield), sk: p.streak, nd: p.nades, rd: p.radarT > 0 ? 1 : 0, pg: p.pingT > 0 ? 1 : 0, li: p.life, lv: p.level, dc: r(p.dashCd),

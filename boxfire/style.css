@@ -113,10 +113,27 @@ input[type=range] { padding: 0; accent-color: var(--yellow); }
 #hitmarker.kill i { background: var(--red); height: 14px; }
 #hitmarker.kill { animation: hm .4s ease-out; }
 @keyframes hm { 0% { opacity: 1; transform: scale(1.35); } 100% { opacity: 0; transform: scale(1); } }
-#scope { position: absolute; inset: 0; }
-#scope .ring { position: absolute; left: 50%; top: 50%; width: min(88vh, 88vw); height: min(88vh, 88vw); transform: translate(-50%, -50%); border-radius: 50%; box-shadow: 0 0 0 200vmax rgba(8,10,18,0.92), inset 0 0 40px rgba(0,0,0,0.6); border: 3px solid #111; }
-#scope i { position: absolute; background: rgba(10,10,10,0.85); }
-#scope .h { left: 0; right: 0; top: 50%; height: 1.5px; } #scope .v { top: 0; bottom: 0; left: 50%; width: 1.5px; }
+#scope { position: absolute; inset: 0; pointer-events: none; }
+#scope .ring { position: absolute; left: 50%; top: 50%; width: min(92vh, 92vw); height: min(92vh, 92vw); transform: translate(-50%, -50%); border-radius: 50%;
+  box-shadow: 0 0 0 200vmax #050608, inset 0 0 0 3px #0b0c0e, inset 0 0 60px 18px rgba(0,0,0,0.85), inset 0 0 6px 6px rgba(70,90,120,0.25);
+  background: radial-gradient(circle at 38% 32%, rgba(180,210,255,0.06), transparent 40%); }
+#scope .ret { position: absolute; left: 50%; top: 50%; width: min(92vh, 92vw); height: min(92vh, 92vw); transform: translate(-50%, -50%); }
+#scope .ret i { position: absolute; background: #0a0a0a; }
+#scope .ret .h { left: 0; right: 0; top: 50%; height: 1px; transform: translateY(-0.5px); }
+#scope .ret .v { top: 0; bottom: 0; left: 50%; width: 1px; transform: translateX(-0.5px); }
+#scope .ret .ph { top: 50%; height: 5px; transform: translateY(-2.5px); width: 34%; }
+#scope .ret .ph.l { left: 0; } #scope .ret .ph.r { right: 0; }
+#scope .ret .pv.b { left: 50%; width: 5px; transform: translateX(-2.5px); bottom: 0; height: 34%; }
+#scope .ret .dots { background: none !important; }
+#scope .ret .dots.h { left: 18%; right: 18%; top: 50%; height: 7px; transform: translateY(-3.5px);
+  background-image: radial-gradient(circle, #0a0a0a 1.6px, transparent 2px) !important; background-size: calc(100% / 8) 7px; background-position: center; }
+#scope .ret .dots.v { top: 18%; bottom: 18%; left: 50%; width: 7px; transform: translateX(-3.5px);
+  background-image: radial-gradient(circle, #0a0a0a 1.6px, transparent 2px) !important; background-size: 7px calc(100% / 8); background-position: center; }
+#scope .ret .c { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; border-radius: 50%; background: #ff3a2a; box-shadow: 0 0 6px #ff3a2a; }
+#scope-range, #scope .zoom { position: absolute; left: 50%; top: calc(50% + min(46vh, 46vw) * 0.62); transform: translateX(-50%); font: 700 13px ui-monospace, Menlo, monospace; letter-spacing: 0.12em; color: rgba(255,90,70,0.9); text-shadow: 0 0 4px rgba(255,60,40,0.5); }
+#scope .zoom { top: auto; left: calc(50% + min(46vh, 46vw) * 0.5); top: calc(50% + min(46vh, 46vw) * 0.5); color: rgba(220,230,240,0.55); text-shadow: none; }
+#spawnprot { position: absolute; left: 50%; top: calc(50% + 46px); transform: translateX(-50%); font-weight: 900; font-size: 12px; letter-spacing: 0.14em; color: #9fe3ff; text-shadow: 0 1px 3px rgba(0,0,0,0.7); white-space: nowrap; }
+#spawnprot small { font-weight: 700; letter-spacing: 0.04em; opacity: 0.75; }
 #vignette { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(255,30,50,0.55) 100%); }
 #hurtdir { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; }
 #hurtdir i { position: absolute; left: -40px; top: -150px; width: 80px; height: 24px; background: radial-gradient(ellipse at 50% 100%, rgba(255,60,70,0.95), transparent 70%); border-radius: 50%; }
@@ -190,6 +207,8 @@ tr.th td { font-weight: 900; text-transform: uppercase; letter-spacing: 0.08em; 
 /* ---------------------------------------------------------------- touch */
 #touch { position: fixed; inset: 0; display: none; pointer-events: none; z-index: 5; }
 #touch > * { pointer-events: auto; }
+/* while dead, the loadout picker owns the bottom of the screen: get the touch buttons out of its way */
+body:has(#death:not(.hidden)) #touch { visibility: hidden; }
 #t-look { position: absolute; right: 0; top: 0; width: 60%; height: 100%; }
 #t-joy { position: absolute; left: 28px; bottom: 28px; width: 130px; height: 130px; border-radius: 50%; background: rgba(255,255,255,0.1); border: 2px solid rgba(255,255,255,0.25); }
 #t-knob { position: absolute; left: 40px; top: 40px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,0.55); }

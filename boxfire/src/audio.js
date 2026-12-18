@@ -30,7 +30,7 @@ export function initAudio() {
     const comp = ctx.createDynamicsCompressor();
     master.connect(comp); comp.connect(ctx.destination);
     musicBus = ctx.createGain(); musicBus.gain.value = musicVol * 0.5; musicBus.connect(master);
-    noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     decodeSamples();
@@ -73,27 +73,27 @@ function tone(freq, dur, { type = 'sine', vol = 0.2, slide = 0, delay = 0 } = {}
   o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.05);
 }
 
-const SAMPLE_SHOT = {
-  rifle: ['blaster_repeater', 1.0, 0.45], smg: ['blaster_repeater', 1.25, 0.35], pistol: ['blaster', 1.15, 0.45],
-  cannon: ['blaster', 0.8, 0.6], scatter: ['blaster', 0.62, 0.7], rail: ['blaster', 0.5, 0.5],
+// Gunshots are layered from noise so they sound like firearms rather than toy blasters:
+// a sharp high crack, a low body thump, a mechanical click and a room tail that grows with distance.
+// [crack vol, crack len, body freq, body vol, thump Hz, tail len]
+const GUN = {
+  rifle: [0.7, 0.05, 900, 0.75, 95, 0.45], smg: [0.55, 0.035, 1200, 0.55, 120, 0.32],
+  pistol: [0.6, 0.04, 1000, 0.55, 110, 0.35], cannon: [0.8, 0.06, 650, 0.95, 70, 0.6],
+  scatter: [0.75, 0.07, 520, 1.0, 60, 0.65], rail: [0.95, 0.06, 700, 0.9, 55, 0.9],
 };
-const SHOT = {
-  rifle: (v) => { noise(0.12, { vol: 0.5 * v, freq: 3200, sweep: -2600 }); tone(140, 0.08, { type: 'square', vol: 0.12 * v, slide: -80 }); },
-  smg: (v) => { noise(0.07, { vol: 0.35 * v, freq: 4200, sweep: -3000 }); tone(220, 0.05, { type: 'square', vol: 0.07 * v, slide: -120 }); },
-  scatter: (v) => { noise(0.3, { vol: 0.8 * v, freq: 1800, sweep: -1600 }); tone(70, 0.2, { type: 'sine', vol: 0.4 * v, slide: -30 }); },
-  rail: (v) => { tone(1600, 0.35, { type: 'sawtooth', vol: 0.12 * v, slide: -1400 }); noise(0.25, { vol: 0.5 * v, freq: 5000, type: 'bandpass', q: 0.8, sweep: -4000 }); tone(60, 0.25, { vol: 0.35 * v }); },
-  cannon: (v) => { noise(0.18, { vol: 0.7 * v, freq: 2400, sweep: -2000 }); tone(90, 0.15, { type: 'triangle', vol: 0.3 * v, slide: -40 }); },
-};
+function gunshot(w, v, dist) {
+  const g = GUN[w] || GUN.rifle; const far = Math.min(1, dist / 40);
+  const j = 0.94 + Math.random() * 0.12;
+  noise(g[1], { vol: g[0] * v * (1 - far * 0.7), freq: 5200 * j, type: 'highpass', q: 0.5 });
+  noise(0.11, { vol: g[3] * v, freq: g[2] * j, type: 'lowpass', q: 0.9, sweep: -g[2] * 0.6 });
+  tone(g[4] * j, 0.12, { vol: 0.45 * v * (1 - far * 0.5), slide: -g[4] * 0.45 });
+  noise(g[5], { vol: 0.16 * v * (0.6 + far), freq: 380, type: 'lowpass', q: 0.6, delay: 0.02 });
+  if (dist < 2) noise(0.02, { vol: 0.12, freq: 3400, type: 'bandpass', q: 3, delay: 0.035 });
+  if (w === 'rail') noise(0.3, { vol: 0.18 * v, freq: 2600, type: 'bandpass', q: 1.5, sweep: -2000, delay: 0.01 });
+}
 
 export const sfx = {
-  shot(w, dist = 0) {
-    const v = 1 / (1 + dist * 0.06);
-    const sm = SAMPLE_SHOT[w];
-    if (sm && sample(sm[0], { vol: sm[2] * v, rate: sm[1] * (0.96 + Math.random() * 0.08) })) {
-      // a quieter synthetic crack on top gives each gun its own punch
-      (SHOT[w] || SHOT.rifle)(v * 0.45);
-    } else (SHOT[w] || SHOT.cannon)(v);
-  },
+  shot(w, dist = 0) { gunshot(w, 1 / (1 + dist * 0.05), dist); },
   boom(dist = 0) { const v = 1 / (1 + dist * 0.04); noise(0.9, { vol: 0.9 * v, freq: 900, sweep: -800 }); tone(55, 0.6, { vol: 0.6 * v, slide: -25 }); sample('enemy_destroy', { vol: 0.5 * v, rate: 0.6 }); },
   step(k = 1) { if (!sample('walking', { vol: 0.12 * k, rate: 0.9 + Math.random() * 0.25 })) noise(0.05, { vol: 0.05 * k, freq: 700 }); },
   swap() { if (!sample('weapon_change', { vol: 0.4 })) tone(600, 0.05, { type: 'square', vol: 0.05 }); },

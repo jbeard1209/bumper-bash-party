@@ -2,7 +2,7 @@
 // That keeps collision, line-of-sight and bot pathfinding simple and fast,
 // and gives the game its chunky block look.
 
-export const CELL = 2; // metres per cell
+export const CELL = 2.75; // metres per cell (was 2: arenas are now ~1.4x wider, ~2x the floor space)
 
 // Color slots used by every palette:
 // 0,1 floor checker  2 wall  3,4,5 accents  6 trim/steps  7 launch pad
