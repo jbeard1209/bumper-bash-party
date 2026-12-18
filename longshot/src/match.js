@@ -42,7 +42,11 @@ function singulars(k) {
 
 function stripped(k, strip) {
   const out = [];
-  for (const sw of strip) if (k.endsWith(' ' + sw) && k.length > sw.length + 2) out.push(k.slice(0, -sw.length - 1));
+  for (const sw of strip) {
+    // '^word' strips a leading word ("lake superior" -> "superior"), plain 'word' a trailing one
+    if (sw[0] === '^') { const p = sw.slice(1) + ' '; if (k.startsWith(p) && k.length > p.length + 2) out.push(k.slice(p.length)); }
+    else if (k.endsWith(' ' + sw) && k.length > sw.length + 2) out.push(k.slice(0, -sw.length - 1));
+  }
   return out;
 }
 

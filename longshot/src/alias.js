@@ -246,6 +246,17 @@ fabric: `Fleece = polar fleece
 Charmeuse = silk charmeuse`,
 phobia: `Mysophobia = mysophophobia
 Ailurophobia = felinophobia`,
+uscity: `Portland = portland maine, portland oregon`,
+sitcom: `Brooklyn Nine-Nine = b99
+It's Always Sunny in Philadelphia = its always sunny, always sunny in philadelphia
+The Office = the office uk, the office us`,
+videogame: `Baldur's Gate = bg3
+Red Dead Redemption = rdr2, rdr
+Rainbow Six = r6, siege
+NBA 2K = 2k
+The Binding of Isaac = isaac`,
+cartoon: `Avatar: The Last Airbender = avatar
+Rocko's Modern Life = rocko`,
 };
 
 // Extra known-wrong answers, same format as the bank's w lines.
@@ -295,4 +306,7 @@ primate: `Too general: name a kind of monkey or ape = monkey, monkeys, ape, apes
 ukpm: `Say which Pitt, the Elder or the Younger = pitt`,
 shoe: `A brand or model, not a kind of shoe = air force 1s, air force ones, yeezys, yeezy`,
 sportsgear: `A person, not equipment = caddie, caddy`,
+worldcity: `A US city = anchorage, honolulu, vegas, las vegas, seattle, washington, washington dc, dc, houston, dallas, atlanta, denver, phoenix, detroit, nashville, new orleans, orlando, portland, philadelphia, san diego`,
+sea: `A gulf, bay or strait, not a sea = gulf of mexico, persian gulf, bay of bengal, english channel, the channel, gulf of aden, hudson bay, bay of biscay
+Not a real sea on Earth = sea of tranquility, sea of tranquillity, mare nostrum, south sea, seven seas`,
 };
