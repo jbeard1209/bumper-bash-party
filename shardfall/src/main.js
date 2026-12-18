@@ -1127,6 +1127,7 @@ function startAttract() {
   const g = new Game({ mode, map, players });
   attract = { g, brains: g.players.map((p) => new BotBrain(g, p)), acc: 0, t: 0, focus: 0 };
   R.buildArena(g);
+  R.warmUp(g); // compile the menu scene's shaders now, not mid-scene (a Safari hitch)
 }
 function stopAttract() { attract = null; }
 function updateAttract(dt) {
