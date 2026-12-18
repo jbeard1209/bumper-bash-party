@@ -113,29 +113,59 @@ export class Game {
   // Candidates are scored by distance to the nearest enemy, minus heavy penalties for every enemy
   // who can see the spot (more if they are looking toward it); one of the best few is chosen.
   spawnPoint(p) {
-    const sp = this.map.spawns;
-    const scored = [];
-    const tries = Math.min(sp.length, 70);
-    for (let k = 0; k < tries; k++) {
-      const c = sp[(Math.random() * sp.length) | 0];
-      let minD = 999, danger = 0, mates = 0;
-      for (const o of this.players) {
-        if (!o.alive || o === p) continue;
-        const dx = c.x - o.x, dz = c.z - o.z, d = Math.hypot(dx, dz);
-        if (this.enemies(p, o)) {
-          minD = Math.min(minD, d);
-          if (d < 85 && canSee(this.map, { x: c.x, y: c.y + 1.6, z: c.z }, { x: o.x, y: o.y + 1.6, z: o.z })) {
-            const facing = Math.cos(Math.atan2(-dx, -dz) - o.yaw) > 0.5; // spot is in front of them
-            danger += (facing ? 2 : 1) * (d < 30 ? 1.5 : 1);
-          }
-        } else if (this.mode.teams && d < 25) mates++;
-      }
-      const score = Math.min(minD, 60) - danger * 30 + mates * 4 + Math.random() * 6;
-      scored.push([score, c]);
+    // Fair spawns: never put someone where a living enemy can already see them (or is about to,
+    // from where they're running), and prefer sheltered spots over open corners. Every spawn spot is
+    // checked, so the hard rule only bends when the whole arena is covered.
+    const map = this.map, sp = map.spawns;
+    const foes = [], mates = [];
+    for (const o of this.players) {
+      if (!o.alive || o === p) continue;
+      if (this.enemies(p, o)) {
+        const b = o.body || {};
+        foes.push({ x: o.x, y: o.y + 1.6, z: o.z, px: o.x + (b.vx || 0) * 1.2, pz: o.z + (b.vz || 0) * 1.2, yaw: o.yaw });
+      } else if (this.mode.teams) mates.push(o);
     }
-    scored.sort((a, b) => b[0] - a[0]);
-    const pick = scored[(Math.random() * Math.min(3, scored.length)) | 0];
-    return pick ? pick[1] : sp[0];
+    // cheap pass: distance and shelter score for every spot, then test sight lines best-first so
+    // usually only a handful of rays are cast (respawns must never cause a hitch)
+    const good = [], okay = [];
+    for (const c of sp) {
+      let minD = 999;
+      for (const f of foes) { const d = Math.hypot(c.x - f.x, c.z - f.z); if (d < minD) minD = d; }
+      let m = 0;
+      for (const o of mates) if (Math.hypot(c.x - o.x, c.z - o.z) < 25) m++;
+      c._s = Math.min(minD, 60) - (c.exp || 0) * 60 + Math.min(m, 2) * 5 + Math.random() * 8;
+      c._d = minD;
+      if (minD > 18 && (c.exp || 0) <= map.expCut) good.push(c);
+      else if (minD > 10) okay.push(c);
+    }
+    const seenBy = (c, full) => {
+      const eye = { x: c.x, y: c.y + 1.6, z: c.z }, low = { x: c.x, y: c.y + 0.9, z: c.z };
+      let seen = 0;
+      for (const f of foes) {
+        const dx = c.x - f.x, dz = c.z - f.z, d = Math.hypot(dx, dz);
+        if (d > 90) continue;
+        if (canSee(map, f, eye) || canSee(map, f, low)) {
+          const facing = Math.cos(Math.atan2(-dx, -dz) - f.yaw) > 0.5;
+          seen += (facing ? 2 : 1) * (d < 35 ? 1.5 : 1);
+        } else if (Math.hypot(c.x - f.px, c.z - f.pz) < 90 && canSee(map, { x: f.px, y: f.y, z: f.pz }, eye)) seen += 0.5;
+        if (seen && !full) return seen;
+      }
+      return seen;
+    };
+    const byScore = (a, b) => b._s - a._s;
+    for (const list of [good.sort(byScore), okay.sort(byScore)]) {
+      for (let k = 0; k < list.length && k < 100; k++) if (!seenBy(list[k], false)) return list[k];
+    }
+    // the whole arena is covered: least-bad spot among a sample
+    let best = null, bestS = -1e9;
+    for (let k = 0; k < 60; k++) {
+      const c = sp[(Math.random() * sp.length) | 0];
+      let near = 0;
+      for (const f of foes) if (Math.hypot(c.x - f.x, c.z - f.z) < 26) near++;
+      const s = c._s - seenBy(c, true) * 40 - near * 10 - (c._d < 18 ? 30 : 0);
+      if (s > bestS) { bestS = s; best = c; }
+    }
+    return best || sp[0];
   }
 
   respawn(p) {

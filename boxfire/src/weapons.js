@@ -18,7 +18,7 @@ export const WEAPONS = {
     mag: 6, reload: 1.7, range: 45, recoil: 0.05, speed: 1.05, color: '#ffb23d', falloff: [10, 26, 0.4], zoom: 1.2, adsTime: 0.2, adsSpread: 0.8,
   },
   rail: {
-    name: 'Longshot Rail', short: 'Rail', desc: 'Right-click for the 6x scope. Headshot = one hit.',
+    name: 'Longshot Rail', short: 'Rail', desc: 'Press Q for the 6x scope. Headshot = one hit.',
     auto: false, rate: 0.9, dmg: 80, head: 1.5, pellets: 1, spread: 0.0, moveSpread: 0.06, hipSpread: 0.045,
     mag: 5, reload: 1.8, range: 200, recoil: 0.06, speed: 0.95, color: '#ff4fd8', scope: true, falloff: [200, 200, 1], zoom: 6, adsTime: 0.32,
   },

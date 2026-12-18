@@ -7,7 +7,7 @@ import { WEAPONS, LOADOUTS, LADDER, NADE, DASH } from './weapons.js';
 import { knockback } from './game.js';
 import { canSee, rayMap } from './maps.js';
 import { eyeHeight, newBody } from './physics.js';
-import { initInput, readInput, endFrame, keyPressed, locked, requestLock, releaseLock, settings, saveSettings, showTouch, pad, padActive } from './input.js';
+import { initInput, readInput, endFrame, keyPressed, locked, requestLock, releaseLock, settings, saveSettings, showTouch, pad, padActive, cancelAim } from './input.js';
 import { initAudio, sfx, setVolume, getVolume, setMusicVolume, getMusicVolume, musicFor, setMusicRate } from './audio.js';
 import { Host, Client } from './net.js';
 import { comfortControls, rumble, HitStop, onLeave, applyHudScale } from '../../shared/feel.js';
@@ -403,7 +403,7 @@ let last = performance.now();
 let fpsAcc = 0, fpsN = 0;
 function frame(now) {
   requestAnimationFrame(frame);
-  resGov.tick(now);
+  if (!window.__bench) resGov.tick(now);
   let dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   const t = now / 1000;
@@ -462,12 +462,12 @@ function runGame(dt, t) {
   const active = S.view === 'play' && !S.paused && (locked() || isTouch);
   const solo = S.role === 'solo';
   // give the browser a moment to grab the mouse before treating "not locked" as a pause
-  if (S.view === 'play' && !isTouch && !locked() && !S.paused && !g.over && performance.now() - (S.playStart || 0) > 900) setPaused(true);
+  if (S.view === 'play' && !isTouch && !locked() && !S.paused && !window.__bench && !g.over && performance.now() - (S.playStart || 0) > 900) setPaused(true);
   const frozen = solo && S.paused;
 
   if (!frozen) {
     const sdt = solo ? stop.step(dt) : dt;
-    if (me && me.alive) controlMe(g, me, active ? inp : null, sdt);
+    if (me && me.alive && me.kind !== 'bot') controlMe(g, me, active ? inp : null, sdt);
     g.update(sdt);
     // smooth other players toward their latest network position
     for (const p of g.players) {
@@ -524,7 +524,9 @@ function setPaused(v) {
 function controlMe(g, me, inp, dt) {
   const C = S.cam;
   const w = WEAPONS[me.weapon];
-  // aim down sights: hold right-click (or LT / AIM). Every gun has sights; the rail has a 6x scope.
+  // aim down sights: tap/hold Q (or LT / AIM). Every gun has sights; the rail has a 6x scope.
+  // sprinting or reloading lowers the sights (aim is a toggle on Q, so drop it for real)
+  if (inp && inp.scope && (me.reloadT > 0 || (keyPressed('ShiftLeft') || keyPressed('ShiftRight')))) { cancelAim(); inp.scope = false; }
   const wantAds = !!(inp && inp.scope) && me.reloadT <= 0 && !(me.body.slide > 0) && (C.throwT || 0) <= 0;
   // sprint: hold Shift while moving forward. Aiming, shooting, reloading or crouching stops it,
   // and the gun has to come back up (a moment) before it fires
@@ -676,9 +678,9 @@ function objectiveText(g) {
 const PAD_CHIPS = [['L stick', 'move'], ['R stick', 'look'], ['RT', 'shoot'], ['LT', 'aim'], ['X', 'reload'], ['L3', 'sprint'], ['A', 'jump'], ['B', 'crouch'], ['RB', 'grenade'], ['LB', 'dash'], ['Y', 'swap gun']];
 const CONTROL_CHIPS = isTouch
   ? [['Left thumb', 'move'], ['Drag right side', 'look'], ['FIRE', 'shoot'], ['AIM', 'zoom in'], ['R', 'reload'], ['💣', 'grenade'], ['»', 'dash']]
-  : [['WASD', 'move'], ['Mouse', 'look'], ['Left-click', 'shoot'], ['Right-click', 'aim / scope'], ['R', 'reload'], ['Shift', 'sprint'], ['C', 'crouch'], ['Space', 'jump'], ['G', 'grenade'], ['E', 'dash'], ['Q', 'swap gun'], ['Tab', 'scores']];
+  : [['WASD', 'move'], ['Mouse', 'look'], ['Click', 'shoot'], ['Q', 'aim / scope'], ['R', 'reload'], ['Shift', 'sprint'], ['C', 'crouch'], ['Space', 'jump'], ['G', 'grenade'], ['E', 'dash'], ['F', 'swap gun'], ['Tab', 'scores']];
 // always-on reference card, top right (H hides it; the choice is remembered)
-const KEY_ROWS = [['Left-click', 'shoot'], ['Right-click', 'aim / scope'], ['R', 'reload'], ['Q or 1 / 2', 'swap gun'], ['W A S D', 'move'], ['Shift (hold)', 'sprint'], ['C (hold)', 'crouch'], ['Space', 'jump'], ['G', 'grenade'], ['E', 'dash'], ['Tab (hold)', 'scores'], ['Esc', 'pause']];
+const KEY_ROWS = [['Click', 'shoot'], ['Q (tap or hold)', 'aim / scope'], ['R', 'reload'], ['F or 1 / 2', 'swap gun'], ['W A S D', 'move'], ['Shift (hold)', 'sprint'], ['C (hold)', 'crouch'], ['Space', 'jump'], ['G', 'grenade'], ['E', 'dash'], ['Tab (hold)', 'scores'], ['Esc', 'pause']];
 const PAD_ROWS = [['RT', 'shoot'], ['LT', 'aim / scope'], ['X', 'reload'], ['Y', 'swap gun'], ['L3 click', 'sprint'], ['B', 'crouch'], ['A', 'jump'], ['RB', 'grenade'], ['LB', 'dash']];
 const keysEl = $('#keys');
 let keysPad = null;
@@ -730,7 +732,7 @@ function endView(g, dt) {
 // ------------------------------------------------------------------ HUD
 const hpFill = $('#hp-fill'), hpNum = $('#hp-num'), ammoNum = $('#ammo-num'), ammoMag = $('#ammo-mag'), wName = $('#w-name');
 const xh = $('#crosshair'), scope = $('#scope'), topbar = $('#topbar'), badges = $('#badges'), board = $('#board'), death = $('#death');
-const scopeRange = $('#scope-range'), spawnEl = $('#spawnprot');
+const scopeRange = $('#scope-range'), spawnEl = $('#spawnprot'), deathTitle = $('#death-title'), deathTimer = $('#death-timer');
 // distance to whatever is under the crosshair (shown in the rail scope)
 function rangeAhead(g, me) {
   const ey = me.y + eyeHeight(me.body), cy = Math.cos(me.pitch);
@@ -745,6 +747,10 @@ function rangeAhead(g, me) {
 }
 const vign = $('#vignette'), reloadBar = $('#reload-bar'), countdownEl = $('#countdown');
 let lastCount = -1;
+// HUD writes only when a value changes: rewriting the same text or class every frame makes the
+// browser (Safari most of all) restyle the HUD 60 times a second for nothing
+function setText(el, v) { v = String(v); if (el._t !== v) { el._t = v; el.textContent = v; } }
+function setVar(el, k, v) { if (el['_' + k] !== v) { el['_' + k] = v; el.style.setProperty(k, v); } }
 
 function updateHUD(g, me, dt, inp) {
   if (!me) return;
@@ -753,29 +759,29 @@ function updateHUD(g, me, dt, inp) {
   const w = WEAPONS[me.weapon];
   hpFill.style.width = Math.max(0, me.hp) + '%';
   hpFill.style.background = me.hp > 60 ? 'var(--green)' : me.hp > 30 ? 'var(--yellow)' : 'var(--red)';
-  hpNum.textContent = Math.max(0, Math.ceil(me.hp));
-  ammoNum.textContent = me.reloadT > 0 ? '··' : me.ammo;
-  ammoMag.textContent = '/ ' + w.mag;
-  wName.textContent = w.name;
+  setText(hpNum, Math.max(0, Math.ceil(me.hp)));
+  setText(ammoNum, me.reloadT > 0 ? '··' : me.ammo);
+  setText(ammoMag, '/ ' + w.mag);
+  setText(wName, w.name);
   reloadBar.style.width = me.reloadT > 0 ? (100 * (1 - me.reloadT / w.reload)) + '%' : '0%';
   ammoNum.classList.toggle('low', me.ammo <= Math.ceil(w.mag * 0.2) && me.reloadT <= 0);
   // crosshair grows with spread
   const spread = g.spreadOf(me, me.scoped);
   const gap = 6 + spread * 520;
-  xh.style.setProperty('--gap', Math.min(60, gap) + 'px');
+  setVar(xh, '--gap', Math.round(Math.min(60, gap)) + 'px');
   const aiming = (S.cam.ads || 0) > 0.5;
   spawnEl.classList.toggle('hidden', !(me.alive && me.spawnShield > 0));
   xh.classList.toggle('hidden', aiming || !me.alive);
   scope.classList.toggle('hidden', !me.scoped || !me.alive);
   if (me.scoped && me.alive) {
     S.rangeT = (S.rangeT || 0) - dt;
-    if (S.rangeT <= 0) { S.rangeT = 0.1; const d = rangeAhead(g, me); scopeRange.textContent = d >= 199 ? '---- m' : `${d.toFixed(0).padStart(3, '0')} m`; }
+    if (S.rangeT <= 0) { S.rangeT = 0.1; const d = rangeAhead(g, me); setText(scopeRange, d >= 199 ? '---- m' : `${d.toFixed(0).padStart(3, '0')} m`); }
   }
 
   updateBriefing(g, dt);
   // countdown
   const cd = Math.ceil(g.countdown);
-  if (g.countdown > 0) { countdownEl.classList.remove('hidden'); if (cd !== lastCount) { countdownEl.textContent = cd; countdownEl.className = ''; void countdownEl.offsetWidth; countdownEl.className = 'tick'; sfx.countdown(false); lastCount = cd; } }
+  if (g.countdown > 0) { countdownEl.classList.toggle('hidden', false); if (cd !== lastCount) { countdownEl.textContent = cd; countdownEl.className = ''; void countdownEl.offsetWidth; countdownEl.className = 'tick'; sfx.countdown(false); lastCount = cd; } }
   else if (lastCount > 0) { countdownEl.textContent = 'GO!'; countdownEl.className = 'tick go'; sfx.countdown(true); lastCount = 0; setTimeout(() => countdownEl.classList.add('hidden'), 700); }
 
   // top bar
@@ -818,13 +824,13 @@ function updateHUD(g, me, dt, inp) {
 
   // death screen
   if (!me.alive && !g.over) {
-    death.classList.remove('hidden');
+    death.classList.toggle('hidden', false);
     // before your first spawn this is a "get ready" card, not a death
     const first = !me.deaths && !S.killer && !me.life;
-    $('#death-title').textContent = first ? 'Get ready' : S.killer ? `Taken out by ${S.killer}` : 'You fell!';
-    $('#death-timer').textContent = me.respawnT > 0 ? `Back in ${Math.max(0, me.respawnT).toFixed(1)}s` : 'Respawning…';
+    setText(deathTitle, first ? 'Get ready' : S.killer ? `Taken out by ${S.killer}` : 'You fell!');
+    setText(deathTimer, me.respawnT > 0 ? `Back in ${Math.max(0, me.respawnT).toFixed(1)}s` : 'Respawning…');
     renderLoadoutPicker($('#death-loadout'), g);
-  } else death.classList.add('hidden');
+  } else death.classList.toggle('hidden', true);
 
   // scoreboard
   const showBoard = (inp && inp.tab) || g.over;
@@ -1037,7 +1043,7 @@ function menuHTML() {
       <span class="fe-lv">Lv ${L.lv}</span>
       <div class="fe-xp"><small>${L.into.toLocaleString()} / ${L.need.toLocaleString()} XP</small><i><b style="width:${(100 * L.into / L.need).toFixed(1)}%"></b></i></div>
     </div></div>
-    <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>WASD</kbd> move <kbd>Mouse</kbd> aim <kbd>Space</kbd> jump <kbd>Right-click</kbd> aim <kbd>R</kbd> reload</span></div>
+    <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>WASD</kbd> move <kbd>Mouse</kbd> aim <kbd>Space</kbd> jump <kbd>Q</kbd> aim <kbd>R</kbd> reload</span></div>
   </div>`;
 }
 
@@ -1247,12 +1253,13 @@ function openHelp() {
     <h3>Controls</h3>
     <div class="keys">
       <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</div>
-      <div><kbd>Mouse</kbd> look · <kbd>Left-click</kbd> shoot</div>
-      <div><kbd>Right-click</kbd> (hold) aim down sights, 6x scope on the Longshot Rail. Trackpad: two-finger click, or Ctrl + click on a Mac</div>
+      <div><kbd>Mouse</kbd> or trackpad: look</div>
+      <div><kbd>Click</kbd> (mouse or trackpad) shoot</div>
+      <div><kbd>Q</kbd> aim down sights, 6x scope on the Longshot Rail. Tap to raise and tap again to lower, or hold and let go. Sprinting or reloading lowers them.</div>
       <div><kbd>Shift</kbd> (hold) sprint forward · you can't shoot mid-sprint</div>
       <div><kbd>C</kbd> (hold) crouch: steadier aim, quieter steps, smaller target</div>
       <div><kbd>Space</kbd> jump</div>
-      <div><kbd>Q</kbd> / <kbd>1</kbd> <kbd>2</kbd> / scroll: swap to your pistol</div>
+      <div><kbd>F</kbd> / <kbd>1</kbd> <kbd>2</kbd> / scroll: swap to your pistol</div>
       <div><kbd>G</kbd> grenade · <kbd>E</kbd> dash</div>
       <div><kbd>R</kbd> reload · <kbd>Tab</kbd> scores · <kbd>Esc</kbd> menu</div>
     </div>
@@ -1319,6 +1326,8 @@ loadAll((f) => { loadEl.querySelector('i').style.width = (f * 100).toFixed(0) + 
 // first tap or key anywhere starts the menu music (browsers need a gesture before audio)
 for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => { initAudio(); if (S.view !== 'play') musicFor('menu'); }, { once: true });
 window.__bf = S; window.__bfR = R; window.__bfAct = act; // handy for debugging and tests
+// ?bench (add &dev while the game is locked): frame-time table for real hardware, e.g. Safari on a Mac
+if (new URLSearchParams(location.search).has('bench')) import('./bench.js').then((m) => m.runBench({ S, R, act }));
 void CELL; void fpsAcc;
 
 // HUD / text size from the shared comfort settings
