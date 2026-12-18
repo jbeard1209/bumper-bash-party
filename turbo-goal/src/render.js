@@ -257,6 +257,8 @@ export class View {
     this.ballMat = bm.m;
     this.ballGeo = new THREE.SphereGeometry(1, 64, 48);
     this.ballMeshes = [];
+    this.ballHolders = []; // squash-and-stretch frame around each ball
+    this.ballSquash = [];
     this.ballShadows = [];
     this.ballTrails = [];
 
@@ -392,8 +394,12 @@ export class View {
     while (this.ballMeshes.length < n) {
       const m = new THREE.Mesh(this.ballGeo, this.ballMat);
       m.castShadow = true;
-      this.scene.add(m);
+      const h = new THREE.Group();
+      h.add(m);
+      this.scene.add(h);
       this.ballMeshes.push(m);
+      this.ballHolders.push(h);
+      this.ballSquash.push({ amp: 0, t: 9, axis: new THREE.Vector3(0, 1, 0) });
       const sh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: glowTex(), color: 0x000000, transparent: true, opacity: 0.5, depthWrite: false }));
       sh.rotation.x = -Math.PI / 2;
       this.scene.add(sh);
@@ -449,9 +455,20 @@ export class View {
     state.balls.forEach((b, i) => {
       const m = this.ballMeshes[i];
       if (!m) return;
-      m.position.copy(b.pos);
-      m.quaternion.copy(b.quat);
-      m.scale.setScalar(b.r);
+      // squash along the hit/bounce direction, then a quick wobble back to round
+      const sq = this.ballSquash[i], h = this.ballHolders[i];
+      sq.t += dt;
+      const w = sq.amp * Math.exp(-sq.t * 11) * Math.cos(sq.t * 34);
+      h.position.copy(b.pos);
+      if (Math.abs(w) > 0.004) {
+        h.quaternion.setFromUnitVectors(_up0, sq.axis);
+        h.scale.set(b.r * (1 + w * 0.5), b.r * (1 - w), b.r * (1 + w * 0.5));
+        m.quaternion.copy(h.quaternion).invert().multiply(b.quat);
+      } else {
+        h.quaternion.identity();
+        h.scale.setScalar(b.r);
+        m.quaternion.copy(b.quat);
+      }
       m.visible = !b.hidden;
       const sh = this.ballShadows[i];
       sh.position.set(b.pos.x, 0.04, b.pos.z);
@@ -608,6 +625,18 @@ export class View {
   }
 
   // ---------- effects
+  // a ball near (x,y,z) squashes along (nx,ny,nz): amount 0..1
+  squashBall(x, y, z, nx, ny, nz, amount) {
+    let best = -1, bd = 1e9;
+    this.ballHolders.forEach((h, i) => { if (!h.children[0].visible) return; const d = h.position.distanceToSquared(_sqp.set(x, y, z)); if (d < bd) { bd = d; best = i; } });
+    if (best < 0 || bd > 36) return;
+    const sq = this.ballSquash[best];
+    const a = Math.min(0.28, amount * 0.28);
+    if (sq.t < 0.12 && sq.amp > a) return;
+    sq.amp = a; sq.t = 0; sq.axis.set(nx, ny, nz);
+    if (sq.axis.lengthSq() < 1e-6) sq.axis.set(0, 1, 0); else sq.axis.normalize();
+  }
+
   hitFx(x, y, z, strength, team, nx = 0, ny = 1, nz = 0) {
     const col = team === 0 ? TEAM_COLORS[0] : team === 1 ? TEAM_COLORS[1] : _white;
     const n = Math.min(50, 8 + strength * 1.4);
@@ -795,6 +824,7 @@ export class View {
   render() { this.composer.render(); }
 }
 
+const _up0 = new THREE.Vector3(0, 1, 0), _sqp = new THREE.Vector3();
 const _f = new THREE.Vector3(), _u = new THREE.Vector3(), _r = new THREE.Vector3(), _p = new THREE.Vector3(), _r2 = new THREE.Vector3(), _p2 = new THREE.Vector3(), _s = new THREE.Vector3();
 const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _upV = new THREE.Vector3(0, 1, 0), _zV = new THREE.Vector3(0, 0, 1);
 const CONFETTI = [0xff4d6d, 0xffd43b, 0x69db7c, 0x4dabf7, 0xda77f2, 0xffffff].map((h) => new THREE.Color(h));
