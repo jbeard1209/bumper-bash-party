@@ -36,9 +36,19 @@ const dkey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).
 function dailyNo(d = new Date()) { return Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(2026, 0, 1)) / 864e5) + 1; }
 function seeded(str) { let h = 2166136261; for (const c of str) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return () => { h += 0x6d2b79f5; let t = h; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 function pick(n, rnd = Math.random) { const a = BANK.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a.slice(0, n); }
+// A day's launch draws from the bank as it stood that day, so appending prompts never changes
+// a launch that already happened. When you append prompts, add [first date, new bank size] here.
+const DAILY_POOL = [['2026-01-01', 38], ['2026-12-19', 151]];
+function dailyFor(date) {
+  let n = DAILY_POOL[0][1];
+  for (const [d, size] of DAILY_POOL) if (date >= d) n = Math.min(size, BANK.length);
+  const rnd = seeded('longshot-' + date), a = BANK.slice(0, n);
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a.slice(0, PROMPTS);
+}
 // Quick, Endless and Pass & play: never today's daily prompts, and the ones you saw longest ago first
 function pickFresh(n) {
-  const todays = new Set(pick(PROMPTS, seeded('longshot-' + dkey())).map((P) => P.id));
+  const todays = new Set(dailyFor(dkey()).map((P) => P.id));
   const seen = stats.seen || {};
   const pool = pick(BANK.length).filter((P) => !todays.has(P.id));
   pool.sort((a, b) => (seen[a.id] || '').localeCompare(seen[b.id] || ''));
@@ -164,7 +174,7 @@ function startMode(mode) {
   if (mode === 'daily') {
     const today = dkey();
     if (stats.daily && stats.daily.date === today && stats.daily.rounds) return replayDaily();
-    return begin({ mode, prompts: pick(PROMPTS, seeded('longshot-' + today)), players: [{ name: 'You' }] });
+    return begin({ mode, prompts: dailyFor(today), players: [{ name: 'You' }] });
   }
   if (mode === 'quick') return begin({ mode, prompts: pickFresh(PROMPTS), players: [{ name: 'You' }] });
   if (mode === 'endless') return begin({ mode, prompts: pickFresh(BANK.length), players: [{ name: 'You' }] });
@@ -218,7 +228,7 @@ function partySetup() {
       const seen = {}; for (let k = 0; k < list.length; k++) { const b = list[k]; let c = 2; while (seen[list[k].toLowerCase()]) list[k] = b + ' ' + c++; seen[list[k].toLowerCase()] = 1; }
       try { localStorage.setItem('longshot.party', JSON.stringify(list)); } catch { /* */ }
       if (list[0] && !/^player \d+$/i.test(list[0])) setSharedName(list[0]);
-      const prompts = $('#pdaily').checked ? pick(PROMPTS, seeded('longshot-' + dkey())) : pickFresh(PROMPTS);
+      const prompts = $('#pdaily').checked ? dailyFor(dkey()) : pickFresh(PROMPTS);
       begin({ mode: 'party', prompts, players: list.map((name) => ({ name })) });
     };
   };
@@ -631,7 +641,7 @@ function replayDaily() {
   </div>`, 'scr-panel');
   wireReveal();
   $('#share').onclick = () => share(shareText(p));
-  $('#replay').onclick = () => begin({ mode: 'daily', prompts: pick(PROMPTS, seeded('longshot-' + dkey())), players: [{ name: 'You' }], rerun: true });
+  $('#replay').onclick = () => begin({ mode: 'daily', prompts: dailyFor(dkey()), players: [{ name: 'You' }], rerun: true });
   $('#home').onclick = title;
 }
 function partySummary() {
@@ -711,7 +721,7 @@ function statsScreen() {
     if (k === dkey()) return startMode('daily');
     const e = byDate[k];
     if (e) { toast(`Launch #${dailyNo(new Date(k + 'T12:00:00'))}: ${e.pts} pts`); return; }
-    begin({ mode: 'daily', archive: k, prompts: pick(PROMPTS, seeded('longshot-' + k)), players: [{ name: 'You' }] });
+    begin({ mode: 'daily', archive: k, prompts: dailyFor(k), players: [{ name: 'You' }] });
   });
 }
 function answerLog() {

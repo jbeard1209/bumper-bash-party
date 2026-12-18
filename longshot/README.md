@@ -14,7 +14,10 @@ and every point lifts your rocket 10 km. A perfect 7-prompt launch reaches 7,000
 Liftoff 10 · Trick Shot 15 (the "clever" pick lots of people reach for) · Cloud Nine 30 · Stratosphere 60 · Orbit 85 · Moonshot 100.
 
 ## Files
-- `src/bank1.js`..`bank4.js`: the prompts. Format is documented at the top of `bank1.js`. Only ever **append** prompts in `src/bank.js` (the daily seed depends on the order).
+- `src/bank1.js`..`bank11.js`: the prompts (151). Format is documented at the top of `bank1.js`. Only ever **append** prompts in `src/bank.js` (the daily seed depends on the order), and when you do, add a `[first date, new size]` line to `DAILY_POOL` in `main.js` so past launches stay the same.
+- `src/alias.js`: everyday phrasings that count as a listed answer ("running" = Athletics) and extra known-wrong answers with reasons.
+- `src/appeal.js`: end-of-game appeals. An unlisted answer that Wikipedia names and describes as the right kind of thing wins +40. Closed lists (every capital, every element...) have no appeals.
+- Tier 5 and 6 gems must not repeat an answer earlier in the same prompt: the first copy wins and keeps its lower tier.
 - `src/match.js`: answer matching (normalising, strip words, wrong-answer reasons, typo rules, "a kind of X").
 - `test/match.test.mjs`: real typos that must be fixed and junk that must be rejected. Run `node longshot/test/match.test.mjs`.
 - `data/words.txt`: common English words (from the wordfreq project's English list, CC BY-SA 4.0). A typed real word is judged as typed, never "corrected" into a different answer.

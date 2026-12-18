@@ -131,6 +131,7 @@ export function compile(P) {
   if (P._c) return P._c;
   const strip = (P.strip || '').split(',').map((x) => x.trim()).filter(Boolean);
   const tiers = parseTiers(P.t);
+  while (tiers.length < 6) tiers.push([]);
   const answers = []; // {name, tier, keys:[]}
   const map = new Map(); // key -> answer
   const dupes = [];

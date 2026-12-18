@@ -1,4 +1,4 @@
-// All prompts, in a stable order (the daily seed depends on this order: only ever append).
+// All prompts, in a stable order (the daily seed depends on this order: only ever append, then update DAILY_POOL in main.js).
 import b1 from './bank1.js';
 import b2 from './bank2.js';
 import b3 from './bank3.js';
