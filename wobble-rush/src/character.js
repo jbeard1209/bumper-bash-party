@@ -88,7 +88,7 @@ export function makeWobbler(colorIdx = 0, hatIdx = 0, name = '') {
   // feet + hands
   const feet = [], hands = [];
   for (const s of [-1, 1]) {
-    const f = new THREE.Mesh(g.sphere, limbMat); f.scale.set(0.15, 0.1, 0.22); f.position.set(s * 0.2, 0.07, 0.04); f.castShadow = true; squash.add(f); feet.push(f);
+    const f = new THREE.Mesh(g.sphere, limbMat); f.scale.set(0.15, 0.1, 0.22); f.position.set(s * 0.2, 0.07, 0.04); squash.add(f); feet.push(f);
     const h = new THREE.Mesh(g.sphere, handMat); h.scale.setScalar(0.115); h.position.set(s * 0.6, 0.6, 0.05); h.castShadow = true; squash.add(h); hands.push(h);
   }
   // hat

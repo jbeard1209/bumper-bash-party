@@ -129,6 +129,7 @@ export class Particles {
     this.life = new Float32Array(max);
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     this.geo.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
+    for (const a of Object.values(this.geo.attributes)) a.setUsage(THREE.DynamicDrawUsage); // rewritten every frame
     const sprite = patternTexture((g, s) => {
       const grd = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
       grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.5, 'rgba(255,255,255,.8)'); grd.addColorStop(1, 'rgba(255,255,255,0)');

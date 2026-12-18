@@ -49,7 +49,7 @@
       accent: '#a45cff', a: ['#ffe9a8', '#ffb627'], b: ['#d7b8ff', '#a45cff'], ink: '#1b1440',
       tips: [
         'Space dodges through attacks. Use it, then punish.',
-        'Your super charges as you land hits. Right-click or E to fire it.',
+        'Your super charges as you land hits. Press Space to fire it, or F to auto-shoot the nearest enemy.',
         'Shard Rush: your team wins by holding 10 shards for 15 seconds.',
         'Strike Ball: attack kicks the ball, your super is a power kick through walls.',
         'Heroes menu: tap a robot to see its health, damage, range and speed.',

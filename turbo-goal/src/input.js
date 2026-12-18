@@ -11,16 +11,16 @@ const KEYS = [
 ];
 
 export const HELP = [
-  [['Drive and steer', 'W A S D'], ['Jump (again with a direction = speed dash)', 'Space or right-click'], ['Boost', 'Shift or click'], ['Fly: boost in the air, S climbs, W dives', 'S or W'], ['Powerslide', 'C or Option'], ['Air roll left / right', 'Q / E'], ['Ball cam on/off', 'F']],
-  [['Drive and steer', 'Arrow keys'], ['Jump (again with a direction = speed dash)', '. (period)'], ['Boost', '/ or Right Shift'], ['Fly: boost in the air, Down climbs, Up dives', 'Down or Up'], ['Powerslide', ', (comma)'], ['Air roll left / right', 'K / L'], ['Ball cam on/off', 'M']],
+  [['Drive and steer', 'W A S D'], ['Jump (again with a direction = speed dash)', 'Space'], ['Boost', 'Shift or click'], ['Fly: in the air hold boost, then S to climb or W to dive', 'Shift + S or Shift + W'], ['Powerslide', 'C or Option'], ['Ball cam on/off', 'F']],
+  [['Drive and steer', 'Arrow keys'], ['Jump (again with a direction = speed dash)', '. (period)'], ['Boost', '/ or Right Shift'], ['Fly: in the air hold boost, then Down to climb or Up to dive', '/ + Down or / + Up'], ['Powerslide', ', (comma)'], ['Ball cam on/off', 'M']],
 ];
 export const PAD_HELP = [['Gas / brake', 'RT / LT'], ['Steer (in the air: stick back climbs)', 'Left stick'], ['Jump (again with a direction = dash)', 'A'], ['Boost', 'B'], ['Powerslide', 'X'], ['Ball cam', 'Y']];
 // compact always-on control strip, one per local player: [keys, action]
 export const STRIP = {
-  kb0: [['W A S D', 'drive'], ['Space', 'jump'], ['Space ×2 + dir', 'dash'], ['Shift', 'boost'], ['S', 'fly up'], ['W', 'fly down'], ['Q E', 'air roll'], ['C / Option', 'slide'], ['F', 'ball cam']],
-  kb0solo: [['W A S D', 'drive'], ['Space / Right-click', 'jump'], ['Space ×2 + dir', 'dash'], ['Shift / Click', 'boost'], ['S', 'fly up'], ['W', 'fly down'], ['Q E', 'air roll'], ['C / Option', 'slide'], ['F', 'ball cam']],
-  kb1: [['Arrows', 'drive'], ['.', 'jump'], ['. ×2 + dir', 'dash'], ['/ / R-Shift', 'boost'], ['↓', 'fly up'], ['↑', 'fly down'], ['K L', 'air roll'], [',', 'slide'], ['M', 'ball cam']],
-  pad: [['RT / LT', 'gas / brake'], ['Stick', 'steer'], ['A', 'jump'], ['A ×2 + stick', 'dash'], ['B', 'boost'], ['X', 'slide'], ['Y', 'ball cam']],
+  kb0: [['W A S D', 'drive'], ['Space', 'jump'], ['Space ×2 + dir', 'dash'], ['Shift', 'boost'], ['Shift + S', 'climb in the air'], ['Shift + W', 'dive in the air'], ['C / Option', 'slide'], ['F', 'ball cam']],
+  kb0solo: [['W A S D', 'drive'], ['Space', 'jump'], ['Space ×2 + dir', 'dash'], ['Shift / Click', 'boost'], ['Shift + S', 'climb in the air'], ['Shift + W', 'dive in the air'], ['C / Option', 'slide'], ['F', 'ball cam']],
+  kb1: [['Arrows', 'drive'], ['.', 'jump'], ['. ×2 + dir', 'dash'], ['/ / R-Shift', 'boost'], ['/ + ↓', 'climb in the air'], ['/ + ↑', 'dive in the air'], [',', 'slide'], ['M', 'ball cam']],
+  pad: [['RT / LT', 'gas / brake'], ['Stick', 'steer'], ['A', 'jump'], ['A ×2 + stick', 'dash'], ['B', 'boost'], ['B + stick back', 'climb in the air'], ['X', 'slide'], ['Y', 'ball cam']],
 };
 
 const down = new Set();
@@ -36,10 +36,10 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => { down.delete(e.code); if (e.key === 'Meta') down.clear(); });
 window.addEventListener('blur', () => { down.clear(); mouse.l = mouse.r = false; });
 export function bindMouse(el) {
-  // Mac trackpads: Control-click is a right-click
-  const right = (e) => e.button === 2 || (e.button === 0 && e.ctrlKey);
-  el.addEventListener('mousedown', (e) => { if (right(e)) { mouse.r = true; mouse.rPressed = true; } else if (e.button === 0) mouse.l = true; });
-  window.addEventListener('mouseup', (e) => { if (e.button === 0) mouse.l = false; if (right(e) || e.button === 0) mouse.r = false; });
+  // Click (or a trackpad tap/press) boosts. No right-click controls: on a Mac trackpad that is a
+  // two-finger click or Control-click, which nobody can do mid-game.
+  el.addEventListener('mousedown', (e) => { if (e.button === 0 && !e.ctrlKey) mouse.l = true; });
+  window.addEventListener('mouseup', (e) => { if (e.button === 0) mouse.l = false; });
   el.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
@@ -78,8 +78,6 @@ export function readInput(slot, nLocal) {
   }
   if (slot === 0) {
     if (mouse.l) c.boost = true;
-    if (mouse.r) c.jump = true;
-    if (mouse.rPressed) c.jumpPressed = true;
   }
   // gamepad: with one local player any pad drives; otherwise pad i -> player i
   const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter((p) => p && p.connected) : [];

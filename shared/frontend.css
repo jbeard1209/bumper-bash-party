@@ -32,7 +32,7 @@
     linear-gradient(180deg, rgba(255,255,255,.55) 0 8%, transparent 9%) 0 0 / 100% 100%,
     linear-gradient(180deg, var(--a1) 20%, var(--a2) 88%);
   -webkit-background-clip: text; background-clip: text;
-  animation: fe-sheen 5.5s ease-in-out infinite 1.2s;
+  animation: fe-sheen 5.5s ease-in-out 1 1.2s; /* once: an endless sheen under the logo's drop-shadow re-rasterizes the blur every frame in Safari */
 }
 .fe-logo > .l2::after {
   background:
@@ -110,8 +110,8 @@
   box-shadow: 0 0 18px var(--acc);
 }
 #fe-boot .fe-fill::after { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 18px, rgba(0,0,0,.18) 18px 21px); }
-#fe-boot .fe-track::after { content: ''; position: absolute; top: 0; bottom: 0; width: 30%; background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); animation: fe-run 1.3s ease-in-out infinite; }
-@keyframes fe-run { from { left: -35%; } to { left: 105%; } }
+#fe-boot .fe-track::after { content: ''; position: absolute; top: 0; bottom: 0; width: 30%; left: 0; will-change: transform; background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); animation: fe-run 1.3s ease-in-out infinite; }
+@keyframes fe-run { from { transform: translateX(-117%); } to { transform: translateX(350%); } }
 #fe-boot .fe-status { margin-top: 10px; font-size: 13px; font-weight: 800; color: rgba(255,255,255,.6); letter-spacing: .04em; }
 
 /* entrance pieces (only when the screen is opened as a transition) */
@@ -200,8 +200,8 @@
   clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%); overflow: hidden;
 }
 .fe-item.primary::before { content: '▶'; position: static; width: auto; background: none; transform: none; font-size: .6em; color: var(--ink); }
-.fe-item.primary::after { content: ''; position: absolute; top: 0; bottom: 0; width: 36%; left: -50%; background: linear-gradient(100deg, transparent, rgba(255,255,255,.5), transparent); animation: fe-shine 3s ease-in-out infinite 1s; }
-@keyframes fe-shine { 0%, 55% { left: -50%; } 85%, 100% { left: 130%; } }
+.fe-item.primary::after { content: ''; position: absolute; top: 0; bottom: 0; width: 36%; left: 0; transform: translateX(-139%); will-change: transform; background: linear-gradient(100deg, transparent, rgba(255,255,255,.5), transparent); animation: fe-shine 3s ease-in-out infinite 1s; }
+@keyframes fe-shine { 0%, 55% { transform: translateX(-139%); } 85%, 100% { transform: translateX(361%); } } /* transform only: no layout or repaint each frame */
 .fe-item.primary:hover, .fe-item.primary.pad-focus, .fe-item.primary:focus-visible { filter: drop-shadow(0 0 18px color-mix(in srgb, var(--acc) 70%, transparent)); background: linear-gradient(180deg, color-mix(in srgb, var(--acc) 40%, #fff) 0%, var(--acc) 60%); }
 .fe-item.primary small { opacity: .7; }
 .fe-pair { display: flex; gap: 8px; }

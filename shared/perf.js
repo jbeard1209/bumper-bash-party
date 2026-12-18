@@ -10,7 +10,7 @@
 //   gov.tick(now)   // once per frame, with the requestAnimationFrame timestamp
 //
 // What it does, in order, only while frames are actually too slow (measured frame time):
-//   1. lowers the render resolution a step at a time (down to 55% of the game's own setting)
+//   1. lowers the render resolution in a few big steps (down to 55% of the game's own setting)
 //   2. refreshes the sun's shadow map every 3rd frame instead of every frame
 //   3. switches bloom off
 // and walks back up the same ladder after several seconds with headroom. None of the steps
@@ -31,6 +31,8 @@ const capFor = () => PERF_CAPS[comfort.perf] || PERF_CAPS.balanced;
 export function makeResGovernor({ renderer, composer = null, bloom = null, shadows = false, min = 0.55, target = 52, high = 58 }) {
   const get = (f) => (typeof f === 'function' ? f() : f);
   let scale = 1, base = 0, lastSet = 0, acc = 0, frames = 0, goodT = 0, warm = 0, lastNow = 0, frameN = 0;
+  let upWait = 8, lastDown = -1e9, bounces = 0; // seconds of headroom needed before stepping back up (grows after each bounce)
+  const win = []; // frame times (ms) of the current decision window
   let shadowsCheap = false, bloomOff = false;
   const ft = new Float32Array(120); let fi = 0, fn = 0; // last 120 frame times, for the overlay
 
@@ -57,7 +59,7 @@ export function makeResGovernor({ renderer, composer = null, bloom = null, shado
   }
   // ladder: 0 = full quality ... resolution steps ... then cheap shadows, then bloom off
   function stepDown() {
-    if (scale > min + 1e-3) { scale = Math.max(min, scale * 0.85); apply(); return true; }
+    if (scale > min + 1e-3) { scale = Math.max(min, scale * 0.8); apply(); return true; }
     if (shadows && !shadowsCheap && get(renderer)?.shadowMap.enabled) { setShadowsCheap(true); return true; }
     if (!bloomOff && get(bloom) && get(bloom).enabled) { setBloomOff(true); return true; }
     return false;
@@ -65,9 +67,10 @@ export function makeResGovernor({ renderer, composer = null, bloom = null, shado
   function stepUp() {
     if (bloomOff) { setBloomOff(false); return; }
     if (shadowsCheap) { setShadowsCheap(false); return; }
-    if (scale < 1) { scale = Math.min(1, scale / 0.9); apply(); }
+    // after two bounces this scene clearly sits on the edge: keep the lower resolution for good
+    if (scale < 1 && bounces < 2) { scale = Math.min(1, scale / 0.8); apply(); }
   }
-  function reset() { scale = 1; acc = 0; frames = 0; goodT = 0; setBloomOff(false); if (shadowsCheap) setShadowsCheap(false); if (base) apply(); }
+  function reset() { scale = 1; acc = 0; frames = 0; goodT = 0; upWait = 8; bounces = 0; win.length = 0; setBloomOff(false); if (shadowsCheap) setShadowsCheap(false); if (base) apply(); }
   onComfortChange(() => { if (comfort.autoRes === false) reset(); else if (base) apply(); });
 
   function tick(now) {
@@ -77,21 +80,30 @@ export function makeResGovernor({ renderer, composer = null, bloom = null, shado
     if (shadowsCheap && frameN % 3 === 0) r.shadowMap.needsUpdate = true;
     if (dt > 0.5) return; // tab was away or the page was loading: not a real frame time
     ft[fi] = dt * 1000; fi = (fi + 1) % ft.length; fn = Math.min(ft.length, fn + 1);
+    if (dt > 0.05 && warm >= 2) hitches++;
     if (overlay) drawOverlay();
     const pr = r.getPixelRatio();
     if (!base || Math.abs(pr - lastSet) > 0.01) { base = pr; scale = 1; apply(); } // the game changed quality itself
     if (comfort.autoRes === false || document.hidden) return;
     if (warm < 2) { warm += dt; return; } // ignore loading hitches
-    acc += dt; frames++;
-    if (acc < 1.5) return;
-    const fps = frames / acc; acc = 0; frames = 0;
-    if (fps < target) { goodT = 0; stepDown(); }
-    else if (fps > high && (scale < 1 || shadowsCheap || bloomOff)) { goodT += 1.5; if (goodT >= 6) { goodT = 0; stepUp(); } }
-    else goodT = 0;
+    acc += dt; frames++; win.push(dt * 1000);
+    if (acc < 2) return;
+    // Decide on the MEDIAN frame time, not the average: a single stall (a hitch from the browser,
+    // or from a resize this governor just made) must not count as "the game is slow". Resizing
+    // reallocates every render target, which can stall Safari, so steps are few, big and rare,
+    // and stepping back up waits longer each time the game bounces between two levels.
+    win.sort((x, y) => x - y);
+    const fps = 1000 / win[win.length >> 1], span = acc; acc = 0; frames = 0; win.length = 0;
+    const t = now / 1000;
+    if (fps < target) { goodT = 0; if (stepDown()) lastDown = t; }
+    else if (fps > high && (scale < 1 || shadowsCheap || bloomOff)) {
+      goodT += span;
+      if (goodT >= upWait) { goodT = 0; if (t - lastDown < upWait + 10) { upWait = Math.min(120, upWait * 2); bounces++; } stepUp(); }
+    } else goodT = 0;
   }
 
   // ----- F3 overlay -----
-  let overlay = null, lastDraw = 0;
+  let overlay = null, lastDraw = 0, hitches = 0;
   function drawOverlay() {
     const t = performance.now(); if (t - lastDraw < 250) return; lastDraw = t;
     const a = Array.from(ft.subarray(0, fn)).sort((x, y) => x - y);
@@ -99,7 +111,7 @@ export function makeResGovernor({ renderer, composer = null, bloom = null, shado
     const avg = a.reduce((x, y) => x + y, 0) / a.length, p95 = a[Math.floor(a.length * 0.95)], worst = a[a.length - 1];
     const r = get(renderer);
     const steps = [scale < 1 ? `res ${Math.round(scale * 100)}%` : null, shadowsCheap ? 'shadows 20Hz' : null, bloomOff ? 'bloom off' : null].filter(Boolean);
-    overlay.textContent = `${Math.round(1000 / avg)} fps  ${avg.toFixed(1)} ms  p95 ${p95.toFixed(1)}  worst ${worst.toFixed(0)}\n` +
+    overlay.textContent = `${hitches} hitches (>50 ms) since load\n${Math.round(1000 / avg)} fps  ${avg.toFixed(1)} ms  p95 ${p95.toFixed(1)}  worst ${worst.toFixed(0)}\n` +
       `pixels ${r ? r.getPixelRatio().toFixed(2) : '?'}x  mode ${comfort.perf || 'balanced'}  ${steps.length ? 'auto: ' + steps.join(', ') : 'full quality'}`;
     overlay.style.color = p95 > 25 ? '#ff6b6b' : p95 > 18 ? '#ffd43b' : '#8ce99a';
   }
@@ -114,6 +126,9 @@ export function makeResGovernor({ renderer, composer = null, bloom = null, shado
     if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
     if (e.code === 'F3' || e.code === 'Backquote') { e.preventDefault(); toggleOverlay(); }
   });
+
+  // ?fps in the address shows the overlay right away (for testing on someone's own browser)
+  if (typeof location !== 'undefined' && /[?&]fps\b/.test(location.search)) setTimeout(() => { if (!overlay) toggleOverlay(); }, 0);
 
   return { tick, reset, toggleOverlay, get scale() { return scale; }, get level() { return { scale, shadowsCheap, bloomOff }; } };
 }

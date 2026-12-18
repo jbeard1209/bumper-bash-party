@@ -117,9 +117,13 @@ class Mode {
   }
   onZap(k, t) { if (t.hit(0.7, 0.45)) this.onCrash(t); }
   addBolt(a, b) {
-    const mat = BOLT_MATS[boltNext++ % BOLT_MATS.length];
-    const m = new THREE.Mesh(new THREE.BufferGeometry(), mat);
-    m.frustumCulled = false;
+    // a fixed set of bolt meshes per round, reused: no new GPU buffers when someone zaps
+    const i = boltNext++ % BOLT_MATS.length;
+    if (!this.boltMeshes) this.boltMeshes = [];
+    let m = this.boltMeshes[i];
+    if (!m) { m = this.boltMeshes[i] = new THREE.Mesh(new THREE.BufferGeometry(), BOLT_MATS[i]); m.frustumCulled = false; }
+    this.bolts = this.bolts.filter((bo) => bo.mesh !== m);
+    m.visible = true;
     this.root.add(m);
     this.bolts.push({ a, b, life: 0.35, mesh: m });
   }
@@ -134,10 +138,17 @@ class Mode {
         if (i > 0 && i < 8) p.add(new THREE.Vector3((Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 1.6, (Math.random() - 0.5) * 0.8));
         pts.push(p);
       }
-      bo.mesh.geometry.dispose();
-      bo.mesh.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.12, 4, false);
+      // the bolt keeps one vertex buffer for its whole life and only rewrites its contents each frame
+      // (making a new buffer every frame meant a GPU upload and allocation per frame per bolt)
+      const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.12, 4, false);
+      const g = bo.mesh.geometry;
+      if (!g.attributes.position) { g.dispose(); bo.mesh.geometry = tube; }
+      else {
+        for (const n of ['position', 'normal']) { g.attributes[n].array.set(tube.attributes[n].array); g.attributes[n].needsUpdate = true; }
+        tube.dispose();
+      }
       bo.mesh.material.opacity = Math.min(1, bo.life * 5);
-      if (bo.life <= 0) { this.root.remove(bo.mesh); bo.mesh.geometry.dispose(); }
+      if (bo.life <= 0) bo.mesh.visible = false;
     }
     this.bolts = this.bolts.filter((bo) => bo.life > 0);
   }
@@ -251,9 +262,10 @@ class Mode {
       if (it.taken || (it.type !== 'wall' && it.type !== 'block')) continue;
       const o = OBST[it.type];
       if (k.y >= o.h - 0.05 || Math.abs(k.x - it.x) >= LANE_W / 2 + KART_HALF_W * s - 0.35) continue;
-      if (k.z + KART_FRONT * s > it.z - o.hd && k.prevZ + KART_FRONT * s <= it.z - o.hd + 0.6) {
-        k.z = it.z - o.hd - KART_FRONT * s - 0.01; k.speed = Math.min(k.speed, 0);
-      }
+      if (k.z + KART_FRONT * s <= it.z - o.hd || k.z - KART_BACK * s >= it.z + o.hd) continue;
+      // overlapping (driving, reversing or landing into it): out through the nearer face
+      if (k.z < it.z) { k.z = it.z - o.hd - KART_FRONT * s - 0.01; k.speed = Math.min(k.speed, 0); }
+      else { k.z = it.z + o.hd + KART_BACK * s + 0.01; k.speed = Math.max(k.speed, 0); }
     }
   }
   rollerZ(it) { return it.z - (it.v || 8) * this.time; }
@@ -292,6 +304,7 @@ class Mode {
     });
     for (const m of [this.track.roadMat, this.track.sideMat, this.track.groundMat, this.track.curbStripMat, this.track.railMat, this.track.railGlowMat, this.track.dashMat, ...this.track.curbMats]) if (m) mats.add(m);
     for (const m of mats) { if (m.map && !m.map.userData.shared) m.map.dispose(); m.dispose(); }
+    this.track.disposeGeos();
     for (const l of this.game.lightPool) l.intensity = 0;
   }
 
