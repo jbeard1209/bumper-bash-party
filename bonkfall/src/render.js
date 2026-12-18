@@ -1,5 +1,6 @@
 // Draws a match: fighters (skinned KayKit models), stage, projectiles, items, effects, camera.
 import * as THREE from 'three';
+import { guardContext } from '../../shared/glguard.js';
 import { shakeScale } from '../../shared/feel.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -268,6 +269,7 @@ export class Renderer {
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0;
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
     container.appendChild(r.domElement);
+    guardContext(r.domElement);
     this.scene = new THREE.Scene();
     const pm = new THREE.PMREMGenerator(r);
     this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;

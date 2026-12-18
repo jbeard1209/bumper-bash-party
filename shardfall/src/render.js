@@ -1,5 +1,6 @@
 // Shardfall renderer: floating-island arenas, animated robot heroes, glowing effects.
 import * as THREE from 'three';
+import { guardContext } from '../../shared/glguard.js';
 import { shakeScale } from '../../shared/feel.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -286,6 +287,7 @@ export class Renderer {
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
     container.appendChild(r.domElement);
     this.canvas = r.domElement;
+    guardContext(r.domElement);
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(34, 1, 0.5, 300);
     const pm = new THREE.PMREMGenerator(r);
