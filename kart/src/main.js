@@ -1,5 +1,6 @@
 // Bumper Bash Party: game flow, cameras, catch-up rules, HUD, menus and online play.
 import * as THREE from 'three';
+import { guardContext } from '../../shared/glguard.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { Pass } from 'three/addons/postprocessing/Pass.js';
@@ -25,6 +26,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 0.92;
 document.getElementById('game').appendChild(renderer.domElement);
+guardContext(renderer.domElement);
 
 const scene = new THREE.Scene();
 const pmrem = new THREE.PMREMGenerator(renderer);

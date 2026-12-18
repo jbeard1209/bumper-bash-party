@@ -1,5 +1,6 @@
 // Everything you see: the arena, sky, characters, your gun, shots and particles.
 import * as THREE from 'three';
+import { guardContext } from '../../shared/glguard.js';
 import { CELL, groundAt } from './maps.js';
 import { WEAPONS } from './weapons.js';
 import { shakeScale, flashScale } from '../../shared/feel.js';
@@ -43,6 +44,7 @@ export class Renderer {
     this.r.autoClear = false;
     container.appendChild(this.r.domElement);
     this.canvas = this.r.domElement;
+    guardContext(this.canvas);
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(80, 1, 0.05, 600);

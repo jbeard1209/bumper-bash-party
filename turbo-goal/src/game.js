@@ -150,10 +150,11 @@ export class Game {
     if (P === 'goal') {
       // slow-mo celebration; physics keeps running
       this.phaseT -= dt;
-      const slow = this.phaseT > 1.6 ? 0.35 : 1;
+      const slow = this.phaseT > 1.2 ? 0.35 : 1;
       this.physics(dt * slow, false);
       if (this.phaseT <= 0) {
         if (this.ended) { this.phase = 'ended'; this.events.push(['end']); return; }
+        if (!this.replays) { this.afterReplay(); return; }
         this.phase = 'replay'; this.phaseT = 5.5; this.events.push(['replay']);
       }
       return;
@@ -328,7 +329,7 @@ export class Game {
     this.lastGoal = { team, scorer: scorer ? scorer.id : -1, assist: assist ? assist.id : -1, own: !scorer && b.lastTouch ? b.lastTouch.id : -1, speed, x: b.pos.x, y: b.pos.y, z: b.pos.z };
     this.events.push(['goal', team, this.lastGoal]);
     this.phase = 'goal';
-    this.phaseT = 3;
+    this.phaseT = 2; // short celebration, then straight back to kickoff (replays are opt-in)
     if (this.overtime || (this.time <= 0)) this.ended = true;
     // explode the ball: send it into the net and park it
     b.vel.multiplyScalar(0.2);

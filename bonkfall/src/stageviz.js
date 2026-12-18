@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { loadKit } from './assets.js';
+import { disposeDeep } from './gpu.js';
 import { stoneTex, plankTex, grassTex, noiseTex, gridTex, glowTex } from './textures.js';
 
 const THEMES = {
@@ -307,6 +308,6 @@ export async function buildStage(stage, scene) {
       for (const u of updaters) u(t, dt);
       if (plats) plats.forEach((p, i) => { const o = platObjs[i]; if (o) { o.position.x = (p[0] !== undefined ? p[0] : p.x0) + (stage.plats[i].x1 - stage.plats[i].x0) / 2; o.position.y = p[1] !== undefined ? p[1] : p.y; } });
     },
-    dispose() { scene.remove(g); g.traverse((o) => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); }); },
+    dispose() { scene.remove(g); disposeDeep(g); },
   };
 }
