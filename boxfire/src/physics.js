@@ -1,6 +1,6 @@
 // Player movement, tuned to feel tactical (closer to Siege than an .io shooter): a measured
 // walking pace, a slower crouch-walk, little air control, no bunny hopping and no slides.
-import { CELL, cellH, groundAt, padAt } from './maps.js';
+import { CELL, cellH, groundAt, padAt, rayMap } from './maps.js';
 
 export const R = 0.4;             // body half-width
 export const HEIGHT = 1.8, CROUCH_H = 1.15;
@@ -132,3 +132,17 @@ function moveAxis(map, b, dx, dz) {
 
 export function eyeHeight(b) { return b.crouch ? CROUCH_EYE : EYE; }
 export { cellH };
+
+// Lean (peek around a corner, Siege-style): p.lean runs from -1 (left) to 1 (right). The head moves
+// sideways up to LEAN_DIST, stopping short of any wall. Returns that sideways [x, z] offset; shots
+// come from it and the head hitbox moves with it, so a peek exposes you as much as it shows you.
+export const LEAN_DIST = 0.45, LEAN_ROLL = 0.17;
+export function leanOffset(map, p) {
+  const l = p.lean || 0;
+  if (Math.abs(l) < 0.02 || !p.body) return [0, 0];
+  const s = Math.sign(l), rx = Math.cos(p.yaw) * s, rz = -Math.sin(p.yaw) * s; // to the right of the view (or left)
+  const ey = p.y + eyeHeight(p.body);
+  const room = rayMap(map, p.x, ey, p.z, rx, 0, rz, LEAN_DIST + 0.4).d - 0.3;
+  const d = Math.max(0, Math.min(LEAN_DIST * Math.abs(l), room));
+  return [rx * d, rz * d];
+}

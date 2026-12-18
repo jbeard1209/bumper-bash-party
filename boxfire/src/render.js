@@ -16,6 +16,7 @@ import { A } from './assets.js';
 import { THEMES, surfaceMaterials, buildArena, buildSurroundings } from './world.js';
 import { makeGun } from './guns.js';
 import { makeSoldier, poseSoldier } from './soldier.js';
+import { leanOffset, LEAN_DIST } from './physics.js';
 
 export const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 const LOW = isTouch || (navigator.hardwareConcurrency || 8) <= 4;
@@ -290,7 +291,11 @@ export class Renderer {
     a.recoil = Math.max(0, a.recoil - dt * 9);
     a.mflash = Math.max(0, a.mflash - dt);
     a.g.position.set(p.x, p.y, p.z); a.baseY = p.y;
-    a.g.rotation.set(0, p.yaw, 0);
+    // lean: the whole soldier tips sideways from the feet, as far as the wall beside them allows
+    let leanT = 0;
+    if (p.lean && this.map && p.body) { const lo = leanOffset(this.map, p); leanT = Math.sign(p.lean) * Math.hypot(lo[0], lo[1]) / LEAN_DIST; }
+    a.leanK = (a.leanK || 0) + (leanT - (a.leanK || 0)) * Math.min(1, dt * 12);
+    a.g.rotation.set(0, p.yaw, -a.leanK * 0.26);
     const sp = Math.hypot(a.vx, a.vz);
     const s = Math.sin(p.yaw), c = Math.cos(p.yaw);
     const fwdV = -s * a.vx - c * a.vz, sideV = c * a.vx - s * a.vz;
