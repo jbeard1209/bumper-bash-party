@@ -297,7 +297,7 @@ export class Game {
 
   movePlayer(p, inp, dt) {
     const w = WEAPONS[p.weapon];
-    const mul = w.speed * (p.ads ? 0.72 : 1) * (1 + 0.05 * p.tier) * (p.overdriveT > 0 ? 1.15 : 1) * (this.countdown > 0 ? 0 : 1);
+    const mul = w.speed * (p.ads ? 0.72 : 1) * (inp.sprint && !p.ads ? 1.4 : 1) * (1 + 0.05 * p.tier) * (p.overdriveT > 0 ? 1.15 : 1) * (this.countdown > 0 ? 0 : 1);
     const ev = stepBody(this.map, p.body, inp, dt, mul);
     // players are solid to each other (gentle push apart)
     for (const o of this.players) {

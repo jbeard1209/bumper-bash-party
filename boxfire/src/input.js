@@ -19,10 +19,12 @@ export function saveSettings() {
 
 let canvas = null;
 let noLock = false;
+// on a Mac, Ctrl+click is a right-click, so Ctrl is never a game key there
+export const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 export function locked() { return document.pointerLockElement === canvas || !!window.__bfTest || (noLock && lockWanted) || padActive(); }
 
 // ------------------------------------------------------------------ gamepad
-// Standard mapping: left stick move, right stick look, RT fire, LT aim, A jump, B crouch,
+// Standard mapping: left stick move, right stick look, RT fire, LT aim, A jump, B crouch, L3 sprint,
 // X reload, Y swap, RB grenade, LB dash, View/Back scores, Start pause.
 let padLast = 0;           // time the pad was last touched
 let padPrev = [];          // button states last frame
@@ -63,7 +65,8 @@ function readPad(inp) {
   if (edge(2)) inp.reload = true;
   if (edge(3)) inp.swap = 'toggle';
   if (edge(5)) inp.nade = true;
-  if (edge(4) || edge(10)) inp.dash = true;
+  if (edge(4)) inp.dash = true;
+  inp.sprint = inp.sprint || b(10); // click the left stick to sprint
   inp.tab = inp.tab || b(8);
   if (edge(9)) pad.startPressed = true;
   if (edge(7)) pressed.add('Mouse0');
@@ -76,7 +79,8 @@ export function requestLock() {
   if (isTouch || !canvas) return;
   lockWanted = true;
   if (noLock) return;
-  try { const r = canvas.requestPointerLock({ unadjustedMovement: true }); if (r && r.catch) r.catch(() => canvas.requestPointerLock()); } catch (e) { canvas.requestPointerLock(); }
+  const quiet = (r) => { if (r && r.catch) r.catch(() => {}); return r; }; // a refused lock just means: click again
+  try { const r = canvas.requestPointerLock({ unadjustedMovement: true }); if (r && r.catch) r.catch(() => { try { quiet(canvas.requestPointerLock()); } catch (e2) { /* no lock */ } }); } catch (e) { try { quiet(canvas.requestPointerLock()); } catch (e2) { /* no lock */ } }
 }
 export function releaseLock() { lockWanted = false; if (document.pointerLockElement) document.exitPointerLock(); }
 let lastMX = null, lastMY = null;
@@ -87,12 +91,30 @@ export function initInput(cv) {
     if (e.target && e.target.tagName === 'INPUT') return;
     if (!down.has(e.code)) pressed.add(e.code);
     down.add(e.code);
-    if (['Space', 'Tab', 'ControlLeft', 'KeyC'].includes(e.code) || (e.ctrlKey && e.code === 'KeyW')) e.preventDefault();
+    if (['Space', 'Tab', 'ControlLeft', 'KeyC', 'ShiftLeft'].includes(e.code) || (e.ctrlKey && e.code === 'KeyW')) e.preventDefault();
   });
-  addEventListener('keyup', (e) => down.delete(e.code));
-  addEventListener('blur', () => { down.clear(); fireDown = false; scopeDown = false; });
+  // macOS doesn't send keyup for keys released while Cmd is held: forget them all when Cmd goes up
+  addEventListener('keyup', (e) => { down.delete(e.code); if (e.key === 'Meta') down.clear(); });
+  const releaseAll = () => { down.clear(); fireDown = false; scopeDown = false; };
+  addEventListener('blur', releaseAll);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
+  // losing pointer lock (Esc, Cmd+Tab, a system popup) can swallow the mouseup: never keep firing after it
+  let hadLock = false;
+  document.addEventListener('pointerlockchange', () => {
+    const has = document.pointerLockElement === canvas;
+    if (hadLock && !has) { fireDown = false; scopeDown = false; }
+    hadLock = has;
+  });
   addEventListener('keydown', (e) => { if (e.code === 'Escape') lockWanted = false; });
   addEventListener('mousemove', (e) => {
+    // the buttons actually held right now: fixes a fire button that got stuck down by a lost mouseup.
+    // Only real hand movement counts (browsers also send still 'mousemove's that report no buttons).
+    // (and not the big jump some browsers report while the cursor is being locked)
+    const mv = Math.abs(e.movementX || 0) + Math.abs(e.movementY || 0);
+    if (mv > 0 && mv < 150 && e.buttons !== undefined) {
+      if (fireDown && !(e.buttons & 1)) fireDown = false;
+      if (scopeDown && !(e.buttons & 2)) scopeDown = false;
+    }
     if (noLock && lockWanted) {
       // no pointer lock available: steer by mouse movement over the window
       if (lastMX !== null) { mouseDX += (e.clientX - lastMX) * 1.5; mouseDY += (e.clientY - lastMY) * 1.5; }
@@ -106,10 +128,11 @@ export function initInput(cv) {
   });
   addEventListener('mousedown', (e) => {
     if (!locked()) return;
+    if (e.button === 0 && isMac && e.ctrlKey) { scopeDown = true; return; } // Ctrl+click on a Mac means right-click
     if (e.button === 0) { fireDown = true; pressed.add('Mouse0'); }
     if (e.button === 2) scopeDown = true;
   });
-  addEventListener('mouseup', (e) => { if (e.button === 0) fireDown = false; if (e.button === 2) scopeDown = false; });
+  addEventListener('mouseup', (e) => { if (e.button === 0) { fireDown = false; if (isMac && e.ctrlKey) scopeDown = false; } if (e.button === 2) scopeDown = false; });
   addEventListener('contextmenu', (e) => e.preventDefault());
   addEventListener('wheel', (e) => { if (locked()) pressed.add(e.deltaY > 0 ? 'WheelDown' : 'WheelUp'); }, { passive: true });
   if (isTouch) buildTouch();
@@ -124,7 +147,8 @@ export function readInput() {
     fwd: (k('KeyW') || k('ArrowUp') ? 1 : 0) - (k('KeyS') || k('ArrowDown') ? 1 : 0),
     side: (k('KeyD') || k('ArrowRight') ? 1 : 0) - (k('KeyA') || k('ArrowLeft') ? 1 : 0),
     jump: k('Space'),
-    crouch: k('ShiftLeft') || k('ControlLeft') || k('KeyC'),
+    crouch: k('KeyC') || (!isMac && k('ControlLeft')),
+    sprint: k('ShiftLeft') || k('ShiftRight'),
     fire: fireDown, scope: scopeDown,
     reload: pressed.has('KeyR'),
     swap: pressed.has('Digit1') ? 0 : pressed.has('Digit2') ? 1 : (pressed.has('KeyQ') || pressed.has('WheelDown') || pressed.has('WheelUp')) ? 'toggle' : null,

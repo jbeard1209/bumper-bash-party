@@ -12,6 +12,7 @@ import { initAudio, sfx, setVolume, getVolume, setMusicVolume, getMusicVolume, m
 import { Host, Client } from './net.js';
 import { comfortControls, rumble, HitStop, onLeave, applyHudScale } from '../../shared/feel.js';
 import { makeResGovernor } from '../../shared/perf.js';
+import { continueKey } from '../../shared/continuekey.js';
 import { startPadMenu } from '../../shared/padmenu.js';
 import { awardsHTML, best, recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
 import { makeTension } from '../../shared/tension.js';
@@ -290,7 +291,16 @@ function handleEvent(e, demo) {
       R.avatarFired(e.id);
       if (p) R.flashMuzzle(from.x, from.y, from.z);
       for (const t of e.to) { R.tracer(from, { x: t[0], y: t[1], z: t[2] }, e.w === 'rail' ? 'rail' : 'bullet'); if (t[3] === 2) R.wallHit(t[0], t[1], t[2], t.length > 6 ? [t[4], t[5], t[6]] : null); }
-      if (!demo) sfx.shot(e.w, Math.hypot(e.from[0] - meX, e.from[2] - meZ));
+      if (!demo) {
+        sfx.shot(e.w, Math.hypot(e.from[0] - meX, e.from[2] - meZ), me ? panOf(me, e.from[0], e.from[2]) : 0);
+        const t0 = e.to[0];
+        if (me && me.alive && t0) {
+          if (t0[3] === 2) { const di = Math.hypot(t0[0] - meX, t0[2] - meZ); if (di < 18) sfx.impact(di, panOf(me, t0[0], t0[2])); }
+          // a bullet passing close by cracks past your head
+          const near = segDist(e.from, t0, meX, me.y + 1.5, meZ);
+          if (near < 1.6 && !(e.hits || []).some((h) => h.id === S.myId)) sfx.whiz(panOf(me, t0[0], t0[2]));
+        }
+      }
       break;
     }
     case 'hit': {
@@ -403,6 +413,34 @@ function frame(now) {
   R.updateEffects(dt, t);
   endFrame();
 }
+// -1 (left) .. 1 (right): where a sound at x,z is, relative to where `me` faces
+function panOf(me, x, z) {
+  const dx = x - me.x, dz = z - me.z, d = Math.hypot(dx, dz) || 1;
+  return (dx * Math.cos(me.yaw) - dz * Math.sin(me.yaw)) / d;
+}
+function segDist(a, b, x, y, z) {
+  const abx = b[0] - a[0], aby = b[1] - a[1], abz = b[2] - a[2];
+  const l2 = abx * abx + aby * aby + abz * abz || 1;
+  const t = Math.max(0, Math.min(1, ((x - a[0]) * abx + (y - a[1]) * aby + (z - a[2]) * abz) / l2));
+  return Math.hypot(a[0] + abx * t - x, a[1] + aby * t - y, a[2] + abz * t - z);
+}
+// everyone else's footsteps, by distance and direction (crouch-walking is much quieter)
+function otherFootsteps(g, me) {
+  for (const p of g.players) {
+    if (p === me || !p.alive) { p._fx = undefined; continue; }
+    if (p._fx === undefined) { p._fx = p.x; p._fy = p.y; p._fz = p.z; p._fd = 0; continue; }
+    const d = Math.hypot(p.x - p._fx, p.z - p._fz), dy = Math.abs(p.y - p._fy);
+    p._fx = p.x; p._fy = p.y; p._fz = p.z;
+    if (d > 3 || dy > 0.05) continue; // teleport / respawn, or in the air
+    p._fd += d;
+    const stride = p.crouch ? 1.1 : 1.6;
+    if (p._fd >= stride) {
+      p._fd = 0;
+      const dist = Math.hypot(p.x - me.x, p.z - me.z);
+      if (dist < 28) sfx.footstep(dist, panOf(me, p.x, p.z), !!p.crouch);
+    }
+  }
+}
 requestAnimationFrame(frame);
 
 function runDemo(dt, t) {
@@ -457,7 +495,8 @@ function runGame(dt, t) {
   }
 
   // draw
-  for (const p of g.players) { p.isMe = p.id === S.myId; R.updateAvatar(p, dt, t, true); }
+  { const me = g.byId(S.myId); for (const p of g.players) { p.isMe = p.id === S.myId; p.enemyOfMe = !!me && p !== me && g.enemies(me, p); R.updateAvatar(p, dt, t, true); } }
+  { const me = g.byId(S.myId); if (me && me.alive) otherFootsteps(g, me); }
   if (S.host || S.role === 'solo') sweepAvatars(g);
   R.setHill(g.currentHill(), hillColor(g));
   const view = g.over && S.endInfo ? endView(g, dt) : cameraView(g, me, dt, inp);
@@ -487,6 +526,11 @@ function controlMe(g, me, inp, dt) {
   const w = WEAPONS[me.weapon];
   // aim down sights: hold right-click (or LT / AIM). Every gun has sights; the rail has a 6x scope.
   const wantAds = !!(inp && inp.scope) && me.reloadT <= 0 && !(me.body.slide > 0) && (C.throwT || 0) <= 0;
+  // sprint: hold Shift while moving forward. Aiming, shooting, reloading or crouching stops it,
+  // and the gun has to come back up (a moment) before it fires
+  const wantSprint = !!(inp && inp.sprint) && inp.fwd > 0.3 && !wantAds && !inp.fire && !inp.crouch && me.reloadT <= 0 && me.body.grounded;
+  C.sprint = Math.max(0, Math.min(1, (C.sprint || 0) + (wantSprint ? dt * 5 : -dt * 7)));
+  me.sprinting = wantSprint;
   const adsRate = dt / (w.adsTime || 0.2);
   C.ads = Math.max(0, Math.min(1, (C.ads || 0) + (wantAds ? adsRate : -adsRate * 1.4)));
   if (C.adsKey !== me.weapon) { C.adsKey = me.weapon; C.ads = 0; }
@@ -502,7 +546,7 @@ function controlMe(g, me, inp, dt) {
     C.swayX += (-inp.dYaw * 0.4 - C.swayX) * Math.min(1, dt * 10);
     C.swayY += (inp.dPitch * 0.4 - C.swayY) * Math.min(1, dt * 10);
   }
-  const move = inp ? { fwd: Math.max(-1, Math.min(1, inp.fwd)), side: Math.max(-1, Math.min(1, inp.side)), jump: inp.jump, crouch: inp.crouch } : { fwd: 0, side: 0, jump: false, crouch: false };
+  const move = inp ? { fwd: Math.max(-1, Math.min(1, inp.fwd)), side: Math.max(-1, Math.min(1, inp.side)), jump: inp.jump, crouch: inp.crouch, sprint: !!me.sprinting } : { fwd: 0, side: 0, jump: false, crouch: false };
   move.yaw = C.yaw; move.pitch = C.pitch + C.kick;
   const before = me.body.grounded;
   const ev = g.movePlayer(me, move, dt);
@@ -529,11 +573,11 @@ function controlMe(g, me, inp, dt) {
     sfx.throwNade(); C.gunKick = 1.5; C.throwT = 1;
     if (S.client && r) { S.client.send({ t: 'nade', pos: r.pos.map(round2), vel: r.vel.map(round2) }); }
   }
-  if (inp.reload && g.startReload(me)) sfx.reload();
+  if (inp.reload && g.startReload(me)) sfx.reload(w.reload);
   // fire
   const wasAmmo = me.ammo, wasReload = me.reloadT;
-  const shot = g.countdown > 0 ? null : g.tryFire(me, inp.fire, 0, scoped);
-  if (me.reloadT > 0 && wasReload <= 0) sfx.reload();
+  const shot = g.countdown > 0 || (C.sprint || 0) > 0.3 ? null : g.tryFire(me, inp.fire, 0, scoped);
+  if (me.reloadT > 0 && wasReload <= 0) sfx.reload(w.reload);
   if (shot) {
     sfx.shot(me.weapon, 0);
     C.kick += w.recoil * (scoped ? 0.6 : 1); C.kickYaw += (Math.random() - 0.5) * w.recoil * (scoped ? 0.35 : 0.6);
@@ -594,7 +638,7 @@ function cameraView(g, me, dt, inp) {
   C.moveAmt += ((me.body.grounded ? Math.min(1, sp / 7) : 0) - C.moveAmt) * Math.min(1, dt * 8);
   const prevBob = C.bob;
   C.bob += dt * (6 + sp * 0.9) * (me.body.grounded ? 1 : 0.2);
-  if (me.body.grounded && sp > 2.5 && Math.floor(prevBob / Math.PI) !== Math.floor(C.bob / Math.PI) && !me.crouch) sfx.step(Math.min(1, sp / 7));
+  if (me.body.grounded && sp > 1.2 && Math.floor(prevBob / Math.PI) !== Math.floor(C.bob / Math.PI)) sfx.step((me.crouch ? 0.45 : 1) * Math.min(1, 0.5 + sp / 9));
   C.dashFx = Math.max(0, (C.dashFx || 0) - dt * 3);
   const targetEye = eyeHeight(me.body);
   C.eyeY += (targetEye - C.eyeY) * Math.min(1, dt * 14);
@@ -604,13 +648,13 @@ function cameraView(g, me, dt, inp) {
   const scoped = me.scoped;
   const ads = C.ads || 0;
   const zoomFov = 360 / Math.PI * Math.atan(Math.tan(settings.fov * Math.PI / 360) / (w.zoom || 1.3));
-  const hipFov = settings.fov + Math.min(6, Math.max(0, sp - 7.5) * 1.2) + (me.body.slide > 0 ? 3 : 0) + C.dashFx * 6;
+  const hipFov = settings.fov + (C.sprint || 0) * 4 + Math.min(6, Math.max(0, sp - 7.5) * 1.2) + (me.body.slide > 0 ? 3 : 0) + C.dashFx * 6;
   // the rail snaps to full scope zoom once it is up; other guns ease in
   const fovTarget = w.scope ? (me.scoped ? zoomFov : hipFov - ads * 8) : hipFov + (zoomFov - hipFov) * ads;
   S.speed = sp;
   C.fov += (fovTarget - C.fov) * Math.min(1, dt * (me.scoped ? 30 : 14));
   R.setViewWeapon(me.weapon);
-  R.animateGun({ bob: C.bob, moveAmt: C.moveAmt, kick: C.gunKick, flash: C.flash, reload: me.reloadT > 0 ? 1 - me.reloadT / w.reload : 0, scoped: me.scoped, ads, swayX: C.swayX * 0.5, swayY: C.swayY * 0.5, land: C.land, slide: me.body.slide > 0 ? 1 : 0, air: me.body.grounded ? 0 : 1, throwT: Math.sin((C.throwT || 0) * Math.PI) }, dt);
+  R.animateGun({ sprint: C.sprint || 0, bob: C.bob, moveAmt: C.moveAmt, kick: C.gunKick, flash: C.flash, reload: me.reloadT > 0 ? 1 - me.reloadT / w.reload : 0, scoped: me.scoped, ads, swayX: C.swayX * 0.5, swayY: C.swayY * 0.5, land: C.land, slide: me.body.slide > 0 ? 1 : 0, air: me.body.grounded ? 0 : 1, throwT: Math.sin((C.throwT || 0) * Math.PI) }, dt);
   const bobY = Math.sin(C.bob * 2) * 0.035 * C.moveAmt * (1 - ads * 0.7) - C.land * 0.18;
   // a scoped rifle drifts gently with your breathing; standing still or crouching steadies it
   if (me.scoped) { C.breath = (C.breath || 0) + dt; const k = (me.crouch ? 0.4 : 1) * (0.5 + Math.min(1, sp / 4)); return { x: me.x, y: me.y + C.eyeY + bobY, z: me.z, yaw: C.yaw + C.kickYaw + Math.sin(C.breath * 0.9) * 0.0018 * k, pitch: C.pitch + C.kick + Math.sin(C.breath * 1.3) * 0.0024 * k, roll: 0, fov: C.fov, showGun: true, hurt: Math.min(0.8, S.hurt) }; }
@@ -629,13 +673,13 @@ function objectiveText(g) {
     default: return `Everyone for themselves. First to ${goal} eliminations wins. The leader wears a crown and is worth 2 points.`;
   }
 }
-const PAD_CHIPS = [['L stick', 'move'], ['R stick', 'look'], ['RT', 'shoot'], ['LT', 'aim'], ['X', 'reload'], ['A', 'jump'], ['B', 'crouch'], ['RB', 'grenade'], ['LB', 'dash'], ['Y', 'swap gun']];
+const PAD_CHIPS = [['L stick', 'move'], ['R stick', 'look'], ['RT', 'shoot'], ['LT', 'aim'], ['X', 'reload'], ['L3', 'sprint'], ['A', 'jump'], ['B', 'crouch'], ['RB', 'grenade'], ['LB', 'dash'], ['Y', 'swap gun']];
 const CONTROL_CHIPS = isTouch
   ? [['Left thumb', 'move'], ['Drag right side', 'look'], ['FIRE', 'shoot'], ['AIM', 'zoom in'], ['R', 'reload'], ['💣', 'grenade'], ['»', 'dash']]
-  : [['WASD', 'move'], ['Mouse', 'look'], ['Left click', 'shoot'], ['Right click', 'aim / scope'], ['R', 'reload'], ['Space', 'jump'], ['Shift', 'crouch'], ['G', 'grenade'], ['E', 'dash'], ['Q', 'swap gun'], ['Tab', 'scores']];
+  : [['WASD', 'move'], ['Mouse', 'look'], ['Left-click', 'shoot'], ['Right-click', 'aim / scope'], ['R', 'reload'], ['Shift', 'sprint'], ['C', 'crouch'], ['Space', 'jump'], ['G', 'grenade'], ['E', 'dash'], ['Q', 'swap gun'], ['Tab', 'scores']];
 // always-on reference card, top right (H hides it; the choice is remembered)
-const KEY_ROWS = [['LMB', 'shoot'], ['RMB', 'aim / scope'], ['R', 'reload'], ['Q', 'swap gun'], ['WASD', 'move'], ['Shift', 'crouch'], ['Space', 'jump'], ['G', 'grenade'], ['E', 'dash'], ['Tab', 'scores']];
-const PAD_ROWS = [['RT', 'shoot'], ['LT', 'aim / scope'], ['X', 'reload'], ['Y', 'swap gun'], ['B', 'crouch'], ['A', 'jump'], ['RB', 'grenade'], ['LB', 'dash']];
+const KEY_ROWS = [['Left-click', 'shoot'], ['Right-click', 'aim / scope'], ['R', 'reload'], ['Q or 1 / 2', 'swap gun'], ['W A S D', 'move'], ['Shift (hold)', 'sprint'], ['C (hold)', 'crouch'], ['Space', 'jump'], ['G', 'grenade'], ['E', 'dash'], ['Tab (hold)', 'scores'], ['Esc', 'pause']];
+const PAD_ROWS = [['RT', 'shoot'], ['LT', 'aim / scope'], ['X', 'reload'], ['Y', 'swap gun'], ['L3 click', 'sprint'], ['B', 'crouch'], ['A', 'jump'], ['RB', 'grenade'], ['LB', 'dash']];
 const keysEl = $('#keys');
 let keysPad = null;
 function updateKeys(show) {
@@ -661,7 +705,7 @@ function updateBriefing(g, dt) {
   S.hintT += dt;
   briefEl.classList.toggle('show', g.countdown > 0 || S.hintT < 4.5);
   const me = g.byId(S.myId);
-  hintsEl.classList.toggle('show', !!(me && me.alive) && (g.countdown > 0 || (S.showHints && S.hintT < 12)));
+  hintsEl.classList.toggle('show', !!(me && me.alive) && g.countdown > 0 && !!(isTouch || padActive() || settings.hideKeys)); // the top-right card covers keyboard players
   updateKeys(!!(me && me.alive) && !S.endInfo);
 }
 
@@ -993,7 +1037,7 @@ function menuHTML() {
       <span class="fe-lv">Lv ${L.lv}</span>
       <div class="fe-xp"><small>${L.into.toLocaleString()} / ${L.need.toLocaleString()} XP</small><i><b style="width:${(100 * L.into / L.need).toFixed(1)}%"></b></i></div>
     </div></div>
-    <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>WASD</kbd> move <kbd>Mouse</kbd> aim <kbd>Space</kbd> jump <kbd>RMB</kbd> aim <kbd>R</kbd> reload</span></div>
+    <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>WASD</kbd> move <kbd>Mouse</kbd> aim <kbd>Space</kbd> jump <kbd>Right-click</kbd> aim <kbd>R</kbd> reload</span></div>
   </div>`;
 }
 
@@ -1203,10 +1247,11 @@ function openHelp() {
     <h3>Controls</h3>
     <div class="keys">
       <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</div>
-      <div><kbd>Mouse</kbd> aim · <kbd>Click</kbd> shoot</div>
-      <div><kbd>Right-click</kbd> aim down sights (6x scope on the Longshot Rail)</div>
+      <div><kbd>Mouse</kbd> look · <kbd>Left-click</kbd> shoot</div>
+      <div><kbd>Right-click</kbd> (hold) aim down sights, 6x scope on the Longshot Rail. Trackpad: two-finger click, or Ctrl + click on a Mac</div>
+      <div><kbd>Shift</kbd> (hold) sprint forward · you can't shoot mid-sprint</div>
+      <div><kbd>C</kbd> (hold) crouch: steadier aim, quieter steps, smaller target</div>
       <div><kbd>Space</kbd> jump</div>
-      <div><kbd>Shift</kbd> or <kbd>C</kbd> crouch (steadier aim, quieter, smaller target)</div>
       <div><kbd>Q</kbd> / <kbd>1</kbd> <kbd>2</kbd> / scroll: swap to your pistol</div>
       <div><kbd>G</kbd> grenade · <kbd>E</kbd> dash</div>
       <div><kbd>R</kbd> reload · <kbd>Tab</kbd> scores · <kbd>Esc</kbd> menu</div>
@@ -1214,12 +1259,12 @@ function openHelp() {
     <h3>Controller</h3>
     <div class="keys">
       <div><kbd>Left stick</kbd> move · <kbd>Right stick</kbd> look (light aim assist)</div>
-      <div><kbd>RT</kbd> shoot · <kbd>LT</kbd> scope · <kbd>A</kbd> jump · <kbd>B</kbd> crouch</div>
+      <div><kbd>RT</kbd> shoot · <kbd>LT</kbd> scope · <kbd>A</kbd> jump · <kbd>B</kbd> crouch · <kbd>L3</kbd> sprint</div>
       <div><kbd>X</kbd> reload · <kbd>Y</kbd> swap · <kbd>RB</kbd> grenade · <kbd>LB</kbd> dash</div>
       <div><kbd>View</kbd> scores · <kbd>Start</kbd> pause</div>
     </div>
-    <h3>Go fast</h3>
-    <p>Play it slow: move between cover, aim down sights before you peek, and crouch to steady your shots. Running and jumping make you easy to spot and hard to aim with. Glowing pads launch you up high.</p>
+    <h3>Play it smart</h3>
+    <p>Listen: footsteps and gunfire come from their real direction, so headphones help. Play it slow: move between cover, aim down sights before you peek, and crouch to steady your shots. Running and jumping make you easy to spot and hard to aim with. Glowing pads launch you up high.</p>
     <h3>Grenades and streaks</h3>
     <p>You get 2 grenades per life. Jump on your own grenade to rocket-jump. Kill streaks give rewards: 3 kills shows enemies on your map, 5 gives an overshield, 7 gives Hyper mode. Enemies also show on the map for a moment when they shoot.</p>
     <h3>Catch-up</h3>
@@ -1280,4 +1325,7 @@ void CELL; void fpsAcc;
 applyHudScale('#hud', { skip: '#dmg, #scope, #hurtdir, #crosshair, #hitmarker' });
 
 // dynamic resolution: keeps the frame rate smooth on slower devices (shared comfort setting)
-const resGov = makeResGovernor({ renderer: () => R.r, composer: () => R.composer });
+// Space / Return presses "Play again" on the results screen and "Back in" on the pause menu
+continueKey({ active: () => S.view === 'end', root: () => screen });
+continueKey({ active: () => S.view === 'play' && !!S.paused, root: () => $('#pause') });
+const resGov = makeResGovernor({ renderer: () => R.r, composer: () => R.composer, bloom: () => R.bloom, shadows: false }); // Boxfire schedules its own shadow refreshes

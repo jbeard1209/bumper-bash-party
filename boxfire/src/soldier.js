@@ -114,7 +114,9 @@ export function makeSoldier({ fp = false } = {}) {
   }
   // a team-colored armband so everyone is easy to tell apart
   const band = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.07, 14, 1, true), new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#000000', roughness: 0.6, side: THREE.DoubleSide }));
-  band.castShadow = !fp;
+  // no shadow: a plain mesh sharing the skinned body's shadow pass flips three.js's depth shader
+  // between skinned and unskinned every frame (CPU churn), and the band is too small to matter
+  band.castShadow = false;
   if (bones.LeftArm && !fp) {
     bones.LeftArm.add(band);
     const s = 1 / bones.LeftArm.getWorldScale(_a).x;

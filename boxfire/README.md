@@ -18,12 +18,14 @@ A fast, gritty tactical first-person arena shooter that runs in any modern brows
 - **Aim down sights:** every gun zooms when you hold right-click (AIM on touch): tighter spread, slower walk. The Longshot Rail gets a full 6x scope with a range finder and breathing sway (crouch to steady it).
 - **Spawn protection:** you can't be hurt for 3 s after spawning, or until you fire. Spawns are picked away from enemy sightlines, and arenas are about 40% bigger.
 - **Graphics:** realistic look: animated soldier characters with team visors and armbands, detailed procedural guns with working sights, baked concrete/brick/metal/wood textures, city and town surroundings, photo skies and image lighting, impact sparks and bullet decals. Low / Medium / High in Settings; the game lowers resolution on its own if frames drop.
+- **Sound you can play by:** layered gunshots, footsteps for every player panned left/right by direction, bullet cracks, mechanical reloads. Music drops lower during matches.
+- **Enemy markers:** a small red diamond above every enemy you can see (walls still hide it).
 - **Touch controls** on phones and tablets.
 
 ## Controls
 A controls card stays in the top-right corner during matches (H hides it).
 
-WASD move · mouse aim · click shoot · Space jump · Shift/C crouch & slide · Right-click aim / scope · Q swap · G grenade · E dash · R reload · Tab scores · Esc menu
+WASD move · mouse look · Left-click shoot · Right-click aim / scope (trackpad: two-finger click or Ctrl+click) · R reload · Shift sprint · C crouch · Space jump · Q or 1/2 swap · G grenade · E dash · Tab scores · Esc pause · Space/Return on results = play again
 
 ## Credits
 - Soldier character: "Vanguard" by Mixamo, via the three.js examples (Soldier.glb).

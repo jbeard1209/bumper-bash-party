@@ -27,6 +27,16 @@ function mats() {
   for (const m of Object.values(M)) m.userData.shared = true;
   return M;
 }
+// The first-person gun gets its own copies of the materials. It's drawn in a separate scene (own
+// lights, no fog), and a material used in both scenes makes three.js re-derive its shader setup
+// twice every frame (a steady stream of garbage and CPU time we measured as the top allocator).
+let MFP = null;
+function fpMats() {
+  if (MFP) return MFP;
+  const base = mats(); MFP = {};
+  for (const [k, m] of Object.entries(base)) { MFP[k] = m.clone(); MFP[k].userData.shared = true; }
+  return MFP;
+}
 
 function makeSightGlass(kind) {
   const c = document.createElement('canvas'); c.width = c.height = 128;
@@ -229,7 +239,7 @@ function mergeGroup(g, skip = () => false) {
 }
 function buildMerged(key, fp) {
   const g = new THREE.Group();
-  const info = (BUILD[key] || BUILD.rifle)(g, mats());
+  const info = (BUILD[key] || BUILD.rifle)(g, fp ? fpMats() : mats());
   const out = mergeGroup(g, (o) => fp && (o.userData.stock || o.userData.mag));
   Object.assign(out.userData, info, { key });
   if (fp) {
