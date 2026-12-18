@@ -454,7 +454,7 @@ export class View {
     for (const e of this.ents.values()) this.world.remove(e);
     this.ents.clear();
     this.local = localSeats; this.attract = false;
-    B.cur.fill(0); B.flash.fill(0); B.ovCol.fill(0);
+    B.cur.fill(0); B.flash.fill(0); if (B.prevOwn) B.prevOwn.fill(-1); B.ovCol.fill(0);
     for (const t of B.thrones) { const d = t.userData; d.dead = 0; d.inner.rotation.x = 0; d.inner.position.y = 0; d.body.material = this.m.team[d.side]; t.visible = d.side < m.n; }
     for (const g of Object.values(this.ghosts)) g.visible = false;
     this.crown.userData.k = -9;
@@ -596,8 +596,10 @@ export class View {
     const B = this.B, W = B.W, H = B.H, cur = B.cur, col = B.ovCol, sty = B.ovSty, fl = B.flash;
     const k = 1 - Math.exp(-dt * 7);
     const c3 = this._c3 || (this._c3 = new THREE.Color());
+    const po = B.prevOwn || (B.prevOwn = new Int8Array(W * H).fill(-1));
     for (let i = 0; i < W * H; i++) {
       const o = m.own[i]; let r = 0, g = 0, b = 0, a = 0, s = 0;
+      if (o !== po[i]) { if (o >= 0 && m.t > 0.5) fl[i] = Math.max(fl[i], 0.7); po[i] = o; } // a square changing hands pops
       if (m.b.kind[i] === 1) {
         if (o >= 0) { c3.setHex(TEAM[o].hex); r = c3.r; g = c3.g; b = c3.b; a = 0.78; }
         else if (o === -2) { r = 1; g = 1; b = 1; a = 0.75; s = 1; }
@@ -672,7 +674,15 @@ export class View {
       d.body.material = this.m.team[u.side];
       e.visible = !(C.life && u.life < 3 && Math.sin(t * 22) > 0.4);
     }
-    for (const [id, e] of this.ents) if (!seen.has(id)) { this.world.remove(e); this.ents.delete(id); }
+    for (const [id, e] of this.ents) if (!seen.has(id)) {
+      const d = e.userData;
+      if (d.dying == null) { d.dying = 0; d.tipX = (Math.random() - 0.5) * 1.6; d.tipZ = (Math.random() - 0.5) * 1.6; }
+      d.dying += dt / 0.45;
+      if (d.dying >= 1) { this.world.remove(e); this.ents.delete(id); continue; }
+      const k = d.dying;
+      d.inner.rotation.x = d.tipX * k; d.inner.rotation.z = d.tipZ * k;
+      d.inner.position.y = -k * k * 0.6; d.inner.scale.multiplyScalar(1 - dt * 2.2);
+    }
     // walk chevrons for marchers and hoppers that are free to move (not loading, frozen, fighting or parked on a shrine)
     let ci = 0; const ph = (t * 1.4) % 1;
     for (const u of m.units) {

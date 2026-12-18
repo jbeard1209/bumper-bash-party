@@ -37,8 +37,8 @@ export const CARDS = {
               blurb: 'Big and smart: turns to face the nearest enemy. Guards all around it and 2 ahead. One at a time.' },
   wall:     { name: 'Wall',     cost: 1, kind: 'unit', hp: 8, dmg: 0, cd: 0,   step: 0,   move: 'stay',  zone: 'none',   siege: 0, life: 25,
               blurb: 'Blocks a square, and lines of fire, for 25 s. Hoppers jump it.' },
-  frost:    { name: 'Frost',    cost: 2, kind: 'spell', dur: 4, r: 1,
-              blurb: 'Freezes enemy pieces in a 3x3 for 4 s: they stop, strike nothing and claim nothing.' },
+  frost:    { name: 'Frost',    cost: 2, kind: 'spell', dur: 5, r: 1, dmg: 2,
+              blurb: 'Freezes enemy pieces in a 3x3 for 5 s (and chips 2 health): they stop, strike nothing and claim nothing.' },
   keg:      { name: 'Powder Keg', cost: 3, kind: 'spell', fuse: 1.2, dmg: 4, r: 1,
               blurb: 'Lands within 2 of your ground and blows up 1.2 s later: 4 damage in a 3x3 (2 to a throne).' },
 };
@@ -255,7 +255,7 @@ export class Match {
   }
   frost(side, x, y) {
     const c = CARDS.frost;
-    for (const u of this.units) if (u.side !== side && u.hp > 0 && cheb(u.x, u.y, x, y) <= c.r) u.frozen = Math.max(u.frozen, c.dur);
+    for (const u of this.units) if (u.side !== side && u.hp > 0 && cheb(u.x, u.y, x, y) <= c.r) { u.frozen = Math.max(u.frozen, c.dur); this.damage(u, c.dmg, { side }); }
     this.ev.push({ e: 'frost', side, x, y });
   }
   spawn(side, card, x, y, f) {
