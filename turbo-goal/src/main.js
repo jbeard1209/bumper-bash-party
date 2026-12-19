@@ -274,6 +274,7 @@ function step(dt) {
       ins[c.id] = inp;
     });
     if ((game.phase === 'replay') && sess.localCars.some((c) => ins[c.id] && ins[c.id].jumpPressed)) game.skipReplay();
+    if (game.phase === 'replay' && sess.watch && keyPressedAny(['Space'])) game.skipReplay();
     if (sess.introT > 0) {
       if (sess.localCars.some((c) => ins[c.id] && ins[c.id].jumpPressed)) sess.introT = Math.min(sess.introT, 0.3);
       if (sess.watch && keyPressedAny(['Space', 'Enter'])) sess.introT = Math.min(sess.introT, 0.3);
@@ -503,7 +504,7 @@ function buildScoreboard() {
     <div id="sbsub"></div>
     <div id="feed"></div>
     <div id="big"></div>
-    <div id="replaytag">REPLAY <small>press jump to skip</small></div>
+    <div id="replaytag">REPLAY <small>${S && S.watch ? 'press Space to skip' : 'press jump to skip'}</small></div>
     <div id="pviews"></div>`;
   layoutHudViews(views.filter((v) => v.active).length);
 }
@@ -731,6 +732,7 @@ function endMatch(src) {
     if (!S) return;
     showTouch(false);
     spec.hideBar(true);
+    { const fd = $('#feed'); if (fd) fd.innerHTML = ''; } // boost toasts would peek out from behind the card
     openScreen(`
       <div class="panel wide endp">
         <div class="result ${win === -1 ? '' : 't' + win}">${myTeams.size === 1 ? (youWon ? 'VICTORY!' : 'DEFEAT') : win === -1 ? 'DRAW' : (win ? 'ORANGE' : 'BLUE') + ' WINS!'}</div>
@@ -1164,7 +1166,7 @@ function startIntro(arena, mode) {
     <div class="ib"><span class="t0">BLUE</span><i>VS</i><span class="t1">ORANGE</span></div>
     <div class="ia">${esc(arena.name)}</div>
     <div class="im">${esc((MODES[mode] || MODES.classic).name)} · ${esc((MODES[mode] || MODES.classic).blurb)}</div>
-    <div class="is">Press jump to skip</div>`);
+    <div class="is">${S && S.watch ? 'Press Space to skip · K skips to the result' : 'Press jump to skip'}</div>`);
   pv.appendChild(d);
   hud.classList.add('introing');
 }

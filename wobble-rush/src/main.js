@@ -626,7 +626,8 @@ function updateCameras(dt) {
     const k = Math.min(1, dt * 8), ky = Math.min(1, dt * 4);
     v.x += (p.x - v.x) * k; v.z += (p.z - v.z) * k; v.y += (p.y - v.y) * ky;
     v.dist += ((Rd.cam.dist) - v.dist) * Math.min(1, dt * 3);
-    v.pitch += ((Rd.cam.pitch + (v.pitchAdj || 0)) - v.pitch) * Math.min(1, dt * 6);
+    // watching: look down from higher at the start, so a start gate or rail can't block the view
+    v.pitch += ((Rd.cam.pitch + (v.pitchAdj || 0) + (app.watch && S.phase === 'count' ? 0.35 : 0)) - v.pitch) * Math.min(1, dt * 6);
     v.fov = 62 + Math.min(8, Math.max(0, Math.hypot(p.vx, p.vz) - 8) * 1.5);
   });
 }
@@ -713,7 +714,7 @@ function renderHudFrame() {
   for (let i = app.locals.length; i < 2; i++) setHTML(`#vbadge${i}`, '');
   hud.classList.toggle('split', app.views.length > 1);
   // hint during countdown
-  const hint = S.phase === 'count' ? (isTouch && lastDevice === 'touch' ? 'Left thumb: move · JUMP and DIVE buttons · drag right side to look' : app.locals.length > 1 ? 'P1: WASD · Space · Shift      P2: Arrows · Return · .' : lastDevice === 'pad' ? 'Stick to move · A jump · X dive · right stick camera' : 'WASD move · Space jump · Shift dive · mouse camera (click)') : '';
+  const hint = S.phase === 'count' && !app.watch ? (isTouch && lastDevice === 'touch' ? 'Left thumb: move · JUMP and DIVE buttons · drag right side to look' : app.locals.length > 1 ? 'P1: WASD · Space · Shift      P2: Arrows · Return · .' : lastDevice === 'pad' ? 'Stick to move · A jump · X dive · right stick camera' : 'WASD move · Space jump · Shift dive · mouse camera (click)') : '';
   setHTML('#hud-hint', hint);
 }
 const htmlCache = {};
@@ -763,7 +764,7 @@ function showIntro() {
   const el = $('#intro');
   el.innerHTML = `<div class="card t-${Rd.type}"><div class="ricon">${Rd.icon}</div><div class="rtype">${type}</div><div class="rname">${esc(Rd.name)}</div><div class="rdesc">${esc(Rd.desc)}</div><div class="rgoal">${goal}</div>
     <div class="rtip">${tip}</div>
-    <div class="rkeys">${controlChips()}</div>
+    ${app.watch ? '<div class="rkeys">👀 Watching the CPUs · ← / → follow · 1–4 speed · K skip</div>' : `<div class="rkeys">${controlChips()}</div>`}
     <div class="rno">${S.totalRounds ? `Round ${S.roundNo + 1} of ${S.totalRounds}` : `Round ${S.roundNo + 1}`}</div></div>`;
   el.classList.remove('hidden'); el.classList.remove('out'); void el.offsetWidth; el.classList.add('in');
   sfx('whoosh');
