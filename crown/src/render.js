@@ -46,11 +46,12 @@ const rod = (len, r, x, y, z = 0, yaw = 0) => tr(new THREE.CylinderGeometry(r, r
 function pieceGeo(kind) {
   const body = [], gold = [];
   switch (kind) {
-    case 'scout': // small and quick; three gold prongs fan out to the 3 squares in front
+    case 'scout': // the Runner: small and quick, no weapon; swept-back gold wings and a paint brush trailing behind
       body.push(lathe([[0, 0.12], [0.2, 0.12], [0.17, 0.3], [0.12, 0.4], [0, 0.42]]));
       body.push(tr(new THREE.SphereGeometry(0.15, 14, 10), 0, 0.52));
       gold.push(BASE(0.28), tr(new THREE.BoxGeometry(0.06, 0.06, 0.22), 0.13, 0.54, 0)); // visor
-      for (const a of [-Math.PI / 4, 0, Math.PI / 4]) { gold.push(rod(0.3, 0.02, 0.22 * Math.cos(a), 0.34, -0.22 * Math.sin(a), a)); gold.push(tip(0.14, 0.045, 0.42 * Math.cos(a), 0.34, -0.42 * Math.sin(a), a)); }
+      for (const sd of [-1, 1]) gold.push(tr(new THREE.ConeGeometry(0.05, 0.3, 6), -0.12, 0.56, sd * 0.13, sd * 0.5, 0, Math.PI / 2 + 0.35)); // wings
+      gold.push(rod(0.3, 0.025, -0.3, 0.2)); body.push(tr(new THREE.SphereGeometry(0.09, 10, 8).scale(1.5, 0.7, 1.2), -0.47, 0.14, 0)); // brush
       break;
     case 'lancer': // a long spear that reaches into the next two squares
       body.push(lathe([[0, 0.12], [0.24, 0.12], [0.17, 0.32], [0.14, 0.55], [0.18, 0.62], [0, 0.64]]));
@@ -643,7 +644,7 @@ export class View {
       if (cu.showLegal) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
         const okk = C.kind === 'spell' ? false : m.canDropAt(cu.side, x, y);
         // your own ground is already your colour: legal squares just glow a little brighter
-        if (okk) { const i = y * W + x; const k2 = 0.25 + 0.12 * Math.sin(this.time * 4); col[i * 4] += (1 - col[i * 4]) * k2; col[i * 4 + 1] += (1 - col[i * 4 + 1]) * k2; col[i * 4 + 2] += (1 - col[i * 4 + 2]) * k2; }
+        if (okk) { const i = y * W + x; const k2 = 0.1 + 0.08 * Math.sin(this.time * 4); col[i * 4] += (1 - col[i * 4]) * k2; col[i * 4 + 1] += (1 - col[i * 4 + 1]) * k2; col[i * 4 + 2] += (1 - col[i * 4 + 2]) * k2; }
       }
       const bad = cu.ok === false;
       if (C.kind === 'spell') { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) over(cu.x + dx, cu.y + dy, bad ? 0xff3355 : cu.card === 'frost' ? 0x9fdcff : 0xff8a1c, 0.6, 0); continue; }

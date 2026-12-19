@@ -72,11 +72,11 @@ const SPELL_ICON = {
 };
 // a tiny grid picture of what a piece covers (relative to facing right)
 const ZONE_PIC = {
-  scout: [[1, -1], [1, 0], [1, 1]], lancer: [[1, 0], [2, 0]], hopper: [[1, 1], [-1, 1], [1, -1], [-1, -1]],
+  scout: [], lancer: [[1, 0], [2, 0]], hopper: [[1, 1], [-1, 1], [1, -1], [-1, -1]],
   archer: [[1, 0], [2, 0], [3, 0], [4, 0]], warden: [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]],
   banner: (() => { const o = []; for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) if (x || y) o.push([x, y]); return o; })(),
   keg: [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]], frost: [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]],
-  ram: [[1, 0]], champion: [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1], [2, 0]], wall: [],
+  ram: [[1, 0]], champion: [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1], [2, 0]], wall: [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]],
 };
 const MOVE_PIC = { scout: 'march', lancer: 'march', ram: 'march', champion: 'march', hopper: 'hop' };
 function zonePic(id, cls = 'pat') {
@@ -99,7 +99,7 @@ function statLine(id) {
   const C = CARDS[id];
   if (id === 'keg') return `${C.dmg} damage in a 3x3 after ${C.fuse}s`;
   if (id === 'frost') return `Freezes a 3x3 for ${C.dur}s, ${C.dmg} damage`;
-  if (id === 'wall') return `${C.hp} health, lasts ${C.life}s, bites back for ${C.thorns}`;
+  if (id === 'wall') return `${C.hp} health, lasts ${C.life}s, holds the 8 squares round it, bites back for ${C.thorns}`;
   if (C.runner) return `${C.hp} health · no attack · runs a square every ${C.step}s · lasts ${C.life}s · recharge ${restFor(id)}s`;
   const mv = C.move === 'stay' ? 'never moves' : C.move === 'hop' ? `hops 2 every ${C.step}s` : `steps every ${C.step}s`;
   return `${C.hp} health · ${C.dmg ? `hits ${C.dmg} every ${C.cd}s` : 'no attack'}${C.siege ? ` · throne ${C.siege}` : ''} · ${mv} · recharge ${restFor(id)}s`;
@@ -374,7 +374,7 @@ function hoverAt(x, y) {
   return t;
 }
 const myUnitAt = (m, l, x, y) => { const o = m.occ[m.idx(x, y)]; if (o <= 0) return null; const u = m.unit(o); return u && u.side === l.seat ? u : null; };
-const turnable = (u) => u && !['ring', 'aura', 'none'].includes(CARDS[u.card].zone);
+const turnable = (u) => u && (CARDS[u.card].runner || !['ring', 'aura', 'none'].includes(CARDS[u.card].zone));
 gameEl.addEventListener('pointermove', (e) => {
   const l = pointerOwner(); if (!l || !S.m) return;
   if (e.pointerType === 'mouse' || S.drag || l.aim || l.turn) hoverAt(e.clientX, e.clientY);

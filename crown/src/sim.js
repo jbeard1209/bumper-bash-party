@@ -21,8 +21,8 @@ const N8 = DIRS;
 //       hop   = jumps exactly 2 along its facing, over anything      stay = never moves
 // step: seconds per move; cd: seconds between strikes; siege: damage to a throne
 export const CARDS = {
-  scout:    { name: 'Runner',   cost: 1, kind: 'unit', hp: 3, dmg: 0, cd: 0,   step: 1.0, move: 'march', zone: 'arc',    siege: 0, noShrine: true, runner: true, life: 22,
-              blurb: 'Fast land-grabber. Never fights: runs on, painting a 3-wide trail, and turns aside at edges and pieces. Lasts 22 s.' },
+  scout:    { name: 'Runner',   cost: 2, kind: 'unit', hp: 3, dmg: 0, cd: 0,   step: 1.0, move: 'march', zone: 'none',   siege: 0, noShrine: true, runner: true, life: 15,
+              blurb: 'Fast land-grabber. Never fights: runs on painting every square it crosses, and turns aside at edges and pieces. Lasts 15 s.' },
   lancer:   { name: 'Lancer',   cost: 3, kind: 'unit', hp: 6, dmg: 3, cd: 2.0, step: 2.2, move: 'march', zone: 'line:2', siege: 0,
               push: 1,
               blurb: 'Marches down its lane and stabs the first thing up to 2 squares ahead. Hits hard and knocks it back a square.' },
@@ -38,12 +38,12 @@ export const CARDS = {
               blurb: 'Never fights. Claims every square within 2 of it, and takes enemy ground twice as fast there.' },
   ram:      { name: 'Ram',      cost: 4, kind: 'unit', hp: 10, dmg: 1, cd: 2.0, step: 2.8, move: 'march', zone: 'line:1', siege: 5, noShrine: true,
               blurb: 'Marches straight on and never stops for shrines. Hits a throne for 5. Weak against pieces.' },
-  champion: { name: 'Champion', cost: 6, kind: 'unit', hp: 11, dmg: 2, cd: 1.6, step: 2.4, move: 'march', zone: 'champ', siege: 1, turns: true, unique: true,
+  champion: { name: 'Champion', cost: 5, kind: 'unit', hp: 11, dmg: 2, cd: 1.6, step: 2.4, move: 'march', zone: 'champ', siege: 1, turns: true, unique: true,
               blurb: 'Big and smart: turns to face the nearest enemy. Guards all around it and 2 ahead. One at a time.' },
-  wall:     { name: 'Wall',     cost: 1, kind: 'unit', hp: 14, dmg: 0, cd: 0,   step: 0,   move: 'stay',  zone: 'none',   siege: 0, life: 40, thorns: 2,
-              blurb: 'Blocks a square, and lines of fire, for 40 s. Bites back: 2 damage to any piece that hits it from next door. Hoppers jump it.' },
-  frost:    { name: 'Frost',    cost: 2, kind: 'spell', dur: 5, r: 1, dmg: 2,
-              blurb: 'Freezes enemy pieces in a 3x3 for 5 s (and chips 2 health): they stop, strike nothing and claim nothing.' },
+  wall:     { name: 'Wall',     cost: 1, kind: 'unit', hp: 14, dmg: 0, cd: 0,   step: 0,   move: 'stay',  zone: 'ring',   siege: 0, life: 40, thorns: 2,
+              blurb: 'Blocks a square and lines of fire for 40 s, and holds the 8 squares round it. Bites back: 2 damage to any piece that hits it from next door. Hoppers jump it.' },
+  frost:    { name: 'Frost',    cost: 3, kind: 'spell', dur: 6, r: 1, dmg: 3,
+              blurb: 'Freezes enemy pieces in a 3x3 for 6 s (and chips 3 health): they stop, strike nothing and claim nothing.' },
   keg:      { name: 'Powder Keg', cost: 3, kind: 'spell', fuse: 1.2, dmg: 4, r: 1,
               blurb: 'Lands within 2 of your ground and blows up 1.2 s later: 4 damage in a 3x3 (2 to a throne).' },
 };
@@ -286,7 +286,7 @@ export class Match {
   // turn one of your pieces to a new facing (costs 1 energy)
   canTurn(side, id, f) {
     const u = this.unit(id); const p = this.p[side];
-    return !!u && !this.over && !p.out && u.side === side && u.hp > 0 && CARDS[u.card].zone !== 'none' && CARDS[u.card].zone !== 'aura' && CARDS[u.card].zone !== 'ring' && u.f !== f && p.en >= 1;
+    return !!u && !this.over && !p.out && u.side === side && u.hp > 0 && (CARDS[u.card].zone !== 'none' || CARDS[u.card].runner) && CARDS[u.card].zone !== 'aura' && CARDS[u.card].zone !== 'ring' && u.f !== f && p.en >= 1;
   }
   turn(side, id, f) {
     f = ((f % 8) + 8) % 8;

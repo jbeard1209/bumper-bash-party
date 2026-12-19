@@ -15,7 +15,7 @@ export function makeCpu(m, side, level, opts = {}) {
   return L.search ? new SearchCpu(m, side, L, opts) : new RuleCpu(m, side, L, opts);
 }
 
-const zoneIgnoresFacing = c => c.zone === 'ring' || c.zone === 'aura' || c.zone === 'none';
+const zoneIgnoresFacing = c => c.zone === 'ring' || c.zone === 'aura' || (c.zone === 'none' && !c.runner);
 
 // ---------------------------------------------------------------- shared helpers
 // value of a position for one seat: meter race, shrines held, ground, army, thrones, banked energy
@@ -36,8 +36,9 @@ export function value(m, side) {
   // lasting ground pays into the meter, and squares being taken from us count half
   let fl = 0, taking = 0;
   for (let i = 0; i < m.paint.length; i++) { if (m.b.kind[i] !== 1) continue; fl++; if (m.paint[i] === side) { ground++; if (m.cap[i] > 0 && m.capBy[i] !== side) ground -= 0.5 * m.cap[i]; } else if (m.capBy[i] === side) taking += m.cap[i]; }
-  for (const u of m.units) { const c = CARDS[u.card]; const w = c.cost * (0.4 + 0.6 * u.hp / u.max); if (u.side === side) army += w; else foe += w; }
-  v += (ground + taking * 0.5) * (0.12 + RULES.paintRate * 20 * m.n / fl) + army * 0.55 - foe * 0.55 / Math.max(1, others.length);
+  // a piece that expires (Runner, Wall) is worth only the part of its life it has left
+  for (const u of m.units) { const c = CARDS[u.card]; const w = c.cost * (0.4 + 0.6 * u.hp / u.max) * (c.life ? Math.min(1, Math.max(0, u.life) / 40) : 1); if (u.side === side) army += w; else foe += w; }
+  v += (ground + taking * 0.5) * (0.015 + RULES.paintRate * 20 * m.n / fl) + army * 0.55 - foe * 0.55 / Math.max(1, others.length);
   // thrones
   v += me.throne * 0.9;
   for (const q of others) v -= (RULES.throneHp - q.throne) * -0.35 / others.length; // damage dealt to others is good
@@ -98,7 +99,7 @@ function squareScore(m, side, x, y, c) {
   const i = m.idx(x, y);
   if (!m.b.home[side][i]) s += 1.5; // forward ground
   const near = enemyNear(m, side, x, y, 2);
-  if (c.dmg) s += near * 1.2; else if (c.zone === 'none') s += near * 0.8; else s -= near * 1.5; // walls go where the fighting is
+  if (c.dmg) s += near * 1.2; else if (c.life) s += near * 0.8; else s -= near * 1.5; // walls go where the fighting is
   if (c.zone === 'aura' || c.zone === 'ring') s += 0.5;
   return s;
 }

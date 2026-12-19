@@ -27,16 +27,16 @@ Catch-up: +5 % energy per 10 meter points behind the leader (max +30 %).
 ## Pieces
 | Piece | Cost | What it does |
 |---|---|---|
-| Runner | 1 | Fast, never fights: runs on painting a 3-wide trail, turns aside at edges and pieces, lasts 22 s |
+| Runner | 2 | Fast, never fights: runs on painting every square it crosses, turns aside at edges and pieces, lasts 15 s |
 | Lancer | 3 | Marches, stabs up to 2 ahead and knocks the target back a square |
 | Hopper | 3 | Jumps 2 at a time over anything, strikes the 4 corners |
 | Archer | 3 | Stays, shoots up to 4 ahead. Fragile |
 | Warden | 3 | Stays, tough, guards all 8 squares round it; allies next to it take 1 less damage per hit |
 | Banner | 3 | Stays, never fights, claims every square within 2 and takes enemy ground there twice as fast |
 | Ram | 4 | Marches straight on, ignores shrines, hits thrones for 5 |
-| Champion | 6 | Turns to face the nearest enemy, guards all round and 2 ahead. One at a time |
-| Wall | 1 | Blocks a square and lines of fire for 40 s, 14 health, bites back for 2 |
-| Frost | 2 | Freezes enemy pieces in a 3x3 for 5 s and chips 2 health |
+| Champion | 5 | Turns to face the nearest enemy, guards all round and 2 ahead. One at a time |
+| Wall | 1 | Blocks a square and lines of fire for 40 s, holds the 8 squares round it, 14 health, bites back for 2 |
+| Frost | 3 | Freezes enemy pieces in a 3x3 for 6 s and chips 3 health |
 | Powder Keg | 3 | 4 damage in a 3x3 after 1.2 s |
 
 Marchers stop on shrines and walk round rocks. Decks are 8 cards (a card can be in twice), all in hand.
