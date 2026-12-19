@@ -4,7 +4,7 @@ import { Match, CARDS, CARD_IDS, ALL_CARDS, HAND, EN_MAX, RULES, DIRS, dirTo, ma
 import { LEVELS, makeCpu } from './ai.js';
 import { buildPuzzle, place, judge, goalText, PUZ_START, rate, pickNext, PUZ_DT } from './puzzles.js';
 import { PUZZLES } from './puzzledata.js';
-import { View, TEAM } from './render.js';
+import { View, TEAM, KIND_ICON, KIND_CSS } from './render.js';
 import { initAudio, sfx, playMusic, musicRate, audioSettings, saveAudio, musicState } from './audio.js';
 import { Host, Client, MAX_GUESTS } from './net.js';
 import { poll, beginFrame, padIndices, KEYHELP, setInputEnabled } from './input.js';
@@ -40,6 +40,7 @@ const S = {
   m: null, cpus: [], locals: [], players: [],
   name: syncName(ls('cs_name', '')),
   level: LEVELS[ls('cs_level')] ? ls('cs_level') : 'easy', // new players start against Chill
+  aimRing: ls('cs_aimring') !== '0', // a plain click on a square opens the direction ring
   len: LENGTHS[ls('cs_len')] ? ls('cs_len') : 'standard',
   foes: Math.max(1, Math.min(5, +ls('cs_foes', 1) || 1)),
   humans: Math.max(2, Math.min(4, +ls('cs_humans', 2) || 2)),
@@ -106,7 +107,7 @@ function cardHTML(id, side, cls = '', hint = '') {
   const art = C.kind === 'spell' ? `<span class="spell ${id}">${SPELL_ICON[id]}</span>` : `<img alt="" src="${view.cardArt(id, side)}">`;
   const zp = /slot|big/.test(cls) && ZONE_PIC[id] && ZONE_PIC[id].length ? `<span class="zp">${zonePic(id, 'zpic')}</span>` : '';
   const sb = `<span class="sb">${statBits(id).map(([k, v]) => `<i>${k}${v}</i>`).join('')}</span>`;
-  return `<div class="card ${cls}" data-id="${id}" style="--tc:${TEAM[side].css}"><span class="cost">${C.cost}</span>${zp}${art}<span class="nm">${esc(C.name)}</span>${sb}${hint ? `<kbd class="hk">${esc(hint)}</kbd>` : ''}<span class="fill"></span><span class="rt"></span></div>`;
+  return `<div class="card ${cls}" data-id="${id}" style="--tc:${TEAM[side].css}"><span class="cost">${C.cost}</span>${zp}${art}<span class="nm">${KIND_ICON[id] ? `<b class="ki" style="--kc:${KIND_CSS[id]}">${KIND_ICON[id]}</b>` : ''}${esc(C.name)}</span>${sb}${hint ? `<kbd class="hk">${esc(hint)}</kbd>` : ''}<span class="fill"></span><span class="rt"></span></div>`;
 }
 const MOVE_NAME = { walk: 'walks forward and sideways', diag: 'slips along the forward diagonals', hop: 'hops 2 squares, over anything', run: 'runs on and never stops', stay: 'never moves' };
 const REACH_NAME = { arc: '3 squares in front', 'line:1': '1 square ahead', 'line:2': '2 squares ahead (first thing in line)', 'line:4': 'up to 4 squares ahead (first thing in line)', x: 'the 4 corner squares', ring: 'all 8 squares round it', champ: 'all 8 round it + 2 ahead', lob: '2 to 4 squares ahead, splashing a 3x3', none: 'nothing' };
@@ -247,12 +248,14 @@ function showSetup(couch) {
       ${cpus ? `<div class="opt"><span>CPU skill</span>${seg('level', Object.keys(LEVELS).map((k) => [k, LEVEL_LABEL[k]]), S.level)}</div><p class="sub small">${LEVEL_NOTE[S.level]}</p>` : ''}
       ${modeSeg(total, couch ? humans : S.watch ? 0 : 1)}
       <div class="opt"><span>Length</span>${seg('len', Object.entries(LENGTHS).map(([k, v]) => [k, `${v.name}<small>${v.time / 60} min</small>`]), S.len)}</div>
+      ${couch ? '' : `<div class="opt"><span>Dropping a piece</span>${seg('aimring', [[1, 'Click, then pick a direction'], [0, 'One click (drag to aim)']], S.aimRing ? 1 : 0)}</div>`}
       <p class="sub small">${total} players · board for ${total}${total === 4 ? ' (a quad, a throne on every side)' : total === 2 ? ' (a long field)' : ' (a round arena)'}</p>
       <div class="row"><button class="btn ghost" data-back>Back</button><button class="btn go big" id="go">${!couch && S.watch ? 'Watch 👀' : 'Start'}</button></div>
     </div>`);
     bindSegs($('#screen'), (k, v) => {
       if (k === 'level') { S.level = v; save('cs_level', v); }
       if (k === 'len') { S.len = v; save('cs_len', v); }
+      if (k === 'aimring') { S.aimRing = +v === 1; save('cs_aimring', +v ? '1' : '0'); }
       if (k === 'foes') { S.foes = +v; save('cs_foes', v); }
       if (k === 'humans') { S.humans = +v; save('cs_humans', v); S.extra = Math.min(S.extra, 6 - S.humans); }
       if (k === 'extra') { S.extra = +v; save('cs_extra', v); }
@@ -309,7 +312,7 @@ function showHow() {
     <ul class="rules">
       <li><b>Every card is in your hand.</b> You can play any of them except the one you just played. Energy charges ${Math.round(1 / RULES.enRate * 10) / 10} s a point, twice as fast in the last minute, and faster for each gold well you hold.</li>
       <li><b>Pieces walk forward and sideways, never back.</b> They stop to strike anything in reach, hold back from a fight they would lose alone, and walk up to a king's side. Only the Wall stands still.</li>
-      <li><b>Aim:</b> press on a square and drag the way the piece should face, then let go. A plain click uses the facing shown. <kbd>Q</kbd>/<kbd>E</kbd> or a two-finger scroll turns it too.</li>
+      <li><b>Aim every drop:</b> click a square and 8 arrows appear round it: click the way the piece should start walking (forward, sideways or a diagonal), or the square again for the way shown. Or press and drag to drop and aim in one move. <kbd>Q</kbd>/<kbd>E</kbd> or a two-finger scroll turns it too. Send pieces sideways to take back a flank.</li>
       <li><b>Turn a piece</b> you already have: click it, then click the way it should face (1 energy).</li>
       <li>Every piece shows its health. Click a card to see all its numbers; the Cards page lists them all.</li>
       <li>Enemy pieces on your ground make it striped (contested); after ${RULES.capture} s alone it turns theirs. Your home squares never change hands.</li>
@@ -339,7 +342,8 @@ function setControls() {
   const rowsFor = (l) => {
     const pad = [['Stick / D-pad', 'move cursor'], ['X / Y', 'pick card'], ['LB / RB', 'turn facing'], ['A', 'place / turn piece'], ['B', 'cancel']];
     if (l.binding === 'mouse' || l.binding.startsWith('solo')) {
-      const rows = [['Click card, click square', 'drop it'], ['Press square + drag', 'aim, let go to drop'], ['Q / E or scroll', 'turn facing'], ['Click your piece', 'turn it (1 energy)'], ['Esc', 'cancel / pause']];
+      const rows = [['Click card, click square', S.aimRing ? 'then an arrow' : 'drop it'], ['Press square + drag', 'drop + aim'], ['Q / E or scroll', 'turn facing'], ['Click your piece', 'turn it (1 energy)'], ['Esc', 'cancel / pause']];
+      if (RULES.recall.on && L.length === 1) rows.splice(4, 0, ['R', 'fall back']);
       if (l.binding !== 'mouse') rows.push([l.binding === 'kb2' ? '7-0 or \'' : l.binding === 'kb1' ? '1-4 or Tab' : '1-0 - = / Tab', 'pick card'], ['WASD / arrows', 'move cursor'], ['Space', 'place at cursor']);
       return { keys: rows, pad: [...pad, ['Start', 'pause']], touch: [['Tap a card', 'pick it'], ['Tap a square', 'drop it'], ['Drag from the square', 'aim']] };
     }
@@ -363,6 +367,7 @@ function buildHands() {
   $('#hands').innerHTML = L.map((l, j) => `<div class="hand" data-j="${j}" style="--tc:${TEAM[l.seat].css}">
       <div class="cards"></div>
       <div class="en"><div class="enf"></div><div class="ticks">${'<i></i>'.repeat(EN_MAX)}</div><span class="enn">0</span></div>
+      ${RULES.recall.on ? `<button class="fb" title="Fall back: every piece of yours turns for home for ${RULES.recall.dur} s (${RULES.recall.cost} energy, then ${RULES.recall.cd} s to recharge)${L.length === 1 ? ' · key R' : ''}">⤺ Fall back <small>${RULES.recall.cost}⚡</small><i></i></button>` : ''}
       <div class="hstat"></div>${j === 0 && L.length === 1 ? '<div class="cinfo"></div>' : ''}</div>`).join('');
   S.handKeys = L.map(() => '');
   $('#hands').querySelectorAll('.hand').forEach((el) => {
@@ -377,6 +382,7 @@ function buildHands() {
       S.drag = { l, s, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
       S.handKeys[+el.dataset.j] = '';
     });
+    const fb = el.querySelector('.fb'); if (fb) fb.addEventListener('click', (e) => { e.preventDefault(); initAudio(); tryRecall(l); });
   });
 }
 function hintFor(l, slot) {
@@ -431,6 +437,7 @@ function renderHUD(m) {
     el.querySelector('.enf').style.width = (p.en / EN_MAX * 100).toFixed(1) + '%';
     el.classList.toggle('rush', rush);
     const n = Math.floor(p.en); const enn = el.querySelector('.enn'); if (enn.textContent !== String(n)) enn.textContent = n;
+    const fb = el.querySelector('.fb'); if (fb) { const R = RULES.recall; fb.classList.toggle('off', !!S.puz || p.out || p.rcd > 0 || p.en < R.cost); fb.querySelector('i').style.width = (p.rcd > 0 ? p.rcd / R.cd * 100 : 0).toFixed(1) + '%'; }
     el.querySelectorAll('.card.slot').forEach((cd, s) => {
       const id = p.hand[s]; const C = CARDS[id]; if (!C) return;
       const placed = S.puz && S.puz.placed.some((q) => q[0] === id);
@@ -477,10 +484,11 @@ const turnable = (u) => u && (CARDS[u.card].runner || !['ring', 'aura', 'none'].
 gameEl.addEventListener('pointermove', (e) => {
   const l = pointerOwner(); if (!l || !S.m) return;
   if (e.pointerType === 'mouse' || S.drag || l.aim || l.turn) hoverAt(e.clientX, e.clientY);
+  if (l.pick && l.onBoard !== false) { const dx = l.fx - l.pick.x, dy = l.fy - l.pick.y; if (Math.hypot(dx, dy) > 0.42) { const f = dirTo(dx, dy); if (f !== l.f) { l.f = f; sfx('tick', { v: 0.05 }); } } }
   if (l.aim && l.onBoard !== false) { const dx = l.fx - l.aim.x, dy = l.fy - l.aim.y; if (Math.hypot(dx, dy) > 0.42) { const f = dirTo(dx, dy); if (f !== l.f) { l.f = f; sfx('tick', { v: 0.05 }); } l.aim.moved = true; } }
   if (l.turn && l.turn.drag) { const u = S.m.unit(l.turn.id); if (u) { const dx = l.fx - u.x, dy = l.fy - u.y; if (Math.hypot(dx, dy) > 0.42) { l.turn.f = dirTo(dx, dy); l.turn.moved = true; } } }
 });
-gameEl.addEventListener('pointerleave', () => { const l = pointerOwner(); if (l && !l.aim) l.onBoard = false; });
+gameEl.addEventListener('pointerleave', () => { const l = pointerOwner(); if (l && !l.aim && !l.pick) l.onBoard = false; });
 gameEl.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
   initAudio();
@@ -492,6 +500,12 @@ gameEl.addEventListener('pointerdown', (e) => {
     const u = m.unit(l.turn.id);
     if (u && (t.x !== u.x || t.y !== u.y)) { tryTurn(l, u.id, dirTo(t.fx - u.x, t.fy - u.y)); l.turn = null; return; }
     l.turn = null; return;
+  }
+  if (l.armed && l.pick) {
+    // second click of a drop: the square itself keeps the facing shown, a square around it faces that way
+    const P = l.pick; const d = Math.max(Math.abs(t.fx - P.x), Math.abs(t.fy - P.y));
+    if (d <= 2.5) { const f = (t.x === P.x && t.y === P.y) ? l.f : dirTo(t.fx - P.x, t.fy - P.y); l.pick = null; tryPlace(l, P.x, P.y, f); return; }
+    l.pick = null;
   }
   if (l.armed) {
     const why = canPlaceMsg(m, l, t.x, t.y);
@@ -505,7 +519,8 @@ gameEl.addEventListener('pointerdown', (e) => {
 });
 gameEl.addEventListener('pointerup', () => {
   const l = pointerOwner(); if (!l || !S.m) return;
-  if (l.aim) { const a = l.aim; l.aim = null; tryPlace(l, a.x, a.y, l.f); return; }
+  // a drag places at once, facing the drag; a plain click opens the direction ring (click a way to face)
+  if (l.aim) { const a = l.aim; l.aim = null; if (a.moved || !S.aimRing) tryPlace(l, a.x, a.y, l.f); else { l.pick = { x: a.x, y: a.y }; sfx('select'); } return; }
   if (l.turn && l.turn.drag) {
     if (l.turn.moved) { const u = S.m.unit(l.turn.id); if (u && l.turn.f !== u.f) tryTurn(l, u.id, l.turn.f); l.turn = null; }
     else l.turn.drag = false; // a plain click: now click where it should face
@@ -528,7 +543,7 @@ addEventListener('pointerup', (e) => {
   const t = view.tileAt(e.clientX, e.clientY);
   if (t && S.m && !S.over) { d.l.sel = d.s; d.l.armed = true; tryPlace(d.l, t.x, t.y, d.l.f); }
 });
-addEventListener('pointercancel', () => { S.drag = null; const l = pointerOwner(); if (l) l.aim = null; });
+addEventListener('pointercancel', () => { S.drag = null; const l = pointerOwner(); if (l) { l.aim = null; l.pick = null; } });
 gameEl.addEventListener('contextmenu', (e) => e.preventDefault());
 
 function rotate(l, d) {
@@ -564,6 +579,15 @@ function tryPlace(l, x, y, f = l.f) {
   sfx('drop');
   if (l.binding === 'mouse' || l.mouse) l.armed = false;
   S.handKeys = S.handKeys.map(() => '');
+  return true;
+}
+function tryRecall(l) {
+  const m = S.m; if (!m || S.over || S.puz || S.countT > 0) return false;
+  const p = m.p[l.seat], R = RULES.recall;
+  if (p.rcd > 0) { sfx('deny'); flashHand(l, `Fall back recharges in ${Math.ceil(p.rcd)} s`); return false; }
+  if (p.en < R.cost) { sfx('deny'); flashHand(l, `Fall back costs ${R.cost} energy`); return false; }
+  if (S.role === 'guest') { S.client.send({ t: 'recall' }); return true; }
+  if (!m.recall(l.seat)) { sfx('deny'); flashHand(l, 'No pieces to call back'); return false; }
   return true;
 }
 function tryTurn(l, id, f) {
@@ -700,6 +724,7 @@ function hostData(c, d) {
   if (!S.m || c.seat == null || S.over || S.countT > 0) return;
   if (d.t === 'play' && Number.isInteger(d.slot) && Number.isInteger(d.x) && Number.isInteger(d.y)) S.m.play(c.seat, d.slot, d.x, d.y, Number.isInteger(d.f) ? d.f : null);
   if (d.t === 'turn' && Number.isInteger(d.id) && Number.isInteger(d.f)) S.m.turn(c.seat, d.id, d.f);
+  if (d.t === 'recall') S.m.recall(c.seat);
 }
 async function joinGame(code) {
   stopMatch();
@@ -750,6 +775,7 @@ function handleEvent(e) {
     case 'thShot': sfx('zap'); break;
     case 'die': sfx('break'); break;
     case 'turn': sfx('click'); break;
+    case 'recall': sfx(mine(e.side) ? 'select' : 'click'); announce(mine(e.side) ? '⤺ Fall back!' : `⤺ ${who(e.side)} falls back`, mine(e.side) ? 'gold' : '', 1100); break;
     case 'push': sfx('kick', { v: 0.35 }); break;
     case 'flip': if (mineK(e.was)) { sfx('tick', { v: 0.04 }); hintOnce('flip', 'Enemy pieces took some of your ground. Squares they stand on or cover go striped, then flip after 3 s. Strike them before that.'); } break;
     case 'shrine': if (e.side >= 0 && mineK(e.side)) hintOnce('well', `You hold a gold well: +${Math.round(RULES.wellBoost * 100)}% energy while it stays your colour.`); break;
@@ -832,10 +858,11 @@ addEventListener('keydown', (e) => {
   if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
   if (e.repeat || !S.m || S.over) return;
   if (e.key === 'Escape') {
-    const busy = S.locals.find((l) => l.armed || l.turn || l.aim);
-    if (busy && $('#pause').classList.contains('hidden')) { busy.armed = false; busy.turn = null; busy.aim = null; S.handKeys = S.handKeys.map(() => ''); return; }
+    const busy = S.locals.find((l) => l.armed || l.turn || l.aim || l.pick);
+    if (busy && $('#pause').classList.contains('hidden')) { busy.armed = false; busy.turn = null; busy.aim = null; busy.pick = null; S.handKeys = S.handKeys.map(() => ''); return; }
     togglePause();
   } else if (e.code === 'KeyP') togglePause();
+  else if (e.code === 'KeyR' && S.locals.length === 1 && S.locals[0].binding.startsWith('solo') || e.code === 'KeyR' && S.locals.length === 1 && S.locals[0].binding === 'mouse') tryRecall(S.locals[0]);
 });
 continueKey({ active: () => !!S.m && !S.over && !$('#pause').classList.contains('hidden'), root: () => $('#pause'), selector: '#p-resume' });
 continueKey({ active: () => S.over && !!$('#again'), root: () => $('#screen'), selector: '#again' });
@@ -883,7 +910,7 @@ function cursorsFor(m) {
     if (!show) continue;
     const card = l.armed ? p.hand[l.sel] : null;
     const on = l.onBoard !== false;
-    const x = l.aim ? l.aim.x : l.cx, y = l.aim ? l.aim.y : l.cy;
+    const x = l.pick ? l.pick.x : l.aim ? l.aim.x : l.cx, y = l.pick ? l.pick.y : l.aim ? l.aim.y : l.cy;
     out.push({ side: l.seat, card, x: on ? x : null, y: on ? y : null, f: l.f, ok: on && card ? !canPlaceMsg(m, l, x, y) : true, showLegal: !!card && CARDS[card].kind === 'unit' });
   }
   return out;
@@ -973,7 +1000,7 @@ const T_GLYPH = { click: TOUCHY ? 'Tap' : 'Click', Click: TOUCHY ? 'Tap' : 'Clic
 const TUT = [
   { h: 'Drop your first piece', p: () => `${T_GLYPH.Click} a card in your hand, then ${T_GLYPH.click} a glowing square next to your king.`, done: (m, p) => p.played >= 1 },
   { h: 'Take ground', p: () => 'After its 1 s load-up, your piece walks forward and paints the squares it covers. They STAY your colour. Now drop a piece on that new ground, outside your home.', done: (m, p, T) => T.away },
-  { h: 'Choose a facing', p: () => 'Pieces walk the way they face (forward and sideways, never back). Press on a square, drag the way the piece should face, then let go.', done: (m, p, T) => T.aimed },
+  { h: 'Choose a facing', p: () => 'Pieces walk the way they face. Click a square, then click one of the arrows round it to choose the way it starts walking: try sideways. (Or press and drag in one move.)', done: (m, p, T) => T.aimed },
   { h: 'Turn a piece', p: () => `${T_GLYPH.Click} one of your pieces on the board, then ${T_GLYPH.click} the way it should face. Turning costs 1 energy.`, done: (m, p, T) => T.turned },
   { h: 'Take their king', p: () => `Win by holding a square next to the Rival’s king with a fighting piece for ${RULES.breach} s. You can’t drop within ${RULES.yard} squares of a king, so drop just outside and let your piece walk in. The king hits back, weakly.`, done: () => false },
 ];
@@ -1017,7 +1044,7 @@ function coach(m) {
   if (S.puz) return;
   if (!S.hintT || S.locals.length !== 1 || S.role === 'guest') return;
   const l = S.locals[0], p = m.p[l.seat];
-  if (m.t > 2 && !S.said.a) { S.said.a = 1; hintOnce('drop', 'Click a card, then a square in your colour. Press and drag on the square to choose which way the piece faces.'); }
+  if (m.t > 2 && !S.said.a) { S.said.a = 1; hintOnce('drop', 'Click a card, then a square in your colour, then click an arrow to choose which way it walks (sideways works too).'); }
   if (m.t > 25 && !S.said.b) { S.said.b = 1; hintOnce('ground', `Your pieces paint the squares they cover. You can drop on any square you own (not within ${RULES.yard} of an enemy king), so build a chain out toward theirs.`); }
   if (p.played > 3 && m.t > 60 && !S.said.c) { S.said.c = 1; hintOnce('turn', 'Click one of your pieces to turn it (1 energy). Hover any piece to see what it covers.'); }
 }
@@ -1082,7 +1109,8 @@ function frame(now) {
       measureInsets();
       const tl = S.locals.find((l) => l.turn);
       S.hoverU = hoverUnit(m);
-      ui = { cursors: cursorsFor(m), turn: tl ? tl.turn : null, hover: S.hoverU };
+      const pl = S.locals.find((l) => l.pick && l.armed);
+      ui = { cursors: cursorsFor(m), turn: tl ? tl.turn : null, hover: S.hoverU, pick: pl ? { x: pl.pick.x, y: pl.pick.y, f: pl.f, side: pl.seat } : null };
     }
   }
   view.update(S.role === 'menu' ? attract() : m, dt, ui);

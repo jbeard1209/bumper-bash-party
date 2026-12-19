@@ -24,23 +24,23 @@ const N8 = DIRS;
 export const CARDS = {
   scout:    { name: 'Runner',   cost: 1, kind: 'unit', hp: 3,  dmg: 0, cd: 0,   step: 0.6, move: 'run',  zone: 'none', runner: true, life: 12,
               blurb: 'Fast land-grabber. Never fights. Runs on, painting every square it crosses; turns aside at edges and pieces. Lasts 12 s.' },
-  wall:     { name: 'Wall',     cost: 2, kind: 'unit', hp: 12, dmg: 0, cd: 0,   step: 0,   move: 'stay', zone: 'none', life: 30, thorns: 2,
+  wall:     { name: 'Wall',     cost: 2, kind: 'unit', hp: 9, dmg: 0, cd: 0,   step: 0,   move: 'stay', zone: 'none', life: 24, thorns: 2,
               blurb: 'The one piece that stands still. Blocks its square, paths and lines of fire for 30 s. Bites anything that hits it from next door.' },
-  pike:     { name: 'Pikeman',  cost: 2, kind: 'unit', hp: 5,  dmg: 1, cd: 1.2, step: 1.5, move: 'walk', zone: 'arc', vs: { lancer: 3, ram: 3 },
+  pike:     { name: 'Pikeman',  cost: 2, kind: 'unit', hp: 4,  dmg: 1, cd: 1.2, step: 1.5, move: 'walk', zone: 'arc', vs: { lancer: 3, ram: 3 },
               blurb: 'Cheap line-holder. Jabs the 3 squares in front. Triple damage to chargers: Lancer and Ram.' },
   archer:   { name: 'Archer',   cost: 3, kind: 'unit', hp: 4,  dmg: 2, cd: 1.4, step: 1.3, move: 'walk', zone: 'line:4', kite: true,
               blurb: 'Shoots the first enemy in its line, up to 4 squares. Keeps its distance: steps aside from anything next to it. Fragile.' },
-  hopper:   { name: 'Hopper',   cost: 3, kind: 'unit', hp: 6,  dmg: 2, cd: 1.3, step: 1.6, move: 'hop',  zone: 'x',
+  hopper:   { name: 'Hopper',   cost: 3, kind: 'unit', hp: 7,  dmg: 2, cd: 1.1, step: 1.6, move: 'hop',  zone: 'x',
               blurb: 'Jumps 2 squares at a time, over rocks, walls and pieces, to get round a front line. Strikes the 4 corner squares.' },
-  lancer:   { name: 'Lancer',   cost: 4, kind: 'unit', hp: 9,  dmg: 2, cd: 1.5, step: 0.8, move: 'walk', zone: 'line:2', charge: 6, push: 1,
+  lancer:   { name: 'Lancer',   cost: 4, kind: 'unit', hp: 10,  dmg: 2, cd: 1.5, step: 0.8, move: 'walk', zone: 'line:2', charge: 6, push: 1,
               blurb: 'Fast. Its first strike after moving is a charge for 6, and knocks the target back a square. Then 2 a hit. Reaches 2 squares ahead.' },
-  assassin: { name: 'Assassin', cost: 4, kind: 'unit', hp: 6,  dmg: 2, cd: 0.8, step: 0.9, move: 'diag', zone: 'ring', vs: { archer: 3, catapult: 3 },
+  assassin: { name: 'Assassin', cost: 4, kind: 'unit', hp: 8,  dmg: 2, cd: 0.8, step: 0.9, move: 'diag', zone: 'ring', vs: { archer: 3, catapult: 3 },
               blurb: 'Slips forward on the diagonals and stabs all round, fast. Triple damage to Archers and Catapults. Fragile.' },
   ram:      { name: 'Ram',      cost: 5, kind: 'unit', hp: 24, dmg: 3, cd: 1.6, step: 1.8, move: 'walk', zone: 'line:1', vs: { wall: 5 }, bold: true,
               blurb: 'Slow tank. Shrugs off fire and keeps coming. Hits the square in front; smashes Walls for 15.' },
   catapult: { name: 'Catapult', cost: 6, kind: 'unit', hp: 6,  dmg: 3, cd: 2.6, step: 2.0, move: 'walk', zone: 'lob', splash: 1,
               blurb: 'Lobs a boulder 2 to 4 squares ahead: 3 damage to everything in a 3x3. Can’t hit anything next to it.' },
-  champion: { name: 'Champion', cost: 7, kind: 'unit', hp: 24, dmg: 4, cd: 1.2, step: 1.2, move: 'walk', zone: 'champ', turns: true, unique: true,
+  champion: { name: 'Champion', cost: 7, kind: 'unit', hp: 22, dmg: 4, cd: 1.2, step: 1.2, move: 'walk', zone: 'champ', turns: true, unique: true,
               blurb: 'Strong at everything: turns to the nearest enemy, guards all round and 2 ahead. One at a time.' },
   shove:    { name: 'Shove',    cost: 2, kind: 'spell', r: 1, dmg: 1, push: 2,
               blurb: 'Pushes enemy pieces in a 3x3 up to 2 squares out from the middle (1 damage) and resets their swing.' },
@@ -68,7 +68,9 @@ export const RULES = {
   capture: 3, capDecay: 0.5, ownSpeed: 0.85, foeSpeed: 1.25,
   time: 300,                       // 5 min: then the most ground wins
   spellReach: 2,
-  yard: 5,                         // no drops this close to an enemy king
+  yard: 5,
+  // Fall back: every piece of yours turns for home and walks there for a while (then faces back)
+  recall: { cost: 2, cd: 25, dur: 6, on: true },                         // no drops this close to an enemy king
 };
 
 export function rng(seed) {
@@ -175,7 +177,7 @@ export class Match {
     this.shrineOwn = this.b.shrines.map(() => -1);
     this.p = players.slice(0, n).map((pl, i) => ({
       name: pl.name || 'P' + (i + 1), side: i, en: RULES.enStart, out: false, place: 0,
-      hand: ALL_CARDS.slice(), last: '', breach: 0, brBy: -1, kCd: 0, ground: 0,
+      hand: ALL_CARDS.slice(), last: '', breach: 0, brBy: -1, kCd: 0, ground: 0, rcd: 0,
       played: 0, spent: 0, kills: 0 }));
     this.alive = n;
     // teams (2v2): o.teams = team id per seat. Ground and drops are shared inside a team; a team is
@@ -329,6 +331,21 @@ export class Match {
     const u = this.unit(id); const p = this.p[side];
     if (!u || this.over || p.out || u.side !== side || u.hp <= 0 || u.f === f || p.en < 1) return false;
     const c = CARDS[u.card]; return c.move !== 'stay';
+  }
+  // Fall back: costs energy, has a cooldown; every moving piece turns toward its own king and walks
+  // home for RULES.recall.dur seconds (striking what it passes but not stopping), then turns back
+  canRecall(side) { const R = RULES.recall, p = this.p[side]; return R.on && !this.over && !p.out && p.rcd <= 0 && p.en >= R.cost && this.units.some((u) => u.side === side && CARDS[u.card].move !== 'stay'); }
+  recall(side) {
+    if (!this.canRecall(side)) return false;
+    const R = RULES.recall, p = this.p[side], t = this.b.thrones[side];
+    p.en -= R.cost; p.rcd = R.cd;
+    for (const u of this.units) {
+      if (u.side !== side || CARDS[u.card].move === 'stay' || u.hp <= 0) continue;
+      if (!(u.back > 0)) u.f0 = u.f;
+      u.back = R.dur; u.f = dirTo(t.x - u.x, t.y - u.y); u.wait = 0; u.mvT = Math.min(u.mvT, 0.2);
+    }
+    this.ev.push({ e: 'recall', side });
+    return true;
   }
   turn(side, id, f) {
     f = ((f % 8) + 8) % 8;
@@ -571,6 +588,23 @@ export class Match {
     u.tgt = tgt ? tgt.id : 0;
     if (tgt && u.cd <= 0) { this.strike(u, tgt); return; }
     if (c.move === 'stay' || u.mv < 1) return;
+    if (u.back > 0) { // falling back: head for home, then face the old way again
+      u.back -= dt;
+      if (u.back <= 0) { u.back = 0; if (u.f0 != null) u.f = u.f0; return; }
+      const t = this.b.thrones[u.side]; if (cheb(u.x, u.y, t.x, t.y) <= 2) return;
+      u.mvT -= dt; if (u.mvT > 0) return;
+      const want = dirTo(t.x - u.x, t.y - u.y); u.f = want;
+      const jump = c.move === 'hop' ? 2 : 1;
+      for (const f of [want, (want + 1) % 8, (want + 7) % 8, (want + 2) % 8, (want + 6) % 8]) {
+        const d = N8[f]; if (!this.freeStep(u, d, jump)) continue;
+        const nx = u.x + d[0] * jump, ny = u.y + d[1] * jump;
+        this.occ[this.idx(u.x, u.y)] = 0; this.occ[this.idx(nx, ny)] = u.id;
+        const sp = this.groundSpeed(u.side, this.idx(nx, ny));
+        u.px = u.x; u.py = u.y; u.x = nx; u.y = ny; u.mv = 0; u.mvDur = Math.min(0.7, c.step * sp * 0.5); u.mvT = c.step * sp;
+        return;
+      }
+      u.mvT = 0.3; return;
+    }
     // a fighting piece holding a king-side square stays put
     if (canBreach(c) && this.gateOf(u.side, this.idx(u.x, u.y)) >= 0) return;
     // a piece with something to hit stays and hits it (archers still step away from a piece next to them)
@@ -615,6 +649,7 @@ export class Match {
     const rush = this.rushOn() ? RULES.rushMul : 1;
     for (const p of this.p) {
       if (p.out) continue;
+      if (p.rcd > 0) p.rcd = Math.max(0, p.rcd - dt);
       const k = this.key[p.side];
       const behind = (lead - cnt[k]) / this.floorN * 100;
       const bonus = Math.min(RULES.catchUpCap, RULES.catchUp * behind / 10);
@@ -694,7 +729,7 @@ export class Match {
   snap() {
     return {
       t: +this.t.toFixed(2), over: this.over, w: this.winner, why: this.endReason,
-      p: this.p.map(p => [+p.en.toFixed(2), +p.breach.toFixed(2), p.brBy, p.last, p.out ? 1 : 0, p.place, +p.ground.toFixed(4), p.cont ? 1 : 0]),
+      p: this.p.map(p => [+p.en.toFixed(2), +p.breach.toFixed(2), p.brBy, p.last, p.out ? 1 : 0, p.place, +p.ground.toFixed(4), p.cont ? 1 : 0, +(p.rcd || 0).toFixed(1)]),
       u: this.units.map(u => [u.id, u.side, u.card, u.x, u.y, u.px, u.py, +u.mv.toFixed(2), u.f, u.hp, +u.load.toFixed(2), +u.frozen.toFixed(1), +(u.life || 0).toFixed(1), u.tgt]),
       k: this.spells.map(s => [s.id, s.side, s.x, s.y, +s.fuse.toFixed(2)]),
       g: enc(this.paint) + '|' + enc(this.own),
@@ -707,7 +742,7 @@ export class Match {
   }
   applySnap(s) {
     this.t = s.t; this.over = s.over; this.winner = s.w; this.endReason = s.why;
-    s.p.forEach((a, i) => { const p = this.p[i]; p.en = a[0]; p.breach = a[1]; p.brBy = a[2]; p.last = a[3]; p.place = a[5]; p.ground = a[6]; p.cont = !!a[7];
+    s.p.forEach((a, i) => { const p = this.p[i]; p.en = a[0]; p.breach = a[1]; p.brBy = a[2]; p.last = a[3]; p.place = a[5]; p.ground = a[6]; p.cont = !!a[7]; p.rcd = a[8] || 0;
       if (a[4] && !p.out) { p.out = true; const t = this.b.thrones[i]; this.b = Object.assign({}, this.b, { kind: this.b.kind.slice() }); this.b.kind[this.idx(t.x, t.y)] = 2; } });
     const old = new Map(this.units.map(u => [u.id, u]));
     this.units = s.u.map(a => {

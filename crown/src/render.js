@@ -27,11 +27,13 @@ const KIND_COL = {
   catapult: { color: 0xc8955a, roughness: 0.8 }, champion: { color: 0xe4e6f0, metalness: 0.85, roughness: 0.22 },
   wall: { color: 0xb9b2a6, roughness: 0.85 }, keg: { color: 0x6b3d1e, roughness: 0.8 },
 };
+export const KIND_ICON = { scout: '👟', pike: '🔱', lancer: '🐎', hopper: '🐸', archer: '🏹', assassin: '🗡', ram: '🐏', catapult: '🪨', champion: '👑', wall: '🧱', keg: '💣' };
 export const KIND_CSS = Object.fromEntries(Object.entries(KIND_COL).map(([k, v]) => [k, '#' + v.color.toString(16).padStart(6, '0')]));
 const KINDS = ['scout', 'pike', 'lancer', 'hopper', 'archer', 'assassin', 'ram', 'catapult', 'champion', 'wall', 'keg'];
 // how tall each piece stands (for labels)
 export const PIECE_H = { scout: 0.75, pike: 1.0, lancer: 1.05, hopper: 0.8, archer: 0.95, assassin: 0.95, ram: 0.75, catapult: 0.95, champion: 1.25, wall: 0.7, keg: 0.6 };
 
+function rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 // ---------------------------------------------------------------- geometry kit
 function lathe(pts, seg = 18) { return new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg); }
 function tr(g, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, s = 1) {
@@ -283,6 +285,8 @@ export class View {
       plate: std({ color: 0xfff2c8, roughness: 0.35, metalness: 0.2 }),
       grass: std({ color: 0x7fd99a, roughness: 0.8, flatShading: true }),
       flagBlack: std({ color: 0x17121f, roughness: 0.7, side: THREE.DoubleSide }),
+      arrowOff: new THREE.MeshBasicMaterial({ color: 0x2a1a55, transparent: true, opacity: 0.88, depthWrite: false }),
+      arrowOn: TEAM.map((t) => new THREE.MeshBasicMaterial({ color: t.hex })),
       flagRed: std({ color: 0xff2a3d, emissive: 0x8a0010, roughness: 0.5, side: THREE.DoubleSide }),
     };
     this.RING = { gold: 6, orange: 7, ice: 8, white: 9 };
@@ -572,7 +576,7 @@ export class View {
     m.userData.a.copy(a); m.userData.b.copy(b); m.userData.t = 0; m.userData.dur = dur; m.visible = true; m.position.copy(a);
   }
   // a damage number rising off a piece, in the attacker's colour
-  float(id, h, txt, css, big = false, delay = 0) { if (this.floats.length > 60) this.floats.shift(); this.floats.push({ id, x: 0, z: 0, h, txt, css, big, t: -delay }); }
+  float(id, h, txt, css, big = false, delay = 0) { const e = this.ents.get(id); if (!e) return; if (this.floats.length > 60) this.floats.shift(); this.floats.push({ id, x: e.position.x, z: e.position.z, h: h * 1.16 + 0.75, txt, css, big, t: -delay }); }
   shake(a) { this.shakeA = Math.max(this.shakeA, a * (this.shakeScale ?? 1)); }
   flashTiles(x, y, r, color) {
     const B = this.B; if (!B) return; const c = new THREE.Color(color);
@@ -595,7 +599,7 @@ export class View {
         if (card === 'catapult') { if (!e.splash) this.boulder(new THREE.Vector3(a.position.x, 0.9, a.position.z), new THREE.Vector3(tp.x, 0.3, tp.z), 0.5); }
         else if (card === 'archer') this.bolt(new THREE.Vector3(a.position.x, 0.6, a.position.z), new THREE.Vector3(tp.x, 0.5, tp.z), a.userData.side, 0.12 + 0.05 * Math.hypot(a.userData.pdx, a.userData.pdz));
         else this.sparks.emit(tp.x - a.userData.pdx * 0.2, 0.5, tp.z - a.userData.pdz * 0.2, card === 'ram' ? 0xffc83d : 0xffffff, card === 'champion' || card === 'ram' ? 12 : 7, 1.6, 1.4, 0.09, 0.35);
-        if (e.to) { const t = this.ents.get(e.to); if (t) { t.userData.hurt = 1; t.userData.hitBy = a.userData.side; t.userData.hitDelay = card === 'catapult' ? 0.45 : card === 'archer' ? 0.15 : 0; t.userData.big = e.big; } }
+        if (e.to) { const t = this.ents.get(e.to); if (t) { if (card !== 'catapult' && card !== 'archer') this.ring(tp.x, tp.z, this.RING.white, 1.5, 0.3, 0.6); t.userData.hurt = 1; t.userData.hitBy = a.userData.side; t.userData.hitDelay = card === 'catapult' ? 0.45 : card === 'archer' ? 0.15 : 0; t.userData.big = e.big; } }
         else { B.thrones[e.throne].userData.hit = 1; this.shake(0.12); }
         break;
       }
@@ -708,8 +712,12 @@ export class View {
       const u = m.unit(ui.turn.id);
       if (u) {
         zoneFill({ x: u.x, y: u.y, f: ui.turn.f, card: u.card }, 0xfff4c2, 0.75);
-        this.arrows.forEach((a, f) => { a.visible = true; a.position.set(this.gx(u.x), 0, this.gz(u.y)); a.material = f === ui.turn.f ? this.m.ring[u.side] : this.m.ring[9]; a.scale.setScalar(f === ui.turn.f ? 1.4 : 1); });
+        this.arrows.forEach((a, f) => { a.visible = true; a.position.set(this.gx(u.x), 0, this.gz(u.y)); a.material = f === ui.turn.f ? this.m.arrowOn[u.side] : this.m.arrowOff; a.scale.setScalar(f === ui.turn.f ? 1.9 : 1.4); });
       }
+    } else if (ui.pick) {
+      // the direction ring of a drop waiting for its second click
+      const P = ui.pick;
+      this.arrows.forEach((a, f) => { a.visible = true; a.position.set(this.gx(P.x), 0.05, this.gz(P.y)); a.material = f === P.f ? this.m.arrowOn[P.side] : this.m.arrowOff; a.scale.setScalar(f === P.f ? 1.9 : 1.4); });
     } else for (const a of this.arrows) a.visible = false;
     for (const cu of ui.cursors || []) {
       if (cu.x == null) continue;
@@ -753,9 +761,9 @@ export class View {
       d.punch = Math.max(0, (d.punch || 0) - dt * 5); d.hurt = Math.max(0, (d.hurt || 0) - dt * 5);
       const age = t - d.born, din = Math.min(1, age / 0.3);
       d.inner.position.y = jump + (1 - din) * 2.2;
-      const pl = d.punch * 0.25 / Math.max(0.5, Math.hypot(d.pdx || 0, d.pdz || 0));
+      const pl = d.punch * 0.42 / Math.max(0.5, Math.hypot(d.pdx || 0, d.pdz || 0));
       d.inner.position.x = (d.pdx || 0) * pl; d.inner.position.z = (d.pdz || 0) * pl;
-      const s = 1.25 * (u.card === 'champion' ? 1.12 : 1);
+      const s = 1.42 * (u.card === 'champion' ? 1.12 : 1);
       const load = u.load > 0 ? 1 - u.load / RULES.load : 1;
       const breathe = u.frozen > 0 ? 0 : Math.sin(t * 3 + u.id) * 0.015;
       d.inner.scale.set(s * (1 + d.hurt * 0.12), s * (0.82 + 0.18 * load) * (1 - d.hurt * 0.14 + breathe), s * (1 + d.hurt * 0.12));
@@ -868,15 +876,28 @@ export class View {
         g.beginPath(); g.arc(x, y, 16 * sc, -Math.PI / 2, -Math.PI / 2 + (1 - u.load / RULES.load) * Math.PI * 2); g.stroke();
       }
       {
-        // every piece shows its health as a number (and a bar), so you can see what a cheap card would finish off
-        const [x, y] = this.toScreen(e.position.x, (PIECE_H[u.card] || 1) * 1.25 + 0.3, e.position.z);
-        const w = (C.hp >= 10 ? 30 : 22) * sc, h = 4 * sc, f = Math.max(0, u.hp / u.max);
-        const bx = x - w / 2 + 7 * sc;
-        g.fillStyle = 'rgba(20,10,40,.72)'; g.fillRect(bx - 1, y - h / 2 - 1, w + 2, h + 2);
-        g.fillStyle = f > 0.34 ? TEAM[u.side].css : '#ff3355'; g.fillRect(bx, y - h / 2, w * f, h);
-        if (C.life) { g.fillStyle = 'rgba(255,255,255,.6)'; g.fillRect(bx, y + h / 2 + 1, w * Math.max(0, u.life / C.life), 2 * sc); }
-        g.font = `800 ${(hov ? 13 : 11) * sc}px system-ui`; g.lineWidth = 3 * sc; g.strokeStyle = 'rgba(20,10,40,.9)'; g.fillStyle = '#fff';
-        g.strokeText(u.hp, bx - 8 * sc, y + 0.5); g.fillText(u.hp, bx - 8 * sc, y + 0.5);
+        // every piece wears a tag over its head: what it is (icon on its body colour), its health (number +
+        // bar in team colour) and its damage per hit, so you can read the board like a stat sheet
+        const [x, y] = this.toScreen(e.position.x, (PIECE_H[u.card] || 1) * 1.45 + 0.35, e.position.z);
+        const f = Math.max(0, u.hp / u.max), fs = (hov ? 12.5 : 11) * sc;
+        g.font = `800 ${fs}px system-ui`;
+        const hpT = String(u.hp), dmT = C.dmg ? '⚔' + C.dmg : '';
+        const wHp = g.measureText(hpT).width, wDm = dmT ? g.measureText(dmT).width : 0;
+        const ic = 15 * sc, pad = 3 * sc, bw = 20 * sc;
+        const W = ic + pad * 2 + wHp + pad + bw + (dmT ? pad * 2 + wDm : 0) + pad, H = 16 * sc;
+        let bx = x - W / 2; const by = y - H / 2;
+        g.fillStyle = 'rgba(18,10,38,.86)'; rr(g, bx, by, W, H, 5 * sc); g.fill();
+        g.lineWidth = 2 * sc; g.strokeStyle = TEAM[u.side].css; rr(g, bx, by, W, H, 5 * sc); g.stroke();
+        g.fillStyle = KIND_CSS[u.card] || '#fff'; g.beginPath(); g.arc(bx + pad + ic / 2, y, ic / 2, 0, Math.PI * 2); g.fill();
+        g.font = `${ic * 0.72}px system-ui`; g.fillStyle = '#fff'; g.fillText(KIND_ICON[u.card] || '', bx + pad + ic / 2, y + 0.5);
+        bx += ic + pad * 2;
+        g.font = `800 ${fs}px system-ui`; g.textAlign = 'left'; g.fillStyle = '#fff'; g.fillText(hpT, bx, y + 0.5); bx += wHp + pad;
+        g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(bx, y - 2.5 * sc, bw, 5 * sc);
+        g.fillStyle = f > 0.34 ? TEAM[u.side].css : '#ff3355'; g.fillRect(bx, y - 2.5 * sc, bw * f, 5 * sc);
+        if (C.life) { g.fillStyle = 'rgba(255,255,255,.7)'; g.fillRect(bx, y + 3.5 * sc, bw * Math.max(0, u.life / C.life), 1.5 * sc); }
+        bx += bw + pad * 2;
+        if (dmT) { g.fillStyle = '#ffd34d'; g.fillText(dmT, bx, y + 0.5); }
+        g.textAlign = 'center';
       }
       if (u.frozen > 0) { const [x, y] = this.toScreen(e.position.x, 1.4, e.position.z); g.font = `${13 * sc}px system-ui`; g.fillStyle = '#dff6ff'; g.fillText('❄', x, y); }
     }
