@@ -182,3 +182,35 @@ export function keepAlive(conn, { interval = 2000, timeout = 25000 } = {}) {
   conn.on('close', stop);
   conn.on('error', () => {});
 }
+
+// A second, "fast" data channel on an open DataConnection for state that is re-sent many times a
+// second (positions, timers). PeerJS's channel is reliable and in order, so one lost packet holds
+// back every update behind it until it is re-sent: on Wi-Fi or a phone that shows as players
+// freezing and then jumping. This channel is unordered with no re-sends; a lost update is simply
+// replaced by the next one. Both sides call fastChannel(conn) once conn is open (the channel is
+// pre-negotiated with a fixed id, so no extra signalling). Messages are JSON. Until the channel is
+// open, or if the browser can't make it, send() falls back to the reliable connection.
+export function fastChannel(conn, { id = 100 } = {}) {
+  const handlers = [];
+  let ch = null;
+  try {
+    const pc = conn.peerConnection;
+    if (pc && pc.createDataChannel) {
+      ch = pc.createDataChannel('fast', { negotiated: true, id, ordered: false, maxRetransmits: 0 });
+      ch.onmessage = (ev) => { let d; try { d = JSON.parse(ev.data); } catch (e) { return; } for (const h of handlers) h(d); };
+    }
+  } catch (e) { console.warn('fast channel unavailable', e); ch = null; }
+  return {
+    get open() { return !!ch && ch.readyState === 'open'; },
+    send(msg) {
+      if (ch && ch.readyState === 'open') {
+        // never queue stale positions behind a slow link: skip this one, the next replaces it
+        if (ch.bufferedAmount > 64 * 1024) return;
+        try { ch.send(JSON.stringify(msg)); return; } catch (e) { /* fall through */ }
+      }
+      if (conn.open) conn.send(msg);
+    },
+    onData(h) { handlers.push(h); },
+    close() { try { ch && ch.close(); } catch (e) { /* ignore */ } },
+  };
+}
