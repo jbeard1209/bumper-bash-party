@@ -22,7 +22,8 @@ if (mode === 'ladder') {
   }
 } else if (mode === 'seats') {
   const n = +(a || 2), N = +(b || 12), lv = c || 'easy'; const w = new Array(n).fill(0);
-  for (let g = 0; g < N; g++) { const m = play(n, new Array(n).fill(lv), { seed: 200 + g }); if (m.winner >= 0) w[m.winner]++; }
+  const S0 = +(process.env.SEED0 || 200);
+  for (let g = 0; g < N; g++) { const m = play(n, new Array(n).fill(lv), { seed: S0 + g }); if (m.winner >= 0) w[m.winner]++; }
   console.log(`${n} seats (${lv}):`, w.join(' / '));
 } else if (mode === 'deny') {
   const N = +(b || 16); const w = [0, 0];

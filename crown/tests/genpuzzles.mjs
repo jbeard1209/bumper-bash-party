@@ -13,7 +13,7 @@ const r = rng(+SEED);
 const pick = (a) => a[Math.floor(r() * a.length)];
 const UNITS = ['pike', 'archer', 'hopper', 'lancer', 'assassin', 'ram', 'wall', 'catapult', 'champion'];
 const MINE = ['pike', 'archer', 'hopper', 'lancer', 'assassin', 'ram', 'catapult', 'champion', 'wall'];
-const SPELLS = ['shove', 'frost', 'keg'];
+const SPELLS = ['keg'];
 const out = [];
 let tries = 0;
 const t0 = Date.now();

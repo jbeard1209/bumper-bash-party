@@ -115,7 +115,7 @@ export function candidates(m, side, K, r, flags = {}) {
         spots.push({ x: u.x, y: u.y, w });
       }
       spots.sort((a, b) => b.w - a.w);
-      for (const s of spots.slice(0, 2)) if (s.w >= 3) out.push({ slot, card: id, x: s.x, y: s.y, f: 0, pre: s.w });
+      for (const s of spots.slice(0, 2)) if (s.w >= 5) out.push({ slot, card: id, x: s.x, y: s.y, f: 0, pre: s.w });
       return;
     }
     // a spread of ideas: toward a king, out along the frontier, guarding pieces under threat, and defending our king
@@ -226,7 +226,7 @@ export class SearchCpu extends RuleCpu {
       let cs = candidates(m, this.side, this.K, this.L.noise ? this.r : null, this.L);
       if (this.goal) { const only = cs.filter((c) => c.card === this.goal); if (only.length) cs = only; }
       // turning a stalled piece toward a king (or a nearby enemy) is also a move
-      if (p.en >= 1 && !this.L.noFacing) for (const u of m.units) if (u.side === this.side && CARDS[u.card].move !== 'stay' && u.wait > 1.5 && u.load <= 0) {
+      if (RULES.turning && p.en >= 1 && !this.L.noFacing) for (const u of m.units) if (u.side === this.side && CARDS[u.card].move !== 'stay' && u.wait > 1.5 && u.load <= 0) {
         for (const f of facings(m, this.side, u.x, u.y, CARDS[u.card])) if (f !== u.f) cs.push({ turn: true, id: u.id, f, card: u.card });
       }
       // Fall back is a move too (weighed by the same look-ahead)
