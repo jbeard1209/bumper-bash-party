@@ -1,4 +1,4 @@
-// Pop Off Daily: the same 5 prompts for everyone each day. 30 seconds a prompt to type as many
+// Pop Off Challenge: the same 5 prompts for everyone for two weeks (was daily until Dec 19: no daily cadence). 30 seconds a prompt to type as many
 // answers as you can; rarer answers score more. The result is a short code you can paste to a
 // friend, and pasting theirs shows your answers side by side.
 import { rng, matcherFor } from './game.js';
@@ -10,8 +10,18 @@ export const PER = 5;
 const POINTS = { classic: 1, solid: 2, rare: 3, deep: 5 };
 const SLOTS = [['things'], ['food'], ['geo', 'nature'], ['words'], ['pop', 'sports', 'everyday']];
 
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+// the current challenge is named by the day its two weeks start (Mondays, every 14 days from 5 Jan 2026,
+// the same weeks as Bolt Brawl's Featured mode). Kept as YYYY-MM-DD so result codes keep their shape.
 export function todayKey(d = new Date()) {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const day = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(2026, 0, 5)) / 864e5);
+  return ymd(new Date(2026, 0, 5 + Math.floor(day / 14) * 14));
+}
+// "Dec 14 – 27" for a challenge key
+export function spanOf(key) {
+  const a = new Date(key + 'T12:00:00'), b = new Date(a); b.setDate(b.getDate() + 13);
+  const f = (x, m) => x.toLocaleDateString('en-US', m ? { month: 'short', day: 'numeric' } : { day: 'numeric' });
+  return `${f(a, true)} – ${f(b, a.getMonth() !== b.getMonth())}`;
 }
 function hash(s) { let h = 2166136261; for (const c of s) { h ^= c.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
 
@@ -43,9 +53,7 @@ export function decode(text) {
 }
 export function shareText(key, answers) {
   const ids = dailyTopics(key);
-  const d = new Date(key + 'T12:00:00');
-  const day = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  return `🎈 Pop Off Daily, ${day}\n⭐ ${scoreOf(ids, answers)} points\n${ids.map((id, k) => `${topicById(id).emoji} ${answers[k].length}`).join(' · ')}\n${encode(key, answers)}`;
+  return `🎈 Pop Off Challenge, ${spanOf(key)}\n⭐ ${scoreOf(ids, answers)} points\n${ids.map((id, k) => `${topicById(id).emoji} ${answers[k].length}`).join(' · ')}\n${encode(key, answers)}`;
 }
 
 const store = (key) => `po_daily_${key}`;
@@ -152,6 +160,6 @@ export function resultHTML(key, mine, theirs, esc) {
       <div><small>Them · ${pts(b)}</small><div class="dc">${[...b].map((i) => chip(i, a.has(i) ? 'both' : '')).join('') || '<span class="none">nothing</span>'}</div></div></div></div>`;
   }).join('');
   const my = scoreOf(ids, mine.answers), th = theirs ? scoreOf(ids, theirs.answers) : 0;
-  const head = theirs ? `<h2>${my > th ? 'You win today!' : my < th ? 'They win today' : 'Dead even!'}</h2><p class="sub">You <b>${my}</b> · Them <b>${th}</b></p>` : `<h2>${my} points</h2><p class="sub">Today’s Daily is done. New prompts tomorrow.</p>`;
+  const head = theirs ? `<h2>${my > th ? 'You win this one!' : my < th ? 'They win this one' : 'Dead even!'}</h2><p class="sub">You <b>${my}</b> · Them <b>${th}</b></p>` : `<h2>${my} points</h2><p class="sub">This challenge is done. New prompts ${new Date(new Date(key + 'T12:00:00').getTime() + 14 * 864e5).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}.</p>`;
   return { head, rows };
 }

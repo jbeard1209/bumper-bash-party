@@ -14,7 +14,7 @@ import { syncName, setSharedName } from '../../shared/profile.js';
 import { recordResult, rivalryHTML, welcomeHTML, awardsHTML, best } from '../../shared/awards.js';
 import { ControlsPanel } from '../../shared/controls.js';
 import { loadCommonWords } from '../../shared/answermatch.js';
-import { playDaily, savedResult, todayKey, scoreOf, dailyTopics, shareText, decode, resultHTML } from './daily.js';
+import { playDaily, savedResult, todayKey, scoreOf, dailyTopics, shareText, decode, resultHTML, spanOf } from './daily.js';
 import { startPadMenu } from '../../shared/padmenu.js';
 import { continueKey } from '../../shared/continuekey.js';
 
@@ -692,7 +692,7 @@ function showTitle() {
         ${welcomeHTML()}
         <div class="fe-menu">
           <button class="fe-item primary" data-act="play">Play<small>${S.setup.length} PLAYERS · ${esc(PACES[S.pace].label.toUpperCase())}</small></button>
-          ${(() => { const d = savedResult(); return `<button class="fe-item daily" data-act="daily">Daily challenge<small>${d ? `DONE · ${scoreOf(dailyTopics(todayKey()), d.answers)} PTS` : 'NEW EVERY DAY'}</small></button>`; })()}
+          ${(() => { const d = savedResult(); return `<button class="fe-item daily" data-act="daily">Challenge<small>${d ? `DONE · ${scoreOf(dailyTopics(todayKey()), d.answers)} PTS` : 'NEW EVERY 2 WEEKS'}</small></button>`; })()}
           <div class="fe-pair"><button class="fe-item" data-act="host">Host online</button><button class="fe-item" data-act="join">Join code</button></div>
           <div class="fe-pair"><button class="fe-item" data-act="how">How to play</button><button class="fe-item" data-act="set">Sound</button></div>
         </div>
@@ -721,10 +721,10 @@ function showDaily() {
   const key = todayKey();
   if (savedResult(key)) return showDailyResult(key);
   const ids = dailyTopics(key);
-  screen(`<div class="panel" style="max-width:520px"><h2>Daily challenge</h2>
-    <p class="sub">Everyone gets the same 5 prompts today. You have <b>30 seconds</b> on each to type as many answers as you can. Rare answers score more: <b>1</b>, <b>2</b>, <b>3</b> or <b>5</b> points.</p>
+  screen(`<div class="panel" style="max-width:520px"><h2>Challenge · ${spanOf(key)}</h2>
+    <p class="sub">Everyone gets the same 5 prompts for these two weeks. You have <b>30 seconds</b> on each to type as many answers as you can. Rare answers score more: <b>1</b>, <b>2</b>, <b>3</b> or <b>5</b> points.</p>
     <p class="sub">When you’re done, send your result to a friend. Paste theirs in to see who won and what you both said.</p>
-    <div class="dprev">${ids.map((id) => `<span>${topicById(id).emoji}</span>`).join('')}<small>One try a day, so the prompts stay hidden until you start.</small></div>
+    <div class="dprev">${ids.map((id) => `<span>${topicById(id).emoji}</span>`).join('')}<small>One try per challenge, so the prompts stay hidden until you start.</small></div>
     <div class="row"><button class="btn go big primary" data-act="go">Start</button><button class="btn" data-act="back">Back</button></div></div>`, 'dim');
   $('#screen').querySelector('[data-act=go]').addEventListener('click', () => { initAudio(); sfx('click'); playMusic(1);
     stopDaily = playDaily({ $, esc, screen, fx, done: (k) => { stopDaily = null; sfx('win'); fx.confetti(); showDailyResult(k); } }); });
@@ -752,8 +752,8 @@ function showDailyResult(key, theirs = null) {
   ta.addEventListener('input', () => {
     const d = decode(ta.value); const m = box.querySelector('.cmsg');
     if (!ta.value.trim()) { m.textContent = ''; return; }
-    if (!d) { m.textContent = 'That doesn’t look like a Pop Off Daily result. Paste the whole message.'; return; }
-    if (d.key !== key) { m.textContent = `That result is from ${d.key}. Compare results from the same day.`; return; }
+    if (!d) { m.textContent = 'That doesn’t look like a Pop Off Challenge result. Paste the whole message.'; return; }
+    if (d.key !== key) { m.textContent = `That result is from the ${spanOf(d.key)} challenge. Compare results from the same one.`; return; }
     sfx('ok'); showDailyResult(key, d);
   });
   box.querySelector('[data-act=back]').addEventListener('click', () => { sfx('click'); showTitle(); });

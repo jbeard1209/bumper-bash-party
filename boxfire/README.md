@@ -14,7 +14,6 @@ A fast, gritty tactical first-person arena shooter that runs in any modern brows
 - **Online:** one player hosts and gets a 5-letter room code; others join from any device. Up to 10 players including bots. Peer-to-peer, no server.
 - **Kit:** every life you carry a Snap Pistol sidearm (F / 1 / 2 / scroll), 2 grenades (G, jump on your own for a rocket-jump) and a Dash (E).
 - **Kill streaks:** 3 = radar on the minimap, 5 = overshield, 7 = Hyper mode. Enemies also blip on the minimap when they fire.
-- **XP and levels** saved in your browser, shown next to your name.
 - **Aim down sights:** every gun zooms when you press Q (tap to toggle or hold; AIM on touch): tighter spread, slower walk. Nothing uses right-click. The Longshot Rail gets a full 6x scope with a range finder and breathing sway (crouch to steady it).
 - **Spawn protection:** you can't be hurt for a moment after spawning, or until you fire. You never spawn where a living enemy can see you, and for 20 s after you spawn no enemy can spawn close to you or anywhere behind you.
 - **Footsteps:** sprinting is loud (bots hear it ~26 m away), walking quieter (~12 m), crouch-walking silent.
