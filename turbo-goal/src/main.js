@@ -891,8 +891,9 @@ function endMatch(src) {
   const rivalry = S && !S.watch ? rivalryHTML('turbo-goal', humanCars.map((c) => c.name)) : '';
   const ranked = S && S.ranked ? ladderCardHTML(rankedResult(S, cars, win)) : '';
   const watched = !!(S && S.watch);
+  const endedS = S; // a new match started in the meantime (Restart/Leave from pause) keeps its own screen
   setTimeout(() => {
-    if (!S) return;
+    if (!S || S !== endedS) return;
     showTouch(false);
     spec.hideBar(true);
     { const fd = $('#feed'); if (fd) fd.innerHTML = ''; } // boost toasts would peek out from behind the card
