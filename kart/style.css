@@ -262,3 +262,24 @@ body.kart-watch #touch { display: none !important; }
 .vopt { cursor: pointer; user-select: none; }
 .vopt .vc i { display: inline-block; width: 20px; height: 20px; border-radius: 50%; margin: 0 2px; font-style: normal; font-size: 12px; line-height: 20px; font-weight: 800; color: #1e103c; letter-spacing: 0; box-shadow: 0 0 0 2px rgba(255,255,255,.6); }
 @media (max-width: 560px) { .vopts { grid-template-columns: repeat(3, 1fr); gap: 6px; } .vopt { padding: 8px 4px; } .vopt b { font-size: 13px; } .vopt .vi { font-size: 24px; } .reptag { font-size: 13px; padding: 6px 12px; gap: 8px; top: 10px; } }
+
+/* ---------- Phones held upright: mode + timer top-left, standings top-right, your card under
+   them, news below that. Nothing overlaps and the road ahead stays clear. ---------- */
+@media (max-width: 560px) and (orientation: portrait) {
+  #hud-top { left: 8px; top: 8px; transform: none; gap: 6px; max-width: calc(100% - 150px); }
+  #hud-mode, #hud-timer { font-size: 14px; padding: 1px 9px; border-width: 2px; border-radius: 12px; white-space: nowrap; }
+  #hud-mode { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  #hud-timer { min-width: 44px; }
+  #hud-board { transform: scale(.6); transform-origin: top right; top: 6px; right: 6px; }
+  body.touch #hud-players { top: 44px; bottom: auto; justify-content: flex-start; gap: 6px; padding: 0 8px; }
+  #hud-players .pcard { min-width: 0; max-width: calc(100vw - 150px); padding: 1px 8px 3px; border-width: 2px; border-radius: 12px; }
+  .pcard .name { font-size: 13px; } .pcard .rs { font-size: 15px; } .pcard .ms { font-size: 11px; }
+  .pcard .item { width: 26px; height: 26px; font-size: 16px; top: 4px; right: 4px; }
+  #hud-toast { top: 132px; max-width: 86vw; gap: 4px; }
+  #hud-toast .toast:nth-last-child(n+3) { display: none; } /* at most two lines of news at once */
+  .toast { font-size: 13px; padding: 1px 10px; text-align: center; }
+  #hud-coach { top: 132px; font-size: 14px; }
+  #hud.practice #hud-toast { top: 200px; }
+  #hud-center { font-size: 64px; }
+  #t-swipe span { display: block; margin: 0 auto 0 104px; font-size: 11px; }
+}
