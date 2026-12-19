@@ -370,3 +370,23 @@ body.watching #touch, body.watching #hud-me, body.watching #hud-dead { display: 
 .onlinep .ordiv::before, .onlinep .ordiv::after { content: ''; flex: 1; height: 1px; background: currentColor; opacity: .5; }
 #lb-copy { margin-top: 6px; }
 .btn.invite { margin: 0 0 10px; }
+
+/* phones held upright during a match: ask to turn sideways (the arenas are wide) */
+#rotate { display: none; position: fixed; inset: 0; z-index: 60; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 30px; text-align: center; background: rgba(13,9,34,.94); color: #fff; }
+#rotate b { font-size: 26px; }
+#rotate span { font-family: system-ui, sans-serif; font-size: 15px; opacity: .85; max-width: 300px; line-height: 1.4; }
+#rotate .rot-phone { width: 54px; height: 92px; border: 5px solid #fff; border-radius: 12px; animation: rotph 2.2s ease-in-out infinite; position: relative; }
+#rotate .rot-phone i { position: absolute; left: 50%; bottom: 5px; width: 12px; height: 4px; margin-left: -6px; border-radius: 2px; background: #fff; }
+@keyframes rotph { 0%, 25% { transform: rotate(0); } 55%, 100% { transform: rotate(-90deg); } }
+@media (orientation: portrait) and (pointer: coarse) and (max-width: 600px) {
+  body.playing:not(.allow-portrait):not(.watching) #rotate { display: flex; }
+}
+/* phone held sideways: overhead info a bit smaller so it doesn't dwarf the robots */
+@media (max-height: 520px) {
+  .pbar { width: 76px; height: 16px; top: -19px; }
+  .phn { font-size: 12px; }
+  .pammo { width: 76px; }
+  .pammo b { height: 6px; }
+  .pname { font-size: 13px; bottom: 21px; }
+  .pextra { font-size: 18px; bottom: 39px; }
+}
