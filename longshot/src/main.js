@@ -165,7 +165,7 @@ function title() {
       <button class="mode daily ${done ? 'done' : ''} ${sun ? 'sunday' : ''}" data-mode="daily">
         <span class="mi">${sun ? '☀️' : '📅'}</span><span class="mt">${sun ? 'Sunday special' : 'Today’s launch'} <small>#${no}</small></span>
         <span class="md">${done ? `Done: <b>${fmt(stats.daily.points)} pts</b>. Tap to see it. Next launch in ${nextLaunchIn()}.` : sun ? `All seven prompts from one topic: <b>${sun.icon} ${esc(sun.name)}</b>. Same for everyone today.` : 'Seven prompts, the same for everyone all day.'}</span>
-        ${!sun && nextSun ? `<span class="soon">☀️ Sunday special: ${nextSun.icon} ${esc(nextSun.name)}</span>` : ''}
+        ${!sun && nextSun ? `<span class="soon">☀️ This Sunday: ${nextSun.icon} ${esc(nextSun.name)}</span>` : ''}
       </button>
       <button class="mode" data-mode="quick"><span class="mi">⚡</span><span class="mt">Quick launch</span><span class="md">Seven prompts, any time. Topic: <b>${esc(topicName(topicPref))}</b></span></button>
       <button class="mode" data-mode="endless"><span class="mi">♾️</span><span class="mt">Endless climb</span><span class="md">Three fuel cells. A miss costs one, a Moonshot gives one back.</span></button>

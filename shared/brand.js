@@ -19,10 +19,11 @@
     },
     boxfire: {
       title: 'Boxfire', lines: ['BOX', 'FIRE'], kicker: 'Arena shooter',
-      tagline: 'Slide. Rocket-jump. Out-aim everyone.',
+      tagline: 'Aim down sights. Hold the angle. Out-play everyone.',
       accent: '#ff922b', a: ['#ffe066', '#ffb703'], b: ['#ff922b', '#ff3d00'], ink: '#1b1030',
       tips: [
-        'Crouch while running to slide. Jump out of a slide to keep the speed.',
+        'Hold Z or X to lean around a corner and peek without stepping out.',
+        'Sprinting is loud. Walk, or crouch with C, to sneak up on someone.',
         'Launch pads throw you across the map. Aim while you fly.',
         'Press E to dash out of trouble, then turn and fight.',
         'Reload behind cover, not in the open.',
@@ -45,11 +46,11 @@
     },
     shardfall: {
       title: 'Bolt Brawl', lines: ['BOLT', 'BRAWL'], kicker: 'Robot arena brawler',
-      tagline: 'Pick a robot. Six ways to win. One arena.',
+      tagline: 'Pick a robot. Seven ways to win. One arena.',
       accent: '#a45cff', a: ['#ffe9a8', '#ffb627'], b: ['#d7b8ff', '#a45cff'], ink: '#1b1440',
       tips: [
-        'Space dodges through attacks. Use it, then punish.',
-        'Your super charges as you land hits. Press Space to fire it, or F to auto-shoot the nearest enemy.',
+        'Dodge (Shift with a mouse) slips through attacks. Use it, then punish.',
+        'Your super charges as you land hits. With a mouse, Space fires it and F auto-shoots the nearest enemy.',
         'Shard Rush: your team wins by holding 10 shards for 15 seconds.',
         'Strike Ball: attack kicks the ball, your super is a power kick through walls.',
         'Heroes menu: tap a robot to see its health, damage, range and speed.',
