@@ -20,7 +20,7 @@ export const MOVES = {
   uppercut:   { name: 'Uppercut',   startup: 12, active: 3, recovery: 20, dmg: 12, reach: 0.82, height: 'mid',  hitstun: 24, blockstun: 13, push: 0.26, heavy: true, limb: 'hand_r' },
   frontKick:  { name: 'Front kick', startup: 12, active: 4, recovery: 16, dmg: 7,  reach: 1.38, height: 'mid',  hitstun: 17, blockstun: 12, push: 0.6,  limb: 'foot_l' },
   roundhouse: { name: 'Head kick',  startup: 17, active: 4, recovery: 22, dmg: 14, reach: 1.32, height: 'high', hitstun: 26, blockstun: 15, push: 0.32, heavy: true, limb: 'foot_r' },
-  takedown:   { name: 'Takedown',   startup: 14, active: 5, recovery: 30, dmg: 6,  reach: 1.05, height: 'grab', hitstun: 0,  blockstun: 0,  push: 0,    limb: 'hand_l' },
+  takedown:   { name: 'Takedown',   startup: 18, active: 5, recovery: 30, dmg: 6,  reach: 1.05, height: 'grab', hitstun: 0,  blockstun: 0,  push: 0,    limb: 'hand_l' },
   lowKick:    { name: 'Leg kick',   startup: 10, active: 3, recovery: 15, dmg: 6,  reach: 1.22, height: 'low',  hitstun: 15, blockstun: 9,  push: 0.12, limb: 'foot_r' },
 };
 const CHAIN_WINDOW = 12;   // ticks after a strike lands in which the next strike in a combo comes out early
@@ -388,7 +388,7 @@ export class Fight {
       a.connected = true;
       const chip = Math.max(0.5, m.dmg * 0.12);
       d.hp = Math.max(1, d.hp - chip);
-      d.guard -= m.dmg * 4.2 * d.tr.guardDrain;
+      d.guard -= m.dmg * 3.4 * d.tr.guardDrain;
       if (this.comeback) d.meter = Math.min(100, d.meter + m.dmg * 0.6);
       d.stats.blocked++;
       if (d.guard <= 0) {
@@ -417,7 +417,8 @@ export class Fight {
     a.combo = (a.combo || 0) + 1; a.comboDmg += dmg; a.stats.landed++; a.stats.dmg += dmg;
     a.stats.maxCombo = Math.max(a.stats.maxCombo, a.combo);
     d.combo = 0; d.comboDmg = 0;
-    const kd = d.hp > 0 && m.heavy && (counter || d.hp < 22 || d.st === 'dizzy');
+    // a fresh fighter eats a heavy counter on their feet; once worn down (or dizzy) it puts them down
+    const kd = d.hp > 0 && m.heavy && ((counter && d.hp < 65) || d.hp < 22 || d.st === 'dizzy');
     this.emit({ type: 'hit', who: d.i, by: a.i, move: a.move, dmg, counter, heavy: !!m.heavy, kd, x: d.x - a.face * 0.12, y, combo: a.combo, limb: m.limb, comboName: finished ? finished.name : undefined });
     // a heavy shot to the head on the counter, or onto a fighter already worn down: lights out
     if (d.hp > 0 && m.heavy && m.height !== 'low' && (counter ? d.hp < 28 : d.hp < 12) && !(d.armor > 0 && d.surge > 0)) d.hp = 0;
@@ -429,7 +430,7 @@ export class Fight {
     }
     if (d.armor > 0 && d.surge > 0) { d.armor--; this.emit({ type: 'armor', who: d.i }); this.hitstop = 5; return; }
     // dropped when already badly hurt: the referee jumps in and waves it off
-    if (kd && (d.hp <= 12 || d.kdCount >= 3)) {
+    if (kd && (d.hp <= 12 || (d.kdCount >= 2 && d.hp < 40))) {
       this.setState(d, 'ko'); d.vx = a.face * 2.2; this.hitstop = 14; a.stats.kd++;
       this.emit({ type: 'ko', who: d.i, by: a.i, how: 'tko' });
       this.finish(a.i, 'tko', 'TKO (punches)');
@@ -526,7 +527,15 @@ export class Fight {
     if (g.act) {
       const A = g.act, by = this.f[A.who], def = this.f[1 - A.who];
       A.t++;
-      if (A.key !== 'back' && A.t >= 3 && press(def, A.key) && !(def === top && top.gp >= 0)) {
+      // the defender gets one guess: the first grappling button they press decides it. The right one
+      // stops the move; a wrong one, or a press before the move has really started, means it gets through
+      // (a strike from the top is just a strike, not a guess)
+      let guess = null;
+      if (A.key !== 'back' && !A.miss) for (const k of ['kick', 'grab', 'punch']) if (press(def, k) && !(def === top && k === 'punch' && (A.key !== 'punch' || top.gp >= 0))) { guess = k; break; }
+      if (guess && (guess !== A.key || A.t < 5)) {
+        A.miss = true; used.add(def.i + guess);
+        this.emit({ type: 'gMiss', who: def.i, by: by.i, kind: A.kind, early: A.t < 5 && guess === A.key });
+      } else if (guess) {
         used.add(def.i + A.key);
         g.act = null; g.quiet = 0; by.glock = 30; def.gpRun = 0;
         if (this.comeback) def.meter = Math.min(100, def.meter + 4);
@@ -648,7 +657,7 @@ export class Fight {
     return {
       t: this.tick, ph: this.phase, pt: this.phaseT, tm: Math.round(this.time * 100) / 100, r: this.round, w: this.winner, rw: this.roundWinner, hs: this.hitstop, rn: this.rounds, rt: this.roundTime,
       f: this.f.map((f) => [Math.round(f.x * 1000) / 1000, f.face, Math.round(f.hp * 10) / 10, Math.round(f.meter), Math.round(f.guard), f.surge, f.st, f.sf, f.move, f.walk, f.wins, f.combo, f.hitHeight || 'high', f.stun || 0, f.gp ?? -1, f.gpN || 0, f.glock || 0, f.gh || 0, f.covering ? 1 : 0, f.kdCount]),
-      g: this.ground ? [this.ground.top, this.ground.bot, this.ground.t, this.ground.pos, this.ground.quiet, this.ground.act ? [this.ground.act.who, this.ground.act.key, this.ground.act.kind, this.ground.act.name, this.ground.act.t, this.ground.act.len] : 0] : null,
+      g: this.ground ? [this.ground.top, this.ground.bot, this.ground.t, this.ground.pos, this.ground.quiet, this.ground.act ? [this.ground.act.who, this.ground.act.key, this.ground.act.kind, this.ground.act.name, this.ground.act.t, this.ground.act.len, this.ground.act.miss ? 1 : 0] : 0] : null,
       res: this.result, cards: this.phase === 'end' || this.phase === 'over' ? this.cards : undefined,
     };
   }
@@ -660,7 +669,7 @@ export class Fight {
       [f.x, f.face, f.hp, f.meter, f.guard, f.surge, f.st, f.sf, f.move, f.walk, f.wins, f.combo, f.hitHeight, f.stun, f.gp, f.gpN, f.glock, f.gh, f.covering, f.kdCount] = a;
     });
     const A = s.g && s.g[5];
-    this.ground = s.g ? { top: s.g[0], bot: s.g[1], t: s.g[2], pos: s.g[3], quiet: s.g[4], act: A ? { who: A[0], key: A[1], kind: A[2], name: A[3], t: A[4], len: A[5], base: A[5] } : null } : null;
+    this.ground = s.g ? { top: s.g[0], bot: s.g[1], t: s.g[2], pos: s.g[3], quiet: s.g[4], act: A ? { who: A[0], key: A[1], kind: A[2], name: A[3], t: A[4], len: A[5], base: A[5], miss: !!A[6] } : null } : null;
     if (this.ground) for (const f of this.f) f.gpos = this.ground.pos;
   }
 }

@@ -27,7 +27,8 @@ export function makeCPU(level = 'normal', seed = 1) {
   let s = seed >>> 0 || 1;
   const rnd = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 100000) / 100000; };
   const seen = []; // delayed view of the opponent
-  const habits = { duck: 1, block: 1, attack: 1, jab: 1, kick: 1, total: 3 };
+  const habits = { duck: 1, block: 1, attack: 1, jab: 1, kick: 1, grab: 0, total: 3 };
+  let sprawlT = 0;
   let plan = null, planT = 0, holdT = 0, lastOppSt = 'idle', want = 1.05;
 
   const dirTo = (me, sign) => (sign * me.face > 0 ? { r: true } : { l: true });
@@ -83,7 +84,7 @@ export function makeCPU(level = 'normal', seed = 1) {
     if (v.st !== lastOppSt) {
       if (v.st === 'duck') habits.duck++;
       if (v.st === 'block') habits.block++;
-      if (v.st === 'attack') { habits.attack++; if (v.move === 'jab') habits.jab++; if (o.mv[v.move]?.limb.startsWith('foot')) habits.kick++; }
+      if (v.st === 'attack') { habits.attack++; if (v.move === 'jab') habits.jab++; if (v.move === 'takedown') habits.grab++; if (o.mv[v.move]?.limb.startsWith('foot')) habits.kick++; }
       habits.total++;
       lastOppSt = v.st;
     }
@@ -123,12 +124,17 @@ export function makeCPU(level = 'normal', seed = 1) {
       } else if (inRange && left > 0) {
         if (holdT > 0 || rnd() < Math.min(0.97, L.guard * FL.guard)) {
           holdT = Math.max(holdT, 8);
-          if (m.height === 'high' && rnd() < Math.min(0.9, 0.35 * L.read * FL.slip)) { inp.duck = true; return inp; }
+          // slip high shots; a head kick it has seen a lot gets read and ducked, which leaves the kicker open
+          const kickRead = v.move === 'roundhouse' ? habits.kick / habits.total * L.read * 1.6 : 0;
+          if (m.height === 'high' && rnd() < Math.min(0.9, 0.35 * L.read * FL.slip + kickRead)) { inp.duck = true; return inp; }
           inp.block = true; return inp;
         }
       }
     }
     if (holdT > 0) { holdT--; inp.block = true; return inp; }
+    // a takedown is too quick to react to: against someone who shoots a lot, it sits down on its hips ahead of time
+    if (sprawlT > 0) { sprawlT--; inp.duck = true; return inp; }
+    if (dist < 1.2 && habits.grab >= 2 && rnd() < 0.09 * L.read * Math.min(1, habits.grab * 4 / habits.total)) { sprawlT = 12 + rnd() * 12; inp.duck = true; return inp; }
     // shoot for a takedown, more often against someone who likes to block
     if (dist < 1.05 && rnd() < 0.016 * L.aggro * FL.shoot * (1 + 4 * habits.block / habits.total)) { inp.grab = true; return inp; }
     // guess: when the other fighter is in striking range, sometimes keep the guard up ahead of time
@@ -140,7 +146,7 @@ export function makeCPU(level = 'normal', seed = 1) {
         if (dist <= MOVES.jab.reach) { inp.punch = true; if (rnd() < 0.4) Object.assign(inp, dirTo(me, 1)); return inp; }
         if (dist <= MOVES.lowKick.reach && rnd() < Math.min(0.9, 0.5 * FL.kick)) { inp.kick = true; inp.duck = true; return inp; }
         if (dist <= MOVES.frontKick.reach && rnd() < Math.min(1, FL.kick)) { inp.kick = true; return inp; }
-        if (FL.kick < 1) { Object.assign(inp, dirTo(me, 1)); return inp; } // a puncher closes in instead
+        if (FL.kick < 1 || o.mv[v.move]?.limb.startsWith('foot')) { Object.assign(inp, dirTo(me, 1)); return inp; } // close in (inside a kicker's range)
       }
     }
 
