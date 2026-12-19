@@ -919,20 +919,17 @@ function heroTable() {
   ov.querySelector('#ht-x').onclick = () => ov.remove();
 }
 
-// Hero + skin picker. Skins only change colours and shine; every one is free to pick.
+// Hero picker. Each hero has one fixed colour (no skins) so heroes are never confused.
 function heroPicker(current, onPick, title = 'Pick your hero', curSkin = 'classic') {
   const ov = el('div', 'overlay');
   ov.innerHTML = `<div class="panel picker"><div class="ptitle">${esc(title)}</div><div class="hgrid">${HERO_IDS.map((id) => {
     const h = HEROES[id];
     return `<button class="hcard ${id === current ? 'sel' : ''}" data-id="${id}" style="--hc:${h.color}"><img src="${portraits[id]}"><div class="hname">${h.name}</div><div class="hrole">${h.role}</div></button>`;
-  }).join('')}</div><div class="skinrow"><span class="sklabel">Skin</span><div class="skins"></div></div><div class="hdetail"></div><div class="row"><button class="btn go big" id="hp-ok">Choose</button><button class="btn" id="hp-all">Compare all</button><button class="btn ghost" id="hp-x">Cancel</button></div></div>`;
+  }).join('')}</div><div class="hdetail"></div><div class="row"><button class="btn go big" id="hp-ok">Choose</button><button class="btn" id="hp-all">Compare all</button><button class="btn ghost" id="hp-x">Cancel</button></div></div>`;
   document.body.appendChild(ov);
   let sel = current, skin = skinOk(curSkin);
   const detail = () => {
     const h = HEROES[sel];
-    ov.querySelector('.skins').innerHTML = SKINS.map((k) => { const main = k.main || h.color, trim = k.trim || (k.main ? h.color : h.trim);
-      return `<button class="skin ${k.id === skin ? 'sel' : ''}" data-k="${k.id}" title="${k.name}"><i style="background:linear-gradient(135deg, ${main} 55%, ${trim} 55%)"></i><span>${k.name}</span></button>`; }).join('');
-    ov.querySelectorAll('.skin').forEach((b) => { b.onclick = () => { sfx('click'); skin = b.dataset.k; detail(); }; });
     ov.querySelector('.hdetail').innerHTML = `<img src="${pic(sel, skin)}"><div><div class="dname" style="color:${h.color}">${h.name} <small>${h.role}</small></div><div class="dblurb">${h.blurb}</div>
       <div class="dab"><b>Attack · ${h.attack.name}</b></div><div class="dab sup"><b>★ Super · ${h.super.name}:</b> ${h.super.desc}</div>${heroStats(h)}${heroNumbersHTML(sel)}</div>`;
     ov.querySelectorAll('.hcard').forEach((c) => c.classList.toggle('sel', c.dataset.id === sel));
