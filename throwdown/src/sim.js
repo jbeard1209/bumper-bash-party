@@ -182,7 +182,8 @@ export class Fight {
     }
     const live = this.phase === 'fight';
     for (const f of this.f) this.stepFighter(f, live ? inputs[f.i] || {} : {}, this.f[1 - f.i]);
-    if (live) for (const f of this.f) if (f.st === 'attack') this.checkHit(f, this.f[1 - f.i]);
+    // whose hit resolves first on a frame where both connect alternates every tick, so neither corner wins every trade
+    if (live) for (const i of (this.tick & 1 ? [1, 0] : [0, 1])) { const f = this.f[i]; if (f.st === 'attack') this.checkHit(f, this.f[1 - i]); }
     if (this.ground) this.stepGround(); else this.separate();
     if (this.phase === 'end') {
       if (this.phaseT >= 200) {
