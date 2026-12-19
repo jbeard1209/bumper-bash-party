@@ -216,6 +216,7 @@ function buildTouch() {
   const root = document.createElement('div');
   root.id = 'touch';
   root.innerHTML = `
+    <div id="t-move"></div>
     <div id="t-joy"><div id="t-knob"></div></div>
     <div id="t-look"></div>
     <button id="t-fire" class="tbtn big">FIRE</button>
@@ -228,43 +229,71 @@ function buildTouch() {
     <button id="t-dash" class="tbtn sm">»</button>
     <button id="t-order" class="tbtn sm" title="Squad order">📣</button>`;
   document.body.appendChild(root);
-  const joy = root.querySelector('#t-joy'), knob = root.querySelector('#t-knob');
+  const joy = root.querySelector('#t-joy'), knob = root.querySelector('#t-knob'), move = root.querySelector('#t-move');
+  // Every finger is tracked on its own, by its identifier, so the move thumb and the fire thumb never
+  // disturb each other. The stick floats: put your left thumb down anywhere on the left side and that
+  // spot becomes the stick's center (no need to hit the little circle while you're busy aiming).
   let joyId = null, jx = 0, jy = 0;
-  joy.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; joyId = t.identifier; const r = joy.getBoundingClientRect(); jx = r.left + r.width / 2; jy = r.top + r.height / 2; e.preventDefault(); }, { passive: false });
+  const lookIds = new Map();   // finger -> last point, for fingers that steer the view
+  const btnIds = new Map();    // finger -> held button key (fire, scope, jump, crouch)
+  const startJoy = (t) => {
+    if (joyId !== null) { lookIds.set(t.identifier, [t.clientX, t.clientY]); return; } // a second left finger just looks
+    joyId = t.identifier;
+    const r = joy.getBoundingClientRect(); const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    if (Math.hypot(t.clientX - cx, t.clientY - cy) < r.width * 0.75) { jx = cx; jy = cy; }
+    else { jx = t.clientX; jy = t.clientY; joy.style.transform = `translate(${jx - cx}px, ${jy - cy}px)`; }
+    moveJoy(t);
+  };
+  const moveJoy = (t) => {
+    let dx = (t.clientX - jx) / 50, dy = (t.clientY - jy) / 50;
+    const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
+    touch.joy.x = dx; touch.joy.y = dy;
+    knob.style.transform = `translate(${dx * 40}px, ${dy * 40}px)`;
+  };
+  const onMove = (e) => { for (const t of e.changedTouches) startJoy(t); e.preventDefault(); };
+  move.addEventListener('touchstart', onMove, { passive: false });
+  joy.addEventListener('touchstart', onMove, { passive: false });
   const look = root.querySelector('#t-look');
-  const lookIds = new Map();
   look.addEventListener('touchstart', (e) => { for (const t of e.changedTouches) lookIds.set(t.identifier, [t.clientX, t.clientY]); e.preventDefault(); }, { passive: false });
   addEventListener('touchmove', (e) => {
+    if (!touchOn) return;
     for (const t of e.changedTouches) {
-      if (t.identifier === joyId) {
-        let dx = (t.clientX - jx) / 50, dy = (t.clientY - jy) / 50;
-        const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
-        touch.joy.x = dx; touch.joy.y = dy;
-        knob.style.transform = `translate(${dx * 40}px, ${dy * 40}px)`;
-      } else if (lookIds.has(t.identifier) || t.target.dataset.look) {
+      if (t.identifier === joyId) moveJoy(t);
+      else if (lookIds.has(t.identifier)) {
         const prev = lookIds.get(t.identifier);
-        if (prev) { touch.lookDX += t.clientX - prev[0]; touch.lookDY += t.clientY - prev[1]; }
+        touch.lookDX += t.clientX - prev[0]; touch.lookDY += t.clientY - prev[1];
         lookIds.set(t.identifier, [t.clientX, t.clientY]);
       }
     }
     e.preventDefault();
   }, { passive: false });
+  const heldBy = (key) => { for (const k of btnIds.values()) if (k === key) return true; return false; };
   const end = (e) => {
     for (const t of e.changedTouches) {
-      if (t.identifier === joyId) { joyId = null; touch.joy.x = touch.joy.y = 0; knob.style.transform = ''; }
+      if (t.identifier === joyId) { joyId = null; touch.joy.x = touch.joy.y = 0; knob.style.transform = ''; joy.style.transform = ''; }
       lookIds.delete(t.identifier);
+      const key = btnIds.get(t.identifier);
+      if (key) { btnIds.delete(t.identifier); if (!heldBy(key)) touch[key] = false; }
     }
   };
   addEventListener('touchend', end); addEventListener('touchcancel', end);
-  // buttons: holding fire also lets you drag to look
+  // iOS Safari turns two fingers into a pinch gesture (and cancels both touches) unless told not to
+  for (const g of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(g, (e) => { if (touchOn) e.preventDefault(); }, { passive: false });
+  // buttons: holding fire (or aim) also lets you drag that thumb to look
   const hold = (id, key, alsoLook) => {
     const el = root.querySelector(id);
-    el.addEventListener('touchstart', (e) => { touch[key] = true; if (alsoLook) for (const t of e.changedTouches) lookIds.set(t.identifier, [t.clientX, t.clientY]); e.preventDefault(); }, { passive: false });
-    el.addEventListener('touchend', () => { touch[key] = false; });
-    el.addEventListener('touchcancel', () => { touch[key] = false; });
+    el.addEventListener('touchstart', (e) => {
+      for (const t of e.changedTouches) { btnIds.set(t.identifier, key); if (alsoLook) lookIds.set(t.identifier, [t.clientX, t.clientY]); }
+      touch[key] = true; e.preventDefault();
+    }, { passive: false });
   };
   hold('#t-fire', 'fire', true); hold('#t-jump', 'jump'); hold('#t-crouch', 'crouch'); hold('#t-scope', 'scope', true);
   const tap = (id, key) => root.querySelector(id).addEventListener('touchstart', (e) => { touch[key] = true; e.preventDefault(); }, { passive: false });
   tap('#t-reload', 'reloadP'); tap('#t-swap', 'swapP'); tap('#t-nade', 'nadeP'); tap('#t-dash', 'dashP'); tap('#t-order', 'orderP');
 }
-export function showTouch(v) { const el = document.getElementById('touch'); if (el) el.style.display = v ? 'block' : 'none'; }
+let touchOn = false;
+export function showTouch(v) {
+  touchOn = !!v;
+  const el = document.getElementById('touch'); if (el) el.style.display = v ? 'block' : 'none';
+  if (!v && touch) { touch.joy.x = touch.joy.y = 0; touch.fire = touch.scope = touch.jump = touch.crouch = false; }
+}

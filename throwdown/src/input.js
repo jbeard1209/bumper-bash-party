@@ -8,10 +8,10 @@ export const KEYS = [
   { l: ['ArrowLeft'], r: ['ArrowRight'], block: ['ArrowUp'], duck: ['ArrowDown'], punch: ['KeyK'], kick: ['KeyL'], grab: ['KeyI'], surge: ['KeyJ'] },
 ];
 export const KEY_HELP = [
-  [['A / D', 'move (tap twice: dash)'], ['F', 'punch'], ['G', 'kick'], ['E', 'takedown'], ['W', 'block (hold)'], ['S', 'duck (hold)'], ['R', 'Surge (when full)']],
-  [['← / →', 'move (tap twice: dash)'], ['K', 'punch'], ['L', 'kick'], ['I', 'takedown'], ['↑', 'block (hold)'], ['↓', 'duck (hold)'], ['J', 'Surge (when full)']],
+  [['A / D', 'move (tap twice: dash)'], ['F', 'punch'], ['G', 'kick'], ['E', 'takedown'], ['W', 'block (hold)'], ['S', 'duck (hold)'], ['R', 'Surge: when its bar is full']],
+  [['← / →', 'move (tap twice: dash)'], ['K', 'punch'], ['L', 'kick'], ['I', 'takedown'], ['↑', 'block (hold)'], ['↓', 'duck (hold)'], ['J', 'Surge: when its bar is full']],
 ];
-export const MOVE_HELP = [['Punch, Punch', 'One-Two combo'], ['Punch, ← + Punch', 'Jab-Hook combo'], ['Punch, Kick', 'Jab-Kick combo'], ['Punch, Punch, Kick', 'One-Two-Kick combo'], ['→ + Punch', 'cross'], ['← + Punch', 'hook'], ['Duck + Punch', 'uppercut'], ['Kick', 'front kick (pushes away)'], ['→ + Kick', 'head kick'], ['Duck + Kick', 'leg kick'], ['Takedown', 'beats a block, stopped by a duck (sprawl)'], ['On top', 'Punch strike · Kick pass · Takedown submit · away: stand up'], ['On your back', 'Kick get up / recover · Takedown sweep · Punch armbar · Block cover'], ['Ground moves', 'stop one with the same button, in time']];
+export const MOVE_HELP = [['Punch, Punch', 'One-Two combo'], ['Punch, Back + Punch', 'Jab-Hook combo'], ['Punch, Kick', 'Jab-Kick combo'], ['Punch, Punch, Kick', 'One-Two-Kick combo'], ['Fwd + Punch', 'cross'], ['Back + Punch', 'hook'], ['Duck + Punch', 'body shot: goes under a block'], ['Kick', 'front kick (pushes away)'], ['Fwd + Kick', 'head kick'], ['Duck + Kick', 'leg kick: goes under a block'], ['Block', 'stops head shots and kicks; takes no damage, costs stamina'], ['Back twice at the ropes', 'circle out'], ['Stamina', 'every strike costs some; tired = slower, softer strikes. Ease off to get it back'], ['Surge', 'fills as you take hits; when full, press its key: faster, harder strikes for 6 s'], ['Takedown', 'beats a block, stopped by a duck (sprawl)'], ['On top', 'Punch strike · Kick pass · Takedown submit · away: stand up'], ['On your back', 'Kick get up / recover · Takedown sweep · Punch armbar · Block cover'], ['Ground moves', 'stop one with the same button, in time']];
 export const PAD_HELP = [['Stick / D-pad', 'move'], ['A', 'punch'], ['B', 'kick'], ['X', 'takedown'], ['RB / RT', 'block'], ['Down', 'duck'], ['Y', 'Surge']];
 
 const down = new Set(), pressed = new Set();

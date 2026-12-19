@@ -1041,11 +1041,17 @@ function updateHUD(g, me, dt, inp) {
   } else if (g.mode.teams) {
     mid = `<span class="team" style="--c:${TEAM_COLORS[0]}">${g.teamScore[0]}</span><span class="goal">first to ${g.goal}</span><span class="team" style="--c:${TEAM_COLORS[1]}">${g.teamScore[1]}</span>`;
   } else {
-    const sorted = [...g.players].sort((a, b) => b.score - a.score);
+    // free-for-all: your place, your score with kills and deaths, and who leads (by name) with their score
+    const sorted = [...g.players].sort((a, b) => b.score - a.score || b.kills - a.kills);
     const top = sorted[0];
-    const myRank = sorted.indexOf(me) + 1;
-    const unit = g.s.mode === 'ladder' ? '' : '';
-    mid = `<span class="me">${S.watch ? '🎥 ' + esc(me.name) + ' ' : ''}#${myRank} <b>${me.score}</b>${unit}</span><span class="goal">${g.s.mode === 'ladder' ? 'finish the ladder' : 'first to ' + g.goal}</span><span class="lead" style="--c:${top.color}">${top === me && !S.watch ? 'You lead' : esc(top.name)} <b>${top.score}</b></span>`;
+    const place = 1 + g.players.filter((q) => q.score > me.score).length; // ties share a place
+    const youLead = top === me || top.score === me.score;
+    const second = sorted.find((q) => q !== me);
+    const who = S.watch ? '🎥 ' + esc(me.name) : 'You';
+    const leadTxt = youLead && !S.watch
+      ? `<small>LEADER</small> ♛ You${second ? ` <i>${me.score > second.score ? 'by ' + (me.score - second.score) : 'tied'}</i>` : ''}`
+      : `<small>LEADER</small> ♛ <em>${esc(top.name)}</em> <b>${top.score}</b>`;
+    mid = `<span class="me"><small>${who}</small> <b class="place">${ordinal(place)}</b><i>of ${g.players.length}</i> <b>${me.score}</b><small>${g.s.mode === 'ladder' ? 'steps' : g.s.mode === 'hill' ? 'pts' : 'pts'}</small><span class="kd"><small>K</small>${me.kills} <small>D</small>${me.deaths}</span></span><span class="goal">${g.s.mode === 'ladder' ? 'finish the ladder' : 'first to ' + g.goal}</span><span class="lead" style="--c:${top.color}">${leadTxt}</span>`;
   }
   let extra = '';
   if (g.s.mode === 'hill') {
@@ -1064,6 +1070,12 @@ function updateHUD(g, me, dt, inp) {
   if (g.s.mode === 'ladder') {
     const steps = LADDER.map((k, i) => `<i class="${i < me.rung ? 'done' : i === me.rung ? 'cur' : ''}">${WEAPONS[k].short}</i>`).join('');
     extra = `<div class="sub ladder">${steps}</div>`;
+  }
+  if (g.mode.teams || g.mode.coop || g.mode.rounds) {
+    const best = [...g.players].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths)[0];
+    const mine = S.watch ? '' : `<span class="kd"><small>YOU</small> <small>K</small>${me.kills} <small>D</small>${me.deaths}</span>`;
+    const lead = best && best.kills > 0 ? `<span class="lead" style="--c:${best.color}"><small>TOP</small> ♛ <em>${best === me && !S.watch ? 'You' : esc(best.name)}</em> <b>${best.kills}</b><small>kills</small></span>` : '';
+    extra = `<div class="row stats">${mine}${lead}</div>` + extra;
   }
   tension.update(g.mode.coop ? 999 : g.mode.rounds ? (g.planted ? g.bombT : g.roundT) : left, !g.over && g.countdown <= 0);
   const tcls = left <= 10 ? ' tn-30 tn-10 tn-beat' : left <= 30 ? ' tn-30' : '';
@@ -1171,6 +1183,8 @@ function hillColor(g) {
   if (o !== null && o !== undefined) return '#ff4d5e';
   return '#ffffff';
 }
+
+function ordinal(n) { const t = n % 100, u = n % 10; return n + (t >= 11 && t <= 13 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th'); }
 
 function scoreboardHTML(g) {
   const rows = [...g.players].sort((a, b) => b.score - a.score || b.kills - a.kills);
@@ -1563,7 +1577,7 @@ function openHelp() {
       <div><kbd>View</kbd> scores · <kbd>Start</kbd> pause</div>
     </div>
     <h3>Play it smart</h3>
-    <p>Listen: footsteps and gunfire come from their real direction, so headphones help. Play it slow: move between cover, aim down sights before you peek, and crouch to steady your shots. Running and jumping make you easy to spot and hard to aim with. Glowing pads launch you up high.</p>
+    <p>Listen: footsteps and gunfire come from their real direction, so headphones help. Play it slow: move between cover, aim down sights before you peek, and crouch to steady your shots. Running and jumping make you easy to spot and hard to aim with. Jump into a waist-high ledge to vault onto it. Glowing pads launch you up high.</p>
     <h3>Grenades and streaks</h3>
     <p>You get 2 grenades per life. Jump on your own grenade to rocket-jump. Kill streaks give rewards: 3 kills shows enemies on your map, 5 gives an overshield, 7 gives Hyper mode. Enemies also show on the map for a moment when they shoot.</p>
     <h3>Catch-up</h3>

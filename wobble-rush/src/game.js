@@ -183,9 +183,12 @@ export class Show {
       for (const p of W.players) { p.vx = p.vy = p.vz = 0; }
     }
     if (this.authority && this.phase === 'over' && this.phaseT >= PHASE_T.over) this.setPhase('results');
-    // remote players glide toward their latest reported spot
+    // remote players: replay their reported path a moment behind, so uneven arrival (Wi-Fi, phones)
+    // doesn't show as freezing and jumping
+    const now = performance.now() / 1000;
     for (const p of W.players) {
       if (p.local) continue;
+      if (p.buf && p.buf.length) { interpRemote(p, now); continue; }
       const k = Math.min(1, dt * 14);
       const ex = p.tx + (p.rvx || 0) * 0.05, ey = p.ty, ez = p.tz + (p.rvz || 0) * 0.05;
       if (Math.hypot(ex - p.x, ey - p.y, ez - p.z) > 6) { p.x = ex; p.y = ey; p.z = ez; }
@@ -235,7 +238,8 @@ export class Show {
     const W = this.world, R = this.R, P = W.players;
     const active = P.filter((p) => !p.out);
     if (R.type === 'race') {
-      for (const p of P) if (!p.done && !p.out && p.z > R.finishZ && p.y > R.finishMinY && p.respawnT <= 0) {
+      // a remote player is drawn a moment behind: judge the finish on where they last said they were
+      for (const p of P) if (!p.done && !p.out && Math.max(p.z, p.local ? p.z : p.tz ?? p.z) > R.finishZ && Math.max(p.y, p.local ? p.y : p.ty ?? p.y) > R.finishMinY && p.respawnT <= 0) {
         p.done = true; p.rank = ++this.finishCount; p.finishT = W.t; W.ev('finish', p, { rank: p.rank });
       }
       if (this.mode === 'knockout' && this.finishCount >= this.Q) return this.endRound();
@@ -367,6 +371,7 @@ export class Show {
       p.out = !!(f & 1); p.done = !!(f & 2); p.tail = !!(f & 4); p.rank = a[9]; p.tailCd = a[10] ? 1 : 0; p.egg = f & 32 ? (p.egg || 1) : 0;
       if (p.local) continue;
       p.tx = a[1]; p.ty = a[2]; p.tz = a[3]; p.tyaw = a[4]; p.state = STATES[a[5]] || 'run'; p.hidden = !!(f & 8);
+      pushSample(p, s.rt, a[1], a[2], a[3], a[4], a[7], a[8]);
       p.rvx = a[7]; p.rvz = a[8]; p.vx = a[7]; p.vz = a[8]; p.remoteGround = !!(f & 16);
       if (a[11]) { p.emote = a[11]; p.emoteT = 0.3; }
     }
@@ -377,12 +382,54 @@ export class Show {
     return this.world.players.filter((p) => p.local).map((p) => [p.id, +p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), +p.yaw.toFixed(2), STATES.indexOf(p.state),
       p.ground ? p.ground.id : -1, +p.vx.toFixed(1), +p.vz.toFixed(1), p.hidden ? 1 : 0, p.emoteT > 0 ? p.emote : 0]);
   }
-  applyGuestState(owner, arr) {
+  applyGuestState(owner, arr, rt) {
     for (const a of arr) {
       const p = this.world.players.find((q) => q.id === a[0] && q.owner === owner); if (!p) continue;
       p.tx = a[1]; p.ty = a[2]; p.tz = a[3]; p.tyaw = a[4]; p.state = STATES[a[5]] || 'run'; p.groundId = a[6]; p.rvx = a[7]; p.rvz = a[8]; p.vx = a[7]; p.vz = a[8];
+      if (rt !== undefined) pushSample(p, rt, a[1], a[2], a[3], a[4], a[7], a[8]);
       if (!p.out) p.hidden = !!a[9];
       if (a[10]) { p.emote = a[10]; p.emoteT = 0.3; }
     }
   }
+}
+
+// ---- remote player smoothing ----
+// Each update carries the sender's game clock. We keep the last few and draw the player
+// INTERP_DELAY behind the newest, between two real samples, so late or lost packets
+// (20 updates a second, on a lossy channel) never show as a stop-and-jump.
+const INTERP_DELAY = 0.1;
+function pushSample(p, st, x, y, z, yaw, vx, vz) {
+  if (!(st >= 0)) return;
+  const now = performance.now() / 1000, off = now - st;
+  const buf = p.buf || (p.buf = []);
+  const last = buf[buf.length - 1];
+  if (last && st < last.t - 1) { buf.length = 0; p.nOff = undefined; } // the sender's clock restarted
+  else if (last && st <= last.t) return; // late duplicate
+  // clock offset: the quickest an update has ever arrived, creeping up slowly if the link gets slower
+  if (p.nOff === undefined || off < p.nOff) p.nOff = off; else p.nOff += (off - p.nOff) * 0.02;
+  buf.push({ t: st, x, y, z, yaw, vx: vx || 0, vz: vz || 0 });
+  if (buf.length > 12) buf.shift();
+}
+function interpRemote(p, now) {
+  const buf = p.buf, rt = now - p.nOff - INTERP_DELAY;
+  let a = buf[0], b = null;
+  for (let i = buf.length - 1; i >= 0; i--) if (buf[i].t <= rt) { a = buf[i]; b = buf[i + 1] || null; break; }
+  let x, y, z, yaw;
+  if (rt <= buf[0].t) { a = buf[0]; x = a.x; y = a.y; z = a.z; yaw = a.yaw; }
+  else if (b) {
+    const k = (rt - a.t) / Math.max(1e-4, b.t - a.t);
+    if (Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) > 6) { x = b.x; y = b.y; z = b.z; yaw = b.yaw; } // respawn: jump straight there
+    else {
+      x = a.x + (b.x - a.x) * k; y = a.y + (b.y - a.y) * k; z = a.z + (b.z - a.z) * k;
+      let d = b.yaw - a.yaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; yaw = a.yaw + d * k;
+    }
+  } else {
+    // newer than anything we have: carry on along the last velocity for a short while
+    const e = Math.min(0.12, rt - a.t);
+    x = a.x + a.vx * e; y = a.y; z = a.z + a.vz * e; yaw = a.yaw;
+  }
+  // a tiny final ease hides the step when an extrapolated guess meets the real next sample
+  const jump = Math.hypot(x - p.x, y - p.y, z - p.z);
+  if (jump > 6 || jump < 0.6) { p.x = x; p.y = y; p.z = z; } else { p.x += (x - p.x) * 0.5; p.y += (y - p.y) * 0.5; p.z += (z - p.z) * 0.5; }
+  p.yaw = yaw;
 }

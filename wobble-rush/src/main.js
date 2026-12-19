@@ -28,6 +28,8 @@ const prof = [
   Object.assign({ name: 'Player 1', color: 0, hat: 1 }, store('wr_p1') || {}),
   Object.assign({ name: 'Player 2', color: 1, hat: 2 }, store('wr_p2') || {}),
 ];
+// phones and tablets get a compact round card, so the flyover of the course stays visible
+if (isTouch) document.body.classList.add('wr-touch');
 const ctlPanel = new ControlsPanel(isTouch ? { top: 62, right: 12 } : { bottom: 14, right: 14 });
 const cfg = Object.assign({ bots: 6, skill: 'normal', show: 'party', round: 'sprint', teamUp: false, vote: true, two: false, quality: isTouch ? 'low' : 'high' }, store('wr_cfg') || {});
 delete cfg.duo; // old key (Team up used to be the default): two players start as Rivals now
@@ -147,7 +149,7 @@ const GO = {
         sfx('qualify'); toast(`${c.name} joined`); refreshLobby(); renderSetup(); sendLobby();
       },
       onLeave: (c) => { toast(`${c.name} left`); if (app.mode === 'menu') { refreshLobby(); renderSetup(); sendLobby(); } else { const p = app.show && app.show.world.players.find((x) => x.owner === c.conn.peer); if (p) { p.owner = 'host'; p.local = true; p.brain = makeBotFor(p); p.name += ' (bot)'; } } },
-      onData: (c, d) => { if (d.t === 'st' && app.show) app.show.applyGuestState(c.conn.peer, d.a); },
+      onData: (c, d) => { if (d.t === 'st' && app.show) { if (d.r !== undefined && d.r !== app.show.roundNo) return; if (d.n && c.lastSt && d.n <= c.lastSt) return; if (d.n) c.lastSt = d.n; app.show.applyGuestState(c.conn.peer, d.a, d.rt); } },
     });
     try { const code = await host.start(); app.net = { kind: 'host', host, code }; app.me = 'host'; renderSetup(); }
     catch (e) { $('#neterr').textContent = e.message; }
@@ -373,15 +375,23 @@ function onNet(d) {
   }
   if (!app.show) return;
   if (d.t === 's') {
+    // the fast channel is unordered: an older snapshot that turns up late is dropped
+    // ...and so is one from another round (the new round's message comes on the reliable channel)
+    if (d.r !== undefined && d.r !== app.show.roundNo) return;
+    if (d.n && app.net.lastSnap && d.n <= app.net.lastSnap) return;
+    if (d.n) app.net.lastSnap = d.n;
     app.show.applySnapshot(d);
-    // a guest makes its own players' physics events (jump, land...) itself; rule events only come from the host
-    if (d.E) for (const e of d.E) if (HOST_RULED.has(e.type) || !app.locals.some((p) => p.id === e.id)) handleEvent(e, true);
+    if (d.E) netEvents(d.E); // (older hosts sent events inside the snapshot)
     return;
   }
+  if (d.t === 'ev') { netEvents(d.E || []); return; }
   if (d.t === 'res') { app.show.applyResults(d.r); return; }
   if (d.t === 'champ') { app.show.phase = 'champion'; showChampion(); return; }
   if (d.t === 'menu') { app.show = null; playMusic('menu'); GO.title(); }
 }
+
+// a guest makes its own players' physics events (jump, land...) itself; rule events only come from the host
+function netEvents(E) { for (const e of E) if (HOST_RULED.has(e.type) || !app.locals.some((p) => p.id === e.id)) handleEvent(e, true); }
 
 // ---------------- the loop ----------------
 let lastT = performance.now(), acc = 0;
@@ -470,8 +480,14 @@ function stepGame(dt) {
   app.sendT -= dt;
   if (app.net && app.sendT <= 0) {
     app.sendT = 0.05;
-    if (app.net.kind === 'host') app.net.host.send(S.snapshot());
-    else app.net.client.send({ t: 'st', a: S.ownState() });
+    app.netSeq = (app.netSeq || 0) + 1;
+    if (app.net.kind === 'host') {
+      // positions go on the fast (lossy) channel; rule events (finish, out, steals...) must arrive, so they go reliable
+      const snap = S.snapshot(); snap.n = app.netSeq; snap.r = S.roundNo;
+      const E = snap.E; delete snap.E;
+      if (E && E.length) app.net.host.send({ t: 'ev', E });
+      app.net.host.sendFast(snap);
+    } else app.net.client.sendFast({ t: 'st', a: S.ownState(), rt: +S.world.t.toFixed(3), n: app.netSeq, r: S.roundNo });
   }
   if (S.authority && S.phase === 'results' && S.phaseT >= PHASE_T.results && !S.results.last) advance();
 }
@@ -707,6 +723,7 @@ function renderHudFrame() {
   edgeMarks(S);
   const Rd = S.R, W = S.world;
   const playing = S.phase === 'play'; if (document.body.classList.contains('wr-play') !== playing) document.body.classList.toggle('wr-play', playing);
+  const intro = S.phase === 'intro'; if (document.body.classList.contains('wr-intro') !== intro) document.body.classList.toggle('wr-intro', intro);
   const tl = S.timeLeft;
   const mm = Math.floor(tl / 60), ss = Math.floor(tl % 60);
   const showTimer = S.phase === 'play' && Rd.type !== 'lobby';
@@ -796,12 +813,13 @@ function controlChips() {
 function showIntro() {
   const S = app.show, Rd = S.R;
   const type = { race: 'RACE', survival: 'SURVIVAL', tag: 'HUNT', team: 'TEAMS', final: 'THE FINAL' }[Rd.type];
-  const partyFinal = S.mode === 'party' && S.lastRound && Rd.type !== 'final';
+  const single = S.totalRounds === 1;
+  const partyFinal = S.mode === 'party' && S.lastRound && Rd.type !== 'final' && !single;
   const mySide = app.locals.length && SIDES[app.locals[0].side];
-  const goal = Rd.type === 'team' && S.mode !== 'knockout' ? `The team with more eggs wins${mySide ? `. You're on <b style="color:${mySide.css}">${mySide.name}</b>` : ''}` : Rd.type === 'final' ? 'First to the crown wins the show' : partyFinal ? 'Last one standing wins the show' : S.mode === 'knockout' ? `Top ${S.Q} of ${S.world.players.length} go through` : 'Everyone scores points by placing';
+  const goal = Rd.type === 'team' && S.mode !== 'knockout' ? `The team with more eggs wins${mySide ? `. You're on <b style="color:${mySide.css}">${mySide.name}</b>` : ''}` : Rd.type === 'final' ? 'First to the crown wins the show' : single ? ({ race: 'First over the finish line wins', survival: 'Last one standing wins', tag: 'Hold a tail at the buzzer to win' }[Rd.type] || 'Win the round') : partyFinal ? 'Last one standing wins the show' : S.mode === 'knockout' ? `Top ${S.Q} of ${S.world.players.length} go through` : 'Everyone scores points by placing';
   const tip = Rd.respawnFalls ? '🛟 Stay on the course. Fall in and you pop back up, but every fall costs you: fewest falls wins.'
     : partyFinal && Rd.type === 'survival' ? '🛟 Stay on the course. Fall into the goo and you are out of the show.'
-    : Rd.type === 'race' && S.mode === 'party' ? '🏁 Reach the finish before the clock runs out. Not finishing scores nothing and costs you 3 points.' : ROUND_TIPS[Rd.type] || '';
+    : Rd.type === 'race' && S.mode === 'party' && !single ? '🏁 Reach the finish before the clock runs out. Not finishing scores nothing and costs you 3 points.' : ROUND_TIPS[Rd.type] || '';
   const beatTip = Rd.beatAt ? ' Listen: orange tiles count 1, 2, 3 with the beat and drop on 4.' : '';
   const el = $('#intro');
   el.innerHTML = `<div class="card t-${Rd.type}"><div class="ricon">${Rd.icon}</div><div class="rtype">${type}</div><div class="rname">${esc(Rd.name)}</div><div class="rdesc">${esc(Rd.desc)}</div><div class="rgoal">${goal}</div>

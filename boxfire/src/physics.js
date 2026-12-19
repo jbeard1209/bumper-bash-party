@@ -5,15 +5,17 @@ import { CELL, cellH, groundAt, padAt, rayMap } from './maps.js';
 export const R = 0.4;             // body half-width
 export const HEIGHT = 1.8, CROUCH_H = 1.15;
 export const EYE = 1.6, CROUCH_EYE = 1.0;
-// grounded, Siege-like movement: a short hop (~0.9 m, still clears every ledge the maps use)
-// with a pause after each landing, so jump-spam strafing doesn't work
-const GRAV = 21, JUMP_V = 6.1, STEP = 0.55, JUMP_CD = 0.65, LAND_SLOW = 0.55;
+// grounded, Siege-like movement: a short hop (~0.45 m) with a pause after each landing, so
+// jump-spam strafing doesn't work. Taller ledges (up to ~1.25 m, the highest the maps use) are
+// climbed with a vault: jump into the ledge and you pull yourself up onto it.
+const GRAV = 21, JUMP_V = 4.3, STEP = 0.55, JUMP_CD = 0.65, LAND_SLOW = 0.55;
+const VAULT_REACH = 1.0; // how far above your feet a ledge can be and still be vaulted mid-jump
 const MAX_GROUND = 4.8, CROUCH_SPEED = 2.3, ACCEL = 10, FRICTION = 8;
 const AIR_ACCEL = 10, AIR_WISH = 0.6, MAX_SPEED = 11;
 const SLIDE_FRICTION = 0.9;
 
 export function newBody(x, y, z) {
-  return { x, y, z, vx: 0, vy: 0, vz: 0, grounded: true, crouch: false, slide: 0, slideCd: 0, jumpHeld: false, jumpCd: 0, landT: 0, padCd: 0, airT: 0 };
+  return { x, y, z, vx: 0, vy: 0, vz: 0, vaulted: false, grounded: true, crouch: false, slide: 0, slideCd: 0, jumpHeld: false, jumpCd: 0, landT: 0, padCd: 0, airT: 0 };
 }
 
 // input: { fwd, side (-1..1), jump (held), crouch (held), yaw } or { wishX, wishZ } for bots
@@ -50,7 +52,7 @@ export function stepBody(map, b, inp, dt, speedMul = 1) {
   const jumpPress = inp.jump && !b.jumpHeld;
   b.jumpHeld = !!inp.jump;
   if (jumpPress && b.grounded && !b.crouch && !(b.jumpCd > 0)) {
-    b.vy = JUMP_V; b.grounded = false; b.slide = 0; ev.push('jump');
+    b.vy = JUMP_V; b.grounded = false; b.slide = 0; b.jumped = true; b.vaulted = false; ev.push('jump');
   }
 
   if (b.grounded) {
@@ -69,6 +71,11 @@ export function stepBody(map, b, inp, dt, speedMul = 1) {
   } else if (wl > 0) {
     accelerate(b, wx / wl, wz / wl, AIR_WISH * speedMul, AIR_ACCEL, dt);
   }
+  if (b.vaultT > 0) { // the pull-up carries you over the lip
+    b.vaultT -= dt;
+    if (b.vaultX) b.vx = b.vaultX * Math.max(Math.abs(b.vx), 2.2);
+    if (b.vaultZ) b.vz = b.vaultZ * Math.max(Math.abs(b.vz), 2.2);
+  }
   const hs = Math.hypot(b.vx, b.vz);
   if (hs > MAX_SPEED) { b.vx *= MAX_SPEED / hs; b.vz *= MAX_SPEED / hs; }
 
@@ -83,8 +90,8 @@ export function stepBody(map, b, inp, dt, speedMul = 1) {
   b.y += b.vy * dt;
   const g = groundAt(map, b.x, b.z, R);
   if (b.y <= g) {
-    if (!wasGrounded && b.vy < -4) { ev.push('land'); b.landT = Math.min(1, -b.vy / 14); b.jumpCd = JUMP_CD; b.vx *= LAND_SLOW; b.vz *= LAND_SLOW; }
-    b.y = g; b.vy = 0; b.grounded = true;
+    if (!wasGrounded && b.vy < -3) { ev.push('land'); b.landT = Math.min(1, -b.vy / 14); b.jumpCd = JUMP_CD; b.vx *= LAND_SLOW; b.vz *= LAND_SLOW; }
+    b.y = g; b.vy = 0; b.grounded = true; b.jumped = false; b.vaultT = 0;
   } else if (wasGrounded && b.vy <= 0 && b.y - g < STEP + 0.05 && b.y - g > 0) {
     b.y = g; b.vy = 0; // stick to small step-downs
   } else {
@@ -116,6 +123,11 @@ function moveAxis(map, b, dx, dz) {
   const g = groundAt(map, nx, nz, R);
   if (g <= b.y + 0.001) { b.x = nx; b.z = nz; return; }
   if (g - b.y <= STEP && (b.grounded || b.vy <= 0)) { b.x = nx; b.z = nz; b.y = g; return; }
+  // blocked mid-jump by a ledge you can reach: vault up onto it (once per jump)
+  if (b.jumped && !b.vaulted && !b.grounded && g - b.y <= VAULT_REACH) {
+    b.vaulted = true; b.vy = Math.max(b.vy, Math.sqrt(2 * GRAV * (g - b.y + 0.12)));
+    b.vaultT = 0.35; b.vaultX = dx ? Math.sign(dx) : 0; b.vaultZ = dz ? Math.sign(dz) : 0;
+  }
   // blocked: slide flush against the wall
   if (dx) {
     const cx = Math.floor((b.x + Math.sign(dx) * R + dx) / CELL);

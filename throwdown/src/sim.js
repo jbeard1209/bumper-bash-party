@@ -13,16 +13,23 @@ export const ROUNDS = 3;            // UFC rules: 3 rounds (5 for a title fight)
 
 // frame data (ticks at 60/s). reach = centre-to-centre distance the strike connects at.
 // height: high (ducking dodges it), mid (hits ducking fighters), low (leg kick).
+// under: goes under a high guard (body shot, leg kick); everything else is stopped by a block.
+// STAMINA: every strike, dash and circle costs stamina (STA); a tired fighter is slower and hits softer.
 export const MOVES = {
   jab:        { name: 'Jab',        startup: 6,  active: 3, recovery: 9,  dmg: 4,  reach: 0.98, height: 'high', hitstun: 15, blockstun: 9,  push: 0.10, limb: 'hand_l' },
   cross:      { name: 'Cross',      startup: 9,  active: 3, recovery: 14, dmg: 8,  reach: 1.02, height: 'high', hitstun: 19, blockstun: 11, push: 0.18,  limb: 'hand_r' },
   hook:       { name: 'Hook',       startup: 10, active: 3, recovery: 16, dmg: 10, reach: 0.88, height: 'high', hitstun: 21, blockstun: 12, push: 0.22, limb: 'hand_l' },
-  uppercut:   { name: 'Uppercut',   startup: 12, active: 3, recovery: 20, dmg: 12, reach: 0.82, height: 'mid',  hitstun: 24, blockstun: 13, push: 0.26, heavy: true, limb: 'hand_r' },
+  uppercut:   { name: 'Body shot',  startup: 12, active: 3, recovery: 20, dmg: 10, reach: 0.82, height: 'mid',  hitstun: 24, blockstun: 13, push: 0.26, heavy: true, limb: 'hand_r', under: true },
   frontKick:  { name: 'Front kick', startup: 12, active: 4, recovery: 16, dmg: 7,  reach: 1.38, height: 'mid',  hitstun: 17, blockstun: 12, push: 0.6,  limb: 'foot_l' },
   roundhouse: { name: 'Head kick',  startup: 17, active: 4, recovery: 22, dmg: 14, reach: 1.32, height: 'high', hitstun: 26, blockstun: 15, push: 0.32, heavy: true, limb: 'foot_r' },
   takedown:   { name: 'Takedown',   startup: 18, active: 5, recovery: 30, dmg: 6,  reach: 1.05, height: 'grab', hitstun: 0,  blockstun: 0,  push: 0,    limb: 'hand_l' },
-  lowKick:    { name: 'Leg kick',   startup: 10, active: 3, recovery: 15, dmg: 6,  reach: 1.22, height: 'low',  hitstun: 15, blockstun: 9,  push: 0.12, limb: 'foot_r' },
+  lowKick:    { name: 'Leg kick',   startup: 10, active: 3, recovery: 15, dmg: 6,  reach: 1.22, height: 'low',  hitstun: 15, blockstun: 9,  push: 0.12, limb: 'foot_r', under: true },
 };
+export const STA = { jab: 7, cross: 9, hook: 10, uppercut: 10, frontKick: 10, roundhouse: 15, takedown: 16, lowKick: 9, dash: 8, circle: 14 };
+const TIRED = 30;          // below this much stamina a fighter is tired: slower strikes, less damage
+// how much slower (time) and softer (damage) a fighter is at this much stamina
+export function tiredK(sta) { const t = sta >= TIRED ? 0 : (TIRED - Math.max(0, sta)) / TIRED; return { time: 1 + 0.5 * t, dmg: 1 - 0.4 * t }; }
+const CIRCLE_T = 24;       // ticks to circle out off the ropes
 const CHAIN_WINDOW = 12;   // ticks after a strike lands in which the next strike in a combo comes out early
 // Named combos (made up by the first fighter and recorded in his second video). A strike that lands
 // can be followed by the next one in any of these: it skips the wind-up, and finishing the whole
@@ -48,7 +55,7 @@ export function comboDone(chain) {
   return COMBOS.find((c) => c.seq.length === chain.length && c.seq.every((m, i) => chain[i] === m)) || null;
 }
 const SURGE_TICKS = 360;
-const DMG_SCALE = 0.095; // tuned so about half of fights between even fighters end inside the distance (3 rounds of 90 s, damage carries over)
+const DMG_SCALE = 0.2; // tuned so about half of fights between even fighters end inside the distance (3 rounds of 90 s, damage carries over)
 const GUARD_MAX = 100;
 // MMA ground game: a takedown beats a block, a sprawl (duck) stuffs a takedown, strikes beat a duck.
 const GROUND_IN = 27;        // ticks of the slam before the ground game starts
@@ -125,7 +132,7 @@ export const TRAITS = {
 };
 // Win-rate balance per fighter (moves:style), tuned with CPU-vs-CPU round robins at Normal, Hard and Pro: tests/balance.mjs.
 // pow scales all damage dealt so every fighter wins about as often as every other.
-export const BALANCE = {"p1:balanced":1.214,"p2:balanced":0.981,"standin:wrestler":0.698,"standin:muaythai":0.855,"standin-sp:boxer":1.066,"standin:balanced":1.187};
+export const BALANCE = {"p1:balanced":1.098,"p2:balanced":1.033,"standin:wrestler":0.569,"standin:muaythai":0.942,"standin-sp:boxer":1.205,"standin:balanced":1.154};
 const styleCache = {};
 export function movesFor(style = 'balanced', moves = '') {
   const key = style + '|' + moves;
@@ -233,6 +240,7 @@ export class Fight {
       if (this.time <= 0) { this.time = 0; this.endRound(); }
     }
     const live = this.phase === 'fight';
+    for (const f of this.f) f.px = f.x;
     for (const f of this.f) this.stepFighter(f, live ? inputs[f.i] || {} : {}, this.f[1 - f.i]);
     // whose hit resolves first on a frame where both connect alternates every tick, so neither corner wins every trade
     if (live) for (const i of (this.tick & 1 ? [1, 0] : [0, 1])) { const f = this.f[i]; if (f.st === 'attack') this.checkHit(f, this.f[1 - i]); }
@@ -252,8 +260,9 @@ export class Fight {
     if (f.surge > 0 && --f.surge === 0) this.emit({ type: 'surgeEnd', who: f.i });
     // Surge meter: fills from taking hits (see damage), plus a steady trickle while you're behind
     if (this.comeback && this.phase === 'fight' && f.hp < o.hp && f.surge === 0) f.meter = Math.min(100, f.meter + (o.hp - f.hp) / 100 * 5 * TICK);
-    if (f.st !== 'block' && f.st !== 'blockstun') f.guard = Math.min(GUARD_MAX, f.guard + 14 * TICK);
-    const speedK = f.surge > 0 ? 1.12 : 1;
+    // stamina comes back while you're not throwing; slowly with the guard up
+    if (f.st !== 'attack' && f.st !== 'blockstun' && f.st !== 'circle') f.guard = Math.min(GUARD_MAX, f.guard + (f.st === 'block' ? 6 : 16) * TICK);
+    const speedK = (f.surge > 0 ? 1.12 : 1) * (f.guard < TIRED ? 0.82 : 1);
     // turn to face the other fighter whenever free to
     const free = ['idle', 'walk', 'block', 'duck'].includes(f.st);
     if (free) f.face = o.x >= f.x ? 1 : -1;
@@ -313,6 +322,13 @@ export class Fight {
       case 'surgeStart':
         if (f.sf >= 40) this.setState(f, 'idle');
         break;
+      case 'circle': {
+        // circling off the ropes: an arc around the other fighter to open space behind you
+        const k = Math.min(1, f.sf / CIRCLE_T), e = k * k * (3 - 2 * k);
+        f.x = f.cx0 + (f.cx1 - f.cx0) * e;
+        if (f.sf >= CIRCLE_T) { this.setState(f, 'idle'); f.face = o.x >= f.x ? 1 : -1; }
+        break;
+      }
       default: { // idle / walk / block / duck
         if (inp.surge && f.meter >= 100 && f.surge === 0 && this.phase === 'fight') {
           f.meter = 0; f.surge = SURGE_TICKS; f.armor = 1; f.hp = Math.min(100, f.hp + 8);
@@ -325,9 +341,15 @@ export class Fight {
         if (inp.block) { if (f.st !== 'block') this.setState(f, 'block'); f.walk = 0; break; }
         if (inp.duck) { if (f.st !== 'duck') this.setState(f, 'duck'); f.walk = 0; break; }
         // double-tap a direction to dash
+        if (inp.circle && WALL - Math.abs(f.x) < 0.45 && Math.sign(f.x) === -f.face && Math.abs(o.x - f.x) < 1.7 && f.guard >= STA.circle && this.phase === 'fight') { this.circleOut(f, o); break; }
         const dir = inp.l && !f.prevL ? -1 : inp.r && !f.prevR ? 1 : 0;
         if (dir) {
-          if (f.lastTap.dir === dir && this.tick - f.lastTap.t < 14) { f.dashT = 12; f.dashDir = dir; this.emit({ type: 'dash', who: f.i }); }
+          if (f.lastTap.dir === dir && this.tick - f.lastTap.t < 14) {
+            // back against the ropes: the dash becomes a circle-out around the other fighter
+            const cornered = dir === -f.face && WALL - Math.abs(f.x) < 0.45 && Math.sign(f.x) === -f.face && Math.abs(o.x - f.x) < 1.7;
+            if (cornered && f.guard >= STA.circle && this.phase === 'fight') { this.circleOut(f, o); f.lastTap = { dir: 0, t: 0 }; break; }
+            if (f.guard >= STA.dash) { f.dashT = 12; f.dashDir = dir; f.guard -= STA.dash; this.emit({ type: 'dash', who: f.i }); }
+          }
           f.lastTap = { dir, t: this.tick };
         }
         let v = 0;
@@ -344,6 +366,13 @@ export class Fight {
     f.x += f.vx * TICK;
   }
 
+  circleOut(f, o) {
+    f.guard -= STA.circle; f.dashT = 0;
+    f.cx0 = f.x; f.cx1 = Math.max(-WALL + 0.3, Math.min(WALL - 0.3, o.x + Math.sign(o.x - f.x) * (MIN_GAP + 0.4)));
+    this.setState(f, 'circle'); f.walk = 0;
+    this.emit({ type: 'circle', who: f.i, x: f.x });
+  }
+
   bufferPress(f, inp) {
     if (!inp.punch && !inp.kick) return;
     const want = { move: pickMove(f, inp), kind: inp.punch ? 'hand' : 'foot' };
@@ -352,12 +381,14 @@ export class Fight {
   }
 
   // Surge makes moves come out and recover faster
-  sc(f, ticks) { return f.surge > 0 ? Math.round(ticks * 0.8) : ticks; }
+  sc(f, ticks) { return Math.round(ticks * (f.surge > 0 ? 0.8 : 1) * (f.gk || 1)); }
   len(f, m) { return this.sc(f, m.startup) + m.active + this.sc(f, m.recovery); }
 
   startMove(f, name, chained) {
     const m = f.mv[name];
     f.move = name; f.hit = false; f.connected = false; f.walk = 0;
+    // stamina: pay for the strike; how tired you are now sets how fast it comes out and how hard it lands
+    f.guard = Math.max(0, f.guard - (STA[name] || 8)); const tk = tiredK(f.guard); f.gk = tk.time; f.gd = tk.dmg;
     if (!chained) { f.chain = [name]; f.buf = null; }
     this.setState(f, 'attack');
     if (chained) f.sf = 2; // a chained punch skips the wind-up a little
@@ -384,27 +415,28 @@ export class Fight {
       d.stats.dodged++; this.emit({ type: 'dodge', who: d.i, by: a.i, x: d.x, y: 1.0 }); return;
     }
     const facing = d.face === -a.face;
-    if ((d.st === 'block' || d.st === 'blockstun') && facing) {
+    let leak = 1;
+    if ((d.st === 'block' || d.st === 'blockstun') && facing && !m.under) {
+      // a blocked strike does no damage; it costs the blocker stamina. With the tank empty, the arms
+      // give out and it gets through (softer than a clean shot).
       a.connected = true;
-      const chip = Math.max(0.5, m.dmg * 0.12);
-      d.hp = Math.max(1, d.hp - chip);
-      d.guard -= m.dmg * 3.4 * d.tr.guardDrain;
+      const drain = m.dmg * 2.6 * d.tr.guardDrain;
       if (this.comeback) d.meter = Math.min(100, d.meter + m.dmg * 0.6);
-      d.stats.blocked++;
-      if (d.guard <= 0) {
-        d.guard = GUARD_MAX * 0.5; this.setState(d, 'dizzy'); d.vx = a.face * 1.2;
-        this.emit({ type: 'guardBreak', who: d.i, by: a.i, x: d.x, y }); this.hitstop = 10; return;
+      if (d.guard - drain > 0) {
+        d.guard -= drain; d.stats.blocked++;
+        d.stun = m.blockstun; this.setState(d, 'blockstun');
+        d.vx = a.face * m.push * 9;
+        this.hitstop = 2;
+        this.emit({ type: 'block', who: d.i, by: a.i, move: a.move, x: (a.x + d.x) / 2 + d.face * -0.15, y });
+        return;
       }
-      d.stun = m.blockstun; this.setState(d, 'blockstun');
-      d.vx = a.face * m.push * 9;
-      this.hitstop = 3;
-      this.emit({ type: 'block', who: d.i, by: a.i, move: a.move, x: (a.x + d.x) / 2 + d.face * -0.15, y });
-      return;
+      d.guard = 0; leak = 0.6;
+      this.emit({ type: 'guardBreak', who: d.i, by: a.i, x: d.x, y });
     }
     // it lands
     a.connected = true;
     const counter = d.st === 'stuffed' || (d.st === 'attack' && d.sf < this.sc(d, d.mv[d.move].startup));
-    let dmg = m.dmg * DMG_SCALE * a.tr.pow * d.tr.taken * (m.height === 'high' ? d.tr.headTaken : 1) * (counter ? 1.4 : 1) * (a.surge > 0 ? 1.3 : 1);
+    let dmg = m.dmg * DMG_SCALE * a.tr.pow * d.tr.taken * (m.height === 'high' ? d.tr.headTaken : 1) * (counter ? 1.4 : 1) * (a.surge > 0 ? 1.3 : 1) * (a.gd || 1) * leak;
     // catch-up: big leads shrink a little, a fighter who is far behind takes a bit less
     if (this.comeback && d.hp < 30 && a.hp - d.hp > 25) dmg *= 0.85;
     if (d.st === 'dizzy') dmg *= 1.2;
@@ -421,7 +453,7 @@ export class Fight {
     const kd = d.hp > 0 && m.heavy && ((counter && d.hp < 65) || d.hp < 22 || d.st === 'dizzy');
     this.emit({ type: 'hit', who: d.i, by: a.i, move: a.move, dmg, counter, heavy: !!m.heavy, kd, x: d.x - a.face * 0.12, y, combo: a.combo, limb: m.limb, comboName: finished ? finished.name : undefined });
     // a heavy shot to the head on the counter, or onto a fighter already worn down: lights out
-    if (d.hp > 0 && m.heavy && m.height !== 'low' && (counter ? d.hp < 28 : d.hp < 12) && !(d.armor > 0 && d.surge > 0)) d.hp = 0;
+    if (d.hp > 0 && m.heavy && m.height === 'high' && (counter ? d.hp < 28 : d.hp < 12) && !(d.armor > 0 && d.surge > 0)) d.hp = 0;
     if (d.hp <= 0) {
       this.setState(d, 'ko'); d.vx = a.face * 2.5; this.hitstop = 14; a.stats.kd++;
       this.emit({ type: 'ko', who: d.i, by: a.i, how: 'ko' });
@@ -443,7 +475,7 @@ export class Fight {
     }
     d.stun = m.hitstun; d.hitHeight = m.height; this.setState(d, 'hitstun');
     d.vx = a.face * m.push * 10;
-    this.hitstop = m.heavy || counter ? 7 : 4;
+    this.hitstop = m.heavy || counter ? 6 : 3;
   }
 
   grab(a, d) {
@@ -620,10 +652,15 @@ export class Fight {
   separate() {
     const [a, b] = this.f;
     for (const f of this.f) f.x = Math.max(-WALL, Math.min(WALL, f.x));
+    if (a.st === 'circle' || b.st === 'circle') return; // circling passes around the other fighter
     const gap = Math.abs(b.x - a.x);
     if (gap < MIN_GAP) {
-      const push = (MIN_GAP - gap) / 2, s = b.x >= a.x ? 1 : -1;
-      a.x -= s * push; b.x += s * push;
+      // walking into someone doesn't shove them: whoever moved in this tick takes the overlap back.
+      // (Strikes still drive people back, through their knockback.)
+      const s = b.x >= a.x ? 1 : -1, over = MIN_GAP - gap;
+      const ma = Math.max(0, (a.x - (a.px ?? a.x)) * s), mb = Math.max(0, ((b.px ?? b.x) - b.x) * s);
+      const ka = ma + mb > 1e-6 ? ma / (ma + mb) : 0.5;
+      a.x -= s * over * ka; b.x += s * over * (1 - ka);
       // against a wall: the other fighter takes all of it
       for (const [f, o, dir] of [[a, b, -s], [b, a, s]]) {
         if (Math.abs(f.x) > WALL) { const over = Math.abs(f.x) - WALL; f.x = Math.sign(f.x) * WALL; o.x -= dir * over; }
@@ -655,7 +692,7 @@ export class Fight {
   snapshot() {
     return {
       t: this.tick, ph: this.phase, pt: this.phaseT, tm: Math.round(this.time * 100) / 100, r: this.round, w: this.winner, rw: this.roundWinner, hs: this.hitstop, rn: this.rounds, rt: this.roundTime,
-      f: this.f.map((f) => [Math.round(f.x * 1000) / 1000, f.face, Math.round(f.hp * 10) / 10, Math.round(f.meter), Math.round(f.guard), f.surge, f.st, f.sf, f.move, f.walk, f.wins, f.combo, f.hitHeight || 'high', f.stun || 0, f.gp ?? -1, f.gpN || 0, f.glock || 0, f.gh || 0, f.covering ? 1 : 0, f.kdCount]),
+      f: this.f.map((f) => [Math.round(f.x * 1000) / 1000, f.face, Math.round(f.hp * 10) / 10, Math.round(f.meter), Math.round(f.guard), f.surge, f.st, f.sf, f.move, f.walk, f.wins, f.combo, f.hitHeight || 'high', f.stun || 0, f.gp ?? -1, f.gpN || 0, f.glock || 0, f.gh || 0, f.covering ? 1 : 0, f.kdCount, f.gk || 1]),
       g: this.ground ? [this.ground.top, this.ground.bot, this.ground.t, this.ground.pos, this.ground.quiet, this.ground.act ? [this.ground.act.who, this.ground.act.key, this.ground.act.kind, this.ground.act.name, this.ground.act.t, this.ground.act.len, this.ground.act.miss ? 1 : 0] : 0] : null,
       res: this.result, cards: this.phase === 'end' || this.phase === 'over' ? this.cards : undefined,
       // fight stats ride along once the fight is over, so the guest's results table and profile match the host's
@@ -668,7 +705,7 @@ export class Fight {
     if (s.st) s.st.forEach((x, i) => { this.f[i].stats = { ...this.f[i].stats, ...x }; });
     s.f.forEach((a, i) => {
       const f = this.f[i];
-      [f.x, f.face, f.hp, f.meter, f.guard, f.surge, f.st, f.sf, f.move, f.walk, f.wins, f.combo, f.hitHeight, f.stun, f.gp, f.gpN, f.glock, f.gh, f.covering, f.kdCount] = a;
+      [f.x, f.face, f.hp, f.meter, f.guard, f.surge, f.st, f.sf, f.move, f.walk, f.wins, f.combo, f.hitHeight, f.stun, f.gp, f.gpN, f.glock, f.gh, f.covering, f.kdCount, f.gk] = a;
     });
     const A = s.g && s.g[5];
     this.ground = s.g ? { top: s.g[0], bot: s.g[1], t: s.g[2], pos: s.g[3], quiet: s.g[4], act: A ? { who: A[0], key: A[1], kind: A[2], name: A[3], t: A[4], len: A[5], base: A[5], miss: !!A[6] } : null } : null;
