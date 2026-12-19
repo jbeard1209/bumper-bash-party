@@ -658,11 +658,14 @@ export class Fight {
       f: this.f.map((f) => [Math.round(f.x * 1000) / 1000, f.face, Math.round(f.hp * 10) / 10, Math.round(f.meter), Math.round(f.guard), f.surge, f.st, f.sf, f.move, f.walk, f.wins, f.combo, f.hitHeight || 'high', f.stun || 0, f.gp ?? -1, f.gpN || 0, f.glock || 0, f.gh || 0, f.covering ? 1 : 0, f.kdCount]),
       g: this.ground ? [this.ground.top, this.ground.bot, this.ground.t, this.ground.pos, this.ground.quiet, this.ground.act ? [this.ground.act.who, this.ground.act.key, this.ground.act.kind, this.ground.act.name, this.ground.act.t, this.ground.act.len, this.ground.act.miss ? 1 : 0] : 0] : null,
       res: this.result, cards: this.phase === 'end' || this.phase === 'over' ? this.cards : undefined,
+      // fight stats ride along once the fight is over, so the guest's results table and profile match the host's
+      st: this.phase === 'end' || this.phase === 'over' ? this.f.map((f) => f.stats) : undefined,
     };
   }
   applySnapshot(s) {
     Object.assign(this, { tick: s.t, phase: s.ph, phaseT: s.pt, time: s.tm, round: s.r, winner: s.w, roundWinner: s.rw, hitstop: s.hs, rounds: s.rn || this.rounds, roundTime: s.rt || this.roundTime, result: s.res || null });
     if (s.cards) this.cards = s.cards;
+    if (s.st) s.st.forEach((x, i) => { this.f[i].stats = { ...this.f[i].stats, ...x }; });
     s.f.forEach((a, i) => {
       const f = this.f[i];
       [f.x, f.face, f.hp, f.meter, f.guard, f.surge, f.st, f.sf, f.move, f.walk, f.wins, f.combo, f.hitHeight, f.stun, f.gp, f.gpN, f.glock, f.gh, f.covering, f.kdCount] = a;
