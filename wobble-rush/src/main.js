@@ -813,8 +813,11 @@ function showChampion() {
     spl && spl.v >= 2 && { title: 'Gravity fan', name: spl.p.name, value: `${spl.v} splats`, color: hex(spl.p) },
   ]);
   const localNames = app.locals.map((p) => (S.roster.find((x) => x.id === p.id) || {}).name).filter(Boolean);
-  if (!S.recorded && !(app.net && app.net.kind === 'client')) { S.recorded = true; recordResult('wobble-rush', app.locals.map((p) => ({ name: (S.roster.find((x) => x.id === p.id) || {}).name, won: p.id === id || !!(S.results && S.results.champTeam && S.results.champTeam.includes(p.id)) }))); }
-  const rivalry = app.net && app.net.kind === 'client' ? '' : rivalryHTML('wobble-rush', localNames);
+  // every human in the show gets a head-to-head line (online friends too); this device's players are the locals
+  const humansR = S.roster.filter((x) => x.human);
+  const champ = (x) => x.id === id || !!(S.results && S.results.champTeam && S.results.champTeam.includes(x.id));
+  if (!S.recorded && !app.watch) { S.recorded = true; recordResult('wobble-rush', humansR.map((x) => ({ name: x.name, won: champ(x), local: app.locals.some((p) => p.id === x.id) })), { mode: cfg.show || '' }); }
+  const rivalry = app.watch ? '' : rivalryHTML('wobble-rush', humansR.map((x) => x.name));
   const team = S.results && S.results.champTeam ? S.results.champTeam.map((tid) => S.roster.find((x) => x.id === tid)).filter(Boolean) : null;
   const teamMine = team && team.some((x) => app.locals.some((p) => p.id === x.id));
   show(`<div class="panel champ"><div class="crownbig">👑</div><div class="cname" style="--c:#${COLORS[r.color % 12][1].toString(16).padStart(6, '0')}">${team ? team.map((x) => esc(x.name)).join(' & ') : esc(r.name)}</div>

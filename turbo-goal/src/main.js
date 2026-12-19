@@ -725,8 +725,14 @@ function endMatch(src) {
     recordCareer(mine.map((c) => ({ name: c.name, matches: 1, wins: c.team === win ? 1 : 0, mvps: c === mvp ? 1 : 0, score: c.stats.score, ...c.stats })));
     careerHTML = mine.map((c) => careerLine(c.name)).join('');
   }
-  if (S && S.kind !== 'client' && !S.recorded) { S.recorded = true; recordResult('turbo-goal', (S.localCars || []).map((c) => ({ name: c.name, won: c.team === win }))); }
-  const rivalry = S && S.kind !== 'client' ? rivalryHTML('turbo-goal', localNames) : '';
+  // everyone human in the match gets a head-to-head line (online opponents too); only this device's cars count as its players
+  const humanCars = cars.filter((c) => !c.bot);
+  if (S && !S.recorded && !S.watch && src.mode !== 'practice') {
+    S.recorded = true;
+    const mineSet = new Set(S.kind === 'client' ? (cars[S.myId] ? [cars[S.myId].name] : []) : localNames);
+    recordResult('turbo-goal', humanCars.map((c) => ({ name: c.name, won: c.team === win, local: mineSet.has(c.name), s: { goals: c.stats.goals || 0, saves: c.stats.saves || 0 } })), { mode: src.mode });
+  }
+  const rivalry = S && !S.watch ? rivalryHTML('turbo-goal', humanCars.map((c) => c.name)) : '';
   const watched = !!(S && S.watch);
   setTimeout(() => {
     if (!S) return;

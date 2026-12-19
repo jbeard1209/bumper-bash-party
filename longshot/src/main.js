@@ -492,7 +492,7 @@ function updateLive() {
   pod.innerHTML = st.map((q, r) => `<div class="pod ${q.id === myNetId() ? 'me' : ''} ${q.left ? 'left' : ''}" style="--pc:${q.c}"><span class="rk">${!waiting.length && r === 0 && !q.left ? '🏆' : r + 1}</span><span class="nm">${esc(q.name)}</span><span class="sqs">${(q.sq || []).map((t) => (t ? TIERS[t - 1].sq : MISS_SQ)).join('')}${q.done || q.left ? '' : `<small> ${q.at}/${PROMPTS}</small>`}</span><span class="km">${q.left ? 'left' : fmt(q.pts * KM_PER_PT) + ' km'}</span></div>`).join('');
   if (N && !waiting.length && !N.recorded && active.length > 1) {
     N.recorded = true;
-    recordResult('longshot', active.map((q) => ({ name: q.name, won: q.pts === top && winners.length === 1 })));
+    recordResult('longshot', active.map((q) => ({ name: q.name, won: q.pts === top && winners.length === 1, local: q.id === myNetId() })), { mode: 'online' });
     if (winners.some((q) => q.id === myNetId())) {
       sfx.fanfare(); sky.burst(TIERS[5].color, 40);
       if (winners.length === 1 && S.players[0]) { const nb = award(gameFacts(S.players[0], { won: true }), stats, dkey()); saveStats(); showBadges(nb); }
@@ -941,7 +941,7 @@ function replayDaily() {
 function partySummary() {
   const st = standings();
   const top = st[0].pts, winners = st.filter((p) => p.pts === top);
-  recordResult('longshot', S.players.map((p) => ({ name: p.name, won: p.pts === top && winners.length === 1 })));
+  recordResult('longshot', S.players.map((p) => ({ name: p.name, won: p.pts === top && winners.length === 1 })), { mode: 'party' });
   setAlt(top * KM_PER_PT);
   sfx.fanfare();
   const deepest = [];

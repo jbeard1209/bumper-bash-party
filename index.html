@@ -143,18 +143,6 @@
     #bar .credit { font-weight: 700; font-size: 12px; color: rgba(255,255,255,.45); }
     #bar a { color: rgba(255,255,255,.7); }
 
-    /* ---------------- name editor */
-    #namebox { position: fixed; inset: 0; z-index: 20; display: none; place-items: center; background: rgba(5,4,16,.6); backdrop-filter: blur(6px); }
-    #namebox.on { display: grid; }
-    #namebox form { width: min(420px, 90vw); padding: 26px; background: linear-gradient(160deg, #241a52, #140d33); border-radius: 18px; box-shadow: 0 0 0 2px rgba(255,255,255,.15), 0 30px 60px rgba(0,0,0,.6); animation: rise .3s ease-out; }
-    #namebox h4 { margin: 0 0 6px; font-family: 'Lilita One', sans-serif; font-weight: 400; font-size: 28px; }
-    #namebox p { margin: 0 0 16px; color: rgba(255,255,255,.7); font-weight: 700; }
-    #namebox input { width: 100%; height: 50px; padding: 0 16px; border-radius: 12px; border: 0; font: 800 20px 'Nunito', sans-serif; color: #120a2a; background: #fff; outline: 3px solid transparent; }
-    #namebox input:focus { outline-color: var(--acc); }
-    #namebox .row { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
-    #namebox button { height: 44px; padding: 0 20px; border-radius: 10px; border: 0; font-weight: 900; cursor: pointer; background: rgba(255,255,255,.14); }
-    #namebox button.go { background: var(--acc); color: #120a2a; }
-
     /* intro: everything slides in once on first paint */
     body.intro #top { animation: down .6s cubic-bezier(.2,1,.3,1) both; }
     body.intro #hero { animation: fromleft .7s cubic-bezier(.2,1,.3,1) .1s both; }
@@ -228,7 +216,7 @@
     <div class="sp"></div>
     <a class="chip icon" href="music/" title="Soundtracks" aria-label="Soundtracks">🎵</a>
     <button class="chip icon" id="snd" title="Menu sound and music (M)" aria-label="Toggle sound">🔊</button>
-    <button class="chip" id="me" title="Change your name"><span class="av" id="av">P</span><span class="who"><span id="nm">Player</span><span class="sub" id="sub">6 games ready</span></span></button>
+    <button class="chip" id="me" title="Players: your name, rivalries and stats"><span class="av" id="av">P</span><span class="who"><span id="nm">Player</span><span class="sub" id="sub">6 games ready</span></span></button>
   </header>
 
   <section id="hero" aria-live="polite">
@@ -256,7 +244,6 @@
     <span class="credit">Original games · runs in your browser, nothing to install</span>
   </footer>
 
-  <div id="namebox"></div>
 
   <script src="shared/brand.js"></script>
   <script>window.FE_NO_BOOT = true;</script>
@@ -264,7 +251,8 @@
   <script type="module">
     import { createMusic } from './shared/music.js';
     import { SOUNDTRACKS } from './shared/soundtracks.js';
-    import { sharedName, setSharedName } from './shared/profile.js';
+    import { sharedName } from './shared/profile.js';
+    import { mountPlayers } from './shared/players-ui.js';
 
     const $ = (s) => document.querySelector(s);
     const B = window.BRAND;
@@ -276,9 +264,14 @@
       if (!hero || !rail) return;
       hero.style.zoom = '';
       if (matchMedia('(max-width: 760px) and (orientation: portrait)').matches) return; // that layout scrolls
-      const room = rail.getBoundingClientRect().top - 26 - hero.getBoundingClientRect().top;
-      const h = hero.offsetHeight;
-      if (h > room && room > 80) hero.style.zoom = String(Math.max(0.55, room / h));
+      // measure, shrink, measure again: zoom also scales the hero's own offset from the top
+      let z = 1;
+      for (let i = 0; i < 4; i++) {
+        const r = hero.getBoundingClientRect(), limit = rail.getBoundingClientRect().top - 26;
+        if (r.bottom <= limit + 1) break;
+        const room = limit - r.top; if (room < 80) break;
+        z = Math.max(0.55, z * room / r.height); hero.style.zoom = String(z);
+      }
     }
     addEventListener('resize', fitHero);
     if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(fitHero)).observe(document.body);
@@ -350,17 +343,11 @@
     function showName() {
       const n = sharedName() || 'Player';
       $('#nm').textContent = n; $('#av').textContent = n.trim()[0].toUpperCase();
-      $('#sub').textContent = sharedName() ? 'Tap to rename' : 'Set your name';
+      $('#sub').textContent = sharedName() ? 'Players & stats' : 'Set your name';
     }
     showName();
-    const nb = $('#namebox');
-    nb.innerHTML = `<form id="nf"><h4>Your player name</h4><p>Every game on this device uses it, so you only type it once.</p>
-      <input id="nin" maxlength="14" autocomplete="nickname" placeholder="Your name"><div class="row"><button type="button" id="ncan">Cancel</button><button class="go" id="nok">Save</button></div></form>`;
-    const closeName = () => { nb.classList.remove('on'); };
-    $('#me').onclick = () => { nb.classList.add('on'); const i = $('#nin'); i.value = sharedName(); setTimeout(() => i.focus(), 30); sfx.toggle(); };
-    $('#ncan').onclick = closeName;
-    nb.addEventListener('click', (e) => { if (e.target === nb) closeName(); });
-    $('#nf').onsubmit = (e) => { e.preventDefault(); setSharedName($('#nin').value); showName(); closeName(); sfx.move(); };
+    const players = mountPlayers({ onChange: showName, sound: () => sfx.move() });
+    $('#me').onclick = () => { players.open(); sfx.toggle(); };
 
     // ---------------------------------------------------------------- backdrop
     const par = $('#par');
@@ -420,7 +407,7 @@
     }
     const fitLogo = () => B.fit($('#logo .fe-logo'));
     addEventListener('resize', fitLogo);
-    if (document.fonts) { document.fonts.ready.then(fitLogo); document.fonts.load('40px "Lilita One"').then(() => requestAnimationFrame(fitLogo)).catch(() => {}); }
+    if (document.fonts) { document.fonts.ready.then(fitLogo); document.fonts.load('40px "Lilita One"').then(() => requestAnimationFrame(() => { fitLogo(); fitHero(); })).catch(() => {}); }
     function select(i, opts = {}) {
       i = (i + games.length) % games.length;
       const changed = i !== sel || opts.first;
@@ -475,7 +462,7 @@
 
     // ---------------------------------------------------------------- keyboard + gamepad
     addEventListener('keydown', (e) => {
-      if (nb.classList.contains('on')) { if (e.key === 'Escape') closeName(); return; }
+      if (players.isOpen()) return;
       if (e.target && e.target.tagName === 'INPUT') return;
       const k = e.key.toLowerCase();
       if (k === 'arrowright' || k === 'd') { e.preventDefault(); sfx.move(); select(sel + 1); }

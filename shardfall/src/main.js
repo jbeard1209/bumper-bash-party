@@ -425,6 +425,8 @@ function applySnapshot(s) {
   g.time = s.time;
   if (s.grid && s.gv !== g.grid.version) { g.grid.t = s.grid.split(''); g.grid.version = s.gv; g.grid.crateHp = new Map(g.grid.t.map((c, i) => [c, i]).filter(([c]) => c === 'C').map(([, i]) => [i, 1])); }
   for (const e of s.ev) handleEvent(e);
+  // the 'over' event can be lost in a dropped packet: the match state says it's over, so finish it here
+  if (g.over && match && !match.over) onMatchOver();
 }
 
 function predictGuest(p, inp, dt) {
@@ -699,8 +701,11 @@ function onMatchOver() {
     for (const n of winners) S.series.set(n, (S.series.get(n) || 0) + 1);
     S.lastResult = { winners, losers };
   }
-  // head-to-head between the people on this device (not for online guests)
-  if (!m.guest) recordResult('shardfall', lp.map((p) => ({ name: p.name, won: p.team === w })));
+  // head-to-head between every human in the match (online friends too); only this device's robots count as its players
+  if (!m.watch) {
+    const mine = new Set(lp.map((p) => p.id));
+    recordResult('shardfall', g.players.filter((p) => p.human).map((p) => ({ name: p.name, won: w >= 0 && p.team === w, local: mine.has(p.id), s: { kos: p.kills || 0 } })), { mode: S.settings.mode });
+  }
   if (m.ladder && lp.length === 1) {
     const L = ladderStore(), me = lp[0];
     const top = [...g.players].sort((a, b) => mvpScore(b, g) - mvpScore(a, g))[0];
@@ -729,7 +734,7 @@ function showResults(title, color) {
     hl && hl.v > 500 && { title: 'Life saver', name: hl.p.name, value: `${Math.round(hl.v).toLocaleString()} healed`, color: col(hl.p) },
     tough && { title: 'Unbreakable', name: tough.name, value: 'never went down', color: col(tough) },
   ]);
-  const rivalry = S.role === 'guest' ? '' : rivalryHTML('shardfall', localPlayers().map((p) => p.name));
+  const rivalry = match && !match.watch ? rivalryHTML('shardfall', match.g.players.filter((p) => p.human).map((p) => p.name)) : '';
   spec.hideBar(true);
   const scr = $('#screen'); scr.className = 'show results';
   scr.innerHTML = `

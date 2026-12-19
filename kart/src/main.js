@@ -18,6 +18,8 @@ import { initAudio, sfx, startMusic, stopMusic, toggleMute, setEngine } from './
 import { Host, Client } from './net.js';
 import { ControlsPanel } from '../../shared/controls.js';
 import { continueKey } from '../../shared/continuekey.js';
+import { recordResult, rivalryHTML } from '../../shared/awards.js';
+import { syncName, setSharedName } from '../../shared/profile.js';
 import { makeSpectator, runFor } from '../../shared/spectate.js';
 
 // ---------------------------------------------------------------- rendering
@@ -137,6 +139,8 @@ const EFFECTS = {
 let saved = null;
 try { saved = JSON.parse(localStorage.getItem('bbp-settings') || 'null'); } catch (e) { saved = null; }
 const settings = saved || { humans: 2, cpus: 4, length: 'normal', bots: 'normal', names: ['Player 1', 'Player 2', 'Player 3', 'Player 4'] };
+// player 1 uses the name you set on the hub (or in any other game) until you type another here
+settings.names[0] = syncName(settings.names[0]);
 // v2: two humans get a crowd of CPU karts by default (Star Chase is best with 4+ karts)
 if (!settings.classes) settings.classes = ['allround', 'racer', 'bruiser', 'techie'];
 // phones: one touch screen drives one kart, so start with a single human (more players need gamepads)
@@ -611,7 +615,7 @@ function showSetup() {
     </div>`;
   bindOpts(showSetup);
   screenEl.querySelectorAll('input[data-name]').forEach((inp) => {
-    inp.oninput = () => { settings.names[+inp.dataset.name] = inp.value.trim() || `Player ${+inp.dataset.name + 1}`; };
+    inp.oninput = () => { settings.names[+inp.dataset.name] = inp.value.trim() || `Player ${+inp.dataset.name + 1}`; if (inp.dataset.name === '0') setSharedName(settings.names[0]); };
   });
   bindRecordButtons(showSetup);
   screenEl.querySelectorAll('button[data-cls]').forEach((b) => { b.onclick = () => { const [i, id] = b.dataset.cls.split(':'); settings.classes[+i] = id; showSetup(); }; });
@@ -725,16 +729,27 @@ function showResults(res) {
   $('b-quit').onclick = () => { startMusic('menu'); showMenu(); };
 }
 
+// a winning kart is new each match, so this remembers which matches are already saved
+const savedWins = new WeakSet();
 function showWinner(k) {
   game.state = 'winner';
   sfx.win();
   if (game.watch) { spec.record(k.name); spec.hideBar(true); }
+  // every human in the match gets a head-to-head line (online friends too); this device's karts are its players
+  const humans = game.watch ? [] : game.karts.filter((q) => !q.isBot);
+  if (humans.length && !savedWins.has(k)) {
+    savedWins.add(k);
+    const mine = game.role === 'client' ? [game.myKart] : humans.filter((q) => !q.remote);
+    recordResult('kart', humans.map((q) => ({ name: q.name, won: q === k, local: mine.includes(q) })));
+  }
+  const rivalry = humans.length ? rivalryHTML('kart', humans.map((q) => q.name)) : '';
   screenEl.className = 'clear';
   screenEl.innerHTML = `
     <div class="panel">
       <div class="modeicon">🏆</div>
       <h1 class="logo" style="font-size:64px">${esc(k.name)} WINS!</h1>
       <div class="sub">after ${game.round} rounds of chaos</div>
+      ${rivalry}
       <div id="podium" class="podium"></div>
       ${standingsHTML()}
       <button id="b-again">${game.watch ? 'Watch another' : 'Rematch'}</button>

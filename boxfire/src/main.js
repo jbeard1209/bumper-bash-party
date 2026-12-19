@@ -1275,11 +1275,14 @@ function endAwards(g, mine) {
   const safe = best(ps.filter((p) => p.kills > 0 && p !== kd?.p), (p) => maxD + 1 - p.deaths);
   if (safe && ps.length > 1) list.push({ title: 'Hardest to hit', name: safe.p.name, value: `${safe.p.deaths} falls`, color: col(safe.p) });
   if (S.stats.heads > 0) list.push({ title: 'Your headshots', name: g.byId(S.myId)?.name || 'You', value: `${S.stats.heads}`, color: '#ff5fa2' });
+  // every human in the match gets a head-to-head line (online friends too); only you count as this device's player
   let rv = '';
-  if (S.role !== 'guest') {
-    const me = g.byId(S.myId);
-    if (!S.recorded && me) { S.recorded = true; recordResult('boxfire', [{ name: me.name, won: mine }]); }
-    if (me) rv = rivalryHTML('boxfire', [me.name]);
+  if (!S.watch) {
+    const e = S.endInfo || {};
+    const humans = ps.filter((p) => p.kind !== 'bot');
+    const won = (p) => (g.mode.coop ? e.team === 0 : e.team !== undefined ? p.team === e.team : p.id === e.id);
+    if (!S.recorded && humans.length) { S.recorded = true; recordResult('boxfire', humans.map((p) => ({ name: p.name, won: won(p), local: p.id === S.myId, s: { kills: p.kills || 0 } })), { mode: g.mode.name }); }
+    rv = rivalryHTML('boxfire', humans.map((p) => p.name));
   }
   return awardsHTML(list) + (rv ? `<div style="text-align:center">${rv}</div>` : '');
 }
