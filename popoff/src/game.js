@@ -69,7 +69,8 @@ export class Game {
     this.round = null; this.turn = null; this.phase = 'idle'; this.phaseEnd = 0;
     this.events = []; this.n = 0; this.winner = null; this.winTeam = null; this.outCount = 0; this.streak = 0;
     this.history = []; // every prompt played: { topicId, used: [{ i, by, tier }] }
-    this.startRound(now, this.players[0].id);
+    // a random seat starts the match (it used to be seat 1 every time, so the host always went first)
+    this.startRound(now, this.players[Math.floor(this.rand() * this.players.length)].id);
   }
 
   // ------------------------------------------------------------------ helpers
