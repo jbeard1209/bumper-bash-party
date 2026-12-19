@@ -25,7 +25,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const B = window.BRAND;
 const TOUCHY = matchMedia('(pointer: coarse)').matches;
 const CPU_NAMES = ['Sir Byte', 'Lady Chip', 'Baron Bolt', 'Duke Pixel', 'Countess Cog', 'Earl Gear'];
-const LEVEL_LABEL = { easy: 'Chill', normal: 'Normal', hard: 'Sharp' };
+const LEVEL_LABEL = { easy: 'Chill', normal: 'Normal', hard: 'Sharp', elite: 'Elite' };
 const LENGTHS = {
   quick:    { name: 'Quick',    time: 180 },
   standard: { name: 'Standard', time: 300 },
@@ -195,7 +195,7 @@ function showTitle() {
 }
 function nameCard() { return `<label class="namecard"><small>Your name</small><input id="nm" maxlength="14" placeholder="Player" value="${esc(S.name)}"></label>`; }
 function bindName() { const n = $('#nm'); if (n) n.addEventListener('change', () => { S.name = n.value.trim().slice(0, 14); save('cs_name', S.name); setSharedName(S.name); }); }
-const LEVEL_NOTE = { easy: 'Relaxed. Good for learning.', normal: 'Plans a few seconds ahead.', hard: 'Thinks hard about every drop.' };
+const LEVEL_NOTE = { easy: 'Relaxed. Good for learning.', normal: 'Plans a few seconds ahead.', hard: 'Thinks hard about every drop.', elite: 'The strongest: thinks twice as often, answers fast, tries every direction. Same energy and view as you.' };
 function couchBindings(n) {
   const pads = padIndices(); const out = ['mouse'];
   const kb = ['kb1', 'kb2'];
