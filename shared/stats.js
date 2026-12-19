@@ -14,7 +14,7 @@ export const GAME_NAMES = {
   crown: 'Crown Snatch', longshot: 'Long Shot', popoff: 'Pop Off', throwdown: 'Throwdown', bonkfall: 'Bonkfall',
 };
 export const gameName = (g) => GAME_NAMES[g] || g;
-export const keyOf = (n) => String(n || '').trim().toLowerCase();
+export const keyOf = (n) => String(n || '').trim().slice(0, 14).trim().toLowerCase(); // names are kept to 14 characters everywhere (profile, stats, Game Night)
 export const isDefault = (n) => !n || /^(player( \d+)?|p\d|guest|you|me|host|cpu( \d+)?|bot( \d+)?)$/i.test(String(n).trim());
 
 // ---------------------------------------------------------------- storage
