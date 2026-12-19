@@ -4,6 +4,8 @@ A glossy, cartoony 3D kart party game for up to **10 racers**: friends on one sc
 
 **Play it:** https://jbeard1209.github.io/bumper-bash-party/kart/ (the [game hub](https://jbeard1209.github.io/bumper-bash-party/) lists every game)
 
+The hub also runs **Game Night**: pick who's playing and 3 to 5 games, play them in a row, and it keeps a running score (results are filled in automatically when a game reports them, or you tap who won). It also shows the **monthly twist**: one game per month has a special rule that turns up in about 1 match in 5 (`shared/twist.js`).
+
 ## The goal: Star Chase
 
 There's one glowing star. **Whoever holds it scores every second**, and points count double in the last 10 seconds. Everyone else is hunting the holder:

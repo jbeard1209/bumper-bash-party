@@ -338,3 +338,5 @@ body.playing #touch { display: block; }
 .lresult.up .lrank { animation: lpop .6s ease-out 2; }
 @keyframes lpop { 50% { transform: scale(1.05); } }
 body.watching #touch, body.watching #hud-me, body.watching #hud-dead { display: none !important; }
+/* monthly featured twist line on the briefing card */
+#brief .btw { margin: 0 auto 8px; width: fit-content; padding: 5px 14px; border-radius: 999px; background: linear-gradient(160deg, #ffe066, #ffb703); color: #1a1030; font-weight: 900; font-size: 14px; text-align: center; }

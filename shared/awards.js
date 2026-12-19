@@ -7,6 +7,7 @@
 
 import { record, pair, profile, pairsFor, gameName } from './stats.js';
 import { sharedName } from './profile.js';
+import { nightStepFor } from './night.js';
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let style = false;
@@ -47,7 +48,26 @@ export function best(players, fn) {
 // head-to-head line but this device doesn't count them as one of its own players.
 // s: optional stats for the profile ({ goals: 2, kills: 7 }). opts: { mode, twist }.
 export function recordResult(game, humans, opts = {}) {
-  try { return record(game, humans.filter((h) => h && h.name), opts); } catch (e) { return null; }
+  let r = null;
+  try { r = record(game, humans.filter((h) => h && h.name), opts); } catch (e) { r = null; }
+  try { nightPill(game); } catch (e) { /* never break a results screen */ }
+  return r;
+}
+
+// Game Night playlist running (night.js): once this game's match is in, offer the way back to the
+// scoreboard on the hub, where the result is already waiting
+function nightPill(game) {
+  const st = nightStepFor(game); if (!st || document.getElementById('gn-night-pill')) return;
+  const a = document.createElement('a');
+  a.id = 'gn-night-pill';
+  a.href = new URL('../?night', import.meta.url).href;
+  a.innerHTML = `🎉 Game Night <b>${st.no} of ${st.of}</b> done <span>Scoreboard →</span>`;
+  a.style.cssText = 'position:fixed;z-index:2147483000;top:max(12px,env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));display:flex;gap:8px;align-items:center;padding:10px 16px;border-radius:999px;'
+    + 'background:linear-gradient(160deg,#ffe066,#ffb703);color:#1a1030;font:900 15px Nunito,system-ui,sans-serif;text-decoration:none;box-shadow:0 6px 0 rgba(0,0,0,.25),0 10px 30px rgba(0,0,0,.35);animation:gnPill .5s cubic-bezier(.2,1.6,.4,1) both';
+  const k = document.createElement('style');
+  k.textContent = '@keyframes gnPill{from{transform:translateY(-30px) scale(.8);opacity:0}}#gn-night-pill span{padding:3px 10px;border-radius:999px;background:#1a1030;color:#fff;font-size:13px}#gn-night-pill:hover{filter:brightness(1.06)}';
+  document.head.appendChild(k);
+  document.body.appendChild(a);
 }
 
 const pairLine = (game, r) => {

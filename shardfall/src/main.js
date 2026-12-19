@@ -8,6 +8,7 @@ import { ControlsPanel } from '../../shared/controls.js';
 import { comfortControls, rumble, HitStop, onLeave, applyHudScale } from '../../shared/feel.js';
 import { makeResGovernor } from '../../shared/perf.js';
 import { awardsHTML, best, recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
+import { rollTwist, TWISTS } from '../../shared/twist.js';
 import { initAudio, sfx, startMusic, stopMusic, audioSettings, saveAudio, setMusicRate } from './audio.js';
 import { makeTension } from '../../shared/tension.js';
 import { syncName, setSharedName } from '../../shared/profile.js';
@@ -582,7 +583,9 @@ function buildHud() {
   // start-of-match briefing: the goal, your hero's moves, your controls
   const keyChips = (help) => help.split(' · ').map((part) => { const m = part.match(/^(.+?) (move|aim|attack|super|dodge)\b(.*)$/); return m ? `<span><kbd>${esc(m[1])}</kbd>${esc(m[2] + m[3])}</span>` : `<span>${esc(part)}</span>`; }).join('');
   const brief = $('#brief');
+  const tw = g.setup.twist && TWISTS[g.setup.twist];
   brief.innerHTML = `<div class="bmode">${MODES[g.mode].icon} ${modeName(g)}</div><div class="bgoal">${esc(modeDesc(g))}</div>
+    ${tw ? `<div class="btw">${tw.icon} Monthly twist: <b>${esc(tw.name)}</b> · ${esc(tw.blurb)}</div>` : ''}
     ${match.locals.map((l) => { const p = g.byId(l.id); const H = HEROES[p.hero]; return `<div class="bhero"><img src="${pic(p.hero, p.skin)}"><div><b>${esc(p.name)} · ${H.name}</b><div class="bmoves"><span class="tag">Attack</span>${H.attack.name} <span class="tag sup">★ Super</span>${H.super.name}: ${esc(H.super.desc)}</div><div class="bkeys">${keyChips(SCHEMES[l.scheme].help)}</div></div></div>`; }).join('')}
     ${match.watch ? `<div class="btip">👀 Bots only. Follow a player with ← / →, change the speed with 1 to 4, or press K to skip to the result.</div>` : ''}
     <div class="btip">${g.mode === 'core' ? 'Every hit on the enemy core counts. Lobs fly over walls onto it. If yours is under attack, go back and defend.' : g.mode === 'ball' ? 'With the ball: Attack kicks it, ★ Super is a power kick that smashes walls. Knock the carrier out (or hit them with a Super) to win it back.' : 'Hits charge your ★ Super. Hide in bushes. Stand still out of a fight to heal.'}</div>`;
@@ -728,7 +731,7 @@ function onMatchOver() {
   // head-to-head between every human in the match (online friends too); only this device's robots count as its players
   if (!m.watch) {
     const mine = new Set(lp.map((p) => p.id));
-    recordResult('shardfall', g.players.filter((p) => p.human).map((p) => ({ name: p.name, won: w >= 0 && p.team === w, local: mine.has(p.id), s: { kos: p.kills || 0 } })), { mode: S.settings.mode });
+    recordResult('shardfall', g.players.filter((p) => p.human).map((p) => ({ name: p.name, won: w >= 0 && p.team === w, local: mine.has(p.id), s: { kos: p.kills || 0 } })), { mode: S.settings.mode, twist: g.setup.twist || undefined });
   }
   if (m.ladder && lp.length === 1) {
     const L = ladderStore(), me = lp[0];
@@ -1027,6 +1030,8 @@ function showLobby() {
 function launch() {
   const setup = buildSetup();
   if (setup.players.length < 2) { toast('Add at least one bot or player'); return; }
+  // this month's featured twist (shared/twist.js), on about 1 match in 5 with people in it
+  if (setup.players.some((p) => p.human)) { const T = rollTwist('shardfall'); if (T && T.id === 'bb-overcharge') setup.twist = T.id; }
   if (S.role === 'host' && S.net) {
     for (const c of S.net.clients.values()) {
       const you = setup.players.filter((p) => p.guest === c.conn.peer).map((p) => p.id);

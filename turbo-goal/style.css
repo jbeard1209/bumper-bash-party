@@ -301,3 +301,7 @@ body.tg-watch #touch, body.tg-watch .pkeys, body.tg-watch .tboost, body.tg-watch
 @keyframes lpop { 50% { transform: scale(1.06); box-shadow: 0 0 30px var(--rc); } }
 .btn small.rk { font-size: 13px; opacity: .8; margin-left: 6px; font-weight: 700; }
 @media (max-width: 560px) { .panel.ladderp { gap: 9px; } .lbadge { font-size: 34px; } .lrname { font-size: 21px; } .lnm { font-size: 18px; } .ltiers { font-size: 20px; } }
+/* monthly featured twist line on the match intro */
+.intro .itw { margin-top: 10px; display: inline-block; padding: 6px 16px; border-radius: 999px; background: linear-gradient(160deg, #ffe066, #ffb703); color: #1a1030; font-weight: 900; font-size: 15px; box-shadow: 0 4px 0 rgba(0,0,0,.25); animation: itwIn .6s .5s cubic-bezier(.2,1.6,.4,1) both; }
+.intro .itw b { font-weight: 900; }
+@keyframes itwIn { from { opacity: 0; transform: scale(.6); } }

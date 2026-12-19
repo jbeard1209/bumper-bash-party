@@ -32,6 +32,7 @@ Everyone also has a **dodge roll** with a split second of invulnerability, **3 a
 - **🏆 Ranked ladder** (main menu): solo 3v3 matches against bots, a different mode each time. Win +30 (+5 per win streak, up to +15; +5 for MVP), lose -20, never drop out of a tier you reached. Bronze, Silver, Gold, Platinum, Diamond (three divisions each), Champion. Bot skill scales with rank (src/ladder.js; points and tiers are shared with Turbo Goal in shared/ladder.js). Progress saved in localStorage `sf_ladder`.
 - **☠️ Showdown**: free-for-all, break boxes for power cubes, last one standing as the storm shrinks. **Duo Showdown** (lobby Format: Duos): every robot plays in a pair; humans can share a duo or each get a bot partner; a partner knocked out before 110 s comes back next to you after 8 s while you're standing; bots stay near their partner.
 - **⭐ Featured** (main menu): one mode + arena, new every two weeks, the same on every device (`featured()` in data.js).
+- **Monthly twist**: in its featured month (January 2027: ⚡ Overcharge, supers charge twice as fast and start half full), about 1 match in 5 with a person playing gets the twist; the brief says so. Schedule in `shared/twist.js`.
 - **Skins**: Factory, Gold, Chrome, Midnight, Candy, Jungle, Frost, Lava for every robot, all free, picked in the hero picker. Cosmetic only; they show online too.
 
 ## Arenas
