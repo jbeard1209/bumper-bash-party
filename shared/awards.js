@@ -1,15 +1,13 @@
 // End-of-match extras shared by every game:
 // - awards that praise more than the winner (most KOs, best save, closest call...)
-// - a head-to-head record between the people playing on this device, kept across all games
+// - a head-to-head record between everyone in the match, kept across all games (stats.js)
 // - win streak and best streak against the computer
-// Saved in this browser only. Games call recordResult() once per match and drop the HTML
+// Saved in this browser (stats.js has transfer codes). Games call recordResult() once per match and drop the HTML
 // from awardsHTML() / rivalryHTML() into their results screen.
 
-const KEY = 'bbp.rivalry.v1';
-const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || { pairs: {}, solo: {} }; } catch { return { pairs: {}, solo: {} }; } };
-const save = (d) => { try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { /* private mode */ } };
+import { record, pair, profile, pairsFor, gameName } from './stats.js';
+import { sharedName } from './profile.js';
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const GAME_NAMES = { boxfire: 'Boxfire', shardfall: 'Bolt Brawl', 'wobble-rush': 'Wobble Rush', bonkfall: 'Bonkfall', 'turbo-goal': 'Turbo Goal', crown: 'Crown Snatch', longshot: 'Long Shot', popoff: 'Pop Off' };
 
 let style = false;
 function css() {
@@ -44,64 +42,47 @@ export function best(players, fn) {
   return b ? { p: b, v: bv } : null;
 }
 
-// humans: the people playing on this device [{ name, won }]. Call once when a match ends.
-// With two or more, each pair's record goes up; with one, their streak vs the computer.
-export function recordResult(game, humans) {
-  const d = load();
-  const hs = humans.filter((h) => h && h.name);
-  if (hs.length >= 2) {
-    for (let i = 0; i < hs.length; i++) for (let j = i + 1; j < hs.length; j++) {
-      const [a, b] = [hs[i], hs[j]].sort((x, y) => (x.name < y.name ? -1 : 1));
-      if (a.name === b.name || a.won === b.won) continue; // same name or both won/lost: no winner between them
-      const k = a.name + '\u0000' + b.name;
-      const r = d.pairs[k] || (d.pairs[k] = { a: a.name, b: b.name, all: [0, 0], g: {} });
-      const gi = r.g[game] || (r.g[game] = [0, 0]);
-      const w = a.won ? 0 : 1; r.all[w]++; gi[w]++;
-    }
-  } else if (hs.length === 1) {
-    const s = d.solo[hs[0].name] || (d.solo[hs[0].name] = { streak: 0, best: 0, wins: 0, games: 0 });
-    s.games++;
-    if (hs[0].won) { s.wins++; s.streak++; s.best = Math.max(s.best, s.streak); } else s.streak = 0;
-  }
-  save(d);
+// humans: the people in the match [{ name, won, local, s }]. Call once when a match ends.
+// local: false marks someone playing from another device (an online opponent): they get a
+// head-to-head line but this device doesn't count them as one of its own players.
+// s: optional stats for the profile ({ goals: 2, kills: 7 }). opts: { mode, twist }.
+export function recordResult(game, humans, opts = {}) {
+  try { return record(game, humans.filter((h) => h && h.name), opts); } catch (e) { return null; }
 }
 
-// A one-line record for the people on this device, after recordResult()
+const pairLine = (game, r) => {
+  const gi = r.g[game] || [0, 0];
+  const st = r.streak && r.streak.n >= 2 ? ` · ${esc(r.streak.w ? r.b : r.a)} ${r.streak.n} in a row` : '';
+  return `<div class="rv">${esc(r.a)} <span>${gi[0]} – ${gi[1]}</span> ${esc(r.b)} <small>in ${gameName(game)} · ${r.all[0]} – ${r.all[1]} across all games${st}</small></div>`;
+};
+
+// A one-line record for the people in the match, after recordResult()
 export function rivalryHTML(game, names) {
   css();
-  const d = load();
-  const ns = [...new Set(names.filter(Boolean))];
+  const ns = [...new Set(names.filter(Boolean).map((n) => String(n).trim()))];
   if (ns.length >= 2) {
     const lines = [];
-    for (let i = 0; i < ns.length; i++) for (let j = i + 1; j < ns.length; j++) {
-      const [a, b] = [ns[i], ns[j]].sort();
-      const r = d.pairs[a + '\u0000' + b]; if (!r) continue;
-      const gi = r.g[game] || [0, 0];
-      lines.push(`<div class="rv">${esc(a)} <span>${gi[0]} – ${gi[1]}</span> ${esc(b)} <small>in ${GAME_NAMES[game] || game} · ${r.all[0]} – ${r.all[1]} across all games</small></div>`);
-    }
+    for (let i = 0; i < ns.length; i++) for (let j = i + 1; j < ns.length; j++) { const r = pair(ns[i], ns[j]); if (r) lines.push(pairLine(game, r)); }
     return lines.slice(0, 3).join('<br>');
   }
   if (ns.length === 1) {
-    const s = d.solo[ns[0]]; if (!s || !s.games) return '';
-    return `<div class="rv">${s.streak >= 2 ? `🔥 ${s.streak} wins in a row` : s.streak === 1 ? 'Win streak started' : s.best ? 'Streak reset, go again' : 'First win is next'} <small>best ${s.best} · ${s.wins} of ${s.games} won on this device</small></div>`;
+    const p = profile(ns[0]); const s = p && p.cpu; if (!s || !s.p) return '';
+    return `<div class="rv">${s.streak >= 2 ? `🔥 ${s.streak} wins in a row` : s.streak === 1 ? 'Win streak started' : s.best ? 'Streak reset, go again' : 'First win is next'} <small>best ${s.best} · ${s.w} of ${s.p} won vs the computer</small></div>`;
   }
   return '';
 }
 
 // A short "welcome back" line for title screens: the shared player name, their current streak
-// and their closest rivalry on this device (returning-player research: remind people of their
-// progress and their rival the moment they come back). '' for first-time players.
+// and their closest rivalry. '' for first-time players.
 export function welcomeHTML() {
   css();
-  const d = load();
-  let name = '';
-  try { name = (JSON.parse(localStorage.getItem('bbp.profile.v1')) || {}).name || ''; } catch (e) { /* none */ }
+  const name = sharedName();
   const bits = [];
-  const s = name && d.solo[name];
+  const p = name && profile(name);
+  const s = p && p.cpu;
   if (s && s.streak >= 2) bits.push(`🔥 ${s.streak} wins in a row`);
-  else if (s && s.wins) bits.push(`${s.wins} win${s.wins > 1 ? 's' : ''} vs the computer`);
-  const pairs = Object.values(d.pairs).filter((r) => !name || r.a === name || r.b === name).sort((x, y) => (y.all[0] + y.all[1]) - (x.all[0] + x.all[1]));
-  const r = pairs[0];
+  else if (s && s.w) bits.push(`${s.w} win${s.w > 1 ? 's' : ''} vs the computer`);
+  const r = pairsFor(name)[0];
   if (r) bits.push(`${esc(r.a)} <span>${r.all[0]} – ${r.all[1]}</span> ${esc(r.b)}`);
   if (!name && !bits.length) return '';
   return `<div class="rv wb">${name ? `Welcome back, ${esc(name)}` : 'Welcome back'}${bits.length ? ` <small>${bits.join(' · ')}</small>` : ''}</div>`;

@@ -585,7 +585,9 @@ function showResults() {
   const iWon = here.some((p) => winners.some((q) => q.id === p.id));
   sfx(iWon || S.role === 'local' && !isCpu(w) ? 'win' : 'lose'); fx.confetti();
   playMusic('menu');
-  if (!S.recorded) { S.recorded = true; recordResult('popoff', here.map((p) => ({ name: p.name, won: winners.some((q) => q.id === p.id) }))); }
+  // every human at the table gets a head-to-head line (online friends too); this device's players are the ones here
+  const humansAll = v.players.filter((p) => !p.cpu);
+  if (!S.recorded) { S.recorded = true; recordResult('popoff', humansAll.map((p) => ({ name: p.name, won: winners.some((q) => q.id === p.id), local: here.some((q) => q.id === p.id), s: { answers: (p.stats && p.stats.answers) || 0 } })), { mode: v.teams ? 'teams' : 'solo' }); }
   const aw = [];
   const most = best(v.players, (p) => p.stats.answers); if (most) aw.push({ title: 'Most answers', name: most.p.name, value: `${most.v} answer${most.v === 1 ? "" : "s"}`, color: most.p.color });
   const rare = best(v.players, (p) => (p.stats.rarest ? p.stats.rarest.rank + 0.001 : 0)); if (rare) aw.push({ title: 'Deepest cut', name: rare.p.name, value: rare.p.stats.rarest.name, color: rare.p.color });
@@ -596,7 +598,7 @@ function showResults() {
     ${awardsHTML(aw)}
     <div class="podium">${order.map((p, i) => `<div class="pr ${i === 0 ? 'first' : ''}"><span class="pl">${v.teams && p.team != null ? `<i class="tdot" style="background:${TEAMS[p.team].color}"></i>` : ''}${p.place || i + 1}</span><span class="fc" style="--c:${p.color}">${p.face}</span><span class="nm">${esc(p.name)}<small>${p.stats.answers} answer${p.stats.answers === 1 ? "" : "s"}${p.stats.rarest ? ` · rarest: ${esc(p.stats.rarest.name)}` : ''}${p.stats.typos ? ` · ${p.stats.typos} typo${p.stats.typos > 1 ? 's' : ''} fixed` : ''}</small></span></div>`).join('')}</div>
     ${recapHTML(v)}
-    <div style="text-align:center">${rivalryHTML('popoff', here.map((p) => p.name))}</div>
+    <div style="text-align:center">${rivalryHTML('popoff', humansAll.map((p) => p.name))}</div>
     <div class="row center" style="margin-top:14px">
       ${guest ? '<p class="sub">Waiting for the host to start the next game…</p>' : `<button class="btn go big primary" data-act="again">${host ? 'Back to lobby' : 'Play again'}</button>`}
       <button class="btn" data-act="quit">${guest ? 'Leave' : 'Menu'}</button></div></div>`, 'dim');
