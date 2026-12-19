@@ -11,6 +11,7 @@ import { comfortControls, rumble, HitStop, onLeave, applyHudScale } from '../../
 import { makeResGovernor } from '../../shared/perf.js';
 import { continueKey } from '../../shared/continuekey.js';
 import { awardsHTML, best, recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
+import { makeSpectator, runFor } from '../../shared/spectate.js';
 import * as audio from './audio.js';
 import { makeTension } from '../../shared/tension.js';
 import { syncName, setSharedName } from '../../shared/profile.js';
@@ -51,6 +52,12 @@ const views = view.views;
 // ------------------------------------------------------------------ session state
 let S = null; // current match session
 let attract = null; // background match behind the menus
+// "Watch bots": a bots-only match with a broadcast camera (or ball cam behind any car)
+const spec = makeSpectator({
+  game: 'turbo-goal',
+  targets: () => (S && S.watch ? S.game.cars.map((c) => ({ id: c.id, name: c.name, color: c.team ? '#ff9b3d' : '#4aa8ff' })) : []),
+  autoName: () => 'Broadcast camera',
+});
 
 function makeSession(kind, game, extra = {}) {
   return {
@@ -59,10 +66,10 @@ function makeSession(kind, game, extra = {}) {
   };
 }
 
-function buildPlayers(remote = []) {
+function buildPlayers(remote = [], watch = false) {
   const size = cfg.size;
   const humans = [];
-  const nLocal = hasTouch ? 1 : cfg.locals;
+  const nLocal = watch ? 0 : hasTouch ? 1 : cfg.locals;
   for (let i = 0; i < nLocal; i++) {
     humans.push({ name: i === 0 ? cfg.name || 'Player' : 'Player 2', local: i, body: cfg['body' + i], paint: cfg['paint' + i], bot: false });
   }
@@ -80,7 +87,7 @@ function buildPlayers(remote = []) {
   const players = [];
   for (const t of [0, 1]) {
     for (const h of teams[t]) players.push({ ...h, team: t });
-    for (let i = teams[t].length; i < per; i++) players.push({ name: names.pop(), team: t, bot: true, skill: cfg.skill, body: Math.floor(Math.random() * 3), paint: 'team' });
+    for (let i = teams[t].length; i < per; i++) players.push({ name: names.pop(), team: t, bot: true, skill: watch && t === 1 && SKILLS[cfg.skill1] ? cfg.skill1 : cfg.skill, body: Math.floor(Math.random() * 3), paint: 'team' });
   }
   return players;
 }
@@ -95,11 +102,14 @@ function setupViews(n) {
 }
 
 // ------------------------------------------------------------------ start a match
-async function startLocal() {
+async function startLocal(watch = false) {
   stopAttract();
-  const players = buildPlayers();
+  watch = !!watch && cfg.mode !== 'practice';
+  const players = buildPlayers([], watch);
   const game = new Game({ arena: cfg.arena, mode: cfg.mode, minutes: cfg.minutes, demos: cfg.demos, players }); game.replays = !!cfg.replays;
-  S = makeSession('local', game);
+  S = makeSession('local', game, { watch });
+  if (watch) spec.start(); else spec.stop();
+  document.body.classList.toggle('tg-watch', watch);
   await prepMatch(game, players);
 }
 
@@ -117,7 +127,7 @@ async function prepMatch(game, players) {
   S.localCars.forEach((c, i) => { views[i].carIndex = c.id; rigs[i].ballCam = cfg.ballCam; });
   await view.setArena(game.arena);
   showHud(true);
-  showTouch(true);
+  showTouch(!(S && S.watch));
   closeScreen();
   audio.initAudio();
   audio.setCrowd(0.6);
@@ -222,7 +232,7 @@ function unpack(a, b, k, f) {
 // ------------------------------------------------------------------ main loop
 let last = performance.now();
 let hostSendT = 0, metaT = 0;
-let manual = false, skipRender = false;
+let manual = false, skipRender = false, watchSkipping = false;
 function frame(now) {
   requestAnimationFrame(frame);
   resGov.tick(now);
@@ -235,6 +245,16 @@ function frame(now) {
 
 function step(dt) {
   if (S && S.kind === 'client') { clientStep(dt); return; }
+  if (S && S.watch && spec.skipping && !S.paused && !watchSkipping) {
+    // run the rest of the match as fast as this device allows, drawing only the last frame
+    const sess = S;
+    if (sess.introT > 0) endIntro();
+    watchSkipping = true;
+    try { runFor(30, () => { skipRender = true; step(1 / 60); return S !== sess || sess.game.phase === 'ended'; }); } finally { watchSkipping = false; skipRender = false; }
+    if (S === sess && sess.game.phase === 'ended') spec.skipping = false;
+    view.render();
+    return;
+  }
   const sess = S || attract;
   if (!sess || !sess.game) { view.render(); return; }
   const game = sess.game;
@@ -256,6 +276,7 @@ function step(dt) {
     if ((game.phase === 'replay') && sess.localCars.some((c) => ins[c.id] && ins[c.id].jumpPressed)) game.skipReplay();
     if (sess.introT > 0) {
       if (sess.localCars.some((c) => ins[c.id] && ins[c.id].jumpPressed)) sess.introT = Math.min(sess.introT, 0.3);
+      if (sess.watch && keyPressedAny(['Space', 'Enter'])) sess.introT = Math.min(sess.introT, 0.3);
       sess.introT -= dt;
       if (sess.introT <= 0) endIntro();
       const f0 = liveFrame(game);
@@ -264,6 +285,8 @@ function step(dt) {
       return;
     }
   }
+  const reps = sess.watch && !watchSkipping && game.phase !== 'replay' ? spec.speed : 1;
+  for (let rep = 0; rep < reps; rep++) {
   game.balls.forEach((b, i) => predictBall(game, b, sess.preds[i]));
   sess.roles = assignRoles(game);
   const pending = new Map();
@@ -278,6 +301,8 @@ function step(dt) {
       if (pending.has(c)) pending.set(c, false);
     }
   });
+  }
+  if (sess.watch && (watchSkipping || spec.skipping) && game.phase === 'replay') game.skipReplay();
   if (game.phase === 'replay' && sess.kind === 'attract') game.skipReplay();
   if (sess.kind === 'attract' && game.phase === 'ended') { attract = null; startAttract(); return; }
 
@@ -299,6 +324,7 @@ function step(dt) {
     if (hostSendT <= 0) { hostSendT = 1 / 30; sess.host.send({ t: 'f', f: pack(f) }); }
     if (metaT <= 0 || events.length) { metaT = 0.25; sess.host.send({ t: 'm', m: metaOf(game), e: events.filter((e) => NET_EVENTS.has(e[0])).map(netEvent) }); }
   }
+  if (watchSkipping) return; // skipping a watched match: no drawing or HUD until the end
   render(dt, drawF, game, sess);
   if (local) updateHud(game, f, sess);
 }
@@ -312,7 +338,9 @@ function render(dt, f, game, sess) {
   } else {
     views.forEach((v, i) => {
       if (!v.active) return;
+      if (sess.watch) { const id = spec.focusId(); v.carIndex = id == null ? -1 : id; }
       if (replaying) { v.rig.cinematic(dt, ball, view.time + i * 3, view.arena); return; }
+      if (sess.watch && v.carIndex < 0 && sess.introT <= 0 && game && game.phase !== 'ended') { v.rig.cinematic(dt, ball, view.time, view.arena); return; }
       const car = f.cars[v.carIndex];
       if (sess.introT > 0) { v.rig.intro(dt, view.arena, 1 - sess.introT / INTRO_T, car); return; }
       if ((game && game.phase === 'ended') || sess.phase === 'ended') { if (view.podium) v.rig.podium(dt, view.time); else v.rig.overview(dt, view.arena, view.time); return; }
@@ -652,13 +680,14 @@ function pauseMenu() {
     mute: () => { audio.toggleMute(); pauseMenu(); },
     help: () => helpScreen(pauseMenu),
     quit: () => quitToMenu(),
-    restart: () => { if (!S || S.kind !== 'local') return; quitToMenu(); startLocal(); },
+    restart: () => { if (!S || S.kind !== 'local') return; const w = S.watch; quitToMenu(); startLocal(w); },
   });
 }
 function quitToMenu() {
   if (S && S.host) S.host.close();
   if (S && S.client) S.client.close();
   S = null;
+  spec.stop(); document.body.classList.remove('tg-watch');
   audio.stopEngines(); audio.music('menu');
   showHud(false); showTouch(false);
   hud.classList.remove('replaying');
@@ -671,7 +700,8 @@ function endMatch(src) {
   if (!cars) return;
   const win = score[0] === score[1] ? -1 : score[0] > score[1] ? 0 : 1;
   const mvp = cars.reduce((a, c) => (!a || c.stats.score > a.stats.score ? c : a), null);
-  const myTeams = S && S.localCars ? new Set(S.localCars.map((c) => c.team)) : new Set([S && S.myTeam]);
+  const myTeams = S && S.watch ? new Set() : S && S.localCars ? new Set(S.localCars.map((c) => c.team)) : new Set([S && S.myTeam]);
+  if (S && S.watch && !S.recorded) { S.recorded = true; spec.record(win < 0 ? 'Draw' : win ? 'Orange' : 'Blue'); }
   const youWon = myTeams.size === 1 && myTeams.has(win);
   const table = (t) => `
     <table class="stats t${t}">
@@ -696,9 +726,11 @@ function endMatch(src) {
   }
   if (S && S.kind !== 'client' && !S.recorded) { S.recorded = true; recordResult('turbo-goal', (S.localCars || []).map((c) => ({ name: c.name, won: c.team === win }))); }
   const rivalry = S && S.kind !== 'client' ? rivalryHTML('turbo-goal', localNames) : '';
+  const watched = !!(S && S.watch);
   setTimeout(() => {
     if (!S) return;
     showTouch(false);
+    spec.hideBar(true);
     openScreen(`
       <div class="panel wide endp">
         <div class="result ${win === -1 ? '' : 't' + win}">${myTeams.size === 1 ? (youWon ? 'VICTORY!' : 'DEFEAT') : win === -1 ? 'DRAW' : (win ? 'ORANGE' : 'BLUE') + ' WINS!'}</div>
@@ -706,15 +738,16 @@ function endMatch(src) {
         <div class="mvpline">MVP: <b>${esc(mvp.name)}</b> (${mvp.stats.score} pts)</div>
         ${table(0)}${table(1)}
         <div class="row center">
-          ${S.kind === 'client' ? '<span class="hint">Waiting for the host to start a rematch…</span>' : '<button class="btn primary" data-a="again">Rematch</button>'}
+          ${S.kind === 'client' ? '<span class="hint">Waiting for the host to start a rematch…</span>' : `<button class="btn primary" data-a="again">${watched ? 'Watch another' : 'Rematch'}</button>`}
           <button class="btn" data-a="menu">Main menu</button>
         </div>
         ${careerHTML}${awards}${rivalry ? `<div style="text-align:center">${rivalry}</div>` : ''}
+        ${watched ? `<div style="text-align:center">${spec.tallyHTML()}</div>` : ''}
       </div>`, {
-      again: () => { if (S.kind === 'host') hostRematch(); else startLocal(); },
+      again: () => { if (S.kind === 'host') hostRematch(); else startLocal(watched); },
       menu: () => quitToMenu(),
     });
-  }, 4800);
+  }, watchSkipping ? 300 : 4800);
 }
 
 // ------------------------------------------------------------------ screens
@@ -820,6 +853,9 @@ function setupScreen(forHost = false) {
       <h2>${forHost ? 'Online match setup' : 'Custom match'}</h2>
       <div class="sec">Mode</div><div class="cards">${modes}</div>
       <div class="sec">Arena</div><div class="cards">${arenas}</div>
+      ${forHost || cfg.mode === 'practice' ? '' : `<div class="sec">Who plays</div>
+      <div class="row">${opt('watch', 'false', 'You + bots', !!cfg.watch)}${opt('watch', 'true', '👀 Watch bots', !!cfg.watch)}</div>
+      ${cfg.watch ? '<div class="note">Bots only: watch them play from the broadcast camera, or follow any car with ball cam. Speed it up or skip to the result. Pick a different skill for each team to see who wins.</div>' : ''}`}
       <div class="grid2">
         <div>
           <div class="sec">Team size</div>
@@ -830,8 +866,10 @@ function setupScreen(forHost = false) {
           <div class="row">${opt('together', 'true', 'Together vs bots', cfg.together)}${opt('together', 'false', 'Against each other', cfg.together)}</div>
         </div>
         <div>
-          <div class="sec">Bot skill</div>
+          <div class="sec">${cfg.watch && !forHost ? 'Blue bot skill' : 'Bot skill'}</div>
           <div class="row">${Object.entries(SKILLS).map(([k, s]) => opt('skill', k, s.name, cfg.skill)).join('')}</div>
+          ${cfg.watch && !forHost ? `<div class="sec">Orange bot skill</div>
+          <div class="row">${Object.entries(SKILLS).map(([k, s]) => opt('skill1', k, s.name, cfg.skill1 || cfg.skill)).join('')}</div>` : ''}
           <div class="sec">Match length</div>
           <div class="row">${[3, 5, 7].map((m) => opt('minutes', m, m + ' min', cfg.minutes)).join('')}</div>
           <div class="sec">Demolitions</div>
@@ -843,7 +881,7 @@ function setupScreen(forHost = false) {
       <div class="note">Catch-up is always on: the team that is behind gets extra kickoff boost, boost that refills, and harder hits.</div>
       <div class="row center">
         <button class="btn" data-a="back">Back</button>
-        <button class="btn primary big" data-a="go">${forHost ? 'Create room' : 'Start match'}</button>
+        <button class="btn primary big" data-a="go">${forHost ? 'Create room' : cfg.watch && cfg.mode !== 'practice' ? 'Watch match 👀' : 'Start match'}</button>
       </div>
     </div>`, {
     set: (b) => {
@@ -858,7 +896,7 @@ function setupScreen(forHost = false) {
       screen.scrollTop = y;
     },
     back: () => (forHost ? onlineScreen() : titleScreen()),
-    go: () => (forHost ? hostLobby() : startLocal()),
+    go: () => (forHost ? hostLobby() : startLocal(!!cfg.watch)),
   });
 }
 

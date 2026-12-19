@@ -72,10 +72,22 @@ function watchTarget(g) {
   }
   if (!p || (!p.alive && !S.watchDeadT)) {
     const alive = g.players.filter((q) => q.alive);
-    p = [...(alive.length ? alive : g.players)].sort((a, b) => b.score - a.score)[0];
+    const pool = alive.length ? alive : g.players;
+    const topScore = Math.max(...pool.map((q) => q.score));
+    // among the leaders, start on the one with the most open view behind them (not a bot facing a wall)
+    p = pool.filter((q) => q.score === topScore).map((q) => [q, chaseRoom(g, q)]).sort((a, b) => b[1] - a[1])[0][0];
   }
   if (p) S.watchId = p.id;
   return p;
+}
+// how far back the chase camera can sit behind p (and how open the view ahead is) before a wall
+function chaseRoom(g, p) {
+  const head = { x: p.x, y: p.y + 1.7, z: p.z };
+  let back = 0;
+  for (let b = 0.4; b <= 4.2; b += 0.4) { if (!canSee(g.map, head, { x: head.x + Math.sin(p.yaw) * b, y: head.y + 1.1, z: head.z + Math.cos(p.yaw) * b })) break; back = b; }
+  let ahead = 0;
+  for (let a = 1; a <= 12; a += 1) { if (!canSee(g.map, head, { x: head.x - Math.sin(p.yaw) * a, y: head.y, z: head.z - Math.cos(p.yaw) * a })) break; ahead = a; }
+  return back + ahead * 0.5;
 }
 // third-person chase camera behind the followed bot, pulled in when a wall is in the way
 function watchView(g, dt) {
@@ -883,7 +895,7 @@ function updateHUD(g, me, dt, inp) {
     const top = sorted[0];
     const myRank = sorted.indexOf(me) + 1;
     const unit = g.s.mode === 'ladder' ? '' : '';
-    mid = `<span class="me">#${myRank} <b>${me.score}</b>${unit}</span><span class="goal">${g.s.mode === 'ladder' ? 'finish the ladder' : 'first to ' + g.goal}</span><span class="lead" style="--c:${top.color}">${top === me && !S.watch ? 'You lead' : esc(top.name)} <b>${top.score}</b></span>`;
+    mid = `<span class="me">${S.watch ? '🎥 ' + esc(me.name) + ' ' : ''}#${myRank} <b>${me.score}</b>${unit}</span><span class="goal">${g.s.mode === 'ladder' ? 'finish the ladder' : 'first to ' + g.goal}</span><span class="lead" style="--c:${top.color}">${top === me && !S.watch ? 'You lead' : esc(top.name)} <b>${top.score}</b></span>`;
   }
   let extra = '';
   if (g.s.mode === 'hill') {
@@ -1212,8 +1224,8 @@ function setupHTML(busy) {
         ${optionRow('Bot skill', 'difficulty', [['rookie', 'Rookie'], ['chill', 'Easy'], ['normal', 'Normal'], ['sharp', 'Hard'], ['elite', 'Elite']])}`}
         ${optionRow('Length', 'goalScale', [[0.5, 'Short'], [1, 'Normal'], [1.6, 'Long']])}
         ${S.setup.mode === 'squad' ? optionRow('Humans', 'sameTeam', [[true, 'Same team'], [false, 'Split up']]) : ''}
-        <h3>Your gun</h3>
-        ${S.setup.mode === 'ladder' ? '<p class="note">Weapon Ladder picks your guns for you.</p>' : loadoutCards(S.loadout)}
+        ${!host && S.setup.watch && canWatch() ? '' : `<h3>Your gun</h3>
+        ${S.setup.mode === 'ladder' ? '<p class="note">Weapon Ladder picks your guns for you.</p>' : loadoutCards(S.loadout)}`}
         <p class="note">Catch-up is always on: whoever is behind hits harder and respawns faster, and the leader wears a crown everyone can see.</p>
       </div>
     </div>
