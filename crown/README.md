@@ -71,6 +71,15 @@ so your own throne is always nearest you.
 - `tests/balance.mjs` headless CPU-vs-CPU matches (ladder, seat fairness, card denial, teams)
 - `tests/genpuzzles.mjs` puzzle generator
 
+## Elite CPU (Dec 19 night)
+- Person beat Sharp after ~3 wins and asked for a bot good players can't beat. Faster thinking (0.8 s),
+  more candidates (36), every facing, more Firebomb spots: all ~50-50 vs Sharp. What worked: valuing
+  banked energy more in value() (per-level weights L.w, VW in ai.js). en x1.6 ~60%, x2.2 81% (73-17 over
+  90 games, 3 seed sets), x3-4 no better and slower. Elite = think 1.2, react 0.15, cands 24, en 2.2.
+- Ladder: Elite>Sharp 26-4, Elite>Normal 26-4, Sharp>Normal 18-12, Normal>Chill 20-0; Elite beats a
+  Pike/Hopper rush 12-0. CPU cost ~2x Sharp per game second; the browser budget per frame caps it.
+- Test: /home/claude/bal/ev.mjs (EL='{json}' overrides LEVELS.elite), rush.mjs.
+
 ## Dec 19 night pass (roles, one spell, start-only control)
 - Person: only ONE spell, a damage spell that hurts troops in an area, never a king. Shove, Frost and the
   Powder Keg are removed; the Firebomb (cost 3, 6 damage in a 3x3, fuse 0.6 s, aim anywhere) is the only spell.

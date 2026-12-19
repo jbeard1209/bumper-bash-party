@@ -11,6 +11,10 @@ export const LEVELS = {
   easy:   { name: 'Chill',  calm: 45, think: 2.2, react: 0.8, horizon: 0,  cands: 0,  noise: 1, search: false },
   normal: { name: 'Normal', think: 1.6, react: 0.4, horizon: 4,  cands: 10, noise: 0, search: true, opp: 'rule', save: 0.5 },
   hard:   { name: 'Sharp',  think: 1.4, react: 0.2, horizon: 4,  cands: 22, noise: 0, search: true, opp: 'rule', save: 0.5 },
+  // Elite: the same rules, energy and view as everyone. Thinking faster or weighing more moves didn't make
+  // a bot stronger; valuing banked energy 2.2x (patience, then big pushes) did
+  elite:  { name: 'Elite',  think: 1.2, react: 0.15, horizon: 4, cands: 24, noise: 0, search: true, opp: 'rule', save: 0.5,
+            w: { def: 1, att: 1, army: 1, foe: 1, press: 1, danger: 1, en: 2.2 } }, // banks energy for strong pushes (beat Sharp 73-17)
 };
 export function makeCpu(m, side, level, opts = {}) {
   const L = LEVELS[level] || LEVELS.normal;
@@ -28,7 +32,8 @@ const zoneIgnoresFacing = c => c.zone === 'ring' || c.zone === 'aura' || (c.zone
 
 // ---------------------------------------------------------------- shared helpers
 // value of a position for one seat: breaches, pressure on kings, ground, army, banked energy
-export function value(m, side) {
+export function value(m, side, W = null) {
+  const w8 = W || VW;
   const me = m.p[side]; if (me.out) return -1000 + m.t;
   if (m.over) return m.winner >= 0 && !isFoe(m, m.winner, side) ? 1000 : m.winner < 0 ? 0 : -1000;
   const ks = TK(m, side);
@@ -36,7 +41,7 @@ export function value(m, side) {
   const no = Math.max(1, others.length);
   let v = 0;
   // breach bars: ours filling is terrible, theirs filling is great
-  for (const q of m.p) { if (q.out) continue; if (!isFoe(m, q.side, side)) v -= q.breach * 14; else if (q.brBy >= 0 && !isFoe(m, q.brBy, side)) v += q.breach * 10; }
+  for (const q of m.p) { if (q.out) continue; if (!isFoe(m, q.side, side)) v -= q.breach * 14 * w8.def; else if (q.brBy >= 0 && !isFoe(m, q.brBy, side)) v += q.breach * 10 * w8.att; }
   // ground: the tiebreak at the bell, and where you can drop (worth more as the clock runs down)
   let fl = 0, ground = 0, taking = 0, theirs = 0;
   for (let i = 0; i < m.paint.length; i++) { if (m.b.kind[i] !== 1) continue; fl++; const o = m.paint[i]; if (o === ks) { ground++; if (m.cap[i] > 0 && m.capBy[i] !== ks) ground -= 0.5 * m.cap[i]; } else { if (o >= 0) theirs++; if (m.capBy[i] === ks) taking += m.cap[i]; } }
@@ -53,11 +58,12 @@ export function value(m, side) {
     if (mine) { const k = m.nearKing(u.side, u.x, u.y); if (k.d < 9) press += (9 - k.d) * (k.d <= 1 ? 2.5 : 1) * (0.3 + 0.7 * u.hp / u.max); }
     else { const t = m.b.thrones[side]; const d = cheb(u.x, u.y, t.x, t.y); if (d < 7) danger += (7 - d) * (d <= 1 ? 3 : 1) * (0.3 + 0.7 * u.hp / u.max); }
   }
-  v += army * 0.5 - foe * 0.5 / no + press * 0.25 - danger * 0.35;
-  v += me.en * WEN;
+  v += army * 0.5 * w8.army - foe * 0.5 / no * w8.foe + press * 0.25 * w8.press - danger * 0.35 * w8.danger;
+  v += me.en * WEN * w8.en;
   m.shrineOwn.forEach((o) => { if (o === ks) v += 0.8; });
   return v;
 }
+export const VW = { def: 1, att: 1, army: 1, foe: 1, press: 1, danger: 1, en: 1 };
 // squares a seat may drop on, in hashed order (so ties never favour the top of the board)
 function dropSquares(m, side) {
   const out = [];
@@ -115,7 +121,7 @@ export function candidates(m, side, K, r, flags = {}) {
         spots.push({ x: u.x, y: u.y, w });
       }
       spots.sort((a, b) => b.w - a.w);
-      for (const s of spots.slice(0, 2)) if (s.w >= 5) out.push({ slot, card: id, x: s.x, y: s.y, f: 0, pre: s.w });
+      for (const s of spots.slice(0, flags.spellSpots || 2)) if (s.w >= 5) out.push({ slot, card: id, x: s.x, y: s.y, f: 0, pre: s.w });
       return;
     }
     // a spread of ideas: toward a king, out along the frontier, guarding pieces under threat, and defending our king
@@ -128,7 +134,7 @@ export function candidates(m, side, K, r, flags = {}) {
       if (bq) for (const f of flags.noFacing ? [m.b.face[side]] : facings(m, side, bq.x, bq.y, c)) out.push({ slot, card: id, x: bq.x, y: bq.y, f, pre: 0 });
       return;
     }
-    for (const o of ranked.slice(0, 2)) pick.set(o.q, o.s + 2);
+    for (const o of ranked.slice(0, Math.max(2, flags.allFacings || 0))) pick.set(o.q, o.s + 2);
     const front = sq.filter(q => { for (const d of DIRS) { const x = q.x + d[0], y = q.y + d[1]; if (m.floor(x, y) && m.own[m.idx(x, y)] !== TK(m, side)) return true; } return false; });
     for (let k = 0; k < 2 && front.length; k++) { const q = front.splice(Math.floor(rnd() * front.length), 1)[0]; if (!pick.has(q)) pick.set(q, 1); }
     let bd = null, bw = 0;
@@ -140,7 +146,7 @@ export function candidates(m, side, K, r, flags = {}) {
       for (const q of sq) { const d = cheb(q.x, q.y, rd.x, rd.y); if (d > 4) continue; const sc = -Math.abs(d - (c.zone === 'lob' ? 3 : c.zone && c.zone.startsWith('line') ? 2 : 1)); if (sc > bs) { bs = sc; bq = q; } }
       if (bq && !pick.has(bq)) pick.set(bq, 3);
     }
-    for (const [q, pre] of pick) for (const f of flags.noFacing ? [m.b.face[side]] : facings(m, side, q.x, q.y, c)) out.push({ slot, card: id, x: q.x, y: q.y, f, pre: pre + rnd() * 0.5 });
+    for (const [q, pre] of pick) for (const f of flags.noFacing ? [m.b.face[side]] : flags.allFacings && !zoneIgnoresFacing(c) && pre >= 2 ? [0, 1, 2, 3, 4, 5, 6, 7] : facings(m, side, q.x, q.y, c)) out.push({ slot, card: id, x: q.x, y: q.y, f, pre: pre + rnd() * 0.5 });
   });
   // interleave so every card gets a look before the list is cut
   const by = new Map(); for (const o of out) { if (!by.has(o.card)) by.set(o.card, []); by.get(o.card).push(o); }
@@ -245,7 +251,7 @@ export class SearchCpu extends RuleCpu {
       }
       const done = advance(j.cur, isFinite(this.budget) ? 4 : 1e9);
       if (done) {
-        let v = value(j.cur.s, this.side);
+        let v = value(j.cur.s, this.side, this.L.w);
         if (j.base == null) j.base = v;
         else { if (this.L.noise) v += (this.r() - 0.5) * 4 * this.L.noise; if (v > j.bv) { j.bv = v; j.best = j.cur.cand; } }
         j.cur = null;
