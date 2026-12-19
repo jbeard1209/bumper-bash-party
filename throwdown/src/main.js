@@ -345,7 +345,7 @@ function showResults(w) {
     <div class="winner" style="--c:${app.looks[w].gloves}">${esc(app.looks[w].name)} wins!</div>
     <div class="score">${F.f[0].wins} – ${F.f[1].wins}</div>
     <table class="stats"><tr><td>${esc(app.looks[0].name)}</td><th></th><td>${esc(app.looks[1].name)}</td></tr>
-      ${row('landed', 'Strikes landed')}${row('blocked', 'Blocked')}${row('dodged', 'Slipped')}${row('kd', 'Knockdowns')}${row('maxCombo', 'Best combo')}</table>
+      ${row('landed', 'Strikes landed')}${row('blocked', 'Blocked')}${row('dodged', 'Slipped')}${row('kd', 'Knockdowns scored')}${row('maxCombo', 'Best combo')}</table>
     ${watching ? spec.tallyHTML('CPU fights watched this session') : rivalryHTML('throwdown', humans.map((h) => h.name))}
     ${ladderHTML(w)}
     <div class="row">${app.ladder ? (app.ladder.stage < app.ladder.opps.length ? `<button class="btn primary" data-a="ladnext">${w === 0 ? 'Next fight' : 'Try again'}</button>` : '') : app.kind === 'online' && app.role === 'guest' ? '<button class="btn primary" data-a="ask-rematch">Ask for a rematch</button>' : `<button class="btn primary" data-a="rematch">${watching ? 'Watch another' : 'Rematch'}</button>`}

@@ -374,7 +374,7 @@ export class Fight {
     const kd = d.hp > 0 && m.heavy && (counter || d.hp < 30 || d.st === 'dizzy');
     this.emit({ type: 'hit', who: d.i, by: a.i, move: a.move, dmg, counter, heavy: !!m.heavy, kd, x: d.x - a.face * 0.12, y, combo: a.combo, limb: m.limb, comboName: finished ? finished.name : undefined });
     if (d.hp <= 0) {
-      this.setState(d, 'ko'); d.vx = a.face * 2.5; this.hitstop = 14;
+      this.setState(d, 'ko'); d.vx = a.face * 2.5; this.hitstop = 14; a.stats.kd++;
       this.emit({ type: 'ko', who: d.i, by: a.i });
       this.endRound(a.i, 'ko');
       return;
@@ -424,7 +424,7 @@ export class Fight {
     this.emit({ type: d.covering ? 'block' : 'hit', who: d.i, by: a.i, move: 'groundPunch', dmg, counter: false, heavy: false, kd: false, x: d.x, y: 0.3, combo: a.combo, limb: 'hand_r', ground: true });
     if (d.hp <= 0) {
       this.ground = null;
-      this.setState(d, 'ko'); this.hitstop = 14;
+      this.setState(d, 'ko'); this.hitstop = 14; a.stats.kd++;
       this.emit({ type: 'ko', who: d.i, by: a.i });
       this.endRound(a.i, 'ko');
     }
