@@ -3,7 +3,17 @@
 // the answer wins a bonus. Closed lists (every capital, every element...) have no appeals:
 // they are complete, so an answer that's missing from them is simply wrong.
 // q: extra search words, re: what the article's description or first lines must say.
-export const APPEAL_PTS = 40;
+// An upheld appeal scores the tier the answer would have had on the list. How well known it is comes
+// from its Wikipedia article's daily views, compared with the answers already on that prompt's list
+// (appealcal.js, measured Dec 19 2026), so a common answer someone forgot to list
+// scores low and a real deep cut scores high. If the views can't be read it counts as Cloud Nine.
+import { RATIOS, SCALE, DEFAULT_SCALE } from './appealcal.js';
+export function appealTier(P, views) {
+  if (!(views > 0)) return 3;
+  const sc = SCALE[P.id] || DEFAULT_SCALE, lv = Math.log(views);
+  for (let t = 0; t < 5; t++) if (lv >= Math.log(sc) + (Math.log(RATIOS[t]) + Math.log(RATIOS[t + 1])) / 2) return t + 1;
+  return 6;
+}
 const R = (s) => new RegExp(s, 'i');
 export const WK = {
   fruit: { q: 'fruit', re: R('\\bfruits?\\b|\\bberr(y|ies)\\b|citrus|cultivar|melon') },
@@ -124,7 +134,7 @@ export const WK = {
 };
 const SKIP = /disambiguation|topic referred to by the same term|wikimedia list article/i;
 const nrm = (s) => String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s*\(.*?\)\s*/g, ' ').replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-const API = 'https://en.wikipedia.org/w/api.php?format=json&origin=*&redirects=1&prop=description|extracts&exintro=1&explaintext=1&exsentences=3&action=query';
+const API = 'https://en.wikipedia.org/w/api.php?format=json&origin=*&redirects=1&prop=description|extracts|pageviews&pvipdays=60&exintro=1&explaintext=1&exsentences=3&action=query';
 
 // -> {ok:true, title, url} | {ok:false, why} ; throws only on network failure
 export async function appeal(P, typed, fetchFn = fetch) {
@@ -144,7 +154,10 @@ export async function appeal(P, typed, fetchFn = fetch) {
   await grab(API + '&titles=' + encodeURIComponent(titles));
   if (!pages.some((p) => match(p))) await grab(API + '&generator=search&gsrlimit=4&gsrsearch=' + encodeURIComponent(cap + ' ' + W.q));
   const hit = pages.find((p) => match(p));
-  if (hit) return { ok: true, title: hit.title, url: 'https://en.wikipedia.org/wiki/' + encodeURIComponent(hit.title.replace(/ /g, '_')) };
+  if (hit) {
+    const pv = Object.values(hit.pageviews || {}).filter((x) => x != null).sort((a, b) => a - b), views = pv.length ? pv[pv.length >> 1] : 0; // median day: a news spike doesn't count
+    return { ok: true, title: hit.title, url: 'https://en.wikipedia.org/wiki/' + encodeURIComponent(hit.title.replace(/ /g, '_')), views, tier: appealTier(P, views) };
+  }
   const named = pages.find((p) => nameOk(p));
   return { ok: false, why: named ? `Wikipedia has “${named.title}”, but it isn’t described as one.` : 'No Wikipedia article by that name.' };
   function nameOk(p) {
