@@ -19,6 +19,15 @@ export const TEAM = [
   { name: 'Teal',   hex: 0x22d6d6, css: '#22d6d6', dark: 0x0e7f86 },
 ];
 const GOLD = 0xffc83d;
+// every kind of piece has its own body colour (muted, so it never reads as a team); the team shows on
+// the cap on its head and the disc under its feet
+const KIND_COL = {
+  scout: { color: 0xf4ecd8 }, pike: { color: 0xb5562e, roughness: 0.55 }, lancer: { color: 0x2c3a6b },
+  hopper: { color: 0xf0d43a }, archer: { color: 0x4c7a3c }, assassin: { color: 0x2a2630 }, ram: { color: 0x7a4a28, roughness: 0.75 },
+  catapult: { color: 0xc8955a, roughness: 0.8 }, champion: { color: 0xe4e6f0, metalness: 0.85, roughness: 0.22 },
+  wall: { color: 0xb9b2a6, roughness: 0.85 }, keg: { color: 0x6b3d1e, roughness: 0.8 },
+};
+export const KIND_CSS = Object.fromEntries(Object.entries(KIND_COL).map(([k, v]) => [k, '#' + v.color.toString(16).padStart(6, '0')]));
 const KINDS = ['scout', 'pike', 'lancer', 'hopper', 'archer', 'assassin', 'ram', 'catapult', 'champion', 'wall', 'keg'];
 // how tall each piece stands (for labels)
 export const PIECE_H = { scout: 0.75, pike: 1.0, lancer: 1.05, hopper: 0.8, archer: 0.95, assassin: 0.95, ram: 0.75, catapult: 0.95, champion: 1.25, wall: 0.7, keg: 0.6 };
@@ -44,34 +53,38 @@ const rod = (len, r, x, y, z = 0, yaw = 0) => tr(new THREE.CylinderGeometry(r, r
 
 // Every piece faces +x. Its gold parts point where it strikes, so the look tells you the move.
 function pieceGeo(kind) {
-  const body = [], gold = [];
+  const body = [], gold = [], team = [];
+  // the team cap: a big round knob in team colour on top of the piece
+  const cap = (x, y, z = 0, r = 0.13) => team.push(tr(new THREE.SphereGeometry(r, 14, 10), x, y, z), tr(new THREE.CylinderGeometry(r * 0.55, r * 0.85, r * 0.7, 12), x, y - r * 0.75, z));
   switch (kind) {
     case 'scout': // the Runner: small and quick, no weapon; swept-back gold wings and a paint brush trailing behind
       body.push(lathe([[0, 0.12], [0.2, 0.12], [0.17, 0.3], [0.12, 0.4], [0, 0.42]]));
       body.push(tr(new THREE.SphereGeometry(0.15, 14, 10), 0, 0.52));
-      gold.push(BASE(0.28), tr(new THREE.BoxGeometry(0.06, 0.06, 0.22), 0.13, 0.54, 0)); // visor
+      team.push(BASE(0.28), tr(new THREE.BoxGeometry(0.06, 0.06, 0.22), 0.13, 0.54, 0)); // visor
       for (const sd of [-1, 1]) gold.push(tr(new THREE.ConeGeometry(0.05, 0.3, 6), -0.12, 0.56, sd * 0.13, sd * 0.5, 0, Math.PI / 2 + 0.35)); // wings
       gold.push(rod(0.3, 0.025, -0.3, 0.2)); body.push(tr(new THREE.SphereGeometry(0.09, 10, 8).scale(1.5, 0.7, 1.2), -0.47, 0.14, 0)); // brush
+      cap(0, 0.74, 0, 0.12);
       break;
     case 'lancer': // a long spear that reaches into the next two squares
       body.push(lathe([[0, 0.12], [0.24, 0.12], [0.17, 0.32], [0.14, 0.55], [0.18, 0.62], [0, 0.64]]));
       body.push(tr(new THREE.SphereGeometry(0.16, 14, 10), 0, 0.76));
-      body.push(tr(new THREE.ConeGeometry(0.06, 0.28, 8), -0.04, 1.0, 0, 0, 0, 0.35)); // plume
-      gold.push(BASE(), tr(new THREE.TorusGeometry(0.16, 0.03, 6, 16), 0, 0.72, 0, Math.PI / 2));
+      cap(0, 1.0, 0, 0.13);
+      team.push(BASE(), tr(new THREE.TorusGeometry(0.16, 0.03, 6, 16), 0, 0.72, 0, Math.PI / 2));
       gold.push(rod(1.55, 0.03, 0.55, 0.5), tip(0.3, 0.07, 1.45, 0.5));
       break;
     case 'hopper': // a springy blob with four gold spikes to the corner squares
       body.push(tr(new THREE.SphereGeometry(0.27, 16, 12), 0, 0.5, 0, 0, 0, 0, 1).scale(1, 0.8, 1));
       for (const e of [-1, 1]) body.push(tr(new THREE.SphereGeometry(0.075, 10, 8), 0.2, 0.66, e * 0.1));
       for (let k = 0; k < 3; k++) gold.push(tr(new THREE.TorusGeometry(0.14 - k * 0.015, 0.03, 6, 16), 0, 0.12 + k * 0.08, 0, Math.PI / 2));
-      gold.push(BASE(0.24));
+      cap(-0.04, 0.83, 0, 0.13);
+      team.push(BASE(0.24));
       for (const a of [Math.PI / 4, 3 * Math.PI / 4, -Math.PI / 4, -3 * Math.PI / 4]) gold.push(tip(0.32, 0.06, 0.34 * Math.cos(a), 0.48, -0.34 * Math.sin(a), a));
       break;
     case 'archer': // a bow and an arrow aimed down its line
       body.push(lathe([[0, 0.12], [0.2, 0.12], [0.14, 0.36], [0.11, 0.6], [0, 0.62]]));
       body.push(tr(new THREE.ConeGeometry(0.17, 0.34, 12), 0, 0.8));  // hood
       body.push(tr(new THREE.SphereGeometry(0.1, 12, 8), 0.03, 0.7));
-      gold.push(BASE(0.3));
+      team.push(BASE(0.3)); cap(0, 1.05, 0, 0.12);
       gold.push(tr(new THREE.TorusGeometry(0.3, 0.025, 6, 20, Math.PI), 0.18, 0.55, 0, Math.PI / 2, 0, -Math.PI / 2)); // bow
       gold.push(rod(0.62, 0.015, 0.3, 0.55), tip(0.14, 0.045, 0.66, 0.55)); // arrow
       gold.push(tr(new THREE.CylinderGeometry(0.06, 0.05, 0.36, 8), -0.16, 0.6, 0.06, 0.4, 0, 0.3)); // quiver
@@ -79,14 +92,14 @@ function pieceGeo(kind) {
     case 'warden': // a squat drum ringed by a shield and eight studs: it guards every side
       body.push(lathe([[0, 0.12], [0.33, 0.12], [0.32, 0.5], [0.27, 0.58], [0, 0.6]], 24));
       body.push(tr(new THREE.SphereGeometry(0.2, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.58));
-      gold.push(BASE(0.4), tr(new THREE.TorusGeometry(0.37, 0.05, 8, 28), 0, 0.32, 0, Math.PI / 2));
+      team.push(BASE(0.4), tr(new THREE.TorusGeometry(0.37, 0.05, 8, 28), 0, 0.32, 0, Math.PI / 2));
       for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; gold.push(tr(new THREE.ConeGeometry(0.05, 0.14, 6), Math.cos(a) * 0.44, 0.32, Math.sin(a) * 0.44, 0, -a, -Math.PI / 2)); }
       gold.push(tr(new THREE.SphereGeometry(0.05, 8, 6), 0, 0.8));
       break;
     case 'banner': // a tall flag: it claims ground, it never fights
       body.push(lathe([[0, 0.12], [0.24, 0.12], [0.12, 0.3], [0, 0.32]]));
       body.push(tr(new RoundedBoxGeometry(0.62, 0.42, 0.04, 2, 0.02), 0.33, 1.1, 0)); // flag
-      gold.push(BASE(0.34), tr(new THREE.CylinderGeometry(0.03, 0.035, 1.35, 8), 0, 0.82), tr(new THREE.OctahedronGeometry(0.08), 0, 1.55));
+      team.push(BASE(0.34), tr(new THREE.CylinderGeometry(0.03, 0.035, 1.35, 8), 0, 0.82), tr(new THREE.OctahedronGeometry(0.08), 0, 1.55));
       gold.push(tr(new THREE.TorusGeometry(0.34, 0.02, 6, 28), 0, 0.14, 0, Math.PI / 2));
       break;
     case 'ram': // a log on wheels with a battering head in front
@@ -95,20 +108,22 @@ function pieceGeo(kind) {
       gold.push(tr(new THREE.SphereGeometry(0.21, 14, 10), 0.46, 0.36, 0));
       for (const e of [-1, 1]) gold.push(tr(new THREE.TorusGeometry(0.1, 0.035, 6, 12, Math.PI * 1.3), 0.44, 0.48, e * 0.16, 0, 0, 0));
       for (const [x, z] of [[-0.25, -0.24], [-0.25, 0.24], [0.2, -0.24], [0.2, 0.24]]) gold.push(tr(new THREE.CylinderGeometry(0.12, 0.12, 0.05, 12), x, 0.12, z, Math.PI / 2));
+      team.push(tr(new THREE.CylinderGeometry(0.02, 0.02, 0.45, 6), -0.2, 0.9, 0), tr(new THREE.BoxGeometry(0.3, 0.2, 0.03), -0.05, 1.02, 0)); cap(-0.2, 1.18, 0, 0.1); // pennant
       break;
     case 'champion': // big, crowned, sword forward and a shield: guards all round and 2 ahead
       body.push(lathe([[0, 0.12], [0.32, 0.12], [0.24, 0.35], [0.2, 0.7], [0.27, 0.78], [0, 0.8]], 22));
       body.push(tr(new RoundedBoxGeometry(0.3, 0.18, 0.62, 2, 0.06), 0, 0.78));
       body.push(tr(new THREE.SphereGeometry(0.18, 14, 10), 0, 0.98));
-      gold.push(BASE(0.4), tr(new THREE.TorusGeometry(0.17, 0.03, 6, 18), 0, 1.06, 0, Math.PI / 2));
+      team.push(BASE(0.4), tr(new THREE.TorusGeometry(0.17, 0.03, 6, 18), 0, 1.06, 0, Math.PI / 2));
       for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; gold.push(tr(new THREE.ConeGeometry(0.035, 0.12, 5), Math.cos(a) * 0.16, 1.15, Math.sin(a) * 0.16)); }
+      cap(0, 1.24, 0, 0.12);
       gold.push(rod(1.1, 0.04, 0.62, 0.55, 0.22), tip(0.24, 0.08, 1.25, 0.55, 0.22), tr(new THREE.BoxGeometry(0.06, 0.06, 0.28), 0.1, 0.55, 0.22));
       gold.push(tr(new THREE.CylinderGeometry(0.22, 0.22, 0.05, 16), 0.05, 0.5, -0.32, Math.PI / 2));
       break;
     case 'pike': // a short, square fellow behind a fan of three pikes: it jabs the three squares in front
       body.push(lathe([[0, 0.12], [0.26, 0.12], [0.22, 0.4], [0.18, 0.56], [0, 0.58]]));
       body.push(tr(new THREE.SphereGeometry(0.15, 14, 10), 0, 0.7));
-      gold.push(BASE(0.32), tr(new THREE.CylinderGeometry(0.17, 0.19, 0.08, 12), 0, 0.82)); // kettle helm brim
+      team.push(BASE(0.32)); gold.push(tr(new THREE.CylinderGeometry(0.17, 0.19, 0.08, 12), 0, 0.82)); cap(0, 0.97, 0, 0.12); // kettle helm brim + cap
       gold.push(tr(new RoundedBoxGeometry(0.08, 0.42, 0.42, 2, 0.03), 0.24, 0.4, 0)); // shield
       for (const a of [-0.55, 0, 0.55]) gold.push(rod(0.85, 0.022, 0.42 * Math.cos(a), 0.46, -0.42 * Math.sin(a), a), tip(0.2, 0.05, 0.88 * Math.cos(a), 0.46, -0.88 * Math.sin(a), a));
       break;
@@ -116,7 +131,7 @@ function pieceGeo(kind) {
       body.push(lathe([[0, 0.12], [0.2, 0.12], [0.13, 0.4], [0.1, 0.62], [0, 0.64]]));
       body.push(tr(new THREE.ConeGeometry(0.16, 0.42, 10), 0, 0.84)); // hood
       body.push(tr(new THREE.ConeGeometry(0.24, 0.5, 10, 1, true), -0.04, 0.42, 0)); // cloak
-      gold.push(BASE(0.26), tr(new THREE.BoxGeometry(0.05, 0.03, 0.16), 0.13, 0.72, 0)); // eye slit
+      team.push(BASE(0.26)); gold.push(tr(new THREE.BoxGeometry(0.05, 0.03, 0.16), 0.13, 0.72, 0)); cap(0, 1.1, 0, 0.11); // eye slit
       for (const sd of [-1, 1]) gold.push(rod(0.34, 0.02, 0.24, 0.46, sd * 0.24, sd * -Math.PI / 4), tip(0.22, 0.05, 0.47, 0.46, sd * 0.47, sd * -Math.PI / 4));
       break;
     case 'catapult': // a wooden cart with a throwing arm and a boulder: it lobs over the front line
@@ -126,18 +141,20 @@ function pieceGeo(kind) {
       gold.push(tr(new THREE.CylinderGeometry(0.05, 0.05, 0.44, 8), -0.05, 0.62, 0, Math.PI / 2)); // axle
       gold.push(tr(new THREE.SphereGeometry(0.13, 12, 8), -0.34, 0.83, 0)); // boulder in the bucket
       for (const [x, z] of [[-0.24, -0.27], [-0.24, 0.27], [0.24, -0.27], [0.24, 0.27]]) gold.push(tr(new THREE.CylinderGeometry(0.12, 0.12, 0.05, 12), x, 0.12, z, Math.PI / 2));
+      team.push(tr(new THREE.CylinderGeometry(0.02, 0.02, 0.5, 6), 0.28, 0.55, 0.2), tr(new THREE.BoxGeometry(0.28, 0.18, 0.03), 0.42, 0.72, 0.2)); cap(0.28, 0.86, 0.2, 0.1); // pennant
       break;
     case 'wall':
       body.push(tr(new RoundedBoxGeometry(0.86, 0.6, 0.86, 3, 0.1), 0, 0.3));
-      gold.push(tr(new RoundedBoxGeometry(0.9, 0.07, 0.9, 2, 0.03), 0, 0.48));
+      team.push(tr(new RoundedBoxGeometry(0.9, 0.09, 0.9, 2, 0.03), 0, 0.48), tr(new RoundedBoxGeometry(0.92, 0.07, 0.92, 2, 0.03), 0, 0.06)); cap(0, 0.7, 0, 0.12);
+      for (const [x, z] of [[-0.34, -0.34], [-0.34, 0.34], [0.34, -0.34], [0.34, 0.34]]) gold.push(tr(new RoundedBoxGeometry(0.16, 0.14, 0.16, 2, 0.03), x, 0.6, z)); // battlements
       break;
     case 'keg':
       body.push(lathe([[0, 0.02], [0.24, 0.02], [0.3, 0.2], [0.3, 0.36], [0.24, 0.54], [0, 0.54]]));
-      gold.push(tr(new THREE.TorusGeometry(0.29, 0.025, 6, 20), 0, 0.16, 0, Math.PI / 2), tr(new THREE.TorusGeometry(0.29, 0.025, 6, 20), 0, 0.4, 0, Math.PI / 2));
+      team.push(tr(new THREE.TorusGeometry(0.3, 0.035, 6, 20), 0, 0.16, 0, Math.PI / 2), tr(new THREE.TorusGeometry(0.3, 0.035, 6, 20), 0, 0.4, 0, Math.PI / 2));
       gold.push(tr(new THREE.CylinderGeometry(0.02, 0.02, 0.2, 6), 0.06, 0.62, 0, 0, 0, 0.4));
       break;
   }
-  return { body: merge(body), gold: merge(gold) };
+  return { body: merge(body), gold: merge(gold), team: merge(team) };
 }
 function throneGeo() {
   const body = merge([
@@ -248,7 +265,10 @@ export class View {
       gold: std({ color: GOLD, metalness: 0.85, roughness: 0.28 }),
       gem: std({ color: 0xff3d6e, emissive: 0x80102a, roughness: 0.15, metalness: 0.2 }),
       ice: new THREE.MeshStandardMaterial({ color: 0xbfe9ff, roughness: 0.1, metalness: 0, transparent: true, opacity: 0.55, depthWrite: false }),
-      team: TEAM.map((t) => std({ color: t.hex, roughness: 0.32, metalness: 0.05 })),
+      team: TEAM.map((t) => std({ color: t.hex, emissive: t.hex, emissiveIntensity: 0.28, roughness: 0.3, metalness: 0.05 })),
+      kind: Object.fromEntries(KINDS.map((k) => [k, std(Object.assign({ roughness: 0.45, metalness: 0.05 }, KIND_COL[k]))])),
+      boulder: std({ color: 0x8a7f74, roughness: 0.9, flatShading: true }),
+      tether: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, depthWrite: false }),
       cape: TEAM.map((t) => std({ color: t.dark, roughness: 0.6, side: THREE.DoubleSide })),
       ghost: TEAM.map((t) => new THREE.MeshBasicMaterial({ color: t.hex, transparent: true, opacity: 0.45, depthWrite: false })),
       ruin: std({ color: 0x8b8299, roughness: 0.9 }),
@@ -381,9 +401,25 @@ export class View {
     const rg = new THREE.RingGeometry(0.28, 0.42, 24); rg.rotateX(-Math.PI / 2);
     this.rings = []; this.ringI = 0;
     for (let k = 0; k < 60; k++) { const m = new THREE.Mesh(rg, this.m.ring[0]); m.visible = false; m.userData.t = 0; this.world.add(m); this.rings.push(m); }
-    const bg = new THREE.ConeGeometry(0.07, 0.34, 6); bg.rotateZ(-Math.PI / 2);
+    // arrows: a shaft and a head, pointing along +x
+    const bg = mergeGeometries([clean(tr(new THREE.CylinderGeometry(0.025, 0.025, 0.5, 6), -0.12, 0, 0, 0, 0, Math.PI / 2)), clean(tr(new THREE.ConeGeometry(0.08, 0.2, 6), 0.2, 0, 0, 0, 0, -Math.PI / 2))]);
     this.bolts = []; this.boltI = 0;
     for (let k = 0; k < 40; k++) { const m = new THREE.Mesh(bg, this.m.bolt[0]); m.visible = false; m.userData = { t: 0, a: new THREE.Vector3(), b: new THREE.Vector3(), dur: 0.2 }; this.world.add(m); this.bolts.push(m); }
+    // catapult boulders fly in a high arc
+    const rk = new THREE.IcosahedronGeometry(0.2, 0);
+    this.boulders = []; this.boulderI = 0;
+    for (let k = 0; k < 12; k++) { const m = new THREE.Mesh(rk, this.m.boulder); m.castShadow = !this.lo; m.visible = false; m.userData = { t: 0, a: new THREE.Vector3(), b: new THREE.Vector3(), dur: 0.5 }; this.world.add(m); this.boulders.push(m); }
+    // fight tethers: a team-coloured ribbon on the ground from every fighting piece to what it is hitting
+    const tg = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0.5, 0, 0);
+    this.teth = new THREE.InstancedMesh(tg, this.m.tether, 200); this.teth.frustumCulled = false; this.teth.renderOrder = 3;
+    { const z0 = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < 200; i++) { this.teth.setMatrixAt(i, z0); this.teth.setColorAt(i, new THREE.Color(1, 1, 1)); } }
+    this.world.add(this.teth);
+    const hs = new THREE.Shape(); hs.moveTo(0, -0.2); hs.lineTo(0.32, 0); hs.lineTo(0, 0.2); hs.closePath();
+    const hg = new THREE.ShapeGeometry(hs).rotateX(-Math.PI / 2).translate(-0.32, 0, 0);
+    this.tethH = new THREE.InstancedMesh(hg, this.m.tether, 200); this.tethH.frustumCulled = false; this.tethH.renderOrder = 3;
+    { const z0 = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < 200; i++) { this.tethH.setMatrixAt(i, z0); this.tethH.setColorAt(i, new THREE.Color(1, 1, 1)); } }
+    this.world.add(this.tethH); this._tc = new THREE.Color(); this._white = new THREE.Color(0xffffff);
+    this.floats = []; // damage numbers
     this.kegs = []; for (let k = 0; k < 10; k++) { const g = this.makePiece('keg', 0); g.visible = false; this.world.add(g); this.kegs.push(g); }
     this.ghosts = {};
     const bc = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.45, 7, 16, 1, true), this.m.beacon); bc.position.y = 3.5; this.beacon = bc; this.world.add(bc);
@@ -451,13 +487,14 @@ export class View {
   // ---------------------------------------------------------------- objects
   makePiece(kind, side, ghost = false) {
     const G = this.geo[kind], g = new THREE.Group();
-    const body = new THREE.Mesh(G.body, ghost ? this.m.ghost[side] : this.m.team[side]); body.castShadow = !this.lo && !ghost;
+    const body = new THREE.Mesh(G.body, ghost ? this.m.ghost[side] : this.m.kind[kind]); body.castShadow = !this.lo && !ghost;
     const gold = new THREE.Mesh(G.gold, ghost ? this.m.ghost[side] : this.m.gold); gold.castShadow = !this.lo && !ghost;
-    const inner = new THREE.Group(); inner.add(body, gold); g.add(inner);
+    const team = new THREE.Mesh(G.team, ghost ? this.m.ghost[side] : this.m.team[side]); team.castShadow = !this.lo && !ghost;
+    const inner = new THREE.Group(); inner.add(body, gold, team); g.add(inner);
     if (!ghost) {
       const blob = new THREE.Mesh(this.blobG || (this.blobG = new THREE.PlaneGeometry(0.9, 0.9).rotateX(-Math.PI / 2)), this.m.blob); blob.position.y = 0.012;
       const ice = new THREE.Mesh(this.iceG || (this.iceG = new RoundedBoxGeometry(0.8, 1.2, 0.8, 2, 0.1).translate(0, 0.6, 0)), this.m.ice); ice.visible = false;
-      g.add(blob, ice); g.userData = { inner, ice, body, gold, kind, side };
+      g.add(blob, ice); g.userData = { inner, ice, body, gold, team, kind, side };
     } else g.userData = { inner, kind, side };
     return g;
   }
@@ -483,7 +520,7 @@ export class View {
     const B = this.boardFor(m.b); this.mb = m.b; this._pts = null;
     if (this.B !== B) { if (this.B) this.world.remove(this.B.G); this.B = B; this.world.add(B.G); }
     for (const e of this.ents.values()) this.world.remove(e);
-    this.ents.clear();
+    this.ents.clear(); this.floats.length = 0;
     this.local = localSeats; this.attract = false;
     B.cur.fill(0); B.flash.fill(0); if (B.prevOwn) B.prevOwn.fill(-1); B.ovCol.fill(0);
     for (const t of B.thrones) { const d = t.userData; d.dead = 0; d.inner.rotation.x = 0; d.inner.position.y = 0; d.body.material = this.m.team[d.side]; t.visible = d.side < m.n; }
@@ -505,7 +542,7 @@ export class View {
     for (const b of boards) { const B = this.boardFor(b); B.G.position.y = -60; this.world.add(B.G); }
     const tmp = [];
     for (const k of KINDS) for (let s = 0; s < TEAM.length; s++) { const p = this.makePiece(k, s); p.userData.ice.visible = true; p.position.set(-40 + s, 0, -40); tmp.push(p); this.ghost(k, s).visible = true; }
-    for (const m of [...this.rings.slice(0, 10), ...this.bolts.slice(0, 6), ...this.arrows]) m.visible = true;
+    for (const m of [...this.rings.slice(0, 10), ...this.bolts.slice(0, 6), ...this.arrows, this.boulders[0]]) m.visible = true;
     this.rings.slice(0, 10).forEach((m, i) => { m.material = this.m.ring[i]; });
     this.bolts.slice(0, 6).forEach((m, i) => { m.material = this.m.bolt[i]; });
     const ruin = new THREE.Mesh(this.tgeo.body, this.m.ruin); tmp.push(ruin);
@@ -516,7 +553,7 @@ export class View {
     for (const o of tmp) this.world.remove(o);
     for (const b of boards) { const B = this.boardFor(b); this.world.remove(B.G); B.G.position.y = 0; }
     if (this.B) this.world.add(this.B.G);
-    for (const m of [...this.rings, ...this.bolts, ...this.arrows]) m.visible = false;
+    for (const m of [...this.rings, ...this.bolts, ...this.arrows, ...this.boulders]) m.visible = false;
     for (const g of Object.values(this.ghosts)) g.visible = false;
   }
 
@@ -530,6 +567,12 @@ export class View {
     m.material = this.m.bolt[side]; m.userData.a.copy(a); m.userData.b.copy(b); m.userData.t = 0; m.userData.dur = dur; m.visible = true; m.position.copy(a);
     m.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
   }
+  boulder(a, b, dur = 0.55) {
+    const m = this.boulders[this.boulderI]; this.boulderI = (this.boulderI + 1) % this.boulders.length;
+    m.userData.a.copy(a); m.userData.b.copy(b); m.userData.t = 0; m.userData.dur = dur; m.visible = true; m.position.copy(a);
+  }
+  // a damage number rising off a piece, in the attacker's colour
+  float(id, h, txt, css, big = false, delay = 0) { if (this.floats.length > 60) this.floats.shift(); this.floats.push({ id, x: 0, z: 0, h, txt, css, big, t: -delay }); }
   shake(a) { this.shakeA = Math.max(this.shakeA, a * (this.shakeScale ?? 1)); }
   flashTiles(x, y, r, color) {
     const B = this.B; if (!B) return; const c = new THREE.Color(color);
@@ -549,17 +592,17 @@ export class View {
         if (!tp) break;
         a.userData.punch = 1; a.userData.pdx = tp.x - a.position.x; a.userData.pdz = tp.z - a.position.z;
         const card = a.userData.kind;
-        if (card === 'catapult') this.bolt(new THREE.Vector3(a.position.x, 0.9, a.position.z), new THREE.Vector3(tp.x, 0.4, tp.z), a.userData.side, 0.45);
+        if (card === 'catapult') { if (!e.splash) this.boulder(new THREE.Vector3(a.position.x, 0.9, a.position.z), new THREE.Vector3(tp.x, 0.3, tp.z), 0.5); }
         else if (card === 'archer') this.bolt(new THREE.Vector3(a.position.x, 0.6, a.position.z), new THREE.Vector3(tp.x, 0.5, tp.z), a.userData.side, 0.12 + 0.05 * Math.hypot(a.userData.pdx, a.userData.pdz));
         else this.sparks.emit(tp.x - a.userData.pdx * 0.2, 0.5, tp.z - a.userData.pdz * 0.2, card === 'ram' ? 0xffc83d : 0xffffff, card === 'champion' || card === 'ram' ? 12 : 7, 1.6, 1.4, 0.09, 0.35);
-        if (e.to) { const t = this.ents.get(e.to); if (t) t.userData.hurt = 1; }
+        if (e.to) { const t = this.ents.get(e.to); if (t) { t.userData.hurt = 1; t.userData.hitBy = a.userData.side; t.userData.hitDelay = card === 'catapult' ? 0.45 : card === 'archer' ? 0.15 : 0; t.userData.big = e.big; } }
         else { B.thrones[e.throne].userData.hit = 1; this.shake(0.12); }
         break;
       }
       case 'thShot': {
         const t = B.thrones[e.side], tp = this.entPos(e.to);
         if (t && tp) this.bolt(new THREE.Vector3(t.position.x, 1.9, t.position.z), new THREE.Vector3(tp.x, 0.5, tp.z), e.side);
-        const u = this.ents.get(e.to); if (u) u.userData.hurt = 1;
+        const u = this.ents.get(e.to); if (u) { u.userData.hurt = 1; u.userData.hitBy = e.side; u.userData.hitDelay = 0.2; }
         break;
       }
       case 'die': { const x = this.gx(e.x), z = this.gz(e.y); this.sparks.emit(x, 0.45, z, TEAM[e.side].hex, 24, 2.6, 2.2, 0.12, 0.6); this.sparks.emit(x, 0.45, z, 0xffffff, 8, 2, 2, 0.09, 0.4); break; }
@@ -611,6 +654,8 @@ export class View {
     }
     for (const r of this.rings) if (r.visible) { r.userData.t -= dt; const k = 1 - r.userData.t / r.userData.life; r.scale.setScalar(r.userData.s * (0.4 + k * 0.9)); if (r.userData.t <= 0) r.visible = false; }
     for (const b of this.bolts) if (b.visible) { const u = b.userData; u.t += dt / u.dur; if (u.t >= 1) { b.visible = false; this.sparks.emit(u.b.x, u.b.y, u.b.z, 0xffffff, 5, 1.4, 1.2, 0.08, 0.3); continue; } b.position.lerpVectors(u.a, u.b, u.t); b.position.y += Math.sin(u.t * Math.PI) * 0.35; }
+    for (const b of this.boulders) if (b.visible) { const u = b.userData; u.t += dt / u.dur; if (u.t >= 1) { b.visible = false; this.sparks.emit(u.b.x, 0.3, u.b.z, 0xd9b38c, 12, 2.2, 1.8, 0.12, 0.45); continue; } b.position.lerpVectors(u.a, u.b, u.t); b.position.y += Math.sin(u.t * Math.PI) * 2.2; b.rotation.x += dt * 9; b.rotation.z += dt * 7; }
+    for (const f of this.floats) { f.t += dt; const e = this.ents.get(f.id); if (e) { f.x = e.position.x; f.z = e.position.z; } } while (this.floats.length && this.floats[0].t > 1.1) this.floats.shift();
     this.sparks.update(dt);
     this.clouds.rotation.y = t * 0.004;
     const cam = this.camera;
@@ -700,6 +745,9 @@ export class View {
       if (!e) { e = this.makePiece(u.card, u.side); e.userData.inner.rotation.y = yawOf(u.f); e.userData.born = t; this.world.add(e); this.ents.set(u.id, e); }
       const d = e.userData; const C = CARDS[u.card];
       e.position.set(x, 0, z);
+      // every lost point of health pops up as a number, in the colour of whoever dealt it
+      if (d.lastHp != null && u.hp < d.lastHp) { this.float(u.id, (PIECE_H[u.card] || 1) * 1.25, '-' + (d.lastHp - u.hp), d.hitBy != null ? TEAM[d.hitBy].css : '#ffffff', d.big || d.lastHp - u.hp >= 4, d.hitDelay || 0); d.hitBy = null; d.hitDelay = 0; d.big = false; }
+      d.lastHp = u.hp;
       // hops arc high, steps bob
       const jump = u.mv < 1 ? Math.sin(u.mv * Math.PI) * (C.move === 'hop' ? 0.9 : 0.16) : 0;
       d.punch = Math.max(0, (d.punch || 0) - dt * 5); d.hurt = Math.max(0, (d.hurt || 0) - dt * 5);
@@ -715,11 +763,12 @@ export class View {
       const want = yawOf(u.f); let dd = want - d.inner.rotation.y; dd = Math.atan2(Math.sin(dd), Math.cos(dd)); d.inner.rotation.y += dd * Math.min(1, dt * 10);
       if (u.card === 'banner') d.gold.rotation.y = 0;
       d.ice.visible = u.frozen > 0;
-      d.body.material = this.m.team[u.side];
+      d.team.material = this.m.team[u.side];
       e.visible = !(C.life && u.life < 3 && Math.sin(t * 22) > 0.4);
     }
     for (const [id, e] of this.ents) if (!seen.has(id)) {
       const d = e.userData;
+      if (d.dying == null && d.lastHp > 0) this.float(id, (PIECE_H[d.kind] || 1) * 1.25, '-' + d.lastHp, d.hitBy != null ? TEAM[d.hitBy].css : '#ffffff', true, d.hitDelay || 0);
       if (d.dying == null) { d.dying = 0; d.tipX = (Math.random() - 0.5) * 1.6; d.tipZ = (Math.random() - 0.5) * 1.6; }
       d.dying += dt / 0.45;
       if (d.dying >= 1) { this.world.remove(e); this.ents.delete(id); continue; }
@@ -727,6 +776,25 @@ export class View {
       d.inner.rotation.x = d.tipX * k; d.inner.rotation.z = d.tipZ * k;
       d.inner.position.y = -k * k * 0.6; d.inner.scale.multiplyScalar(1 - dt * 2.2);
     }
+    // fight tethers: who is hitting whom, in the attacker's colour, thicker on the blow
+    let ti = 0;
+    for (const u of m.units) {
+      if (!u.tgt || ti >= 200 || u.hp <= 0) continue;
+      const a = this.ents.get(u.id), b = this.ents.get(u.tgt); if (!a || !b || b.userData.dying != null) continue;
+      const dx = b.position.x - a.position.x, dz = b.position.z - a.position.z, L = Math.hypot(dx, dz); if (L < 0.4) continue;
+      const w = 0.11 + 0.14 * (a.userData.punch || 0);
+      this._cv.set(a.position.x + dx / L * 0.3, 0.1 + ti * 0.0005, a.position.z + dz / L * 0.3);
+      this._cq.setFromAxisAngle(this._cy, -Math.atan2(dz, dx)); this._cs.set(Math.max(0.05, L - 0.6), 1, w);
+      this.teth.setMatrixAt(ti, this._cm.compose(this._cv, this._cq, this._cs));
+      // pale team colour so it stands out on painted ground; an arrowhead at the piece being hit
+      this._tc.setStyle(TEAM[u.side].css).lerp(this._white, 0.55);
+      this.teth.setColorAt(ti, this._tc);
+      this._cv.set(b.position.x - dx / L * 0.3, 0.101 + ti * 0.0005, b.position.z - dz / L * 0.3); this._cs.set(1, 1, 1 + (a.userData.punch || 0) * 0.5);
+      this.tethH.setMatrixAt(ti, this._cm.compose(this._cv, this._cq, this._cs)); this.tethH.setColorAt(ti, this._tc); ti++;
+    }
+    for (let i = ti; i < (this._tethN || 0); i++) { this.teth.setMatrixAt(i, this._cm.makeScale(0, 0, 0)); this.tethH.setMatrixAt(i, this._cm); }
+    this._tethN = ti;
+    for (const im of [this.teth, this.tethH]) { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; }
     // walk chevrons for marchers and hoppers that are free to move (not loading, frozen, fighting or parked on a shrine)
     let ci = 0; const ph = (t * 1.4) % 1;
     for (const u of m.units) {
@@ -748,7 +816,7 @@ export class View {
     this._chevN = ci; this.chev.instanceMatrix.needsUpdate = true; if (this.chev.instanceColor) this.chev.instanceColor.needsUpdate = true;
     this.kegs.forEach((g, i) => {
       const s = m.spells[i]; g.visible = !!s; if (!s) return;
-      if (g.userData.side !== s.side) { g.userData.body.material = this.m.team[s.side]; g.userData.side = s.side; }
+      if (g.userData.side !== s.side) { g.userData.team.material = this.m.team[s.side]; g.userData.side = s.side; }
       g.position.set(this.gx(s.x), Math.max(0, (s.fuse - 0.75) * 14), this.gz(s.y));
       g.userData.inner.rotation.y += dt * (s.fuse < 0.75 ? 14 : 4);
       g.userData.inner.scale.setScalar(1.3 * (1 + (s.fuse < 0.4 ? 0.12 * Math.sin(t * 40) : 0)));
@@ -819,6 +887,16 @@ export class View {
       g.font = `800 ${10 * sc}px system-ui`; g.lineWidth = 3 * sc; g.strokeStyle = 'rgba(40,20,70,.85)'; g.fillStyle = o >= 0 ? TEAM[o].css : '#ffc83d';
       const txt = `⚡+${Math.round(RULES.wellBoost * 100)}%`; g.strokeText(txt, x, y + 14 * sc); g.fillText(txt, x, y + 14 * sc);
     }
+    // damage numbers
+    for (const f of this.floats) {
+      if (f.t < 0) continue; const k = f.t / 1.1;
+      const [x, y] = this.toScreen(f.x, f.h + 0.2 + k * 0.9, f.z);
+      g.globalAlpha = Math.min(1, (1 - k) * 2.2);
+      g.font = `900 ${(f.big ? 20 : 15) * sc * (1 + Math.max(0, 0.25 - f.t) * 1.6)}px 'Lilita One', 'Arial Black', system-ui`;
+      g.lineWidth = 4 * sc; g.strokeStyle = 'rgba(20,10,40,.92)'; g.fillStyle = f.css;
+      g.strokeText(f.txt, x + 12 * sc, y); g.fillText(f.txt, x + 12 * sc, y);
+    }
+    g.globalAlpha = 1;
     // kings: names (3+ seats) and the breach countdown
     m.p.forEach((p, i) => {
       const th = this.B.thrones[i]; if (!th || p.out) return;
