@@ -36,10 +36,7 @@ export function planTurn({ seed, level, topicId, used, secs, pace = secs, salt =
   // thinking gets slower as the obvious answers go
   let t = L.think[0] + r() * (L.think[1] - L.think[0]);
   t *= 1 + fill * 1.6;
-  // the topic card already gave everyone time to read a new topic, so a fresh topic's first pick is the easy one,
-  // the way the rules mean it (whoever popped starts the next topic). It used to cost CPUs 0.7 s, which made
-  // the first pick the riskiest and snowballed: the popper kept popping
-  if (!used.length) t *= 0.8;
+  if (!used.length) t += 700; // a brand-new topic takes a moment to read
   // short timers rattle everyone: below 6 seconds CPUs sometimes freeze up, like people do
   const panic = pace < 6 ? L.panic * (6 - pace) / 3 : 0; // pace: the turn length without banked bonus
   if (r() < panic) { steps.push({ at: secs * 600, text: '…' }); steps.push({ at: secs * 900, text: '' }); return steps; }

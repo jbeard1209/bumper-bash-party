@@ -46,7 +46,7 @@
     },
     shardfall: {
       title: 'Bolt Brawl', lines: ['BOLT', 'BRAWL'], kicker: 'Robot arena brawler',
-      tagline: 'Pick a robot. Seven ways to win. Thirteen arenas.',
+      tagline: 'Pick a robot. Seven ways to win. One arena.',
       accent: '#a45cff', a: ['#ffe9a8', '#ffb627'], b: ['#d7b8ff', '#a45cff'], ink: '#1b1440',
       tips: [
         'Dodge (Shift with a mouse) slips through attacks. Use it, then punish.',
@@ -89,12 +89,14 @@
       accent: '#ffc83d', a: ['#fff7d6', '#ffc83d'], b: ['#ffb3c1', '#ff4d6d'], ink: '#24124a',
       tips: [
         'You never move a piece. Pick a card, pick a square you own, and the piece does its job.',
-        'Squares your pieces cover turn your colour. You can only drop on your own colour.',
+        'Squares your pieces walk over turn your colour and stay that way. You can only drop on your own colour.',
+        'Enemy pieces on your ground stripe it. Hold them off, or after 3 seconds it flips to them.',
         'The crown moves to a new shrine every 45 seconds. The next one glows 12 seconds early.',
-        'Own the crown\u2019s square (yours alone, not contested) to fill your meter.',
+        'Own the crown\u2019s square to fill your meter fast. Your share of the board fills it slowly.',
+        'Every card is in your hand. A played card recharges first, so mix them up.',
         'Press and drag on a square to choose which way a piece faces. Facing is half the game.',
         'Click your own piece to turn it for 1 energy.',
-        'Banners claim ground far ahead without fighting. Build a chain toward the next shrine.',
+        'Runners paint a fast trail. Banners take enemy ground twice as fast around them.',
         'Behind on the meter? Your energy charges faster.',
       ],
     },
