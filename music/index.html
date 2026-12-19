@@ -44,7 +44,8 @@
   <script type="module">
     import { createMusic } from '../shared/music.js';
     import { SOUNDTRACKS, allSongs } from '../shared/soundtracks.js';
-    const NAMES = { boxfire: 'Boxfire', shardfall: 'Bolt Brawl', 'wobble-rush': 'Wobble Rush', 'turbo-goal': 'Turbo Goal', kart: 'Bumper Bash Party', crown: 'Crown Snatch', longshot: 'Long Shot', popoff: 'Pop Off' };
+    const NAMES = { boxfire: 'Boxfire', shardfall: 'Bolt Brawl', 'wobble-rush': 'Wobble Rush', 'turbo-goal': 'Turbo Goal', kart: 'Bumper Bash Party', crown: 'Crown Snatch', longshot: 'Long Shot', popoff: 'Pop Off', throwdown: 'Throwdown' };
+    const nameOf = (g) => NAMES[g] || g.replace(/(^|-)(\w)/g, (m, d, c) => (d ? ' ' : '') + c.toUpperCase());
     let ctx = null, music = null, btn = null, stage = 0;
     const $ = (s) => document.querySelector(s);
     const songs = allSongs();
@@ -52,7 +53,7 @@
       const sec = document.createElement('section');
       const mine = songs.filter((s) => s.game === game);
       const genres = [...new Set(mine.map((s) => s.song.genre))].slice(0, 3).join(', ');
-      sec.innerHTML = `<h2>${NAMES[game]} <small>${genres}</small></h2><div class="songs"></div>`;
+      sec.innerHTML = `<h2>${nameOf(game)} <small>${genres}</small></h2><div class="songs"></div>`;
       for (const s of mine) {
         const b = document.createElement('button'); b.className = 'song';
         b.innerHTML = `<span class="t">${s.song.title}</span><span class="g">${s.role === 'menu' ? 'Menu' : s.role === 'match' ? 'Match' : 'Stage: ' + s.role} · ${s.song.genre} · ${s.song.bpm} bpm</span>`;
@@ -66,7 +67,7 @@
       ctx.resume();
       btn?.classList.remove('on'); btn = b; b.classList.add('on');
       music.play(s.song); stage = 0; $('#final').textContent = 'Final stretch: off';
-      $('#now').textContent = `${s.song.title} (${NAMES[s.game]})`;
+      $('#now').textContent = `${s.song.title} (${nameOf(s.game)})`;
     }
     $('#stop').onclick = () => { music?.stop(); btn?.classList.remove('on'); btn = null; $('#now').textContent = 'Pick a track'; };
     $('#final').onclick = () => { if (!music?.song) return; stage = (stage + 1) % 3; music.setRate([1, 1.12, 1.22][stage]); $('#final').textContent = 'Final stretch: ' + ['off', '30s left', '10s left'][stage]; };
