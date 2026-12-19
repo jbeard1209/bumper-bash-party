@@ -147,3 +147,11 @@ body.ingame #screen:not(.hidden) { background: rgba(0,0,0,.35); }
 .ladres { text-align: center; margin: 10px 0 4px; font-size: 15px; opacity: .9; }
 .ladres.champ { font: 700 22px 'Oswald', sans-serif; color: #ffd166; letter-spacing: .04em; }
 .fe-pair.three > .fe-item { padding: 0 4px 0 22px; font-size: 14px; white-space: nowrap; }
+/* narrow phones in portrait: the long main button and the three-button row must fit */
+@media (max-width: 480px) {
+  .fe-title .fe-item.primary { font-size: clamp(17px, 5.6vw, 24px); letter-spacing: 0; }
+  .fe-title .fe-item.primary small { display: none; }
+  .fe-pair.three > .fe-item { font-size: clamp(11px, 3.3vw, 14px); padding: 0 2px 0 14px; letter-spacing: 0; }
+  .fe-pair.three > .fe-item::before { left: 6px; }
+  .fe-pair:not(.three) > .fe-item { font-size: clamp(13px, 4.4vw, 18px); padding: 0 6px 0 20px; }
+}
