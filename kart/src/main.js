@@ -23,6 +23,7 @@ import { recordResult, rivalryHTML } from '../../shared/awards.js';
 import { syncName, setSharedName } from '../../shared/profile.js';
 import { makeSpectator, runFor } from '../../shared/spectate.js';
 import { onLeave } from '../../shared/feel.js';
+import { touchPause } from '../../shared/touchpause.js';
 
 // ---------------------------------------------------------------- rendering
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -1548,3 +1549,6 @@ showMenu();
 if (joinMatch) showJoin(joinMatch[1].toUpperCase());
 game.loaded = true;
 if (!window.__manualLoop) requestAnimationFrame(loop);
+
+// phones have no Esc key: a pause button during a race (local races; online ones keep running for everyone)
+touchPause({ show: () => game.role === 'local' && !game.watch && (game.state === 'play' || game.state === 'countdown'), press: () => showPause(), at: { top: '6px', left: '186px' } }); // beside the round + timer pills, clear of your card and the standings

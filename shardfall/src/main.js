@@ -18,6 +18,7 @@ import { continueKey } from '../../shared/continuekey.js';
 import { makeSpectator, runFor } from '../../shared/spectate.js';
 import { Host, Client } from './net.js';
 import { TIERS, freshLadder, rankOf, ladderBotLevel, nextLadderMatch, applyResult, skillAt } from './ladder.js';
+import { touchPause } from '../../shared/touchpause.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
@@ -1404,3 +1405,6 @@ applyHudScale('#hud');
 
 // dynamic resolution: keeps the frame rate smooth on slower devices (shared comfort setting)
 const resGov = makeResGovernor({ renderer: () => R && R.r, composer: () => R && R.composer, bloom: () => R && R.bloom, shadows: true });
+
+// phones have no Esc key: a pause button while you play (under your robot's card, top left)
+touchPause({ show: () => !!match && !match.g.over && $('#pause').classList.contains('hidden') && !match.watch, press: () => togglePause(), at: { top: '62px', left: '10px' } });
