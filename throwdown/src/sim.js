@@ -490,9 +490,8 @@ export class Fight {
     d.gpRun = d.covering ? 0 : d.gpRun + 1;
     if (this.comeback) d.meter = Math.min(100, d.meter + dmg * 1.1);
     a.meter = Math.min(100, a.meter + dmg * 0.4); a.stats.landed++; a.stats.dmg += dmg;
-    a.combo = (a.combo || 0) + 1; a.stats.maxCombo = Math.max(a.stats.maxCombo, a.combo);
     this.hitstop = d.covering ? 2 : 4;
-    this.emit({ type: d.covering ? 'block' : 'hit', who: d.i, by: a.i, move: 'groundPunch', dmg, counter: false, heavy: false, kd: false, x: d.x, y: 0.3, combo: a.combo, limb: 'hand_r', ground: true });
+    this.emit({ type: d.covering ? 'block' : 'hit', who: d.i, by: a.i, move: 'groundPunch', dmg, counter: false, heavy: false, kd: false, x: d.x, y: 0.3, combo: 0, limb: 'hand_r', ground: true });
     // out cold, or eating unanswered shots while badly hurt: the referee stops it
     if (d.hp <= 0 || (d.hp < 28 && d.gpRun >= 4)) {
       this.ground = null;

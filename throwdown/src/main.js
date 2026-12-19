@@ -128,8 +128,26 @@ function gKey(i, k, f) {
   return k === 'back' ? K[away] : K[k];
 }
 const gSig = ['', ''];
+// phones: on the ground the touch buttons say what they do right now
+const TOUCH_NAMES = { punch: 'PUNCH', kick: 'KICK', grab: 'SHOOT', block: 'BLOCK' };
+let touchSig = '';
+function relabelTouch(F) {
+  if (!touchEl) return;
+  const g = F.ground, me = app.kind === 'online' && app.role === 'guest' ? 1 : 0;
+  const on = g && g.t >= 20 && isHumanAt(me);
+  const M = on ? groundMoves(g.top === me ? 'top' : 'bot', g.pos) : null;
+  const short = (m) => !m ? '' : { gp: 'STRIKE', pass: 'PASS', sub: 'SUBMIT', leave: 'STAND', escape: g.pos === 0 ? 'GET UP' : 'ESCAPE', sweep: 'SWEEP', armbar: 'ARMBAR', cover: 'COVER' }[m.kind];
+  const sig = on ? g.top + ':' + g.pos : '';
+  if (sig === touchSig) return; touchSig = sig;
+  for (const k of Object.keys(TOUCH_NAMES)) {
+    const b = touchEl.querySelector(`[data-t="${k}"]`); if (!b) continue;
+    b.textContent = on ? short(M[k]) || '–' : TOUCH_NAMES[k];
+    b.classList.toggle('dim', !!on && !M[k]);
+  }
+}
 function updateGround(F) {
   const g = F.ground;
+  relabelTouch(F);
   for (const i of [0, 1]) {
     const el = H('gp' + i); if (!el) continue;
     const mine = g && isHumanAt(i) && app.kind !== 'watch' && !(app.train && i === 1) && g.t >= 20;
@@ -780,7 +798,7 @@ function setControls() {
   const solo = app.kind !== 'local';
   const keys = (i) => KEY_HELP[i].slice(0, 6);
   const rows = solo
-    ? [{ label: app.looks[app.kind === 'online' && app.role === 'guest' ? 1 : 0].name, color: '#ff2e4d', rows: { keys: keys(0), pad: PAD_HELP, touch: [['Left buttons', 'move / duck'], ['Right buttons', 'punch, kick, shoot (takedown), block'], ['On the ground', 'the panel shows each button']] } }]
+    ? [{ label: app.looks[app.kind === 'online' && app.role === 'guest' ? 1 : 0].name, color: '#ff2e4d', rows: { keys: keys(0), pad: PAD_HELP, touch: [['Left buttons', 'move / duck'], ['Right buttons', 'punch, kick, shoot, block'], ['Ground', 'buttons relabel']] } }]
     : [0, 1].map((i) => ({ label: app.looks[i].name, color: i ? '#2fb8ff' : '#ff2e4d', rows: { keys: keys(i), pad: PAD_HELP }, device: (i === 0 ? app.p1pad : app.p2pad) >= 0 ? 'pad' : 'keys' }));
   ctl.set(rows);
 }
