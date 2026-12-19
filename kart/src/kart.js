@@ -20,6 +20,15 @@ export const ENERGY_REGEN = 5;
 
 export const PLAYER_COLORS = [0xff3d6e, 0x3d9bff, 0xffc61a, 0x3ddc84, 0xb36bff, 0xff8a1f, 0x1fd1e0, 0xff7ac3, 0xa9e34b, 0xf1f3f5];
 export const PLAYER_CSS = ['#ff3d6e', '#3d9bff', '#ffc61a', '#3ddc84', '#b36bff', '#ff8a1f', '#1fd1e0', '#ff7ac3', '#a9e34b', '#f1f3f5'];
+export const PAINT_NAMES = ['Cherry', 'Ocean', 'Sunny', 'Mint', 'Grape', 'Tangerine', 'Aqua', 'Bubblegum', 'Lime', 'Pearl'];
+// boost/dash trail colours: a function of time so rainbow can cycle (hex numbers)
+export const TRAILS = {
+  classic: { name: 'Classic', icon: '💨', col: (t, k) => (k.comet ? 0xffb020 : k.dashT > 0 ? 0x66e8ff : 0x74c0fc) },
+  flame: { name: 'Flame', icon: '🔥', col: (t) => [0xff3b1f, 0xff8a1f, 0xffd43b][Math.floor(t * 12) % 3] },
+  sparkle: { name: 'Sparkle', icon: '✨', col: (t) => [0xffffff, 0xffe066, 0xfff3bf][Math.floor(t * 15) % 3] },
+  bubbles: { name: 'Bubbles', icon: '🫧', col: (t) => [0x99e9f2, 0xfcc2d7, 0xd0bfff][Math.floor(t * 9) % 3] },
+  rainbow: { name: 'Rainbow', icon: '🌈', col: (t) => [0xff3d6e, 0xff8a1f, 0xffd43b, 0x3ddc84, 0x3d9bff, 0xb36bff][Math.floor(t * 10) % 6] },
+};
 
 // ---------------------------------------------------------------- kart classes
 // Each class is a go-kart with its own look (kartmodel.js) and handling.
@@ -43,14 +52,19 @@ function kartGeos() {
 }
 
 export class Kart {
-  constructor(scene, idx, name, isBot = false, cls = 'allround') {
+  // style: { paint: index into PLAYER_COLORS, trail: TRAILS key, horn: HORNS key } (players pick these freely)
+  constructor(scene, idx, name, isBot = false, cls = 'allround', style = null) {
     this.idx = idx;
     this.name = name;
     this.isBot = isBot;
     this.cls = CLASSES[cls] ? cls : 'allround';
     this.stats = CLASSES[this.cls];
-    this.color = PLAYER_COLORS[idx % PLAYER_COLORS.length];
-    this.css = PLAYER_CSS[idx % PLAYER_CSS.length];
+    const paint = style && Number.isInteger(style.paint) && style.paint >= 0 && style.paint < PLAYER_COLORS.length ? style.paint : idx % PLAYER_COLORS.length;
+    this.paint = paint;
+    this.color = PLAYER_COLORS[paint];
+    this.css = PLAYER_CSS[paint];
+    this.trailStyle = style && TRAILS[style.trail] ? style.trail : 'classic';
+    this.horn = style && style.horn ? String(style.horn) : 'beep';
     this.matchScore = 0;
     this.handicapMul = 1;
     this.buildMesh(scene);

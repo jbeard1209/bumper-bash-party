@@ -101,4 +101,12 @@ for (const [name, presses] of [['One-Two', ['punch', 'punch']], ['Jab-Kick', ['p
   while (H.phase !== 'over' && t < 60 * 60 * 8) { H.step([t % 40 === 0 ? { punch: true } : {}, {}]); H.f[1].x = H.f[0].x + 0.9; t++; }
   ok(H.round === 5 && H.result.how === 'dec' && H.winner === 0 && H.result.detail === 'Unanimous decision', `5-round fight goes to the cards (${H.result.detail} ${JSON.stringify(H.result.totals)})`);
 }
+{ // online: the guest's copy gets the final fight stats, so both results tables match
+  const F = new Fight({ introTicks: 1 }); F.step([{}, {}]); F.step([{}, {}]);
+  F.f[0].stats.landed = 9; F.f[1].stats.td = 2;
+  const G = new Fight({ introTicks: 1 }); G.applySnapshot(F.snapshot());
+  ok(G.f[0].stats.landed === 0, 'stats stay off the wire mid-fight');
+  F.finish(0, 'ko', 'Knockout'); G.applySnapshot(F.snapshot());
+  ok(G.f[0].stats.landed === 9 && G.f[1].stats.td === 2 && G.result.how === 'ko', 'guest sees the final stats');
+}
 console.log(fails ? `${fails} FAILED` : 'all passed'); process.exit(fails ? 1 : 0);
