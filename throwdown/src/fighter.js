@@ -56,8 +56,27 @@ function bodyMaterial(src, look) {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vRest; uniform float uMode; uniform vec4 uFit; uniform vec4 uFit2; uniform vec2 uLoose;')
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        if (uMode > 0.5) {
+          // trousers drape over the seat instead of following every curve: smooth the lighting there too
+          float sy = position.y;
+          float seatN = smoothstep(uFit.x - 0.32, uFit.x - 0.2, sy) * (1.0 - smoothstep(uFit.y - 0.02, uFit.y + 0.04, sy)) * smoothstep(-0.05, -0.09, position.z) * (1.0 - smoothstep(0.14, 0.2, abs(position.x)));
+          objectNormal = normalize(mix(objectNormal, normalize(vec3(objectNormal.x * 0.3, objectNormal.y * 0.4, -1.0)), seatN * 0.85));
+        }`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vRest = position;
+        if (uFit2.w > 0.5) {
+          // the female base mesh is a stylised hourglass (hips 1.8x the waist, glutes 9 cm behind it): bring it to a realistic build
+          float ax0 = abs(transformed.x), y0 = transformed.y;
+          float hip = smoothstep(0.62, 0.8, y0) * (1.0 - smoothstep(0.92, 1.1, y0));
+          if (ax0 > 0.11) transformed.x = sign(transformed.x) * (0.11 + (ax0 - 0.11) * mix(1.0, 0.8, hip));
+          float waist = smoothstep(1.0, 1.12, y0) * (1.0 - smoothstep(1.16, 1.28, y0));
+          transformed.xz *= vec2(mix(1.0, 1.12, waist), mix(1.0, 1.08, waist));
+          float glute = smoothstep(0.76, 0.88, y0) * (1.0 - smoothstep(0.98, 1.1, y0));
+          if (transformed.z < -0.095) transformed.z = -0.095 + (transformed.z + 0.095) * mix(1.0, 0.45, glute);
+          float bust = smoothstep(1.18, 1.24, y0) * (1.0 - smoothstep(1.34, 1.38, y0)) * (1.0 - smoothstep(0.17, 0.2, ax0));
+          if (transformed.z > 0.095) transformed.z = 0.095 + (transformed.z - 0.095) * mix(1.0, 0.55, bust);
+        }
         if (uMode > 0.5) {
           // street clothes hang off the body: trousers widen toward the ankle, the top stands off the chest
           float ax = abs(position.x), y = position.y;
@@ -66,8 +85,8 @@ function bodyMaterial(src, look) {
           float top = smoothstep(uFit.x - 0.03, uFit.x, y) * (1.0 - smoothstep(uFit.z - 0.09, uFit.z - 0.04, y)) * (1.0 - smoothstep(uFit2.x + 0.02, uFit2.x + 0.06, ax));
           transformed += objectNormal * (legs * mix(0.016, uLoose.x, flare) + top * uLoose.y);
           // fabric doesn't follow every curve: soften the seat of the trousers
-          float seat = smoothstep(uFit.x - 0.3, uFit.x - 0.18, y) * (1.0 - smoothstep(uFit.y - 0.02, uFit.y + 0.04, y)) * step(position.z, -0.06);
-          transformed.z = mix(transformed.z, max(transformed.z, -0.06 + (transformed.z + 0.06) * 0.4), seat);
+          float seat = smoothstep(uFit.x - 0.3, uFit.x - 0.18, y) * (1.0 - smoothstep(uFit.y - 0.02, uFit.y + 0.04, y)) * step(position.z, -0.075);
+          transformed.z = mix(transformed.z, max(transformed.z, -0.075 + (transformed.z + 0.075) * 0.35), seat);
         }`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\nuniform vec3 uSkin; uniform vec3 uGear; uniform vec2 uShorts; uniform vec2 uTop; uniform float uMode; uniform vec3 uTopC; uniform vec3 uPantsC; uniform vec3 uShoeC; uniform vec4 uFit; uniform vec4 uFit2; varying vec3 vRest; float clothAmt = 0.0;')
@@ -106,8 +125,12 @@ function bodyMaterial(src, look) {
             float seam = shirt * (1.0 - smoothstep(0.0, 0.012, abs(y - uFit.x))) + arm * (1.0 - smoothstep(0.0, 0.012, abs(ax - uFit2.y)));
             // a loose top: flat, soft light with gentle folds instead of the body's muscle detail
             float folds = 0.94 + 0.06 * sin(vRest.y * 70.0 + sin(vRest.x * 23.0) * 2.0);
-            vec3 top = uTopC * (0.86 + 0.2 * clamp(lum / 0.3, 0.0, 1.0)) * folds * (1.0 - 0.2 * clamp(seam, 0.0, 1.0));
-            vec3 pants = uPantsC * (0.66 + 0.42 * clamp(lum / 0.3, 0.0, 1.0));
+            vec3 top = uTopC * 0.95 * folds * (1.0 - 0.2 * clamp(seam, 0.0, 1.0));
+            // jeans: heavy cotton hides the body's fine shading; soft knee creases, a waistband and a faint twill
+            float crease = 0.95 + 0.05 * sin(vRest.y * 48.0 + sin(vRest.x * 31.0) * 1.6);
+            float twill = 0.985 + 0.015 * sin((vRest.y + vRest.x * 0.6 + vRest.z * 0.6) * 900.0);
+            float wband = 1.0 - smoothstep(0.03, 0.036, uFit.y - y);
+            vec3 pants = uPantsC * 0.95 * crease * twill * (1.0 - 0.12 * wband);
             vec3 shoes = uShoeC * (0.75 + 0.3 * clamp(lum / 0.3, 0.0, 1.0));
             shoes = mix(shoes, vec3(0.32, 0.33, 0.35), 1.0 - smoothstep(0.018, 0.026, y)); // rubber sole
             col = mix(skin, pants, max(legs, cloth * (1.0 - shirt)));
@@ -118,7 +141,7 @@ function bodyMaterial(src, look) {
           diffuseColor.rgb = col; }`)
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, clothAmt * 0.85));');
   };
-  m.customProgramCacheKey = () => 'td-body4';
+  m.customProgramCacheKey = () => 'td-body5';
   m.userData.uniforms = u;
   return m;
 }
