@@ -445,6 +445,7 @@ function handleEvent(e, demo) {
       break;
     }
     case 'dash': if (!demo && e.id !== S.myId) { const p = g.byId(e.id); if (p) R.burst(p.x, p.y + 0.3, p.z, '#ffffff', 6, { speed: 2, size: 0.12, life: 0.4, up: 0.5, grav: 0 }); } break;
+    case 'overtime': g.overtime = true; if (!demo) { centerPop(`OVERTIME<small>${g.mode.teams ? 'tied! next team to score wins' : 'tied for the lead! next point wins'}</small>`, 'gold big'); sfx.countdown(true); } break;
     case 'end': if (!demo) endMatch(e); break;
   }
 }
@@ -904,7 +905,7 @@ function updateHUD(g, me, dt, inp) {
   }
   tension.update(g.mode.coop ? 999 : g.mode.rounds ? (g.planted ? g.bombT : g.roundT) : left, !g.over && g.countdown <= 0);
   const tcls = left <= 10 ? ' tn-30 tn-10 tn-beat' : left <= 30 ? ' tn-30' : '';
-  const tb = `<div class="row"><span class="mode">${g.mode.name}</span>${mid}${g.mode.coop || g.mode.rounds ? '' : `<span class="time${tcls}">${mm}:${ss}</span>`}</div>${extra}`;
+  const tb = `<div class="row"><span class="mode">${g.mode.name}</span>${mid}${g.mode.coop || g.mode.rounds ? '' : `<span class="time${tcls}">${g.overtime ? 'OT' : `${mm}:${ss}`}</span>`}</div>${extra}`;
   if (tb !== S.lastTop) { S.lastTop = tb; topbar.innerHTML = tb; }
 
   // catch-up badges

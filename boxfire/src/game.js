@@ -694,8 +694,10 @@ export class Game {
       if (p) winner = { id: p.id };
     }
     if (!winner && this.time > this.timeLimit) {
-      if (this.mode.teams) winner = { team: this.teamScore[0] >= this.teamScore[1] ? 0 : 1 };
-      else { const top = [...this.players].sort((a, b) => b.score - a.score)[0]; winner = { id: top && top.id }; }
+      // a tie on the clock is never handed to anyone: overtime, next point wins
+      if (this.mode.teams) { if (this.teamScore[0] !== this.teamScore[1]) winner = { team: this.teamScore[0] > this.teamScore[1] ? 0 : 1 }; }
+      else { const [a, b] = [...this.players].sort((x, y) => y.score - x.score); if (a && (!b || a.score > b.score)) winner = { id: a.id }; }
+      if (!winner && !this.overtime) { this.overtime = true; this.emit({ e: 'overtime' }); }
     }
     if (winner) {
       this.over = true;
