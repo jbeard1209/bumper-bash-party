@@ -210,6 +210,11 @@ function clearMatch() {
 }
 
 function localPlayers() { return match ? match.locals.map((l) => match.g.byId(l.id)).filter(Boolean) : []; }
+// Phones held upright get a 'turn your phone sideways' card during matches (unless they chose to play upright)
+const uprightPhone = matchMedia('(orientation: portrait) and (pointer: coarse) and (max-width: 600px)');
+if (store.get('allowPortrait')) document.body.classList.add('allow-portrait');
+function rotateBlocking() { return uprightPhone.matches && !document.body.classList.contains('allow-portrait') && match && !match.watch; }
+document.getElementById('rot-anyway').onclick = () => { document.body.classList.add('allow-portrait'); store.set('allowPortrait', 1); };
 function focusPoints() {
   if (!match) return [];
   if (R.focusCelebrate && R.celebrate) {
@@ -360,7 +365,16 @@ function updateMatch(dt) {
   if (window.__bench) window.__steps = (window.__steps || []), window.__steps.push(nSteps);
   if (S.role === 'host' && S.net) {
     m.netT -= dt;
-    if (m.netT <= 0) { m.netT = 1 / 20; S.net.send(snapshot(g, m.evBuf)); m.evBuf = []; }
+    if (m.netT <= 0) {
+      // positions and timers 30x a second on the fast channel (a lost one is replaced by the next, so
+      // nothing freezes then jumps); events and map changes on the reliable one so none are lost
+      m.netT = 1 / 30;
+      S.net.sendFast(snapshot(g));
+      const rel = { t: 'ev', ev: m.evBuf.filter((e) => e.e !== 'crateHit' || Math.random() < 0.5) };
+      if (g.grid.version !== g._sentGrid) { rel.grid = g.grid.t.join(''); rel.gv = g.grid.version; g._sentGrid = g.grid.version; }
+      if (rel.ev.length || rel.grid) S.net.send(rel);
+      m.evBuf = [];
+    }
   }
 }
 
@@ -388,7 +402,7 @@ function togglePause() {
 // ======================= networking: snapshots =======================
 const HERO_IDX = Object.fromEntries(HERO_IDS.map((h, i) => [h, i]));
 const r2 = (v) => Math.round(v * 100) / 100;
-function snapshot(g, evs) {
+function snapshot(g) {
   const s = {
     t: 's', time: r2(g.time),
     p: g.players.map((p) => [p.id, r2(p.x), r2(p.y), r2(p.face), Math.round(p.hp), Math.round(p.maxHp), r2(p.ammo), r2(p.superCharge),
@@ -401,16 +415,17 @@ function snapshot(g, evs) {
     pk: g.pickups.map((k) => [k.id, k.kind === 'shard' ? 0 : 1, r2(k.x), r2(k.y), r2(k.f)]),
     b: g.ball ? [r2(g.ball.x), r2(g.ball.y), r2(g.ball.z), g.ball.carrier || 0, g.ball.power ? 1 : 0, r2(g.ball.vx), r2(g.ball.vy)] : null,
     m: { score: g.score, tl: r2(g.timeLeft || 0), ot: g.overtime || 0, gp: r2(g.goalPause || 0), cd: g.countdown ? [g.countdown.team, r2(g.countdown.t)] : null, zs: g.zoneState, zp: g.zoneProg, rw: g.roundWins, rd: g.round, im: r2(g.intermission || 0), ud: [...g.underdog], st: g.storm ? r2(g.storm.r) : null, over: g.over, pl: g.placements },
-    ev: evs.filter((e) => e.e !== 'crateHit' || Math.random() < 0.5),
   };
-  if (g.grid.version !== g._sentGrid) { s.grid = g.grid.t.join(''); s.gv = g.grid.version; g._sentGrid = g.grid.version; }
-  else if (Math.random() < 0.05) { s.grid = g.grid.t.join(''); s.gv = g.grid.version; }
   return s;
 }
 
 function applySnapshot(s) {
   const m = match; if (!m || !m.guest) return;
   const g = m.g;
+  // the fast channel is unordered: skip a snapshot older than one already applied
+  if (m.lastSnap != null && s.time < m.lastSnap) return;
+  const age = m.lastSnap != null ? Math.max(1 / 60, s.time - m.lastSnap) : 0;
+  m.lastSnap = s.time;
   m.snapTime = 0;
   for (const a of s.p) {
     const p = g.byId(a[0]); if (!p) continue;
@@ -428,7 +443,11 @@ function applySnapshot(s) {
       if (m.followT > 0) { p.sx = a[1]; p.sy = a[2]; }
       else if (hypot(p.x - a[1], p.y - a[2]) > 2.5) { p.x = a[1]; p.y = a[2]; }
     } else {
-      p.sx = a[1]; p.sy = a[2];
+      // velocity from the last two snapshots, so other robots keep gliding between updates
+      // instead of reaching each update early and waiting (which looked like stop-start speed)
+      if (age && p.rx != null && !seqChanged && wasAlive) { p.svx = (a[1] - p.rx) / age; p.svy = (a[2] - p.ry) / age; const sv = hypot(p.svx, p.svy); if (sv > 12) { p.svx *= 12 / sv; p.svy *= 12 / sv; } }
+      else { p.svx = 0; p.svy = 0; }
+      p.sx = p.rx = a[1]; p.sy = p.ry = a[2]; p.sAge = 0;
       if (seqChanged && hypot(p.x - a[1], p.y - a[2]) > 2.5 || !wasAlive) { p.x = a[1]; p.y = a[2]; }
     }
   }
@@ -452,10 +471,17 @@ function applySnapshot(s) {
   if (M.st != null) { if (!g.storm) g.storm = { r: M.st }; g.storm.r = M.st; } else g.storm = null;
   if (M.over && !g.over) g.over = M.over;
   g.time = s.time;
-  if (s.grid && s.gv !== g.grid.version) { g.grid.t = s.grid.split(''); g.grid.version = s.gv; g.grid.crateHp = new Map(g.grid.t.map((c, i) => [c, i]).filter(([c]) => c === 'C').map(([, i]) => [i, 1])); }
-  for (const e of s.ev) handleEvent(e);
+  applyRel(s);
   // the 'over' event can be lost in a dropped packet: the match state says it's over, so finish it here
   if (g.over && match && !match.over) onMatchOver();
+}
+
+// reliable part of the host's stream: events (hits, KOs, goals) and map changes (crates broken)
+function applyRel(s) {
+  const m = match; if (!m || !m.guest) return;
+  const g = m.g;
+  if (s.grid && s.gv !== g.grid.version) { g.grid.t = s.grid.split(''); g.grid.version = s.gv; g.grid.crateHp = new Map(g.grid.t.map((c, i) => [c, i]).filter(([c]) => c === 'C').map(([, i]) => [i, 1])); }
+  for (const e of s.ev || []) handleEvent(e);
 }
 
 function predictGuest(p, inp, dt) {
@@ -485,8 +511,11 @@ function advanceGuestView(dt) {
   const m = match, g = m.g;
   for (const p of g.players) {
     if (m.localIds.has(p.id) || p.sx == null) continue;
+    // dead-reckon a little past the last update (at most 0.15 s), then ease toward it
+    p.sAge = (p.sAge || 0) + dt;
+    if (p.svx && p.sAge < 0.15) { const r = g.grid.move(p.sx, p.sy, p.svx * dt, p.svy * dt, RULES.radius); p.sx = r.x; p.sy = r.y; }
     const d = hypot(p.sx - p.x, p.sy - p.y);
-    if (d > 3) { p.x = p.sx; p.y = p.sy; } else { const k = Math.min(1, dt * 14); p.vx = (p.sx - p.x) * k / dt; p.vy = (p.sy - p.y) * k / dt; p.x += (p.sx - p.x) * k; p.y += (p.sy - p.y) * k; }
+    if (d > 3) { p.x = p.sx; p.y = p.sy; } else { const k = Math.min(1, dt * 18); p.vx = (p.sx - p.x) * k / dt; p.vy = (p.sy - p.y) * k / dt; p.x += (p.sx - p.x) * k; p.y += (p.sy - p.y) * k; }
   }
   for (const pr of g.projectiles) {
     if (pr.kind === 'bolt') { pr.x += pr.vx * dt; pr.y += pr.vy * dt; }
@@ -1241,6 +1270,7 @@ function onGuestMessage(d) {
   if (d.t === 'lobby') { guestLobby = d; if (!match) showGuestLobby(); }
   if (d.t === 'start') { guestLobby = null; startMatch(d.setup, { guest: true, you: d.you }); }
   if (d.t === 's') applySnapshot(d);
+  if (d.t === 'ev') applyRel(d);
 }
 
 function showGuestLobby() {
@@ -1332,7 +1362,8 @@ function loop(now) {
   // one bad frame must never freeze the game: log it and keep going
   try {
     if (match) {
-      updateMatch(S.role === 'local' ? stop.step(dt) : dt);
+      // a local match waits while the phone is held upright and the 'turn sideways' card shows
+      updateMatch(S.role === 'local' ? (rotateBlocking() ? 0 : stop.step(dt)) : dt);
       const lp = localPlayers();
       R.sync(match.g, dt, lp);
       R.updateCamera(focusPoints(), dt);
@@ -1353,7 +1384,7 @@ $('#p-quit').onclick = () => { $('#pause').classList.add('hidden'); if (S.role =
 // debugging / tests
 window.__sf = {
   ff(sec) { const m = match; if (!m) return; const g = m.g; const ab = m.locals.map((l) => new BotBrain(g, g.byId(l.id))); for (let t = 0; t < sec && !g.over; t += STEP) { const inp = new Map(); for (const b of [...m.brains, ...ab]) inp.set(b.p.id, b.update(STEP)); g.update(STEP, inp); for (const e of g.events.splice(0)) handleEvent(e); } },
-  S, hostHandlers, guestMsg: (d) => onGuestMessage(d), snapshot: () => snapshot(match.g, []), get match() { return match; }, startMatch: (s) => startMatch(s), buildSetup, launch, get R() { return R; } };
+  S, hostHandlers, guestMsg: (d) => onGuestMessage(d), snapshot: () => snapshot(match.g), get match() { return match; }, startMatch: (s) => startMatch(s), buildSetup, launch, get R() { return R; } };
 
 boot();
 

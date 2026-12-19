@@ -1468,13 +1468,31 @@ export class Renderer {
       cx /= focus.length; cz /= focus.length;
       for (const f of focus) spread = Math.max(spread, Math.abs(this.wx(f.x) - cx) * (1 / Math.max(1, this.aspect)) * 1.6, Math.abs(this.wz(f.y) - cz) * 1.4);
     }
-    // keep inside the arena a bit
-    const mx = Math.max(0, this.W / 2 - 6), mz = Math.max(0, this.H / 2 - 4);
-    cx = Math.max(-mx, Math.min(mx, cx)); cz = Math.max(-mz, Math.min(mz, cz));
     const portrait = this.aspect < 1;
-    const dist = Math.max(portrait ? 20 : 16.5, 12.5 + spread * 1.6) * (portrait ? 1.25 : 1) * (innerHeight < 520 ? 1.12 : 1);
+    // phones in landscape used to zoom further out (small screen = tiny robots); keep the same view
+    const short = !portrait && innerHeight < 520; // phone held sideways: a touch closer so robots aren't tiny
+    const dist = Math.max(portrait ? 20 : short ? 15 : 16.5, 12.5 + spread * 1.6) * (portrait ? 1.25 : 1);
+    // how much ground the camera shows around the look point (34 deg lens, ~54 deg tilt)
+    const halfH = 1.032 * dist * Math.tan(17 * Math.PI / 180);
+    const halfW = halfH * this.aspect, halfD = halfH / 0.814;
+    // stay over the arena, letting at most ~1.5 tiles of the outside show; if the arena is narrower
+    // than the view, centre it
+    const mx = Math.max(0, this.W / 2 - halfW + 1.5), mz = Math.max(0, this.H / 2 - halfD + 1.5);
+    cx = Math.max(-mx, Math.min(mx, cx)); cz = Math.max(-mz, Math.min(mz, cz));
+    // your robot always stays well inside the screen (never under the edge or the HUD), whatever the clamp says
+    const sw = halfW * (short ? 0.62 : 0.72), sTop = halfD * (short || portrait ? 0.4 : 0.55), sBot = halfD * (short || portrait ? 0.5 : 0.62);
+    let far = 0;
+    for (const f of focus) {
+      const fx = this.wx(f.x), fz = this.wz(f.y);
+      if (fx - cx > sw) { far = Math.max(far, fx - cx - sw); cx = fx - sw; } else if (cx - fx > sw) { far = Math.max(far, cx - fx - sw); cx = fx + sw; }
+      if (fz - cz > sBot) { far = Math.max(far, fz - cz - sBot); cz = fz - sBot; } else if (cz - fz > sTop) { far = Math.max(far, cz - fz - sTop); cz = fz + sTop; }
+    }
     const tx = cx, ty = dist * 0.84, tz = cz + dist * 0.6;
-    const k = instant ? 1 : 1 - Math.exp(-dt * 4);
+    // follow faster when the robot is getting near the edge of the view (dodges, dashes, leaps)
+    // a teleport (respawn, goal reset, round start) jumps the camera instead of sliding across the map
+    const jump = this._fx != null && Math.hypot(cx - this._fx, cz - this._fz) > 4;
+    this._fx = cx; this._fz = cz;
+    const k = instant || jump ? 1 : 1 - Math.exp(-dt * (far > 0 ? 9 : 4));
     this.camPos.x += (tx - this.camPos.x) * k; this.camPos.y += (ty - this.camPos.y) * k; this.camPos.z += (tz - this.camPos.z) * k;
     this.camLook.x += (cx - this.camLook.x) * k; this.camLook.z += (cz + 0.6 - this.camLook.z) * k;
     this.camera.position.copy(this.camPos);
