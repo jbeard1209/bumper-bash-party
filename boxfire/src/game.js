@@ -596,8 +596,23 @@ export class Game {
     }
     return p._guard.spot;
   }
+  // Squad orders: a human tells the bots on their team to follow them, hold where they are, or go
+  // play the objective again. Team modes only.
+  setOrder(leader, kind) {
+    if (!this.mode.teams || !leader) return;
+    let n = 0;
+    for (const b of this.players) {
+      if (b.kind !== 'bot' || b.team !== leader.team) continue;
+      b.order = kind === 'follow' ? { kind, id: leader.id } : kind === 'hold' ? { kind, x: b.x, y: b.y, z: b.z } : null;
+      n++;
+    }
+    leader.orderKind = kind || 'go';
+    this.emit({ e: 'order', id: leader.id, team: leader.team, k: kind || 'go', n });
+  }
   startRound() {
     this.round = (this.round || 0) + 1;
+    this.clutch = null;
+    for (const b of this.players) if (b.order && b.order.kind === 'hold') b.order = null; // sides swap: old spots mean nothing
     this.attack = (this.round + 1) % 2; // round 1: Blue attacks, then they swap
     const hills = this.map.hills;
     let idx = Math.floor(Math.random() * hills.length);
@@ -643,6 +658,16 @@ export class Game {
     const att = alive(this.attack), def = alive(1 - this.attack);
     const inSite = (list) => list.filter((p) => Math.hypot(p.x - site.x, p.z - site.z) < site.r && p.y > site.y - 1 && p.y < site.y + 4);
     const aIn = inSite(att), dIn = inSite(def);
+    // clutch: the last one standing on a team (that had teammates) against two or more
+    if (!this.clutch) {
+      for (const [mine, them] of [[att, def], [def, att]]) {
+        if (mine.length === 1 && them.length >= 2 && this.players.some((q) => q !== mine[0] && q.team === mine[0].team)) {
+          this.clutch = { id: mine[0].id, team: mine[0].team, n: them.length };
+          this.emit({ e: 'clutch', id: mine[0].id, team: mine[0].team, n: them.length });
+          break;
+        }
+      }
+    }
     let win = null, why = '';
     if (!this.planted) {
       this.roundT -= dt;
@@ -662,6 +687,7 @@ export class Game {
     }
     if (win === null) return;
     this.teamScore[win]++;
+    if (this.clutch && this.clutch.team === win) this.emit({ e: 'clutchWin', id: this.clutch.id, team: win, n: this.clutch.n });
     this.emit({ e: 'roundEnd', team: win, why, n: this.round });
     if (this.teamScore[win] >= this.goal) { this.over = true; this.emit({ e: 'end', team: win }); return; }
     this.roundEndT = ROUND.after;

@@ -8,7 +8,7 @@ A fast, gritty tactical first-person arena shooter that runs in any modern brows
 - **Movement:** tactical pace like Siege: walk, crouch-walk, short hops, a quick sidestep dash and glowing launch pads. No bunny-hopping or slides.
 - **5 guns:** Pulse Rifle, Buzz SMG, Scatter Cannon, Longshot Rail (scope), Hand Cannon.
 - **6 modes:** Frenzy (free-for-all), Weapon Ladder (gun swaps every 2 kills), Hill Hold (king of the hill that moves), Squad Clash (teams; humans team up by default), Defuse (Siege-style rounds, one life each: attackers plant a charge at the site in 3 s, defenders stop them or defuse it in 8 s; 30 s fuse; sides swap; first to 4), Bot Siege (co-op: survive 10 waves of bots with shared lives).
-- **5 arenas:** Sunbaked Plaza, Frostline Depot, Neon Heights, Canopy Ruins, and Random Remix (a new fair arena every match).
+- **5 arenas:** Sunbaked Plaza, Frostline Depot, Neon Heights, Canopy Ruins, and Random Remix (a new fair arena every match). Every Remix arena has a 6-letter code: save the ones you like by name, replay them, or paste a friend's code to play the same layout.
 - **Bots (0-9):** 5 skill levels, Rookie / Easy / Normal / Hard / Elite. They use real line of sight, hear gunfire, path-find, strafe, grab health and play the objective.
 - **Catch-up:** players behind become Underdogs (up to +30% damage, faster respawn). The leader wears a crown visible through walls and is worth 2 points in Frenzy.
 - **Online:** one player hosts and gets a 5-letter room code; others join from any device. Up to 10 players including bots. Peer-to-peer, no server.
@@ -23,12 +23,14 @@ A fast, gritty tactical first-person arena shooter that runs in any modern brows
 - **Graphics:** realistic look: animated soldier characters with team visors and armbands, detailed procedural guns with working sights, baked concrete/brick/metal/wood textures, city and town surroundings, photo skies and image lighting, impact sparks and bullet decals. Low / Medium / High in Settings; the game lowers resolution on its own if frames drop.
 - **Sound you can play by:** layered gunshots, footsteps for every player panned left/right by direction, bullet cracks, mechanical reloads. Music drops lower during matches.
 - **Enemy markers:** a small red diamond above every enemy you can see (walls still hide it).
+- **Squad orders:** in team modes press V (D-pad up, 📣 on touch) to cycle your bot teammates between playing the objective, following you and holding where they stand.
+- **Clutch moments:** a "1 v 3" callout when you're the last one standing in Defuse, a CLUTCH banner if you win it, and a slow-motion replay of the round's final knockout (tap jump or fire to skip).
 - **Touch controls** on phones and tablets.
 
 ## Controls
 A controls card stays in the top-right corner during matches (H hides it).
 
-WASD move · mouse/trackpad look · Click shoot · Q aim / scope (tap or hold) · R reload · Shift sprint · C crouch · Z / X lean · Space jump · F or 1/2 or one scroll swipe swap · G grenade · E dash · Tab scores · Esc pause · Space/Return on results = play again
+WASD move · mouse/trackpad look · Click shoot · Q aim / scope (tap or hold) · R reload · Shift sprint · C crouch · Z / X lean · Space jump · F or 1/2 or one scroll swipe swap · G grenade · E dash · V order bot teammates · Tab scores · Esc pause · Space/Return on results = play again
 
 ## Credits
 - Soldier character: "Vanguard" by Mixamo, via the three.js examples (Soldier.glb).

@@ -1,7 +1,7 @@
 // Boxfire: menus, the game loop, your camera and gun, the HUD and online glue.
 import { Renderer, isTouch, QUALITY } from './render.js';
 import { loadAll } from './assets.js';
-import { loadMap, MAP_LIST, CELL } from './maps.js';
+import { loadMap, MAP_LIST, CELL, remixCode, remixSeed, newRemixSeed } from './maps.js';
 import { Game, MODES, TEAM_COLORS, TEAM_NAMES } from './game.js';
 import { WEAPONS, LOADOUTS, LADDER, NADE, DASH } from './weapons.js';
 import { knockback } from './game.js';
@@ -125,6 +125,8 @@ function makeGame(setup, seed, authority) {
   const map = loadMap(setup.map, seed);
   const g = new Game(map, { ...setup }, { authority, onEvent: (e) => handleEvent(e, false) });
   g.nextId = 100;
+  S.orderChip = false; S.replay = null; S.rec = null;
+  { const oc = document.getElementById('orderchip'); if (oc) oc.remove(); }
   return g;
 }
 
@@ -150,16 +152,29 @@ function beginPlay(g) {
   feed.innerHTML = '';
 }
 
+// Remix: a saved/pasted code replays that exact arena, otherwise a fresh one each match.
+function matchSeed() {
+  if (S.setup.map === 'remix' && S.setup.remix) { const v = remixSeed(S.setup.remix); if (v) return v; }
+  return newRemixSeed();
+}
+const savedRemixes = () => { try { const l = JSON.parse(localStorage.getItem('bf_remixes') || '[]'); return Array.isArray(l) ? l.filter((r) => r && remixSeed(r.code)) : []; } catch { return []; } };
+function saveRemix(code, name) {
+  const l = savedRemixes().filter((r) => r.code !== code);
+  l.unshift({ code, name: (name || '').trim().slice(0, 18) || `Arena ${code}` });
+  localStorage.setItem('bf_remixes', JSON.stringify(l.slice(0, 12)));
+}
+
 function startSolo() {
   S.role = 'solo'; S.myId = 1;
-  const g = makeGame(S.setup, (Math.random() * 1e9) | 0, true);
+  S.seed = matchSeed();
+  const g = makeGame(S.setup, S.seed, true);
   if (S.setup.watch && canWatch()) { S.myId = -1; g.fillBots(Math.max(2, S.setup.bots)); }
   else { g.addPlayer({ id: 1, name: settings.name || 'You', kind: 'local', loadout: S.loadout }); g.fillBots(1 + S.setup.bots); }
   beginPlay(g);
 }
 
 function startHosted() {
-  const seed = (Math.random() * 1e9) | 0;
+  const seed = matchSeed();
   const g = makeGame(S.setup, seed, true);
   g.addPlayer({ id: 1, name: settings.name || 'Host', kind: 'local', loadout: S.loadout });
   for (const c of S.host.clients.values()) if (c.id) { const p = g.addPlayer({ id: c.id, name: c.name, kind: 'remote', loadout: c.loadout || 'rifle' }); p.level = c.level || 1; }
@@ -233,6 +248,7 @@ function onHostData(c, d) {
   if (!g) return;
   const p = g.byId(c.id);
   if (!p) return;
+  if (d.t === 'order') { g.setOrder(p, ['follow', 'hold'].includes(d.k) ? d.k : null); return; }
   if (d.t === 'st' && p.alive && (d.li === undefined || d.li === p.life)) {
     if (d.w && p.slots.includes(d.w) && p.weapon !== d.w) { p.weapon = d.w; p.slot = p.slots.indexOf(d.w); }
     p.tx = d.x; p.ty = d.y; p.tz = d.z; p.vx = d.vx; p.vz = d.vz; p.yaw = d.yw; p.pitch = d.pt; p.crouch = !!d.cr; p.ads = !!d.ad; p.lean = Math.max(-1, Math.min(1, +d.ln || 0));
@@ -277,6 +293,7 @@ function onGuestData(d) {
   }
   if (d.t === 'start') {
     const g = makeGame(d.setup, d.seed, false);
+    S.seed = d.seed;
     for (const r of d.roster) {
       const p = g.addPlayer({ id: r.id, name: r.name, kind: r.id === S.myId ? 'local' : r.kind === 'bot' ? 'remoteBot' : 'remote', loadout: r.loadout, team: r.team });
       p.team = r.team;
@@ -345,7 +362,24 @@ function handleEvent(e, demo) {
   const me = demo ? null : g.byId(S.watch ? S.watchId : S.myId);
   const meX = me ? me.x : 0, meZ = me ? me.z : 0;
   if (!demo && S.watch && e.e === 'kill' && e.vic === S.watchId) { S.watchKiller = e.att; S.watchDeadT = performance.now(); }
+  if (!demo) recordFx(g, e);
   switch (e.e) {
+    case 'order': if (!demo) {
+      const meP = g.byId(S.myId), who = g.byId(e.id);
+      if (who) who.orderKind = e.k;
+      if (meP && meP.team === e.team) {
+        const txt = { follow: 'Follow me', hold: 'Hold your positions', go: 'Go play the objective' }[e.k] || e.k;
+        toast(`📣 ${e.id === S.myId ? 'You' : who ? who.name : '?'}: ${txt}${e.n ? '' : ' (no bots on your team)'}`);
+        setOrderChip(e.id === S.myId || !meP ? e.k : meP.orderKind || e.k, e.k);
+      }
+    } break;
+    case 'clutch': if (!demo) {
+      const lone = g.byId(e.id), mine = lone && lone.id === S.myId;
+      const meP = g.byId(S.myId);
+      const ours = meP && meP.team === e.team;
+      centerPop(mine ? `1 v ${e.n}<small>clutch time: it's all on you</small>` : ours ? `1 v ${e.n}<small>${esc(lone ? lone.name : '?')} is our last one standing</small>` : `${e.n} v 1<small>one left on their side: finish it</small>`, mine ? 'gold big' : 'teal');
+    } break;
+    case 'clutchWin': if (!demo) { const lone = g.byId(e.id); S.clutchWin = { name: lone ? lone.name : '?', n: e.n, me: e.id === S.myId }; toast(`CLUTCH! ${lone ? lone.name : '?'} won a 1 v ${e.n}`); } break;
     case 'shot': {
       if (!demo && e.id === S.myId) break; // our own shots are drawn instantly when fired
       const p = g.byId(e.id);
@@ -427,7 +461,11 @@ function handleEvent(e, demo) {
       centerPop(`ROUND ${e.n}<small>${atk ? 'You attack: get to the glowing site and stand in it to plant the charge' : 'You defend: keep them off the site, or defuse if they plant'}</small>`, atk ? 'gold big' : 'teal big'); sfx.countdown(false);
     } break;
     case 'planted': if (!demo) { centerPop('CHARGE PLANTED<small>defenders: stand in the site to defuse it</small>', 'gold'); sfx.countdown(true); toast('Charge planted!'); } break;
-    case 'roundEnd': if (!demo && me) { const won = me.team === e.team; centerPop(`${won ? 'ROUND WON' : 'ROUND LOST'}<small>${e.why}</small>`, won ? 'green big' : 'gold'); if (won) sfx.streak(); } break;
+    case 'roundEnd': if (!demo) {
+      const cw = S.clutchWin; S.clutchWin = null;
+      if (me) { const won = me.team === e.team; centerPop(`${cw && cw.me ? 'CLUTCH!' : won ? 'ROUND WON' : 'ROUND LOST'}<small>${e.why}${cw ? ` · ${cw.me ? 'you' : esc(cw.name)} won a 1 v ${cw.n}` : ''}</small>`, won ? 'green big' : 'gold'); if (won) sfx.streak(); }
+      if (/wiped out/.test(e.why)) startReplay(g);
+    } break;
     case 'wave': if (!demo) { centerPop(`WAVE ${e.n}<small>${e.count} bots · ${({ rookie: 'warming up', chill: 'easy targets', normal: 'getting smarter', sharp: 'sharp shooters', elite: 'elite squad' })[e.level] || ''}</small>`, e.n >= 8 ? 'gold big' : 'teal'); sfx.countdown(true); } break;
     case 'nade': {
       let n = g.nadeList.find((q) => q.id === e.id);
@@ -543,7 +581,7 @@ function runGame(dt, t) {
 
   if (!frozen) {
     const sdt = solo ? stop.step(dt) : dt;
-    if (me && me.alive && me.kind !== 'bot') controlMe(g, me, active ? inp : null, sdt);
+    if (me && me.alive && me.kind !== 'bot') controlMe(g, me, active && !S.replay ? inp : null, sdt);
     if (S.watch && spec.skipping && !g.over) runFor(30, () => { g.update(1 / 60); return !!g.over; });
     else if (S.watch && !g.over) for (let i = 0; i < spec.speed; i++) g.update(sdt);
     else g.update(sdt);
@@ -572,12 +610,24 @@ function runGame(dt, t) {
     }
   }
 
-  // draw
-  { const me = g.byId(S.myId); for (const p of g.players) { p.isMe = p.id === S.myId; p.enemyOfMe = !!me && p !== me && g.enemies(me, p); R.updateAvatar(p, dt, t, true); } }
+  // draw (a final-knockout replay takes over the avatars and camera for a few seconds)
+  const skipNow = !!(inp.jump || inp.fire);
+  if (S.replay && (g.over || (skipNow && !S.skipHeld))) endReplay();
+  S.skipHeld = skipNow;
+  const rview = S.replay ? replayFrame(g, dt, t) : null;
+  if (!rview) { const me = g.byId(S.myId); for (const p of g.players) { p.isMe = p.id === S.myId; p.enemyOfMe = !!me && p !== me && g.enemies(me, p); R.updateAvatar(p, dt, t, true); } }
+  recordFrame(g);
+  if (!S.orderChip && S.view === 'play' && !S.watch) { // show the squad order chip once there are bot teammates
+    const meP = g.byId(S.myId);
+    if (meP) S.orderChip = true;
+    const squad = !!(meP && g.mode.teams && g.players.some((q) => q.kind === 'bot' && q.team === meP.team));
+    document.body.classList.toggle('bf-squad', squad);
+    if (squad) setOrderChip(meP.orderKind || 'go');
+  }
   { const me = g.byId(S.myId); if (me && me.alive) otherFootsteps(g, me, dt); }
   if (S.host || S.role === 'solo') sweepAvatars(g);
   R.setHill(g.currentHill(), hillColor(g));
-  const view = g.over && S.endInfo ? endView(g, dt) : S.watch ? watchView(g, dt) : cameraView(g, me, dt, inp);
+  const view = rview || (g.over && S.endInfo ? endView(g, dt) : S.watch ? watchView(g, dt) : cameraView(g, me, dt, inp));
   R.render(view);
   updateHUD(g, S.watch ? g.byId(S.watchId) : me, dt, inp);
 }
@@ -596,11 +646,23 @@ function setPaused(v) {
   S.paused = v;
   $('#pause').classList.toggle('hidden', !v);
   $('#pause-restart').style.display = S.role === 'solo' ? '' : 'none';
+  const pa = $('#pause-arena');
+  if (pa) pa.textContent = S.game && S.game.map.id === 'remix' && S.seed ? `Arena code ${remixCode(S.seed)}` : '';
   if (v) releaseLock();
 }
 
+// squad order (V / d-pad up / 📣): go -> follow me -> hold here -> go
+const ORDER_NEXT = { go: 'follow', follow: 'hold', hold: 'go' };
+function giveOrder(g, me) {
+  if (!g.mode.teams || !g.players.some((q) => q.kind === 'bot' && q.team === me.team)) { toast('No bot teammates to give orders to'); return; }
+  const k = ORDER_NEXT[me.orderKind || 'go'];
+  me.orderKind = k;
+  if (S.client) S.client.send({ t: 'order', k: k === 'go' ? null : k });
+  else g.setOrder(me, k === 'go' ? null : k);
+}
 function controlMe(g, me, inp, dt) {
   const C = S.cam;
+  if (inp && inp.order) giveOrder(g, me);
   const w = WEAPONS[me.weapon];
   // aim down sights: tap/hold Q (or LT / AIM). Every gun has sights; the rail has a 6x scope.
   // sprinting or reloading lowers the sights (aim is a toggle on Q, so drop it for real)
@@ -711,6 +773,81 @@ function aimAssist(g, me, dt, cone = 0.09) {
   if (best) { C.yaw += best.dyaw * Math.min(1, dt * 3); C.pitch += best.dp * Math.min(1, dt * 3); }
 }
 
+// ------------------------------------------------------------------ final-elimination replay (Defuse)
+// The last ~2.5 s of every player's pose and every shot are kept. When a round ends on an
+// elimination, the moment of the last knockout plays again in slow motion from a side camera
+// while the round-over pause runs. Space / jump / click / tap skips it.
+const REC_KEEP = 3.2, REPLAY_PRE = 1.5, REPLAY_POST = 0.45, REPLAY_SPEED = 0.42;
+function recording(g) { return !!(g && g.s.mode === 'defuse' && !S.watch && S.view === 'play'); }
+function recordFrame(g) {
+  if (!recording(g) || S.replay) return;
+  const now = performance.now() / 1000, R0 = S.rec || (S.rec = { frames: [], fx: [] });
+  R0.frames.push({ t: now, ps: g.players.map((p) => [p.id, p.x, p.y, p.z, p.yaw, p.pitch || 0, p.alive ? 1 : 0, p.crouch ? 1 : 0, p.weapon, p.ads ? 1 : 0]) });
+  while (R0.frames.length && now - R0.frames[0].t > REC_KEEP) R0.frames.shift();
+  while (R0.fx.length && now - R0.fx[0].t > REC_KEEP) R0.fx.shift();
+}
+function recordFx(g, e) {
+  if (!recording(g) || S.replay || !S.rec) return;
+  const now = performance.now() / 1000;
+  if (e.e === 'shot') S.rec.fx.push({ t: now, k: 'shot', id: e.id, w: e.w, from: e.from, to: e.to.map((q) => [q[0], q[1], q[2]]) });
+  else if (e.e === 'kill') { S.rec.fx.push({ t: now, k: 'kill', vic: e.vic }); S.rec.lastKill = { t: now, att: e.att, vic: e.vic }; }
+}
+function startReplay(g) {
+  const L = S.rec && S.rec.lastKill, now = performance.now() / 1000;
+  if (!L || now - L.t > 0.8 || S.rec.frames.length < 10 || g.over) return;
+  const t0 = Math.max(S.rec.frames[0].t, L.t - REPLAY_PRE);
+  S.replay = { t0, t1: L.t + REPLAY_POST, kill: L, wall: now + 0.5, last: t0, frames: S.rec.frames.slice(), fx: S.rec.fx.slice() };
+  S.rec = { frames: [], fx: [] };
+}
+function endReplay() {
+  if (!S.replay) return;
+  S.replay = null;
+  hud.classList.remove('replaying');
+  const tag = $('#replay-tag'); if (tag) tag.remove();
+  for (const a of R.avatars.values()) { a.py = undefined; a.deadT = Math.max(a.deadT || 0, 3.1); }
+}
+function samplePose(frames, t) {
+  let i = 1; while (i < frames.length - 1 && frames[i].t < t) i++;
+  const A = frames[i - 1], B = frames[i], k = Math.max(0, Math.min(1, (t - A.t) / Math.max(1e-4, B.t - A.t)));
+  const out = new Map();
+  for (const a of A.ps) {
+    const b = B.ps.find((q) => q[0] === a[0]) || a;
+    let dy = b[4] - a[4]; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    out.set(a[0], { x: a[1] + (b[1] - a[1]) * k, y: a[2] + (b[2] - a[2]) * k, z: a[3] + (b[3] - a[3]) * k, yaw: a[4] + dy * k, pitch: a[5] + (b[5] - a[5]) * k, alive: !!(k < 1 ? a[6] : b[6]), crouch: !!a[7], weapon: a[8], ads: !!a[9] });
+  }
+  return out;
+}
+// one replay frame: pose every avatar from the recording, replay shots, aim a side camera at the knockout
+function replayFrame(g, dt, t) {
+  const P = S.replay, now = performance.now() / 1000;
+  if (now < P.wall) return null; // a beat for the "round won" pop first
+  if (!$('#replay-tag')) { const d = document.createElement('div'); d.id = 'replay-tag'; d.innerHTML = `REPLAY <small>final knockout · ${isTouch ? 'tap' : 'Space'} to skip</small>`; hud.appendChild(d); hud.classList.add('replaying'); }
+  const rt = P.t0 + (now - P.wall) * REPLAY_SPEED;
+  if (rt >= P.t1) { endReplay(); return null; }
+  const poses = samplePose(P.frames, rt);
+  for (const f of P.fx) if (f.t > P.last && f.t <= rt) {
+    if (f.k === 'shot') { const ps = poses.get(f.id); const from = ps ? { x: ps.x, y: ps.y + 1.35, z: ps.z } : { x: f.from[0], y: f.from[1] - 0.25, z: f.from[2] }; R.avatarFired(f.id); for (const q of f.to) R.tracer(from, { x: q[0], y: q[1], z: q[2] }, f.w === 'rail' ? 'rail' : 'bullet'); }
+    else if (f.k === 'kill') { const v = g.byId(f.vic); if (v) R.shatter(Object.assign({}, v, poses.get(f.vic) || {})); }
+  }
+  P.last = rt;
+  for (const p of g.players) {
+    const ps = poses.get(p.id); if (!ps) continue;
+    R.updateAvatar({ id: p.id, color: p.color, team: p.team, name: p.name, lean: 0, reloadT: 0, isMe: false, enemyOfMe: false, leader: false, overdrive: false, spawnShield: 0, ...ps }, dt * REPLAY_SPEED, t, false);
+  }
+  const vic = poses.get(P.kill.vic), att = P.kill.att != null ? poses.get(P.kill.att) : null;
+  const V = vic || { x: g.map.width / 2, y: 0, z: g.map.depth / 2 };
+  const A = att || V;
+  // side-on to the line between them, slowly swinging round
+  let dx = V.x - A.x, dz = V.z - A.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
+  const sw = (rt - P.t0) * 0.5;
+  const mx = (A.x + V.x) / 2, mz = (A.z + V.z) / 2, dist = Math.min(9, 3.5 + L * 0.45);
+  const nx = -dz * Math.cos(sw) + dx * Math.sin(sw) * 0.4, nz = dx * Math.cos(sw) + dz * Math.sin(sw) * 0.4;
+  const x = mx + nx * dist, z = mz + nz * dist, y = Math.max(A.y, V.y) + 2.1;
+  const lx = V.x * 0.65 + A.x * 0.35, lz = V.z * 0.65 + A.z * 0.35, ly = V.y + 1;
+  const yaw = Math.atan2(-(lx - x), -(lz - z)), pitch = Math.atan2(ly - y, Math.hypot(lx - x, lz - z));
+  return { x, y, z, yaw, pitch, fov: 58, showGun: false };
+}
+
 function cameraView(g, me, dt, inp) {
   const C = S.cam;
   C.kick *= Math.max(0, 1 - dt * 9); C.kickYaw *= Math.max(0, 1 - dt * 9);
@@ -773,8 +910,8 @@ const CONTROL_CHIPS = isTouch
   ? [['Left thumb', 'move'], ['Drag right side', 'look'], ['FIRE', 'shoot'], ['AIM', 'zoom in'], ['R', 'reload'], ['💣', 'grenade'], ['»', 'dash']]
   : [['WASD', 'move'], ['Mouse', 'look'], ['Click', 'shoot'], ['Q', 'aim / scope'], ['R', 'reload'], ['Shift', 'sprint'], ['C', 'crouch'], ['Z / X', 'lean'], ['Space', 'jump'], ['G', 'grenade'], ['E', 'dash'], ['F', 'swap gun'], ['Tab', 'scores']];
 // always-on reference card, top right (H hides it; the choice is remembered)
-const KEY_ROWS = [['Click', 'shoot'], ['Q (tap or hold)', 'aim / scope'], ['R', 'reload'], ['F or 1 / 2', 'swap gun'], ['W A S D', 'move'], ['Shift (hold)', 'sprint'], ['C (hold)', 'crouch'], ['Z / X (hold)', 'lean left / right'], ['Space', 'jump'], ['G', 'grenade'], ['E', 'dash'], ['Tab (hold)', 'scores'], ['Esc', 'pause']];
-const PAD_ROWS = [['RT', 'shoot'], ['LT', 'aim / scope'], ['D-pad ← →', 'lean'], ['X', 'reload'], ['Y', 'swap gun'], ['L3 click', 'sprint'], ['B', 'crouch'], ['A', 'jump'], ['RB', 'grenade'], ['LB', 'dash']];
+const KEY_ROWS = [['Click', 'shoot'], ['Q (tap or hold)', 'aim / scope'], ['R', 'reload'], ['F or 1 / 2', 'swap gun'], ['W A S D', 'move'], ['Shift (hold)', 'sprint'], ['C (hold)', 'crouch'], ['Z / X (hold)', 'lean left / right'], ['Space', 'jump'], ['G', 'grenade'], ['E', 'dash'], ['V', 'order bot teammates'], ['Tab (hold)', 'scores'], ['Esc', 'pause']];
+const PAD_ROWS = [['RT', 'shoot'], ['LT', 'aim / scope'], ['D-pad ← →', 'lean'], ['X', 'reload'], ['Y', 'swap gun'], ['L3 click', 'sprint'], ['B', 'crouch'], ['A', 'jump'], ['RB', 'grenade'], ['LB', 'dash'], ['D-pad ↑', 'order bots']];
 const keysEl = $('#keys');
 let keysPad = null;
 function updateKeys(show) {
@@ -1058,6 +1195,13 @@ function centerPop(html, cls = '') {
 }
 const toastEl = $('#toast');
 let toastTimer = null;
+// a small HUD chip with the current squad order, shown in team modes with bot teammates
+function setOrderChip(k) {
+  let el = $('#orderchip');
+  if (!el) { el = document.createElement('div'); el.id = 'orderchip'; hud.appendChild(el); }
+  el.innerHTML = `📣 Bots: <b>${{ follow: 'follow me', hold: 'holding', go: 'objective' }[k] || 'objective'}</b> <span class="k">${isTouch ? '' : padActive() ? 'D-pad ↑' : 'V'}</span>`;
+  el.className = k === 'go' ? 'dim' : '';
+}
 function toast(text) {
   toastEl.textContent = text; toastEl.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
@@ -1201,6 +1345,18 @@ function loadoutCards(cur, attr = 'data-load') {
   return `<div class="loadouts">${LOADOUTS.map((k) => { const w = WEAPONS[k]; return `<button class="lo ${cur === k ? 'on' : ''}" ${attr}="${k}" style="--c:${w.color}"><b>${w.short}</b><small>${w.desc}</small></button>`; }).join('')}</div>`;
 }
 
+// Saved Remix arenas + paste a friend's code (only shown when Random Remix is picked)
+function remixBlock() {
+  if (S.setup.map !== 'remix') return '';
+  const saved = savedRemixes(), cur = S.setup.remix || '';
+  const pasted = cur && !saved.some((r) => r.code === cur) ? cur : '';
+  return `<div class="remixbox">
+    <div class="rx-list"><button class="rx ${!cur ? 'on' : ''}" data-remix=""><b>🎲 New each match</b><small>fresh layout</small></button>${pasted ? `<button class="rx on" data-remix="${pasted}"><b>Friend's arena</b><small>${pasted}</small></button>` : ''}${saved.map((r) => `<button class="rx ${cur === r.code ? 'on' : ''}" data-remix="${r.code}"><b>${esc(r.name)}</b><small>${r.code}</small><span class="rxdel" data-rxdel="${r.code}" title="Remove">×</span></button>`).join('')}</div>
+    <div class="rx-paste"><input id="remixcode" maxlength="8" placeholder="Arena code from a friend" autocomplete="off" spellcheck="false"><button class="mini" data-act="remixuse">Use code</button></div>
+    <p class="note">${cur ? `Every match is played on arena <b>${cur}</b>.` : 'After a Remix match you can save the arena and share its 6-letter code.'}</p>
+  </div>`;
+}
+
 function setupHTML(busy) {
   const host = S.role === 'host';
   const code = host && S.host && S.host.open ? S.host.code : null;
@@ -1215,6 +1371,7 @@ function setupHTML(busy) {
         <div class="modes">${Object.entries(MODES).map(([k, m]) => `<button class="card ${S.setup.mode === k ? 'on' : ''}" data-set="mode" data-val="${k}"><b>${m.name}</b><small>${m.blurb}</small></button>`).join('')}</div>
         <h3>Arena</h3>
         <div class="maps">${MAP_LIST.map((m) => `<button class="card map-${m.id} ${S.setup.map === m.id ? 'on' : ''}" data-set="map" data-val="${m.id}"><b>${m.name}</b><small>${m.blurb}</small></button>`).join('')}</div>
+        ${remixBlock()}
       </div>
       <div>
         <h3>Match</h3>
@@ -1255,10 +1412,19 @@ function endHTML() {
     <h2 class="win ${mine ? 'me' : ''}">${mine ? '🏆 ' : ''}${title}</h2>
     ${xp ? `<div class="xpgain"><b class="total">+${xp.total.toLocaleString()} XP</b>${xp.levelUp ? `<b>LEVEL UP! You're now level ${xp.levelUp}</b>` : ''}<div class="rows">${xp.rows.map((r) => `<span>${r[0]} +${r[1]}</span>`).join('')}</div>${profileHTML()}</div>` : ''}
     ${g ? `<div class="board-end">${scoreboardHTML(g)}</div>` : ''}
+    ${g ? remixEndHTML(g) : ''}
     <div class="row2">
       ${S.role === 'guest' ? '<div class="note">Waiting for the host…</div>' : `<button class="btn primary" data-act="again">${S.watch ? 'Watch another' : 'Play again'}</button>`}
       <button class="btn ghost" data-act="${S.role === 'solo' ? 'tomenu' : S.role === 'host' ? 'tolobby' : 'leave'}">${S.role === 'host' ? 'Change settings' : S.role === 'guest' ? 'Leave room' : 'Main menu'}</button>
     </div>${g ? endAwards(g, mine) : ''}${S.watch ? spec.tallyHTML() : ''}</div>`;
+}
+
+function remixEndHTML(g) {
+  if (g.map.id !== 'remix' || !S.seed) return '';
+  const code = remixCode(S.seed), sv = savedRemixes().find((r) => r.code === code);
+  return `<div class="rx-end"><span>Arena code <b class="rxcode">${code}</b></span><button class="mini" data-act="rxcopy">Copy</button>
+    ${sv ? `<span class="rx-saved">⭐ Saved as ${esc(sv.name)}</span>` : `<input id="rxname" maxlength="18" placeholder="Name this arena"><button class="mini" data-act="rxsave">⭐ Save</button>`}
+    ${S.role !== 'guest' && S.setup.remix !== code ? '<button class="mini" data-act="rxagain">↻ Play this arena again</button>' : ''}</div>`;
 }
 
 // Small "story of the match" cards plus a running personal record (Bungie-style
@@ -1300,6 +1466,18 @@ function bindScreen() {
   if (name) name.addEventListener('input', () => { settings.name = name.value.trim().slice(0, 14); saveSettings(); });
   const code = $('#code');
   if (code) code.addEventListener('keydown', (e) => { if (e.key === 'Enter') act('join'); });
+  screen.querySelectorAll('[data-remix]').forEach((b) => b.addEventListener('click', () => { sfx.ui(); S.setup.remix = b.dataset.remix; saveSetup(); renderScreen(); sendLobby(); }));
+  screen.querySelectorAll('[data-rxdel]').forEach((b) => b.addEventListener('click', (e) => {
+    e.stopPropagation(); sfx.ui();
+    const c = b.dataset.rxdel;
+    localStorage.setItem('bf_remixes', JSON.stringify(savedRemixes().filter((r) => r.code !== c)));
+    if (S.setup.remix === c) { S.setup.remix = ''; saveSetup(); sendLobby(); }
+    renderScreen();
+  }));
+  const rc = $('#remixcode');
+  if (rc) rc.addEventListener('keydown', (e) => { if (e.key === 'Enter') act('remixuse'); });
+  const rn = $('#rxname');
+  if (rn) rn.addEventListener('keydown', (e) => { if (e.key === 'Enter') act('rxsave'); });
 }
 
 function setLoadout(k) {
@@ -1327,6 +1505,14 @@ function act(a) {
   if (a === 'copy') { navigator.clipboard?.writeText(`${location.origin}${location.pathname}#${S.host.code}`); toast('Link copied'); }
   if (a === 'settings') openSettings();
   if (a === 'help') openHelp();
+  if (a === 'remixuse') {
+    const v = remixSeed($('#remixcode')?.value);
+    if (!v) { alertBox('Arena codes are 6 letters and numbers, like 3RJ0XD.'); return; }
+    S.setup.remix = remixCode(v); saveSetup(); renderScreen(); sendLobby(); toast(`Arena ${S.setup.remix} picked`);
+  }
+  if (a === 'rxcopy' && S.seed) { navigator.clipboard?.writeText(remixCode(S.seed)); toast('Arena code copied'); }
+  if (a === 'rxsave' && S.seed) { saveRemix(remixCode(S.seed), $('#rxname')?.value); toast('Arena saved: pick it under Random Remix'); renderScreen(); }
+  if (a === 'rxagain' && S.seed) { S.setup.remix = remixCode(S.seed); S.setup.map = 'remix'; saveSetup(); if (S.role === 'host') startHosted(); else startSolo(); }
 }
 
 function alertBox(msg) {
@@ -1377,7 +1563,7 @@ function openHelp() {
       <div><kbd>Z</kbd> / <kbd>X</kbd> (hold) lean left / right to peek around a corner and shoot without stepping out</div>
       <div><kbd>Space</kbd> jump</div>
       <div><kbd>F</kbd> / <kbd>1</kbd> <kbd>2</kbd> / scroll: swap to your pistol</div>
-      <div><kbd>G</kbd> grenade · <kbd>E</kbd> dash</div>
+      <div><kbd>G</kbd> grenade · <kbd>E</kbd> dash · <kbd>V</kbd> order bot teammates</div>
       <div><kbd>R</kbd> reload · <kbd>Tab</kbd> scores · <kbd>Esc</kbd> menu</div>
     </div>
     <h3>Controller</h3>

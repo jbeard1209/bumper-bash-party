@@ -243,6 +243,8 @@ body:has(#death:not(.hidden)) #touch { visibility: hidden; }
 #t-swap { right: 220px; bottom: 110px; }
 #t-nade { right: 40px; bottom: 215px; }
 #t-dash { right: 150px; bottom: 215px; }
+#t-order { right: 220px; bottom: 170px; display: none; }
+body.bf-squad #t-order { display: block; }
 
 /* ---------------------------------------------------------------- v2 HUD bits */
 #loading { position: fixed; inset: 0; background: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; z-index: 100; transition: opacity .5s; }
@@ -346,6 +348,7 @@ body:has(#death:not(.hidden)) #touch { visibility: hidden; }
   #t-swap { right: 188px; bottom: 70px; }
   #t-nade { right: 30px; bottom: 170px; }
   #t-dash { right: 86px; bottom: 160px; }
+  #t-order { right: 188px; bottom: 122px; }
 }
 
 /* ---------------------------------------------------------------- menus on short (phone landscape) screens */
@@ -373,3 +376,42 @@ body.bf-watch #speedlines, body.bf-watch #vignette, body.bf-watch #slots, body.b
 body.bf-watch #hurtdir, body.bf-watch #crosshair, body.bf-watch #spawnprot, body.bf-watch #hitmarker, body.bf-watch #scope,
 body.bf-watch #badges, body.bf-watch #keys, body.bf-watch #hints, body.bf-watch #death { display: none !important; }
 body.bf-watch #hpbox, body.bf-watch #ammobox { display: none !important; }
+/* final-knockout replay */
+#replay-tag { position: absolute; top: calc(9vh + 16px); left: 50%; transform: translateX(-50%); font-weight: 800; font-size: 26px; letter-spacing: 6px; color: #ff4d6d; text-shadow: 0 0 18px rgba(255,77,109,.6), 0 2px 0 #000; text-align: center; animation: rpblink 1s ease-in-out infinite alternate; }
+#replay-tag small { display: block; font-size: 13px; letter-spacing: 1px; color: #fff; opacity: .85; font-weight: 600; animation: none; }
+@keyframes rpblink { from { opacity: 1; } to { opacity: .6; } }
+#hud.replaying::before, #hud.replaying::after { content: ''; position: absolute; left: 0; right: 0; height: 9vh; background: #000; }
+#hud.replaying::before { top: 0; } #hud.replaying::after { bottom: 0; }
+#hud.replaying #crosshair, #hud.replaying #scope, #hud.replaying #hitmarker, #hud.replaying #death, #hud.replaying #pop, #hud.replaying #brief, #hud.replaying #topbar, #hud.replaying #dmg { display: none !important; }
+/* squad order chip (team modes with bot teammates) */
+#orderchip { position: absolute; left: 20px; bottom: 96px; background: rgba(10,14,24,.72); border: 1px solid rgba(255,255,255,.16); border-radius: 10px; padding: 5px 10px; font-size: 13px; font-weight: 700; color: #fff; }
+#orderchip b { color: #ffd166; } #orderchip.dim { opacity: .65; } #orderchip.dim b { color: #fff; }
+#orderchip .k { margin-left: 6px; font-size: 11px; padding: 1px 6px; border-radius: 4px; background: rgba(255,255,255,.14); }
+#orderchip .k:empty { display: none; }
+@media (pointer: coarse) { #orderchip { left: 140px; bottom: auto; top: 112px; } }
+#hud.replaying #orderchip { display: none; }
+
+/* Remix arena codes */
+.remixbox { margin-top: 8px; padding: 8px; border-radius: 12px; background: rgba(255,255,255,0.05); }
+.rx-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.rx { position: relative; border: 2px solid transparent; background: rgba(255,255,255,0.08); color: #fff; border-radius: 10px; padding: 6px 22px 6px 10px; text-align: left; display: flex; flex-direction: column; min-width: 92px; }
+.rx b { font-size: 13px; } .rx small { font-size: 11px; opacity: 0.65; letter-spacing: 1px; }
+.rx.on { border-color: var(--yellow); background: rgba(255,210,63,0.14); }
+.rxdel { position: absolute; top: 2px; right: 6px; font-size: 15px; opacity: 0.55; padding: 0 2px; }
+.rxdel:hover { opacity: 1; color: #ff6b6b; }
+.rx-paste { display: flex; gap: 6px; margin-top: 8px; align-items: center; }
+.rx-paste input, .rx-end input { flex: 1; min-width: 0; background: rgba(0,0,0,0.3); border: 1px solid rgba(255,255,255,0.15); color: #fff; border-radius: 9px; padding: 7px 10px; font: inherit; font-size: 14px; text-transform: uppercase; }
+.rx-end input { text-transform: none; flex: 0 1 180px; }
+.rx-end { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; margin: 10px 0 4px; font-weight: 700; }
+.rx-end .mini { margin-left: 0; }
+.rxcode { font-size: 18px; letter-spacing: 2px; color: var(--yellow); margin-left: 4px; }
+.rx-saved { font-size: 13px; color: rgba(255,255,255,0.7); }
+.rx-paste input::placeholder { text-transform: none; }
+/* narrow phones: lobby rows wrap instead of pushing the panel off-screen */
+.cols > div { min-width: 0; }
+@media (max-width: 520px) {
+  .panel.wide { padding: 18px; }
+  .opt { flex-wrap: wrap; }
+  .opt .seg { margin-left: auto; max-width: 100%; }
+  .opt .seg button { padding: 7px 8px; font-size: 13px; }
+}
