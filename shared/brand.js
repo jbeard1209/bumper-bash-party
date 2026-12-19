@@ -46,7 +46,7 @@
     },
     shardfall: {
       title: 'Bolt Brawl', lines: ['BOLT', 'BRAWL'], kicker: 'Robot arena brawler',
-      tagline: 'Pick a robot. Seven ways to win. One arena.',
+      tagline: 'Pick a robot. Seven ways to win. Thirteen arenas.',
       accent: '#a45cff', a: ['#ffe9a8', '#ffb627'], b: ['#d7b8ff', '#a45cff'], ink: '#1b1440',
       tips: [
         'Dodge (Shift with a mouse) slips through attacks. Use it, then punish.',
