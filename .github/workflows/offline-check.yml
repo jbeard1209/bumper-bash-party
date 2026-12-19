@@ -1,0 +1,38 @@
+# Checks that every game really works with no internet after "Download all games", in WebKit
+# (Safari's engine, like the iPhone) and Chromium. See tests/offline-check.mjs.
+name: Offline check
+
+on:
+  pull_request:
+    paths: ['sw.js', 'shared/**', 'offline.json', 'tools/offline-manifest.mjs', 'tests/offline-check.mjs', 'index.html', 'games.json', '.github/workflows/offline-check.yml']
+  push:
+    branches: [main]
+    paths: ['sw.js', 'shared/offline*.js', 'shared/safety.js', 'tools/offline-manifest.mjs', 'tests/offline-check.mjs']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright with WebKit and Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1
+          npx playwright install --with-deps webkit chromium
+      - name: Play every game offline (WebKit, then Chromium)
+        env:
+          FONTS_ONLINE: '1'
+          SHOTS: shots
+        run: mkdir -p shots && node tests/offline-check.mjs webkit chromium
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: offline-screens
+          path: shots

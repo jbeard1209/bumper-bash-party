@@ -10,7 +10,6 @@
 // To retire it, replace this file with one that calls self.registration.unregister().
 const CACHE = 'gn-files-v1';
 const SCOPE = new URL('./', self.location).pathname;
-const FONT_HOSTS = new Set(['fonts.googleapis.com', 'fonts.gstatic.com']);
 const SLOW_MS = 6000; // with a stored copy in hand, wait this long for the network at most
 
 self.addEventListener('install', () => self.skipWaiting());
@@ -74,22 +73,49 @@ async function rangeFromCache(req) {
   });
 }
 
+function fontSlug(u) {
+  return u.search.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 120);
+}
+
+// Google's own servers: stored copy first, refreshed in the background.
+async function fontHost(r, e) {
+  const c = await caches.open(CACHE);
+  const hit = await c.match(r.url);
+  const net = fetch(r.url, { mode: 'cors', credentials: 'omit' }).then((res) => { if (res.ok) c.put(r.url, res.clone()).catch(() => {}); return res; });
+  if (hit) { e.waitUntil(net.catch(() => {})); return hit; }
+  return net.catch(() => fetch(r));
+}
+
+// One file of this site: stored copy first (fonts never change in place), else the network.
+async function siteFile(url, e) {
+  const hit = await fromCache(url);
+  if (hit) return hit;
+  const res = await fetch(url);
+  if (res.ok) e.waitUntil(store(url, res.clone()));
+  return res;
+}
+
 self.addEventListener('fetch', (e) => {
   const r = e.request;
   if (r.method !== 'GET') return;
   const u = new URL(r.url);
 
-  // Google Fonts: stored copy first, refreshed in the background.
-  if (FONT_HOSTS.has(u.hostname)) {
+  // Google Fonts stylesheet: answer with our own copy (shared/fonts/, made by tools/fetch-fonts.mjs)
+  // so the fonts come from this site and work offline in every browser, Safari included.
+  if (u.hostname === 'fonts.googleapis.com') {
     e.respondWith((async () => {
-      const c = await caches.open(CACHE);
-      const hit = await c.match(r.url);
-      const net = fetch(r.url, { mode: 'cors', credentials: 'omit' }).then((res) => { if (res.ok) c.put(r.url, res.clone()).catch(() => {}); return res; });
-      if (hit) { e.waitUntil(net.catch(() => {})); return hit; }
-      return net.catch(() => fetch(r));
+      const local = self.location.origin + SCOPE + 'shared/fonts/' + fontSlug(u) + '.css';
+      let res = null;
+      try { res = await siteFile(local, e); } catch (err) { /* fall through */ }
+      if (res && res.ok) {
+        const css = (await res.text()).replace(/url\(files\//g, 'url(' + self.location.origin + SCOPE + 'shared/fonts/files/');
+        return new Response(css, { headers: { 'content-type': 'text/css; charset=utf-8' } });
+      }
+      return fontHost(r, e); // a stylesheet with no local copy yet
     })());
     return;
   }
+  if (u.hostname === 'fonts.gstatic.com') { e.respondWith(fontHost(r, e)); return; }
 
   if (u.origin !== self.location.origin || !u.pathname.startsWith(SCOPE)) return;
   if (u.searchParams.has('gnv')) return; // the offline downloader's own requests
