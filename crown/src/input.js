@@ -7,12 +7,12 @@ const K = new Set(); const order = []; const fresh = [];
 const KEYMAP = {
   kb1: { up: ['KeyW'], down: ['KeyS'], left: ['KeyA'], right: ['KeyD'], place: ['Space', 'KeyF'], rl: ['KeyQ'], rr: ['KeyE'], next: ['Tab'], cancel: ['KeyX'], slots: ['Digit1', 'Digit2', 'Digit3', 'Digit4'] },
   kb2: { up: ['ArrowUp'], down: ['ArrowDown'], left: ['ArrowLeft'], right: ['ArrowRight'], place: ['Slash', 'Enter', 'ShiftRight'], rl: ['Comma'], rr: ['Period'], next: ['Quote'], cancel: ['Backspace'], slots: ['Digit7', 'Digit8', 'Digit9', 'Digit0'] },
-  solo: { up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], place: ['Space', 'Enter', 'KeyF'], rl: ['KeyQ'], rr: ['KeyE', 'KeyR'], next: ['Tab'], cancel: [], slots: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8'] },
+  solo: { up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], place: ['Space', 'Enter', 'KeyF'], rl: ['KeyQ'], rr: ['KeyE', 'KeyR'], next: ['Tab'], cancel: [], slots: ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal'] },
 };
 export const KEYHELP = {
   kb1: { move: 'WASD', place: 'Space', rot: 'Q / E', slots: '1-4 · Tab', cancel: 'X' },
   kb2: { move: '←↑↓→', place: '/ or Return', rot: ', / .', slots: '7-0 · \'', cancel: 'Delete' },
-  solo: { move: 'WASD / ←↑↓→', place: 'Space', rot: 'Q / E', slots: '1-8', cancel: 'Esc' },
+  solo: { move: 'WASD / ←↑↓→', place: 'Space', rot: 'Q / E', slots: '1-0 - = · Tab', cancel: 'Esc' },
 };
 const DIRS4 = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 let enabled = true;

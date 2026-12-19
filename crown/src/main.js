@@ -1,7 +1,9 @@
-// Crown Snatch v3: menus, HUD, controls, the match loop, couch play and online play for 2 to 6.
+// Crown Snatch v5: menus, HUD, controls, the match loop, couch play and online play for 2 to 6.
 // You are a commander: you choose what to drop, where, and which way it faces. Pieces act on their own.
-import { Match, CARDS, CARD_IDS, DEFAULT_DECK, HAND, EN_MAX, RULES, DIRS, dirTo, makeBoard, restFor } from './sim.js';
+import { Match, CARDS, CARD_IDS, ALL_CARDS, HAND, EN_MAX, RULES, DIRS, dirTo, makeBoard, makePuzzleBoard, canBreach } from './sim.js';
 import { LEVELS, makeCpu } from './ai.js';
+import { buildPuzzle, place, judge, goalText, PUZ_START, rate, pickNext, PUZ_DT } from './puzzles.js';
+import { PUZZLES } from './puzzledata.js';
 import { View, TEAM } from './render.js';
 import { initAudio, sfx, playMusic, musicRate, audioSettings, saveAudio, musicState } from './audio.js';
 import { Host, Client, MAX_GUESTS } from './net.js';
@@ -25,11 +27,10 @@ const TOUCHY = matchMedia('(pointer: coarse)').matches;
 const CPU_NAMES = ['Sir Byte', 'Lady Chip', 'Baron Bolt', 'Duke Pixel', 'Countess Cog', 'Earl Gear'];
 const LEVEL_LABEL = { easy: 'Chill', normal: 'Normal', hard: 'Sharp' };
 const LENGTHS = {
-  quick:    { name: 'Quick',    goal: 60,  time: 360 },
-  standard: { name: 'Standard', goal: 100, time: 600 },
-  long:     { name: 'Long',     goal: 150, time: 900 },
+  quick:    { name: 'Quick',    time: 180 },
+  standard: { name: 'Standard', time: 300 },
+  long:     { name: 'Long',     time: 480 },
 };
-const DECK_KEY = 'cs_deck3';
 
 // ---------------------------------------------------------------- state
 const ls = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
@@ -38,21 +39,18 @@ const S = {
   role: 'menu', // menu | local | host | guest
   m: null, cpus: [], locals: [], players: [],
   name: syncName(ls('cs_name', '')),
-  deck: loadDeck(),
   level: LEVELS[ls('cs_level')] ? ls('cs_level') : 'normal',
   len: LENGTHS[ls('cs_len')] ? ls('cs_len') : 'standard',
   foes: Math.max(1, Math.min(5, +ls('cs_foes', 1) || 1)),
   humans: Math.max(2, Math.min(4, +ls('cs_humans', 2) || 2)),
   extra: Math.max(0, Math.min(4, +ls('cs_extra', 0) || 0)),
   seats: Math.max(2, Math.min(6, +ls('cs_seats', 2) || 2)),
+  mode: ls('cs_mode') === 'teams' ? 'teams' : 'ffa', // 'teams' = 2v2 (only with exactly 4 seats)
+  together: ls('cs_together', '1') !== '0',          // 2v2 with 2 humans: on one team (vs CPUs) or on opposite teams
   paused: false, over: false, countT: 0, speed: 1, acc: 0,
   host: null, client: null, seat: 0, sendT: 0, evq: [],
   seen: ls('cs_seen') === '3', stats: null, said: {},
 };
-function loadDeck() {
-  try { const d = JSON.parse(ls(DECK_KEY)); if (Array.isArray(d) && d.length === 8 && d.every((x) => CARDS[x])) return d; } catch (e) { /* default */ }
-  return DEFAULT_DECK.slice();
-}
 
 const view = new View($('#game'));
 view.shakeScale = shakeScale();
@@ -72,42 +70,77 @@ function screen(html) { $('#screen').innerHTML = html; $('#screen').classList.to
 const SPELL_ICON = {
   keg: '<svg viewBox="0 0 64 64"><ellipse cx="32" cy="38" rx="17" ry="19" fill="#8a4a1c"/><path d="M15 32h34M15 44h34" stroke="#ffc83d" stroke-width="4"/><path d="M38 18c4-8 10-8 12-12" stroke="#fff" stroke-width="3" fill="none"/><circle cx="51" cy="6" r="4" fill="#ffb020"/></svg>',
   frost: '<svg viewBox="0 0 64 64"><g stroke="#e8f8ff" stroke-width="5" stroke-linecap="round"><path d="M32 8v48M11 20l42 24M11 44l42-24"/></g><circle cx="32" cy="32" r="7" fill="#7fd0ff"/></svg>',
+  shove: '<svg viewBox="0 0 64 64"><g stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="M32 22V6M26 12l6-6 6 6M32 42v16M26 52l6 6 6-6M22 32H6M12 26l-6 6 6 6M42 32h16M52 26l6 6-6 6"/></g><circle cx="32" cy="32" r="8" fill="#c9b8ff"/></svg>',
 };
-// a tiny grid picture of what a piece covers (relative to facing right)
-const ZONE_PIC = {
-  scout: [], lancer: [[1, 0], [2, 0]], hopper: [[1, 1], [-1, 1], [1, -1], [-1, -1]],
-  archer: [[1, 0], [2, 0], [3, 0], [4, 0]], warden: [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]],
-  banner: (() => { const o = []; for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) if (x || y) o.push([x, y]); return o; })(),
-  keg: [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]], frost: [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]],
-  ram: [[1, 0]], champion: [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1], [2, 0]], wall: [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]],
-};
-const MOVE_PIC = { scout: 'march', lancer: 'march', ram: 'march', champion: 'march', hopper: 'hop' };
+// a tiny grid picture of what a piece covers (facing right), worked out from the rules themselves
+const ZM = new Match([{}, {}], { opening: false, board: makePuzzleBoard({ key: 'zp', W: 21, H: 11, rocks: [], shrines: [], thrones: [[0, 0], [20, 10]] }) });
+const ZONE_PIC = {};
+for (const id of CARD_IDS) {
+  const C = CARDS[id];
+  if (C.kind === 'spell') { const o = []; for (let y = -C.r; y <= C.r; y++) for (let x = -C.r; x <= C.r; x++) o.push([x, y]); ZONE_PIC[id] = o; continue; }
+  const o = []; ZM.zoneOf({ card: id, id: -1, x: 10, y: 5, f: 0 }, (i, x, y) => o.push([x - 10, y - 5])); ZONE_PIC[id] = o;
+}
 function zonePic(id, cls = 'pat') {
   const z = ZONE_PIC[id]; if (!z) return '';
-  const n = id === 'archer' || id === 'banner' ? 6 : 5, o = id === 'archer' ? 1 : (n - 1) / 2, oy = (n - 1) / 2, c = 10;
-  let s = `<svg class="${cls}" viewBox="0 0 ${n * c} ${n * c}">`;
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) s += `<rect x="${x * c + 0.5}" y="${y * c + 0.5}" width="${c - 1}" height="${c - 1}" rx="2" fill="rgba(255,255,255,.08)"/>`;
-  for (const [dx, dy] of z) { const x = o + dx, y = oy + dy; if (x >= 0 && x < n) s += `<rect x="${x * c + 0.5}" y="${y * c + 0.5}" width="${c - 1}" height="${c - 1}" rx="2" fill="#ff7a8f"/>`; }
-  if (CARDS[id].kind !== 'spell') s += `<rect x="${o * c + 1.5}" y="${oy * c + 1.5}" width="${c - 3}" height="${c - 3}" rx="3" fill="#ffc83d"/>`;
-  if (MOVE_PIC[id]) s += `<path d="M${o * c + 3} ${oy * c + 5}h4l-1.5 -2M${o * c + 7} ${oy * c + 5}l-1.5 2" stroke="#3a1d00" stroke-width="1.2" fill="none"/>`;
+  let x0 = 0, x1 = 0, y0 = 0, y1 = 0; for (const [x, y] of z) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  const ry = Math.max(1, -y0, y1); y0 = -ry; y1 = ry; x0 = Math.min(x0, -1); x1 = Math.max(x1, 1);
+  const nx = x1 - x0 + 1, ny = y1 - y0 + 1, c = 10;
+  let s = `<svg class="${cls}" viewBox="0 0 ${nx * c} ${ny * c}">`;
+  for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) s += `<rect x="${x * c + 0.5}" y="${y * c + 0.5}" width="${c - 1}" height="${c - 1}" rx="2" fill="rgba(255,255,255,.08)"/>`;
+  for (const [dx, dy] of z) s += `<rect x="${(dx - x0) * c + 0.5}" y="${(dy - y0) * c + 0.5}" width="${c - 1}" height="${c - 1}" rx="2" fill="#ff7a8f"/>`;
+  if (CARDS[id].kind !== 'spell') {
+    const ox = -x0 * c, oy = -y0 * c;
+    s += `<rect x="${ox + 1.5}" y="${oy + 1.5}" width="${c - 3}" height="${c - 3}" rx="3" fill="#ffc83d"/>`;
+    if (CARDS[id].move !== 'stay') s += `<path d="M${ox + 3} ${oy + 5}h4l-1.5 -2M${ox + 7} ${oy + 5}l-1.5 2" stroke="#3a1d00" stroke-width="1.2" fill="none"/>`;
+  }
   return s + '</svg>';
+}
+// short numbers for a card: health, damage per hit, how often
+function statBits(id) {
+  const C = CARDS[id];
+  if (C.kind === 'spell') return [[ '⚔', C.dmg ]];
+  return [['♥', C.hp], ['⚔', C.dmg || '–']];
 }
 function cardHTML(id, side, cls = '', hint = '') {
   const C = CARDS[id];
   const art = C.kind === 'spell' ? `<span class="spell ${id}">${SPELL_ICON[id]}</span>` : `<img alt="" src="${view.cardArt(id, side)}">`;
   const zp = /slot|big/.test(cls) && ZONE_PIC[id] && ZONE_PIC[id].length ? `<span class="zp">${zonePic(id, 'zpic')}</span>` : '';
-  return `<div class="card ${cls}" data-id="${id}" style="--tc:${TEAM[side].css}"><span class="cost">${C.cost}</span>${zp}${art}<span class="nm">${esc(C.name)}</span>${hint ? `<kbd class="hk">${esc(hint)}</kbd>` : ''}<span class="fill"></span><span class="rt"></span></div>`;
+  const sb = `<span class="sb">${statBits(id).map(([k, v]) => `<i>${k}${v}</i>`).join('')}</span>`;
+  return `<div class="card ${cls}" data-id="${id}" style="--tc:${TEAM[side].css}"><span class="cost">${C.cost}</span>${zp}${art}<span class="nm">${esc(C.name)}</span>${sb}${hint ? `<kbd class="hk">${esc(hint)}</kbd>` : ''}<span class="fill"></span><span class="rt"></span></div>`;
 }
-function statLine(id) {
+const MOVE_NAME = { walk: 'walks forward and sideways', diag: 'slips along the forward diagonals', hop: 'hops 2 squares, over anything', run: 'runs on and never stops', stay: 'never moves' };
+const REACH_NAME = { arc: '3 squares in front', 'line:1': '1 square ahead', 'line:2': '2 squares ahead (first thing in line)', 'line:4': 'up to 4 squares ahead (first thing in line)', x: 'the 4 corner squares', ring: 'all 8 squares round it', champ: 'all 8 round it + 2 ahead', lob: '2 to 4 squares ahead, splashing a 3x3', none: 'nothing' };
+// every number for a card, as label/value rows
+function statRows(id) {
+  const C = CARDS[id]; const r = [['Cost', `${C.cost} energy`]];
+  if (C.kind === 'spell') {
+    r.push(['Area', '3x3, within 2 of your ground']);
+    if (id === 'keg') r.push(['Damage', `${C.dmg} to each enemy piece after ${C.fuse} s`]);
+    if (id === 'frost') r.push(['Effect', `freezes ${C.dur} s`], ['Damage', `${C.dmg}`]);
+    if (id === 'shove') r.push(['Effect', `pushes ${C.push} squares out, resets their swing`], ['Damage', `${C.dmg}`]);
+    return r;
+  }
+  r.push(['Health', `${C.hp}`]);
+  if (C.dmg) {
+    r.push(['Damage', `${C.dmg} every ${C.cd} s (${(C.dmg / C.cd).toFixed(1)}/s)${C.splash ? ' to every enemy in a 3x3' : ''}`]);
+    if (C.charge) r.push(['Charge', `first hit after moving: ${C.charge}, knocks back 1`]);
+    if (C.vs) r.push(['Bonus', Object.entries(C.vs).map(([k, v]) => `${C.dmg * v} vs ${CARDS[k].name}`).join(', ')]);
+  } else r.push(['Damage', 'none']);
+  if (C.zone !== 'none') r.push(['Reach', REACH_NAME[C.zone] || C.zone]);
+  r.push(['Moves', C.move === 'stay' ? MOVE_NAME.stay : `${MOVE_NAME[C.move]}, ${C.move === 'hop' ? 'a hop' : 'a square'} every ${C.step} s`]);
+  if (C.life) r.push(['Lasts', `${C.life} s`]);
+  if (C.thorns) r.push(['Thorns', `${C.thorns} to anything that hits it from next door`]);
+  if (C.unique) r.push(['Limit', 'one on the board at a time']);
+  r.push(['Can win', canBreach(C) ? 'yes: it can hold a king-side square' : 'no']);
+  return r;
+}
+function statLine(id) { return statRows(id).slice(1).map(([k, v]) => `${k} ${v}`).join(' · '); }
+function infoHTML(id, side = 0, u = null) {
   const C = CARDS[id];
-  if (id === 'keg') return `${C.dmg} damage in a 3x3 after ${C.fuse}s`;
-  if (id === 'frost') return `Freezes a 3x3 for ${C.dur}s, ${C.dmg} damage`;
-  if (id === 'wall') return `${C.hp} health, lasts ${C.life}s, holds the 8 squares round it, bites back for ${C.thorns}`;
-  if (C.runner) return `${C.hp} health · no attack · runs a square every ${C.step}s · lasts ${C.life}s · recharge ${restFor(id)}s`;
-  const mv = C.move === 'stay' ? 'never moves' : C.move === 'hop' ? `hops 2 every ${C.step}s` : `steps every ${C.step}s`;
-  return `${C.hp} health · ${C.dmg ? `hits ${C.dmg} every ${C.cd}s` : 'no attack'}${C.siege ? ` · throne ${C.siege}` : ''} · ${mv} · recharge ${restFor(id)}s`;
+  const live = u ? `<div class="live">${u.hp}/${u.max} health${u.frozen > 0 ? ' · frozen' : ''}${u.life ? ` · ${Math.ceil(u.life)} s left` : ''}</div>` : '';
+  return `<div class="ci-h"><b style="color:${TEAM[side].css}">${esc(C.name)}</b><span class="ci-c">${C.cost}</span>${zonePic(id, 'zpic')}</div>${live}
+    <p>${esc(C.blurb)}</p><table>${statRows(id).slice(1).map(([k, v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join('')}</table>`;
 }
-const avgCost = (d) => (d.reduce((a, k) => a + CARDS[k].cost, 0) / d.length).toFixed(1);
 function seg(name, opts, cur) {
   return `<div class="seg" data-seg="${name}">${opts.map(([v, l]) => `<button class="${String(v) === String(cur) ? 'on' : ''}" data-v="${v}">${l}</button>`).join('')}</div>`;
 }
@@ -131,14 +164,15 @@ function showTitle() {
         <div class="fe-menu">
           <button class="fe-item primary" data-act="cpu">Play<small>VS CPU · ${S.foes + 1} PLAYERS · ${esc(LEVEL_LABEL[S.level].toUpperCase())}</small></button>
           <button class="fe-item" data-act="couch">Couch<small>2 TO 4 ON ONE SCREEN</small></button>
+          <button class="fe-item" data-act="puz">Puzzles<small>RATING ${puzState().rating} · ${Object.values(puzState().done).filter((v) => v === 1).length} OF ${PUZZLES.length} SOLVED</small></button>
           <div class="fe-pair"><button class="fe-item" data-act="host">Host online</button><button class="fe-item" data-act="join">Join code</button></div>
           <div class="fe-pair"><button class="fe-item" data-act="tut">Tutorial</button><button class="fe-item" data-act="how">How to play</button></div>
-          <div class="fe-pair"><button class="fe-item" data-act="deck">Deck</button><button class="fe-item" data-act="set">Settings</button></div>
+          <div class="fe-pair"><button class="fe-item" data-act="deck">Cards</button><button class="fe-item" data-act="set">Settings</button></div>
         </div>
       </div>
       <div class="fe-tr">${nameCard()}</div>
       <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys">Click a card, then a square · drag to aim · <kbd>Esc</kbd> pause</span></div>
-    </div>` : `<div class="panel"><h1>Crown Snatch</h1><div class="row"><button class="btn go" data-act="cpu">Play</button><button class="btn" data-act="couch">Couch</button><button class="btn" data-act="host">Host</button><button class="btn" data-act="join">Join</button><button class="btn" data-act="deck">Deck</button><button class="btn" data-act="tut">Tutorial</button><button class="btn" data-act="how">How to play</button></div></div>`);
+    </div>` : `<div class="panel"><h1>Crown Snatch</h1><div class="row"><button class="btn go" data-act="cpu">Play</button><button class="btn" data-act="couch">Couch</button><button class="btn" data-act="host">Host</button><button class="btn" data-act="join">Join</button><button class="btn" data-act="deck">Cards</button><button class="btn" data-act="tut">Tutorial</button><button class="btn" data-act="how">How to play</button></div></div>`);
   if (B) B.fit($('.fe-title .fe-logo'));
   bindName();
   $('#screen').querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => {
@@ -148,9 +182,10 @@ function showTitle() {
     if (a === 'couch') showSetup(true);
     if (a === 'host') startHost();
     if (a === 'join') showJoin();
-    if (a === 'deck') showDeck();
+    if (a === 'deck') showCards();
     if (a === 'how') showHow();
     if (a === 'tut') startTutorial();
+    if (a === 'puz') showPuzzles();
     if (a === 'set') showSettings();
   }));
   if (!ls('cs_tut')) { const hb = $('[data-act=tut]'); if (hb) { hb.classList.add('new'); hb.innerHTML = 'Tutorial<small>NEW</small>'; } }
@@ -166,6 +201,35 @@ function couchBindings(n) {
 }
 const BIND_NAME = { mouse: 'Trackpad / mouse', kb1: 'Keys: WASD, 1-4/Tab, Q/E aim, Space', kb2: 'Keys: arrows, 7-0, , . aim, Return' };
 const bindName2 = (b) => BIND_NAME[b] || (b.startsWith('pad') ? `Gamepad ${+b.slice(3) + 1}` : b);
+// ---------------------------------------------------------------- 2v2
+// Seats on the 4-player quad: 0 W, 1 N, 2 E, 3 S. Teams pair neighbours: W+S (warm: Ruby + Amber)
+// against N+E (cool: Cobalt + Jade). A 180 degree turn swaps the two teams, so neither side has a
+// better corner.
+const TEAMS4 = [0, 1, 1, 0];
+const TEAM_NAME = ['Team Red', 'Team Blue'];
+// which seats the humans sit in: together = one team (seats 0 and 3), apart = opposite teams (0 and 1)
+function humanSeats(n, teams, together) {
+  if (!teams) return Array.from({ length: n }, (_, i) => i);
+  if (n === 1) return [0];
+  if (n === 2) return together ? [0, 3] : [0, 1];
+  if (n === 3) return together ? [0, 3, 1] : [0, 1, 3];
+  return [0, 3, 1, 2];
+}
+// players list for a match: humans in their seats, CPUs fill the rest
+function seatPlayers(humans, total, teams, together) {
+  const hs = humanSeats(humans.length, teams, together);
+  const out = new Array(total).fill(null);
+  humans.forEach((h, i) => { out[hs[i]] = h; });
+  return { players: out, seats: hs };
+}
+const teamOf = (m, s) => (m.teams ? m.key[s] : s);
+function teamNames(m, k) { return m.p.filter((q) => m.key[q.side] === k).map((q) => q.name).join(' & '); }
+function modeSeg(total, humansN) {
+  if (total !== 4) return '';
+  return `<div class="opt"><span>Mode</span>${seg('mode', [['ffa', 'Free-for-all'], ['teams', '2v2 teams']], S.mode)}</div>
+    ${S.mode === 'teams' && humansN === 2 ? `<div class="opt"><span>You two</span>${seg('together', [[1, 'Same team'], [0, 'Rivals']], S.together ? 1 : 0)}</div>` : ''}
+    ${S.mode === 'teams' ? '<p class="sub small">2v2: teammates share ground, can drop on each other’s colour and never hit each other. A team is out when both kings fall.</p>' : ''}`;
+}
 function showSetup(couch) {
   S.couch = couch;
   const draw = () => {
@@ -181,7 +245,8 @@ function showSetup(couch) {
         <div class="opt"><span>Add CPUs</span>${seg('extra', [0, 1, 2, 3, 4].filter((n) => n + S.humans <= 6).map((n) => [n, n]), Math.min(S.extra, 6 - S.humans))}</div>`
         : `<div class="opt"><span>${S.watch ? 'CPUs' : 'Opponents'}</span>${seg('foes', [1, 2, 3, 4, 5].map((n) => [n, S.watch ? `${n + 1}` : `${n}<small>${n + 1}P</small>`]), S.foes)}</div>`}
       ${cpus ? `<div class="opt"><span>CPU skill</span>${seg('level', Object.keys(LEVELS).map((k) => [k, LEVEL_LABEL[k]]), S.level)}</div><p class="sub small">${LEVEL_NOTE[S.level]}</p>` : ''}
-      <div class="opt"><span>Length</span>${seg('len', Object.entries(LENGTHS).map(([k, v]) => [k, `${v.name}<small>${v.goal} pts · ${v.time / 60}m</small>`]), S.len)}</div>
+      ${modeSeg(total, couch ? humans : S.watch ? 0 : 1)}
+      <div class="opt"><span>Length</span>${seg('len', Object.entries(LENGTHS).map(([k, v]) => [k, `${v.name}<small>${v.time / 60} min</small>`]), S.len)}</div>
       <p class="sub small">${total} players · board for ${total}${total === 4 ? ' (a quad, a throne on every side)' : total === 2 ? ' (a long field)' : ' (a round arena)'}</p>
       <div class="row"><button class="btn ghost" data-back>Back</button><button class="btn go big" id="go">${!couch && S.watch ? 'Watch 👀' : 'Start'}</button></div>
     </div>`);
@@ -192,6 +257,8 @@ function showSetup(couch) {
       if (k === 'humans') { S.humans = +v; save('cs_humans', v); S.extra = Math.min(S.extra, 6 - S.humans); }
       if (k === 'extra') { S.extra = +v; save('cs_extra', v); }
       if (k === 'watch') S.watch = +v === 1;
+      if (k === 'mode') { S.mode = v; save('cs_mode', v); }
+      if (k === 'together') { S.together = +v === 1; save('cs_together', +v ? '1' : '0'); }
       draw();
     });
     $('[data-back]').addEventListener('click', () => { sfx('click'); showTitle(); });
@@ -210,43 +277,44 @@ function showJoin() {
   $('#jgo').addEventListener('click', go);
   $('[data-back]').addEventListener('click', showTitle);
 }
-function showDeck() {
-  let deck = S.deck.slice();
-  const draw = () => {
-    screen(`<div class="panel deck"><h2>Your deck</h2><p class="sub">Pick 8 cards. All 8 are in your hand all game; a card you play recharges before you can play it again (bigger cards take longer). Average cost <b>${avgCost(deck)}</b>.</p>
-      <div class="pool">${CARD_IDS.map((id) => `<button class="pc ${deck.includes(id) ? 'in' : ''}" data-id="${id}">${cardHTML(id, 0, 'big')}<span class="bl"><b>${esc(CARDS[id].blurb)}</b><br><small>${esc(statLine(id))}</small></span>${zonePic(id)}${deck.filter((x) => x === id).length > 1 ? '<b class="x2">×2</b>' : ''}</button>`).join('')}</div>
-      <p class="sub small">Click a card to add it (a card can be in twice). Click a card in the deck row to take it out. Red squares show what a piece covers when it faces right.</p>
-      <div class="deckrow">${deck.map((id, i) => `<button class="dc" data-i="${i}">${cardHTML(id, 0, 'mini')}</button>`).join('')}${'<span class="dc empty"></span>'.repeat(8 - deck.length)}</div>
-      <div class="row"><button class="btn ghost" id="dreset">Default</button><button class="btn go big" id="dsave" ${deck.length === 8 ? '' : 'disabled'}>${deck.length === 8 ? 'Save' : `${8 - deck.length} more`}</button></div></div>`);
-    $('#screen').querySelectorAll('.pc').forEach((b) => b.addEventListener('click', () => {
-      const id = b.dataset.id; if (deck.length >= 8 || deck.filter((x) => x === id).length >= 2) { sfx('deny'); return; }
-      deck.push(id); sfx('select'); draw();
-    }));
-    $('#screen').querySelectorAll('.dc[data-i]').forEach((b) => b.addEventListener('click', () => { deck.splice(+b.dataset.i, 1); sfx('click'); draw(); }));
-    $('#dreset').addEventListener('click', () => { deck = DEFAULT_DECK.slice(); sfx('click'); draw(); });
-    $('#dsave').addEventListener('click', () => { if (deck.length !== 8) return; S.deck = deck; save(DECK_KEY, JSON.stringify(deck)); sfx('select'); showTitle(); });
-  };
-  draw();
+// every card's numbers in one table, plus the full card when you click one
+function showCards(back = showTitle) {
+  const rows = ALL_CARDS.map((id) => {
+    const C = CARDS[id];
+    const dps = C.dmg && C.cd ? (C.dmg / C.cd).toFixed(1) : '–';
+    const mv = C.kind === 'spell' ? 'spell' : C.move === 'stay' ? '–' : `${C.step}s`;
+    const sp = C.vs ? Object.entries(C.vs).map(([k, v]) => `×${v} ${CARDS[k].name}`).join(', ') : C.charge ? `charge ${C.charge}` : C.splash ? '3x3 splash' : C.thorns ? `thorns ${C.thorns}` : C.runner ? 'never fights' : '';
+    return `<tr data-id="${id}"><td class="cn">${cardHTML(id, 0, 'mini')}<b>${esc(C.name)}</b></td><td>${C.cost}</td><td>${C.kind === 'spell' ? '–' : C.hp}</td><td>${C.dmg || '–'}</td><td>${C.kind === 'spell' ? '–' : C.cd ? C.cd + 's' : '–'}</td><td>${dps}</td><td>${mv}</td><td class="zc">${zonePic(id)}</td><td class="sp">${esc(sp)}</td></tr>`;
+  }).join('');
+  screen(`<div class="panel cards"><h2>Cards</h2>
+    <p class="sub">All ${HAND} cards are in your hand every game. Any card can be played except the one you played last. Click a row for the full card.</p>
+    <div class="ctab"><table><thead><tr><th>Card</th><th>Cost</th><th>Health</th><th>Hit</th><th>Every</th><th>Dmg/s</th><th>Step</th><th>Reach</th><th>Special</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="cdet" id="cdet"><p class="sub small">The grid shows what a piece covers when it faces right (gold = the piece).</p></div>
+    <div class="row"><button class="btn go big" data-back>Done</button></div></div>`);
+  $('#screen').querySelectorAll('tr[data-id]').forEach((tr) => tr.addEventListener('click', () => {
+    $('#screen').querySelectorAll('tr.on').forEach((x) => x.classList.remove('on')); tr.classList.add('on');
+    $('#cdet').innerHTML = infoHTML(tr.dataset.id); sfx('select');
+  }));
+  $('[data-back]').addEventListener('click', () => { sfx('click'); back(); });
 }
 function showHow() {
-  S.seen = true; save('cs_seen', '3');
+  S.seen = true; save('cs_seen', '5');
   screen(`<div class="panel how"><h2>How to play</h2>
-    <p class="sub">You never move a piece by hand. You choose <b>what</b> to drop, <b>where</b>, and <b>which way it faces</b>. Then it acts on its own.</p>
+    <p class="sub">You never move a piece by hand. You choose <b>what</b> to drop, <b>where</b>, and <b>which way it faces</b>. Then it walks and fights on its own.</p>
     <div class="steps">
-      <div class="st"><b>1</b><h3>Paint the board</h3><p>Squares your pieces walk over or cover turn your colour, and they <b>stay</b> yours after the piece moves on or dies. You may only drop on your own colour.</p></div>
-      <div class="st"><b>2</b><h3>Hold your ground</h3><p>An enemy piece on your ground makes it striped (contested). If they hold it alone for ${RULES.capture}s it turns theirs. Pieces walk faster on their own colour and slower on an enemy's.</p></div>
-      <div class="st"><b>3</b><h3>Take the crown</h3><p>Your meter fills from the crown's shrine (fast) and from your share of the board (slowly). The crown moves every ${RULES.crownStay}s and the next shrine glows first. Fill your meter, or be the last throne standing.</p></div>
+      <div class="st"><b>1</b><h3>Take ground</h3><p>Squares your pieces walk over or cover turn your colour and <b>stay</b> yours. You can drop on any square of your colour, so ground is how you get close.</p></div>
+      <div class="st"><b>2</b><h3>Reach a king</h3><p>No drops within ${RULES.yard} squares of an enemy king: you have to walk in. Its flag goes up black when your fighters are close.</p></div>
+      <div class="st"><b>3</b><h3>Hold the square</h3><p>A fighting piece standing next to an enemy king for <b>${RULES.breach} s</b> takes it (the flag turns red). The king hits back, weakly. Last king standing wins; at the bell, the most ground wins.</p></div>
     </div>
     <ul class="rules">
+      <li><b>Every card is in your hand.</b> You can play any of them except the one you just played. Energy charges ${Math.round(1 / RULES.enRate * 10) / 10} s a point, twice as fast in the last minute, and faster for each gold well you hold.</li>
+      <li><b>Pieces walk forward and sideways, never back.</b> They stop to strike anything in reach, hold back from a fight they would lose alone, and walk up to a king's side. Only the Wall stands still.</li>
       <li><b>Aim:</b> press on a square and drag the way the piece should face, then let go. A plain click uses the facing shown. <kbd>Q</kbd>/<kbd>E</kbd> or a two-finger scroll turns it too.</li>
       <li><b>Turn a piece</b> you already have: click it, then click the way it should face (1 energy).</li>
-      <li>Your whole deck is in your hand. A card you play recharges before you can play it again (bigger cards take longer), so you can't spam one card.</li>
-      <li>A new piece powers up for ${RULES.load}s before it acts or claims ground, and it can be hit while it does.</li>
-      <li><b>Teamwork:</b> a Warden shields the pieces next to it, a Lancer knocks what it hits back a square, and a Banner takes enemy ground twice as fast around it.</li>
-      <li>The small grid on each card shows what the piece covers (gold = the piece, facing right). Arrows on the ground show where a marching piece steps next.</li>
-      <li>Hover any piece to see the squares it covers. Behind on the meter? Your energy charges faster.</li>
+      <li>Every piece shows its health. Click a card to see all its numbers; the Cards page lists them all.</li>
+      <li>Enemy pieces on your ground make it striped (contested); after ${RULES.capture} s alone it turns theirs. Your home squares never change hands.</li>
     </ul>
-    <div class="howcards">${CARD_IDS.map((id) => `<div class="hc">${cardHTML(id, 0, 'mini')}${zonePic(id)}<p><b>${esc(CARDS[id].name)}</b> ${esc(CARDS[id].blurb)}<br><small>${esc(statLine(id))}</small></p></div>`).join('')}</div>
+    <div class="howcards">${ALL_CARDS.map((id) => `<div class="hc">${cardHTML(id, 0, 'mini')}${zonePic(id)}<p><b>${esc(CARDS[id].name)}</b> ${esc(CARDS[id].blurb)}<br><small>${esc(statLine(id))}</small></p></div>`).join('')}</div>
     <div class="row"><button class="btn ghost big" id="htut">Play the tutorial</button><button class="btn go big" data-back>Got it</button></div></div>`);
   $('[data-back]').addEventListener('click', () => { sfx('click'); showTitle(); });
   $('#htut').addEventListener('click', () => { sfx('click'); startTutorial(); });
@@ -272,7 +340,7 @@ function setControls() {
     const pad = [['Stick / D-pad', 'move cursor'], ['X / Y', 'pick card'], ['LB / RB', 'turn facing'], ['A', 'place / turn piece'], ['B', 'cancel']];
     if (l.binding === 'mouse' || l.binding.startsWith('solo')) {
       const rows = [['Click card, click square', 'drop it'], ['Press square + drag', 'aim, let go to drop'], ['Q / E or scroll', 'turn facing'], ['Click your piece', 'turn it (1 energy)'], ['Esc', 'cancel / pause']];
-      if (l.binding !== 'mouse') rows.push([l.binding === 'kb2' ? '7-0 or \'' : l.binding === 'kb1' ? '1-4 or Tab' : '1-8', 'pick card'], ['WASD / arrows', 'move cursor'], ['Space', 'place at cursor']);
+      if (l.binding !== 'mouse') rows.push([l.binding === 'kb2' ? '7-0 or \'' : l.binding === 'kb1' ? '1-4 or Tab' : '1-0 - = / Tab', 'pick card'], ['WASD / arrows', 'move cursor'], ['Space', 'place at cursor']);
       return { keys: rows, pad: [...pad, ['Start', 'pause']], touch: [['Tap a card', 'pick it'], ['Tap a square', 'drop it'], ['Drag from the square', 'aim']] };
     }
     const k = KEYHELP[l.binding] || KEYHELP.solo;
@@ -291,7 +359,7 @@ function buildHands() {
   $('#hands').innerHTML = L.map((l, j) => `<div class="hand" data-j="${j}" style="--tc:${TEAM[l.seat].css}">
       <div class="cards"></div>
       <div class="en"><div class="enf"></div><div class="ticks">${'<i></i>'.repeat(EN_MAX)}</div><span class="enn">0</span></div>
-      <div class="hstat"></div></div>`).join('');
+      <div class="hstat"></div>${j === 0 && L.length === 1 ? '<div class="cinfo"></div>' : ''}</div>`).join('');
   S.handKeys = L.map(() => '');
   $('#hands').querySelectorAll('.hand').forEach((el) => {
     const l = S.locals[+el.dataset.j];
@@ -309,31 +377,42 @@ function buildHands() {
 }
 function hintFor(l, slot) {
   if (l.binding.startsWith('pad') || l.binding === 'mouse' || TOUCHY) return '';
-  return (l.binding === 'kb2' ? ['7', '8', '9', '0'] : l.binding === 'kb1' ? ['1', '2', '3', '4'] : ['1', '2', '3', '4', '5', '6', '7', '8'])[slot] || '';
+  return (l.binding === 'kb2' ? ['7', '8', '9', '0'] : l.binding === 'kb1' ? ['1', '2', '3', '4'] : ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '='])[slot] || '';
 }
 function renderHUD(m) {
-  const lead = Math.max(...m.p.map((p) => p.meter));
   const gc = m.groundCount ? m.groundCount() : m.p.map(() => 0); const pct = gc.map((c) => Math.round(c / (m.floorN || 1) * 100));
-  const key = pct.join(',') + '#' + m.p.map((p) => `${Math.floor(p.meter)}:${Math.ceil(p.throne)}:${p.out ? 1 : 0}`).join('|') + (m.obj === 'crown' && m.crown.live ? m.own[m.idx(m.b.shrines[m.crown.k].x, m.b.shrines[m.crown.k].y)] : '');
+  const lead = Math.max(...gc);
+  const brk = (p) => (p.breach > 0 ? Math.ceil((RULES.breach - p.breach) * 2) : 0);
+  const key = pct.join(',') + '#' + m.p.map((p) => `${p.out ? 1 : 0}:${brk(p)}`).join('|');
   if (key !== S.scoreKey) {
     S.scoreKey = key;
-    const crownOwner = m.obj === 'crown' && m.crown.live ? m.own[m.idx(m.b.shrines[m.crown.k].x, m.b.shrines[m.crown.k].y)] : -1;
-    $('#scores').className = m.n > 2 ? 'many' : '';
-    $('#scores').innerHTML = m.p.map((p, i) => {
-      const behind = lead - p.meter; const boost = Math.min(RULES.catchUpCap, RULES.catchUp * behind / 10);
-      return `<div class="sc s${i} ${p.out ? 'out' : ''} ${crownOwner === i ? 'hold' : ''}" style="--tc:${TEAM[i].css}">
-        <div class="scn">${crownOwner === i ? '<i class="cr">♛</i>' : ''}${esc(p.name)}${boost >= 0.05 && !p.out ? `<em class="boost" title="Charging energy faster">⚡+${Math.round(boost * 100)}%</em>` : ''}<span class="gr" title="Share of the board you have painted: it fills your meter">▦ ${pct[i]}%</span><span class="th" title="Throne health">${p.out ? 'OUT' : '♜ ' + Math.ceil(p.throne)}</span></div>
-        <div class="meter"><i style="width:${(p.meter / m.goal * 100).toFixed(1)}%"></i><b>${Math.floor(p.meter)}</b></div></div>`;
+    $('#scores').className = m.n > 2 && !m.teams ? 'many' : '';
+    const boostOf = (k) => Math.min(RULES.catchUpCap, RULES.catchUp * (lead - gc[k]) / (m.floorN || 1) * 100 / 10);
+    const kingTag = (q) => (q.out ? '<span class="th out">OUT</span>' : q.breach > 0 ? `<span class="th brk">⚑ ${(RULES.breach - q.breach).toFixed(1)}s</span>` : '<span class="th">♚</span>');
+    // 2v2: one card per team (shared ground), naming both players
+    if (m.teams) {
+      $('#scores').innerHTML = [0, 1].map((k) => {
+        const mates = m.members(k); const boost = boostOf(k);
+        return `<div class="sc s${k} ${m.teamOut(k) ? 'out' : ''} ${mates.some((q) => q.breach > 0 && !q.out) ? 'danger' : ''}" style="--tc:${TEAM[k].css}">
+          <div class="scn">${mates.map((q) => `<span class="mate" style="--mc:${TEAM[q.side].css}">${esc(q.name)}</span>${kingTag(q)}`).join(' ')}${boost >= 0.05 ? `<em class="boost">⚡+${Math.round(boost * 100)}%</em>` : ''}</div>
+          <div class="meter"><i style="width:${pct[k]}%"></i><b>▦ ${pct[k]}%</b></div></div>`;
+      }).join('');
+    } else $('#scores').innerHTML = m.p.map((p, i) => {
+      const boost = p.out ? 0 : boostOf(i);
+      return `<div class="sc s${i} ${p.out ? 'out' : ''} ${p.breach > 0 && !p.out ? 'danger' : ''}" style="--tc:${TEAM[i].css}">
+        <div class="scn">${esc(p.name)}${kingTag(p)}${boost >= 0.05 ? `<em class="boost" title="Behind on ground: energy charges faster">⚡+${Math.round(boost * 100)}%</em>` : ''}</div>
+        <div class="meter" title="Share of the board you hold: the most wins at the bell"><i style="width:${pct[i]}%"></i><b>▦ ${pct[i]}%</b></div></div>`;
     }).join('');
   }
-  const left = Math.max(0, m.time - m.t);
+  const left = Math.max(0, (S.puz ? S.puz.P.goal.T : m.time) - m.t);
   const ck = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
   if ($('#clock').textContent !== ck) $('#clock').textContent = ck;
-  const gt = `First to ${m.goal}`;
+  const rush = left <= RULES.rush && !S.puz;
+  const gt = S.puz ? 'Puzzle' : rush ? '⚡ Double energy' : 'Hold a square by a king';
   if ($('#goal').textContent !== gt) $('#goal').textContent = gt;
-  const cr = m.crown;
-  const crt = m.obj !== 'crown' ? '' : !cr.live ? `♛ lands in ${Math.ceil(cr.t)}` : `♛ moves in ${Math.ceil(cr.t)}`;
-  if ($('#crt').textContent !== crt) { $('#crt').textContent = crt; $('#clockw').classList.toggle('soon', cr.t < RULES.crownWarn); }
+  const crt = rush ? 'Most ground wins at 0:00' : '';
+  if ($('#crt').textContent !== crt) $('#crt').textContent = crt;
+  $('#clockw').classList.toggle('dbl', rush);
   S.locals.forEach((l, j) => {
     const p = m.p[l.seat]; if (!p) return;
     const el = $(`#hands .hand[data-j="${j}"]`); if (!el) return;
@@ -346,18 +425,27 @@ function renderHUD(m) {
       el.querySelector('.cards').innerHTML = p.hand.map((id, s) => cardHTML(id, l.seat, (s === l.sel && showSel ? 'sel ' : '') + 'slot', hintFor(l, s)).replace('class="card', `data-s="${s}" class="card`)).join('');
     }
     el.querySelector('.enf').style.width = (p.en / EN_MAX * 100).toFixed(1) + '%';
+    el.classList.toggle('rush', rush);
     const n = Math.floor(p.en); const enn = el.querySelector('.enn'); if (enn.textContent !== String(n)) enn.textContent = n;
     el.querySelectorAll('.card.slot').forEach((cd, s) => {
-      const C = CARDS[p.hand[s]]; if (!C) return;
-      const rest = p.rest ? p.rest[s] : 0, uniq = C.unique && m.hasUnique(l.seat, p.hand[s]);
-      const ok = p.en >= C.cost && rest <= 0 && !uniq;
-      cd.classList.toggle('dim', !ok); cd.classList.toggle('resting', rest > 0 || uniq);
-      // the dark fill shows the longer wait: energy still to come, or the card's recharge
-      const wait = Math.max(p.en >= C.cost ? 0 : 1 - p.en / C.cost, rest > 0 ? rest / restFor(p.hand[s]) : 0, uniq ? 1 : 0);
+      const id = p.hand[s]; const C = CARDS[id]; if (!C) return;
+      const placed = S.puz && S.puz.placed.some((q) => q[0] === id);
+      const last = placed || (!S.puz && p.last === id), uniq = !S.puz && C.unique && m.hasUnique(l.seat, id);
+      const ok = p.en >= C.cost && !last && !uniq;
+      cd.classList.toggle('dim', !ok); cd.classList.toggle('resting', last || uniq);
+      // the dark fill shows the energy still to come; the card you just played is shaded out
+      const wait = last || uniq ? 1 : p.en >= C.cost ? 0 : 1 - p.en / C.cost;
       cd.querySelector('.fill').style.height = (wait * 100).toFixed(0) + '%';
-      const rt = rest > 0 ? String(Math.ceil(rest)) : uniq ? 'ON' : ''; const re = cd.querySelector('.rt');
+      const rt = placed ? 'PLACED' : last ? 'JUST PLAYED' : uniq ? 'ON BOARD' : ''; const re = cd.querySelector('.rt');
       if (re.textContent !== rt) re.textContent = rt;
     });
+    // the full numbers for the card you picked (or the piece under the pointer)
+    const info = el.querySelector('.cinfo');
+    if (info) {
+      const hu = j === 0 ? S.hoverU : 0; const u = hu ? m.unit(hu) : null;
+      const ik = u ? `u${u.id}:${u.hp}:${u.frozen > 0 ? 1 : 0}:${Math.ceil(u.life || 0)}` : l.armed ? 'c' + p.hand[l.sel] : '';
+      if (info.dataset.k !== ik) { info.dataset.k = ik; info.innerHTML = ik ? (u ? infoHTML(u.card, u.side, u) : infoHTML(p.hand[l.sel], l.seat)) : ''; info.classList.toggle('on', !!ik); }
+    }
   });
 }
 function measureInsets() {
@@ -444,22 +532,30 @@ function rotate(l, d) {
   l.f = (l.f + d + 8) % 8; sfx('tick', { v: 0.05 });
 }
 function canPlaceMsg(m, l, x, y) {
-  const p = m.p[l.seat]; if (p.out) return 'Your throne is broken';
+  const p = m.p[l.seat]; if (p.out) return 'Your king has fallen';
   const id = p.hand[l.sel], C = CARDS[id]; if (!C) return 'No card';
   if (C.unique && m.hasUnique(l.seat, id)) return `Only one ${C.name} at a time`;
-  if (p.rest && p.rest[l.sel] > 0) return `${C.name} recharges in ${Math.ceil(p.rest[l.sel])} s`;
+  if (S.puz) { if (S.puz.phase !== 'plan') return 'Watch it play out'; if (S.puz.placed.some((q) => q[0] === id)) return `${C.name} is placed (Undo to move it)`; }
+  else if (p.last === id) return `You just played ${C.name}: play another card first`;
   if (p.en < C.cost) return `Need ${C.cost} energy`;
   if (C.kind === 'spell') return m.canAimAt(l.seat, x, y) ? '' : 'Too far from your ground';
   if (!m.floor(x, y)) return 'Not a floor square';
   if (m.occ[m.idx(x, y)] !== 0) return 'That square is taken';
-  if (!m.canDropAt(l.seat, x, y)) return m.own[m.idx(x, y)] === -2 ? 'Contested: nobody can drop there' : 'Only on your home or ground you own';
+  if (!m.canDropAt(l.seat, x, y)) return m.own[m.idx(x, y)] === -2 ? 'Contested: nobody can drop there' : m.own[m.idx(x, y)] === teamOf(m, l.seat) && m.inYard(l.seat, x, y) ? `Too close to their king: walk in from ${RULES.yard + 1} squares out` : 'Only on your home or ground you own';
   return '';
 }
 function tryPlace(l, x, y, f = l.f) {
   const m = S.m; if (!m || S.over || S.countT > 0) return false;
   const why = canPlaceMsg(m, l, x, y);
   if (why) { sfx('deny'); flashHand(l, why); return false; }
-  if (S.role === 'guest') S.client.send({ t: 'play', slot: l.sel, x, y, f });
+  if (S.puz) {
+    const Z = S.puz; if (Z.phase !== 'plan') return false;
+    const id = m.p[l.seat].hand[l.sel];
+    m.p[l.seat].last = ''; m.p[l.seat].en = 99;
+    if (!m.play(l.seat, l.sel, x, y, f)) { sfx('deny'); return false; }
+    m.p[l.seat].en = 99; m.p[l.seat].last = '';
+    Z.placed.push([id, x, y, f]); puzPanel();
+  } else if (S.role === 'guest') S.client.send({ t: 'play', slot: l.sel, x, y, f });
   else if (!m.play(l.seat, l.sel, x, y, f)) { sfx('deny'); return false; }
   sfx('drop');
   if (l.binding === 'mouse' || l.mouse) l.armed = false;
@@ -467,7 +563,7 @@ function tryPlace(l, x, y, f = l.f) {
   return true;
 }
 function tryTurn(l, id, f) {
-  const m = S.m; if (!m || S.over) return false;
+  const m = S.m; if (!m || S.over || S.puz) return false;
   const u = m.unit(id); if (!u || u.f === f) return false;
   if (m.p[l.seat].en < 1) { sfx('deny'); flashHand(l, 'Turning costs 1 energy'); return false; }
   if (S.role === 'guest') S.client.send({ t: 'turn', id, f });
@@ -488,7 +584,7 @@ function stopMatch() {
   if (S.host) { S.host.close(); S.host = null; }
   if (S.client) { S.client.close(); S.client = null; }
   spec.stop(); S.watching = false;
-  S.m = null; S.cpus = []; S.locals = []; S.over = false; S.paused = false; S.drag = null; S.tut = null; tutPanel(null);
+  S.m = null; S.cpus = []; S.locals = []; S.over = false; S.paused = false; S.drag = null; S.tut = null; tutPanel(null); S.puz = null; $('#hud').classList.remove('puzm');
   $('#pause').classList.add('hidden');
 }
 const mkLocal = (m, seat, binding) => {
@@ -502,14 +598,16 @@ function startLocal(opts = {}) {
   const humans = watch ? 0 : couch ? S.humans : 1, cpus = watch ? Math.min(6, S.foes + 1) : Math.min(6 - humans, couch ? S.extra : S.foes);
   const binds = couch ? couchBindings(humans) : [padIndices().length ? 'solo+pad' + padIndices()[0] : 'solo'];
   const names = CPU_NAMES.slice().sort(() => Math.random() - 0.5);
-  const players = [];
-  for (let i = 0; i < humans; i++) players.push({ name: i === 0 ? (S.name || (couch ? 'Player 1' : 'You')) : `Player ${i + 1}`, deck: S.deck });
-  for (let i = 0; i < cpus; i++) players.push({ name: names[i], cpu: true });
-  if (players.length < 2) players.push({ name: names[5], cpu: true });
+  const hum = [];
+  for (let i = 0; i < humans; i++) hum.push({ name: i === 0 ? (S.name || (couch ? 'Player 1' : 'You')) : `Player ${i + 1}` });
+  const total = Math.max(2, humans + cpus);
+  const teams = !opts.tutorial && S.mode === 'teams' && total === 4 ? TEAMS4 : null;
+  const { players, seats } = seatPlayers(hum, total, teams, S.together);
+  let ci = 0; for (let i = 0; i < total; i++) if (!players[i]) players[i] = { name: names[ci++], cpu: true };
   const L = LENGTHS[opts.len || S.len];
-  const m = new Match(players, { seed: opts.seed || ((Math.random() * 1e9) | 0), goal: L.goal, time: L.time, objective: opts.objective });
+  const m = new Match(players, { seed: opts.seed || ((Math.random() * 1e9) | 0), time: L.time, teams, opening: !opts.tutorial });
   S.role = 'local'; S.m = m; S.players = players;
-  S.locals = watch ? [] : binds.map((b, i) => mkLocal(m, i, b));
+  S.locals = watch ? [] : binds.map((b, i) => mkLocal(m, seats[i], b));
   S.watching = watch;
   const nc = players.filter((p) => p.cpu).length;
   S.cpus = players.map((p, i) => (p.cpu ? makeCpu(m, i, opts.level || S.level, { budget: Math.max(0.7, 4 / nc) }) : null)).filter(Boolean);
@@ -519,7 +617,7 @@ function beginMatch() {
   const m = S.m;
   if (S.role === 'local' && S.watching) spec.start(); else { spec.stop(); S.watching = false; }
   S.over = false; S.paused = false; S.speed = S.speed || 1; S.acc = 0; S.evq = []; S.said = {};
-  S.stats = m.p.map(() => ({ played: 0, kills: 0, crowns: 0 }));
+  S.stats = m.p.map(() => ({ played: 0, kills: 0 }));
   S.scoreKey = '';
   view.setMatch(m, S.locals.map((l) => l.seat));
   screen(''); setControls(); hud(true); buildHands();
@@ -539,10 +637,14 @@ async function startHost() {
     const minSeats = guests.length + 1; S.seats = Math.max(S.seats, minSeats, 2);
     screen(`<div class="panel lobby"><h2>Host online</h2>
       ${err ? `<p class="err">${esc(err)}</p>` : code ? `<p class="sub">Friends join with this code (up to ${MAX_GUESTS}):</p><div class="bigcode">${esc(code)}</div>` : '<p class="sub">Opening a room…</p>'}
-      <div class="plist">${[S.name || 'You', ...guests.map((g) => g.name)].map((nm, i) => `<div class="pl" style="--tc:${TEAM[i].css}"><span class="dot"></span>${esc(nm)}${i === 0 ? ' <small>(host)</small>' : ''}</div>`).join('')}
-      ${Array.from({ length: S.seats - minSeats }, (_, k) => `<div class="pl cpu" style="--tc:${TEAM[minSeats + k].css}"><span class="dot"></span>CPU <small>(${LEVEL_LABEL[S.level]})</small></div>`).join('')}
+      <div class="plist">${(() => {
+        const tm = S.mode === 'teams' && S.seats === 4 ? TEAMS4 : null;
+        const sp = seatPlayers([S.name || 'You', ...guests.map((g) => g.name)].map((nm, i) => ({ nm, host: i === 0 })), S.seats, tm, S.together).players;
+        return sp.map((h, i) => `<div class="pl ${h ? '' : 'cpu'}" style="--tc:${TEAM[i].css}"><span class="dot"></span>${h ? `${esc(h.nm)}${h.host ? ' <small>(host)</small>' : ''}` : `CPU <small>(${LEVEL_LABEL[S.level]})</small>`}${tm ? ` <small>· ${TEAM_NAME[tm[i]]}</small>` : ''}</div>`).join('');
+      })()}
       ${guests.length < 1 ? '<div class="pl empty">Waiting for friends…</div>' : ''}</div>
       <div class="opt"><span>Seats</span>${seg('seats', [2, 3, 4, 5, 6].filter((n) => n >= minSeats).map((n) => [n, n]), S.seats)}</div>
+      ${modeSeg(S.seats, guests.length + 1)}
       <div class="opt"><span>CPU skill</span>${seg('level', Object.keys(LEVELS).map((k) => [k, LEVEL_LABEL[k]]), S.level)}</div>
       <div class="opt"><span>Length</span>${seg('len', Object.entries(LENGTHS).map(([k, v]) => [k, v.name]), S.len)}</div>
       <p class="sub small">Empty seats are played by CPUs.</p>
@@ -551,6 +653,8 @@ async function startHost() {
       if (k === 'len') { S.len = v; save('cs_len', v); }
       if (k === 'level') { S.level = v; save('cs_level', v); }
       if (k === 'seats') { S.seats = +v; save('cs_seats', v); }
+      if (k === 'mode') { S.mode = v; save('cs_mode', v); }
+      if (k === 'together') { S.together = +v === 1; save('cs_together', +v ? '1' : '0'); }
       draw(code);
     });
     $('[data-back]').addEventListener('click', showTitle);
@@ -573,18 +677,19 @@ function hostStart() {
   if (!guests.length) return;
   const seats = Math.max(S.seats, guests.length + 1);
   const names = CPU_NAMES.slice().sort(() => Math.random() - 0.5);
-  const okDeck = (d) => (Array.isArray(d) && d.length === 8 && d.every((x) => CARDS[x]) ? d : null);
-  const players = [{ name: S.name || 'Host', deck: S.deck }, ...guests.map((g) => ({ name: g.name, deck: okDeck(g.deck) }))];
-  while (players.length < seats) players.push({ name: names[players.length], cpu: true });
+  const hum = [{ name: S.name || 'Host' }, ...guests.map((g) => ({ name: g.name }))];
+  const teams = S.mode === 'teams' && seats === 4 ? TEAMS4 : null;
+  const sp = seatPlayers(hum, seats, teams, S.together); const players = sp.players;
+  let ci = 0; for (let i = 0; i < seats; i++) if (!players[i]) players[i] = { name: names[ci++], cpu: true };
   const seen = {}; for (const p of players) { const k = p.name; seen[k] = (seen[k] || 0) + 1; if (seen[k] > 1) p.name = `${k} ${seen[k]}`; }
   const L = LENGTHS[S.len];
-  const m = new Match(players, { seed: (Math.random() * 1e9) | 0, goal: L.goal, time: L.time });
+  const m = new Match(players, { seed: (Math.random() * 1e9) | 0, time: L.time, teams });
   S.m = m; S.players = players; S.role = 'host';
-  guests.forEach((g, i) => { g.seat = i + 1; });
-  S.locals = [mkLocal(m, 0, padIndices().length ? 'solo+pad' + padIndices()[0] : 'solo')];
+  guests.forEach((g, i) => { g.seat = sp.seats[i + 1]; });
+  S.locals = [mkLocal(m, sp.seats[0], padIndices().length ? 'solo+pad' + padIndices()[0] : 'solo')];
   const nc = players.filter((p) => p.cpu).length;
   S.cpus = players.map((p, i) => (p.cpu ? makeCpu(m, i, S.level, { budget: Math.max(0.7, 4 / nc) }) : null)).filter(Boolean);
-  for (const g of guests) S.host.sendTo(g, { t: 'start', seat: g.seat, names: players.map((p) => p.name), cpu: players.map((p) => !!p.cpu), goal: L.goal, time: L.time });
+  for (const g of guests) S.host.sendTo(g, { t: 'start', seat: g.seat, names: players.map((p) => p.name), cpu: players.map((p) => !!p.cpu), time: L.time, teams });
   beginMatch();
 }
 function hostData(c, d) {
@@ -601,7 +706,7 @@ async function joinGame(code) {
     onMessage: (d) => guestData(d),
     onClose: () => { if (S.role === 'guest') { toast('The host closed the match.'); showTitle(); } },
   });
-  try { await S.client.join(code, S.name || 'Guest', S.deck); if (S.role === 'guest' && !S.m) { screen('<div class="panel"><h2>You’re in!</h2><p class="sub">Waiting for the host to start…</p><div class="row"><button class="btn ghost" data-back>Leave</button></div></div>'); $('[data-back]').addEventListener('click', showTitle); } }
+  try { await S.client.join(code, S.name || 'Guest'); if (S.role === 'guest' && !S.m) { screen('<div class="panel"><h2>You’re in!</h2><p class="sub">Waiting for the host to start…</p><div class="row"><button class="btn ghost" data-back>Leave</button></div></div>'); $('[data-back]').addEventListener('click', showTitle); } }
   catch (e) { screen(`<div class="panel"><h2>Couldn’t join</h2><p class="err">${esc((e && e.message) || 'Check the code and try again.')}</p><div class="row"><button class="btn ghost" data-back>Back</button><button class="btn go" id="again">Try again</button></div></div>`); $('[data-back]').addEventListener('click', showTitle); $('#again').addEventListener('click', showJoin); }
 }
 function guestData(d) {
@@ -611,7 +716,7 @@ function guestData(d) {
     if (S.pendingStart) {
       const st = S.pendingStart; S.pendingStart = null;
       const players = st.names.map((n, i) => ({ name: n, cpu: st.cpu && st.cpu[i] }));
-      const m = Match.fromSnap(d.s, players, { goal: st.goal, time: st.time });
+      const m = Match.fromSnap(d.s, players, { time: st.time, teams: st.teams || null });
       S.m = m; S.players = players; S.seat = st.seat; S.role = 'guest';
       S.locals = [mkLocal(m, st.seat, padIndices().length ? 'solo+pad' + padIndices()[0] : 'solo')];
       S.cpus = [];
@@ -631,32 +736,30 @@ function handleEvent(e) {
   const mine = (s) => S.locals.some((l) => l.seat === s);
   const solo = S.locals.length === 1;
   const who = (s) => `<span style="color:${TEAM[s].css}">${solo && mine(s) ? 'You' : esc(m.p[s].name)}</span>`;
+  // ground and shrine events carry a team key in 2v2
+  const mineK = (k) => S.locals.some((l) => teamOf(m, l.seat) === k);
+  const whoK = (k) => (m.teams ? `<span style="color:${TEAM[k].css}">${mineK(k) && solo ? 'Your team' : TEAM_NAME[TEAMS4[k]]}</span>` : who(k));
   const st = S.stats;
   switch (e.e) {
     case 'spawn': if (st && st[e.side]) st[e.side].played++; break;
-    case 'hit': sfx(e.throne != null ? 'kick' : 'strike', { v: 0.5 }); break;
+    case 'hit': sfx(e.big ? 'kick' : 'strike', { v: e.big ? 0.6 : 0.5 }); break;
     case 'thShot': sfx('zap'); break;
     case 'die': sfx('break'); break;
     case 'turn': sfx('click'); break;
     case 'push': sfx('kick', { v: 0.35 }); break;
-    case 'flip': if (mine(e.was)) { sfx('tick', { v: 0.04 }); hintOnce('flip', 'Enemy pieces took some of your ground. Squares they stand on or cover go striped, then flip after 3 s. Strike them before that.'); } break;
-    case 'shrine': {
-      if (m.obj !== 'crown' || !m.crown.live || e.k !== m.crown.k) break;
-      if (e.side >= 0) { sfx(mine(e.side) || !solo ? 'pickup' : 'lost'); announce(`${who(e.side)} took the crown!`, 'gold', 1300); if (st && st[e.side]) st[e.side].crowns++; }
-      else if (e.side === -2) announce('The crown is contested!', '', 1000);
+    case 'flip': if (mineK(e.was)) { sfx('tick', { v: 0.04 }); hintOnce('flip', 'Enemy pieces took some of your ground. Squares they stand on or cover go striped, then flip after 3 s. Strike them before that.'); } break;
+    case 'shrine': if (e.side >= 0 && mineK(e.side)) hintOnce('well', `You hold a gold well: +${Math.round(RULES.wellBoost * 100)}% energy while it stays your colour.`); break;
+    case 'breach': {
+      const by = e.by >= 0 ? e.by : -1;
+      if (mine(e.side)) { sfx('lost'); rumble(0.4, 90); announce(`⚑ Your king is under attack! ${RULES.breach} s`, 'big warn', 1600); hintOnce('breach', `An enemy fighter is next to your king. Kill it or push it off (Shove!) before the ${RULES.breach} s run out.`); }
+      else if (by >= 0 && (mine(by) || mineK(teamOf(m, by)))) { sfx('pickup'); announce(`⚑ Hold it! ${RULES.breach} s to take ${who(e.side)}’s king`, 'gold', 1500); }
       break;
     }
-    case 'crown': {
-      sfx('count', { go: true });
-      announce('♛ The crown moved!', 'gold', 1200);
-      hintOnce('crown', 'The crown sits on the glowing shrine. Own that square (cover it with your pieces, nobody else’s) to fill your meter.');
-      break;
-    }
-    case 'throneHit': if (mine(e.side)) { rumble(0.3, 60); if (m.p[e.side].throne < 12) hintOnce('throne', 'Your throne is low! Wardens next to it make it hard to reach.'); } break;
     case 'out': sfx(mine(e.side) ? 'lose' : 'steal'); announce(`${who(e.side)} ${solo && mine(e.side) ? 'are' : 'is'} out!`, 'big', 2000); break;
     case 'keg': sfx('fuse'); break;
     case 'boom': sfx('boom'); break;
     case 'frost': sfx('frost'); break;
+    case 'shove': sfx('kick', { v: 0.7 }); break;
     case 'win': endMatch(e.side, e.why); break;
   }
 }
@@ -669,31 +772,38 @@ function hintOnce(key, text) {
   setTimeout(() => toast(text), 600);
 }
 // ---------------------------------------------------------------- end of match
-const WHY = { meter: 'filled the crown meter', throne: 'last throne standing', time: 'highest meter when time ran out' };
+const WHY = { breach: 'took the square next to the last king', time: 'most ground when time ran out' };
 function endMatch(w, why) {
   if (S.over) return;
   S.over = true;
   const m = S.m;
-  const won = S.locals.some((l) => l.seat === w);
+  const won = w >= 0 && S.locals.some((l) => teamOf(m, l.seat) === teamOf(m, w));
   const watched = !!S.watching;
-  if (watched) spec.record(w < 0 ? 'Draw' : m.p[w].name);
+  if (watched) spec.record(w < 0 ? 'Draw' : m.teams ? teamNames(m, m.key[w]) : m.p[w].name);
   sfx(won || S.locals.length > 1 ? 'win' : 'lose');
   musicRate(1);
-  const humans = m.p.filter((p, i) => !(S.players[i] && S.players[i].cpu)).map((p) => ({ name: p.name, won: p.side === w }));
-  if (S.role !== 'guest' && w >= 0 && !watched) try { recordResult('crown', S.role === 'local' && S.locals.length === 1 ? [{ name: S.name || 'You', won }] : humans); } catch (e) { /* storage */ }
   const st = S.stats || [];
-  const order = m.p.slice().sort((a, b) => (a.place || 99) - (b.place || 99) || b.meter - a.meter);
+  const gcEnd = m.groundCount();
+  // every human in the match (online ones marked as not on this device), with a few numbers for the shared profile
+  const humans = m.p.filter((p, i) => !(S.players[i] && S.players[i].cpu)).map((p) => {
+    const local = S.locals.some((l) => l.seat === p.side);
+    return { name: local && S.locals.length === 1 && S.role === 'local' ? (S.name || 'You') : p.name, won: w >= 0 && teamOf(m, p.side) === teamOf(m, w), local,
+      s: { pieces: st[p.side] ? st[p.side].played : p.played, takedowns: p.kills, ground: Math.round(gcEnd[teamOf(m, p.side)] / m.floorN * 100), kings: m.p.filter((q) => q.out && q.brBy === p.side).length } };
+  });
+  if (w >= 0 && !watched && !S.tut) try { recordResult('crown', humans, { mode: m.teams ? '2v2' : `${m.n} players` }); } catch (e) { /* storage */ }
+  const gc = m.groundCount(); const order = m.p.slice().sort((a, b) => (a.place || 99) - (b.place || 99) || gc[teamOf(m, b.side)] - gc[teamOf(m, a.side)]);
   setTimeout(() => {
     if (!S.over || S.m !== m) return;
     hud(false);
     spec.hideBar(true);
     const can = S.role !== 'guest';
-    const title = w < 0 ? 'Draw!' : S.locals.length === 1 ? (won ? 'You win!' : `${esc(m.p[w].name)} wins!`) : `${esc(m.p[w].name)} wins!`;
+    const wn = w < 0 ? '' : m.teams ? `${esc(teamNames(m, m.key[w]))} win` : `${esc(m.p[w].name)} wins`;
+    const title = w < 0 ? 'Draw!' : S.locals.length === 1 || (m.teams && S.locals.every((l) => teamOf(m, l.seat) === teamOf(m, S.locals[0].seat))) ? (won ? (m.teams ? 'Your team wins!' : 'You win!') : `${wn}!`) : `${wn}!`;
     screen(`<div class="panel results">
       <div class="crownbig">♛</div>
-      <h2 style="color:${w >= 0 ? TEAM[w].css : '#fff'}">${title}</h2>
+      <h2 style="color:${w >= 0 ? TEAM[teamOf(m, w)].css : '#fff'}">${title}</h2>
       <p class="sub">${w >= 0 ? esc(WHY[why] || '') : 'Dead even.'}</p>
-      <div class="podium">${order.map((p) => { const i = p.side; return `<div class="pr ${i === w ? 'win' : ''}" style="--tc:${TEAM[i].css}"><b>${p.place || '–'}</b><span class="pn">${esc(p.name)}</span><span class="pp">${Math.floor(p.meter)}</span><span class="ps"><span>${p.out ? 'throne broken' : `throne ${Math.ceil(p.throne)}/${RULES.throneHp}`}</span><span>${st[i] ? st[i].played : 0} pieces</span><span>${p.kills} takedowns</span><span>${st[i] ? st[i].crowns : 0} crown grabs</span></span></div>`; }).join('')}</div>
+      <div class="podium">${order.map((p) => { const i = p.side; return `<div class="pr ${w >= 0 && teamOf(m, i) === teamOf(m, w) ? 'win' : ''}" style="--tc:${TEAM[i].css}"><b>${p.place || '–'}</b><span class="pn">${esc(p.name)}${m.teams ? ` <small>${TEAM_NAME[TEAMS4[i]]}</small>` : ''}</span><span class="pp">${Math.round(gc[teamOf(m, i)] / m.floorN * 100)}%</span><span class="ps"><span>${p.out ? 'king taken' : 'king standing'}</span><span>${st[i] ? st[i].played : 0} pieces</span><span>${p.kills} takedowns</span></span></div>`; }).join('')}</div>
       <div class="rv-wrap">${watched ? spec.tallyHTML('CPU matches watched this session') : S.role !== 'guest' ? rivalryHTML('crown', humans.length >= 2 ? humans.map((h) => h.name) : [S.name || 'You']) : ''}</div>
       <div class="row">${can ? `<button class="btn go big" id="again">${watched ? 'Watch another' : 'Rematch'}</button>` : '<p class="sub">Waiting for the host…</p>'}<button class="btn ghost" id="menu">Menu</button></div></div>`);
     if (can) $('#again').addEventListener('click', () => { sfx('click'); if (S.role === 'host') hostStart(); else startLocal(); });
@@ -778,21 +888,96 @@ function hoverUnit(m) {
   const l = pointerOwner(); if (!l || !l.mouse || l.onBoard === false || l.armed) return 0;
   const o = m.occ[m.idx(l.cx, l.cy)]; return o > 0 ? o : 0;
 }
+// ---------------------------------------------------------------- puzzles (plan, then press Go)
+const PUZ_KEY = 'cs_puz5';
+function puzState() {
+  try { const st = JSON.parse(ls(PUZ_KEY)); if (st && typeof st.rating === 'number' && st.done) return st; } catch (e) { /* new */ }
+  return { rating: PUZ_START, done: {} };
+}
+function showPuzzles() {
+  stopMatch(); S.role = 'menu'; view.attract = true; hud(false);
+  const st = puzState(); const solved = Object.values(st.done).filter((v) => v === 1).length;
+  const bands = [[0, 800, 'Warm-up'], [800, 1100, 'Tricky'], [1100, 1400, 'Hard'], [1400, 9999, 'Brutal']];
+  screen(`<div class="panel puz"><h2>Puzzles</h2>
+    <p class="sub">A small board, enemy pieces already moving, and a few cards. Place them all (on your colour, with a facing), then press <b>Go</b> and watch. Nothing is random, so every puzzle has an exact answer. Solve them to raise your rating; the next one is picked near it.</p>
+    <div class="pzr"><div><small>Your rating</small><b>${st.rating}</b></div><div><small>Solved</small><b>${solved}/${PUZZLES.length}</b></div></div>
+    <div class="pzb">${bands.map(([a, b, n]) => { const l = PUZZLES.filter((P) => P.rating >= a && P.rating < b); const d = l.filter((P) => st.done[P.id] === 1).length; return `<div><b>${n}</b><small>${a}${b < 9999 ? '–' + b : '+'}</small><span>${d}/${l.length}</span></div>`; }).join('')}</div>
+    <div class="row"><button class="btn ghost" data-back>Back</button><button class="btn go big" id="pzgo">${solved ? 'Next puzzle' : 'First puzzle'}</button></div></div>`);
+  $('[data-back]').addEventListener('click', () => { sfx('click'); showTitle(); });
+  $('#pzgo').addEventListener('click', () => { sfx('click'); startPuzzle(pickNext(PUZZLES, puzState())); });
+}
+function startPuzzle(P) {
+  if (!P) return;
+  stopMatch();
+  const m = buildPuzzle(P); m.time = P.goal.T + 2;
+  S.role = 'local'; S.m = m; S.players = [{ name: S.name || 'You' }, { name: 'Rival', cpu: true }];
+  S.locals = [mkLocal(m, 0, padIndices().length ? 'solo+pad' + padIndices()[0] : 'solo')];
+  S.cpus = []; S.watching = false;
+  S.puz = { P, placed: [], phase: 'plan', tries: (S.puz && S.puz.P === P ? S.puz.tries : 0) };
+  m.p[0].en = 99;
+  beginMatch(); S.countT = 0;
+  $('#hud').classList.add('puzm');
+  puzPanel();
+}
+// replay the plan on a fresh board (used for undo and for Go: placements always go in the same order)
+function puzRebuild(run) {
+  const Z = S.puz; const m = buildPuzzle(Z.P); m.time = Z.P.goal.T + 2;
+  if (run) place(m, Z.placed);
+  else { m.p[0].en = 99; for (const [card, x, y, f] of Z.placed) { m.p[0].last = ''; m.play(0, m.p[0].hand.indexOf(card), x, y, f); } m.p[0].en = 99; m.p[0].last = ''; }
+  m.ev.length = 0;
+  S.m = m; view.setMatch(m, [0]); S.handKeys = S.handKeys.map(() => ''); S.scoreKey = '';
+  return m;
+}
+function puzPanel() {
+  const Z = S.puz; let el = $('#tut');
+  if (!Z) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'tut'; document.body.appendChild(el); }
+  const st = puzState(); const left = Z.P.hand.length - Z.placed.length;
+  el.classList.add('pz');
+  el.innerHTML = `<div class="tk">Puzzle · rated ${Z.P.rating} · you ${st.rating}</div><h3>${esc(goalText(Z.P))}</h3>
+    <p>${Z.phase === 'plan' ? (left ? `Place ${left === Z.P.hand.length ? 'your' : 'the last'} ${left > 1 ? `${left} cards` : 'card'}, then press Go. Enemy numbers are their health.` : 'All set. Press Go.') : Z.phase === 'run' ? 'Running…' : Z.won ? 'Solved!' : 'Not this time.'}</p>
+    <div class="pzbtn">${Z.phase === 'plan' ? `<button class="btn go" id="pzrun" ${left ? 'disabled' : ''}>Go ▶</button><button class="btn ghost" id="pzundo" ${Z.placed.length ? '' : 'disabled'}>Undo</button>` : Z.phase === 'done' ? `<button class="btn go" id="pznext">Next</button><button class="btn" id="pzretry">Retry</button>${Z.won ? '' : '<button class="btn ghost" id="pzsol">Show answer</button>'}` : ''}<button class="btn ghost" id="pzquit">Quit</button></div>`;
+  const on = (id, f) => { const b = el.querySelector(id); if (b) b.addEventListener('click', () => { sfx('click'); f(); }); };
+  on('#pzrun', () => { if (Z.placed.length < Z.P.hand.length) return; Z.phase = 'run'; puzRebuild(true); puzPanel(); });
+  on('#pzundo', () => { Z.placed.pop(); puzRebuild(false); puzPanel(); });
+  on('#pznext', () => startPuzzle(pickNext(PUZZLES, puzState())));
+  on('#pzretry', () => { Z.placed = []; Z.phase = 'plan'; Z.won = false; puzRebuild(false); puzPanel(); });
+  on('#pzsol', () => { Z.placed = Z.P.sol.map((a) => a.slice()); Z.phase = 'run'; Z.shown = true; puzRebuild(true); puzPanel(); });
+  on('#pzquit', () => showPuzzles());
+}
+// one step of a puzzle run; true when it has ended
+function puzStep(m) {
+  const Z = S.puz; const j = judge(m);
+  if (!j) return false;
+  Z.phase = 'done'; Z.won = j === 'done';
+  if (!Z.shown && !Z.rated) {
+    Z.rated = true; const st = puzState(); const was = st.rating;
+    // a first try counts fully; retries still teach, but move the rating less
+    st.rating = rate(st.rating, Z.P.rating, Z.won, Z.tries ? 12 : 32); if (Z.won || !(Z.P.id in st.done)) st.done[Z.P.id] = Z.won ? 1 : 0;
+    save(PUZ_KEY, JSON.stringify(st));
+    announce(Z.won ? `Solved! ${st.rating} (${st.rating >= was ? '+' : ''}${st.rating - was})` : `${st.rating} (${st.rating - was})`, Z.won ? 'gold big' : 'big', 1800);
+  } else announce(Z.won ? 'Solved!' : 'Not this time', Z.won ? 'gold big' : 'big', 1400);
+  sfx(Z.won ? 'win' : 'lose');
+  Z.tries++;
+  if (!Z.won) Z.rated = Z.rated || false;
+  puzPanel();
+  return true;
+}
+
 // ---------------------------------------------------------------- tutorial: a guided first match
 const T_GLYPH = { click: TOUCHY ? 'Tap' : 'Click', Click: TOUCHY ? 'Tap' : 'Click' };
 const TUT = [
-  { h: 'Drop your first piece', p: () => `${T_GLYPH.Click} a card in your hand, then ${T_GLYPH.click} a glowing square next to your throne.`, done: (m, p) => p.played >= 1 },
-  { h: 'Paint the board', p: () => 'After its 1 s load-up, your piece paints the squares it covers, and they STAY your colour when it moves on or dies. Now drop a piece on that new ground, outside your home.', done: (m, p, T) => T.away },
-  { h: 'Choose a facing', p: () => 'Facing is half the game. Press on a square, drag the way the piece should face, then let go. The gold spear or bow shows where it strikes.', done: (m, p, T) => T.aimed },
+  { h: 'Drop your first piece', p: () => `${T_GLYPH.Click} a card in your hand, then ${T_GLYPH.click} a glowing square next to your king.`, done: (m, p) => p.played >= 1 },
+  { h: 'Take ground', p: () => 'After its 1 s load-up, your piece walks forward and paints the squares it covers. They STAY your colour. Now drop a piece on that new ground, outside your home.', done: (m, p, T) => T.away },
+  { h: 'Choose a facing', p: () => 'Pieces walk the way they face (forward and sideways, never back). Press on a square, drag the way the piece should face, then let go.', done: (m, p, T) => T.aimed },
   { h: 'Turn a piece', p: () => `${T_GLYPH.Click} one of your pieces on the board, then ${T_GLYPH.click} the way it should face. Turning costs 1 energy.`, done: (m, p, T) => T.turned },
-  { h: 'Take the crown', p: () => 'The crown is landing on a gold shrine. Paint that square your colour to fill your meter fast. Your painted share of the board fills it slowly too. Get to 10.', done: (m, p) => p.meter >= 10 },
-  { h: 'Now for real', p: () => 'A rival joins. Their pieces on your ground make it striped (contested): if they hold it for 3 s it turns theirs. Every card recharges after you play it, so mix them up. Fill your meter to 40 to win.', done: () => false },
+  { h: 'Take their king', p: () => `Win by holding a square next to the Rival’s king with a fighting piece for ${RULES.breach} s. You can’t drop within ${RULES.yard} squares of a king, so drop just outside and let your piece walk in. The king hits back, weakly.`, done: () => false },
 ];
 function startTutorial() {
   initAudio(); S.couch = false;
   const was = { foes: S.foes, len: S.len }; S.foes = 1;
-  startLocal({ seed: 4242, len: 'standard' }); S.foes = was.foes;
-  const m = S.m; S.cpus = []; m.goal = 40; m.time = 900;
+  startLocal({ seed: 4242, len: 'standard', tutorial: true }); S.foes = was.foes;
+  const m = S.m; S.cpus = []; m.time = 900;
   S.players[1].name = m.p[1].name = 'Rival';
   S.tut = { i: 0, away: false, aimed: false, turned: false, shown: -1, t: 0 };
   S.scoreKey = '';
@@ -809,16 +994,9 @@ function tutStep(m) {
   const T = S.tut, l = S.locals[0]; if (!T || !l) return;
   const p = m.p[l.seat];
   if (T.shown !== T.i) { T.shown = T.i; tutPanel(T); }
-  if (T.i < 5) {
-    p.en = EN_MAX; p.rest.fill(0);                  // no waiting for energy or recharges while learning
-    m.p[1].meter = 0;
-    if (T.i < 4) { m.crown.live = false; m.crown.t = 30; } // the crown waits until step 5
-  }
-  if (T.i === 4 && !T.crownSet) { T.crownSet = true; m.crown.live = false; m.crown.t = 3; }
-  if (TUT[T.i].done(m, p, T)) {
-    sfx('pickup'); T.i++;
-    if (T.i === 5) { S.cpus = [makeCpu(m, 1, 'easy')]; save('cs_tut', '1'); toast('Nice! You know everything you need. Good luck.'); }
-  }
+  p.en = EN_MAX; // no waiting for energy while learning
+  if (TUT[T.i].done(m, p, T)) { sfx('pickup'); T.i++; }
+  if (m.over && !T.done) { T.done = true; save('cs_tut', '1'); }
 }
 function tutEvent(e, m) {
   const T = S.tut; if (!T || !S.locals[0]) return;
@@ -832,10 +1010,11 @@ function tutEvent(e, m) {
 // tips the first time each thing comes up
 function coach(m) {
   if (S.tut) { tutStep(m); return; }
+  if (S.puz) return;
   if (!S.hintT || S.locals.length !== 1 || S.role === 'guest') return;
   const l = S.locals[0], p = m.p[l.seat];
   if (m.t > 2 && !S.said.a) { S.said.a = 1; hintOnce('drop', 'Click a card, then a square in your colour. Press and drag on the square to choose which way the piece faces.'); }
-  if (m.t > 25 && !S.said.b) { S.said.b = 1; hintOnce('ground', 'Your pieces paint the squares they cover. You can drop on any square you own, so build a chain out toward the crown.'); }
+  if (m.t > 25 && !S.said.b) { S.said.b = 1; hintOnce('ground', `Your pieces paint the squares they cover. You can drop on any square you own (not within ${RULES.yard} of an enemy king), so build a chain out toward theirs.`); }
   if (p.played > 3 && m.t > 60 && !S.said.c) { S.said.c = 1; hintOnce('turn', 'Click one of your pieces to turn it (1 energy). Hover any piece to see what it covers.'); }
 }
 
@@ -868,7 +1047,13 @@ function frame(now) {
           if (S.over) spec.skipping = false;
         }
       }
-      if (S.role !== 'guest' && !S.over) {
+      if (S.puz) {
+        // plan: the board waits; run: fixed steps until the goal is met or the time is up
+        if (S.puz.phase === 'run') {
+          S.acc = snapAcc(S.acc + dt); let k = 0;
+          while (S.acc >= PUZ_DT && k < 8 && S.puz.phase === 'run') { if (puzStep(m)) break; m.step(PUZ_DT); S.acc -= PUZ_DT; k++; for (const e of m.ev) view.onEvent(e, m); m.ev.length = 0; }
+        } else S.acc = 0;
+      } else if (S.role !== 'guest' && !S.over) {
         S.acc = S.watching ? S.acc + dt * S.speed : snapAcc(S.acc + dt * S.speed);
         let steps = 0;
         while (S.acc >= STEP && steps < 8 * S.speed) {
@@ -892,7 +1077,8 @@ function frame(now) {
       renderHUD(m);
       measureInsets();
       const tl = S.locals.find((l) => l.turn);
-      ui = { cursors: cursorsFor(m), turn: tl ? tl.turn : null, hover: hoverUnit(m) };
+      S.hoverU = hoverUnit(m);
+      ui = { cursors: cursorsFor(m), turn: tl ? tl.turn : null, hover: S.hoverU };
     }
   }
   view.update(S.role === 'menu' ? attract() : m, dt, ui);
