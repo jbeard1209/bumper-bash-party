@@ -22,6 +22,7 @@ import { continueKey } from '../../shared/continuekey.js';
 import { recordResult, rivalryHTML } from '../../shared/awards.js';
 import { syncName, setSharedName } from '../../shared/profile.js';
 import { makeSpectator, runFor } from '../../shared/spectate.js';
+import { onLeave } from '../../shared/feel.js';
 
 // ---------------------------------------------------------------- rendering
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -995,6 +996,8 @@ function showPause() {
   $('b-quit').onclick = () => { startMusic('menu'); showMenu(); };
 }
 function resume() { screenEl.innerHTML = ''; game.state = game.pausedFrom; }
+// switching tabs or apps pauses a local race (like every other game); online races keep running for everyone
+onLeave(() => { if (game.role === 'local' && !game.watch && (game.state === 'play' || game.state === 'countdown')) showPause(); });
 
 // ---------------------------------------------------------------- attract mode (menu background)
 function startAttract() {
