@@ -22,10 +22,10 @@ const N8 = DIRS;
 //       hop = jumps 2 squares (forward or sideways) over anything; run = never stops; stay = never moves
 // step: seconds per move; cd: seconds between strikes; vs: damage multiplier against named cards
 export const CARDS = {
-  scout:    { name: 'Runner',   cost: 1, kind: 'unit', hp: 3,  dmg: 0, cd: 0,   step: 0.6, move: 'run',  zone: 'none', runner: true, life: 12,
-              blurb: 'Fast land-grabber. Never fights. Runs on, painting every square it crosses; turns aside at edges and pieces. Lasts 12 s.' },
-  wall:     { name: 'Wall',     cost: 2, kind: 'unit', hp: 9, dmg: 0, cd: 0,   step: 0,   move: 'stay', zone: 'none', life: 24, thorns: 2,
-              blurb: 'The one piece that stands still. Blocks its square, paths and lines of fire for 24 s. Bites anything that hits it from next door.' },
+  scout:    { name: 'Runner',   cost: 1, kind: 'unit', hp: 3,  dmg: 0, cd: 0,   step: 0.6, move: 'run',  zone: 'none', runner: true, life: 15,
+              blurb: 'Fast land-grabber. Never fights. Runs on, painting every square it crosses; turns aside at edges and pieces. Lasts 15 s.' },
+  wall:     { name: 'Wall',     cost: 3, kind: 'unit', hp: 9, dmg: 0, cd: 0,   step: 0,   move: 'stay', zone: 'none', life: 20, thorns: 2,
+              blurb: 'The one piece that stands still. Blocks its square, paths and lines of fire for 20 s. Bites anything that hits it from next door.' },
   pike:     { name: 'Pikeman',  cost: 2, kind: 'unit', hp: 4,  dmg: 1, cd: 1.2, step: 1.5, move: 'walk', zone: 'arc', vs: { lancer: 3, ram: 3 },
               blurb: 'Cheap line-holder. Jabs the 3 squares in front. Triple damage to chargers: Lancer and Ram.' },
   archer:   { name: 'Archer',   cost: 3, kind: 'unit', hp: 4,  dmg: 2, cd: 1.4, step: 1.3, move: 'walk', zone: 'line:4', kite: true,
@@ -40,14 +40,10 @@ export const CARDS = {
               blurb: 'Slow tank. Shrugs off fire and keeps coming. Hits the square in front; smashes Walls for 15.' },
   catapult: { name: 'Catapult', cost: 6, kind: 'unit', hp: 6,  dmg: 3, cd: 2.6, step: 2.0, move: 'walk', zone: 'lob', splash: 1,
               blurb: 'Lobs a boulder 2 to 4 squares ahead: 3 damage to everything in a 3x3. Can’t hit anything next to it.' },
-  champion: { name: 'Champion', cost: 7, kind: 'unit', hp: 22, dmg: 4, cd: 1.2, step: 1.2, move: 'walk', zone: 'champ', turns: true, unique: true,
+  champion: { name: 'Champion', cost: 7, kind: 'unit', hp: 21, dmg: 4, cd: 1.2, step: 1.2, move: 'walk', zone: 'champ', turns: true, unique: true,
               blurb: 'Strong at everything: turns to the nearest enemy, guards all round and 2 ahead. One at a time.' },
-  shove:    { name: 'Shove',    cost: 2, kind: 'spell', r: 1, dmg: 1, push: 2,
-              blurb: 'Pushes enemy pieces in a 3x3 up to 2 squares out from the middle (1 damage) and resets their swing.' },
-  frost:    { name: 'Frost',    cost: 3, kind: 'spell', dur: 4, r: 1, dmg: 2,
-              blurb: 'Freezes enemy pieces in a 3x3 for 4 s (2 damage): they stop, strike nothing and claim nothing.' },
-  keg:      { name: 'Powder Keg', cost: 4, kind: 'spell', fuse: 1.0, dmg: 5, r: 1,
-              blurb: 'Lands near your ground and blows up 1 s later: 5 damage to every enemy piece in a 3x3.' },
+  keg:      { name: 'Firebomb', cost: 3, kind: 'spell', fuse: 0.6, dmg: 6, r: 1,
+              blurb: 'The one spell. Throw it anywhere: a moment later it bursts, 6 damage to every enemy piece in a 3x3. Never hurts a king.' },
 };
 export const CARD_IDS = Object.keys(CARDS);
 // every card is always in your hand, cheapest first
@@ -71,7 +67,10 @@ export const RULES = {
   spellReach: 2,
   yard: 5,
   // Fall back: every piece of yours turns for home and walks there for a while (then faces back)
-  recall: { cost: 2, cd: 25, dur: 6, on: true },                         // no drops this close to an enemy king
+  recall: { cost: 2, cd: 25, dur: 6, on: true },
+  spellAnywhere: true,
+  reaim: true,
+  turning: false,                  // pieces can't be turned after the drop: you only choose where and which way they start                         // no drops this close to an enemy king
 };
 
 export function rng(seed) {
@@ -164,6 +163,7 @@ export class Match {
     this.b = o.board || makeBoard(n); this.n = n;
     const { W, H } = this.b; this.W = W; this.H = H;
     this.t = 0; this.time = o.time || RULES.time;
+    this.recallOn = !!o.recall; // the Fall back button is a match setting (off unless chosen)
     this.over = false; this.winner = -1; this.endReason = '';
     this.r = rng(o.seed || 12345);
     this.ev = []; this.nextId = 1;
@@ -295,6 +295,7 @@ export class Match {
   // spells: within RULES.spellReach of a square you own (or your home)
   canAimAt(side, x, y) {
     if (!this.inB(x, y)) return false;
+    if (RULES.spellAnywhere) return true; // the one spell lands anywhere (it never hurts a king)
     const r = RULES.spellReach;
     for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
       const xx = x + dx, yy = y + dy; if (!this.floor(xx, yy)) continue;
@@ -322,20 +323,18 @@ export class Match {
     p.en -= c.cost; p.played++; p.spent += c.cost; p.last = id;
     if (c.kind === 'spell') {
       if (id === 'keg') { this.spells.push({ id: this.nextId++, side, x, y, fuse: c.fuse }); this.ev.push({ e: 'keg', side, x, y }); }
-      else if (id === 'frost') this.frost(side, x, y);
-      else if (id === 'shove') this.shove(side, x, y);
     } else this.spawn(side, id, x, y, f == null ? this.b.face[side] : ((f % 8) + 8) % 8);
     return true;
   }
   // turn one of your pieces to a new facing (costs 1 energy)
   canTurn(side, id, f) {
     const u = this.unit(id); const p = this.p[side];
-    if (!u || this.over || p.out || u.side !== side || u.hp <= 0 || u.f === f || p.en < 1) return false;
+    if (!RULES.turning || !u || this.over || p.out || u.side !== side || u.hp <= 0 || u.f === f || p.en < 1) return false;
     const c = CARDS[u.card]; return c.move !== 'stay';
   }
   // Fall back: costs energy, has a cooldown; every moving piece turns toward its own king and walks
   // home for RULES.recall.dur seconds (striking what it passes but not stopping), then turns back
-  canRecall(side) { const R = RULES.recall, p = this.p[side]; return R.on && !this.over && !p.out && p.rcd <= 0 && p.en >= R.cost && this.units.some((u) => u.side === side && CARDS[u.card].move !== 'stay'); }
+  canRecall(side) { const R = RULES.recall, p = this.p[side]; return R.on && this.recallOn && !this.over && !p.out && p.rcd <= 0 && p.en >= R.cost && this.units.some((u) => u.side === side && CARDS[u.card].move !== 'stay'); }
   recall(side) {
     if (!this.canRecall(side)) return false;
     const R = RULES.recall, p = this.p[side], t = this.b.thrones[side];
@@ -355,26 +354,7 @@ export class Match {
     this.ev.push({ e: 'turn', side, id, f });
     return true;
   }
-  frost(side, x, y) {
-    const c = CARDS.frost;
-    for (const u of this.units) if (this.foe(u.side, side) && u.hp > 0 && cheb(u.x, u.y, x, y) <= c.r) { u.frozen = Math.max(u.frozen, c.dur); this.damage(u, c.dmg, { side }); }
-    this.ev.push({ e: 'frost', side, x, y });
-  }
-  // push every enemy piece in the 3x3 out from the middle (outer ones first, so a line moves together)
-  shove(side, x, y) {
-    const c = CARDS.shove;
-    const hit = this.units.filter((u) => this.foe(u.side, side) && u.hp > 0 && cheb(u.x, u.y, x, y) <= c.r)
-      .sort((a, b) => cheb(b.x, b.y, x, y) - cheb(a.x, a.y, x, y) || a.id - b.id);
-    for (const u of hit) {
-      this.damage(u, c.dmg, { side }); if (u.hp <= 0) continue;
-      u.cd = Math.max(u.cd, CARDS[u.card].cd || 0); u.moved = -9;
-      if (CARDS[u.card].move === 'stay') continue;
-      // straight out from the middle; a piece on the middle square goes back the way it faces
-      const f = u.x === x && u.y === y ? (u.f + 4) % 8 : dirTo(u.x - x, u.y - y);
-      for (let k = 0; k < c.push; k++) if (!this.slide(u, f, 0.2)) break;
-    }
-    this.ev.push({ e: 'shove', side, x, y });
-  }
+
   // move a piece one square along f if it is free (no squeezing between two blocked corners)
   slide(v, f, dur) {
     const d = N8[f]; const nx = v.x + d[0], ny = v.y + d[1];
@@ -621,6 +601,7 @@ export class Match {
     if (tgt && !(c.kite && this.spotScore(u, u.x, u.y, true) < -1)) return;
     u.mvT -= dt; if (u.mvT > 0) return;
     if (c.runner) return this.runStep(u);
+    this.reaim(u);
     const f = this.chooseMove(u);
     if (f == null) { u.wait += 0.4; u.mvT = 0.4; return; }
     const jump = c.move === 'hop' ? 2 : 1; const d = N8[f];
@@ -631,6 +612,17 @@ export class Match {
     if (f === u.f || jump === 2) u.moved = this.t; // a charge needs a run-up straight ahead
     this.ev.push({ e: jump === 2 ? 'hop' : 'step', id: u.id });
   }
+  // you choose the way a piece STARTS walking; once that way runs out (the board edge or a rock ahead,
+  // or it has had nothing useful to do for a while) it turns to face the nearest enemy king by itself
+  reaim(u) {
+    if (!RULES.reaim) return;
+    const kg = this.nearKing(u.side, u.x, u.y); if (kg.s < 0) return;
+    const t = this.b.thrones[kg.s]; const nf = dirTo(t.x - u.x, t.y - u.y);
+    if (nf === u.f) return;
+    const open = (f) => { const d = N8[f]; return this.floor(u.x + d[0], u.y + d[1]); };
+    const deadEnd = !open(u.f) && !open((u.f + 1) % 8) && !open((u.f + 7) % 8);
+    if (deadEnd || u.wait >= 2) { u.f = nf; u.wait = 0; this.ev.push({ e: 'reaim', id: u.id, f: nf }); }
+  }
   // the Runner never stops: blocked ahead, it turns aside (toward the middle first), never back
   runStep(u) {
     const c = CARDS[u.card];
@@ -638,7 +630,7 @@ export class Match {
     if (!free(u.f)) {
       const dc = (f) => { const e = N8[f]; const x = u.x + e[0] - this.b.cx, y = u.y + e[1] - this.b.cy; return Math.hypot(x, y) + Math.abs(x) * 1e-3 + Math.abs(y) * 1e-6; };
       let turned = false;
-      for (const ks of [[1, 7], [2, 6]]) {
+      for (const ks of [[1, 7], [2, 6], [3, 5], [4]]) { // last of all (a corner) it turns round
         const opts = ks.map((k) => (u.f + k) % 8).filter(free).sort((a, b) => dc(a) - dc(b));
         if (opts.length) { u.f = opts[0]; turned = true; break; }
       }

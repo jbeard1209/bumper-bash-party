@@ -385,3 +385,9 @@ svg.pat { width: 44px; height: 44px; flex: none; }
 .hand .fb:hover:not(.off) { filter: brightness(1.25); }
 .hand .fb.off { opacity: .45; cursor: default; }
 #hands.many .hand .fb, #hands.two .hand .fb { font-size: 12px; padding: 4px 8px; }
+.card .rl { position: absolute; left: 1px; right: 1px; bottom: 31px; z-index: 3; text-align: center; font: 800 9px system-ui, sans-serif; color: #ffe9a8; white-space: nowrap; overflow: hidden; pointer-events: none; }
+.card .rl { text-shadow: 0 1px 2px #000, 0 0 3px #000; }
+.card.mini .rl, .hand .next .card .rl, #hands.many .hand .card .rl { display: none; }
+#zoombtns { position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 54px); right: 12px; display: flex; flex-direction: column; gap: 6px; pointer-events: auto; }
+#zoombtns button { width: 46px; height: 40px; border: 0; border-radius: 12px; background: rgba(16,10,40,.62); color: #fff; font: 22px 'Lilita One', sans-serif; cursor: pointer; }
+#zoombtns button:hover { background: rgba(40,26,90,.8); }

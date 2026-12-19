@@ -25,7 +25,7 @@ const KIND_COL = {
   scout: { color: 0xf4ecd8 }, pike: { color: 0xb5562e, roughness: 0.55 }, lancer: { color: 0x2c3a6b },
   hopper: { color: 0xf0d43a }, archer: { color: 0x4c7a3c }, assassin: { color: 0x2a2630 }, ram: { color: 0x7a4a28, roughness: 0.75 },
   catapult: { color: 0xc8955a, roughness: 0.8 }, champion: { color: 0xe4e6f0, metalness: 0.85, roughness: 0.22 },
-  wall: { color: 0xb9b2a6, roughness: 0.85 }, keg: { color: 0x6b3d1e, roughness: 0.8 },
+  wall: { color: 0xb9b2a6, roughness: 0.85 }, keg: { color: 0x26222c, roughness: 0.5 },
 };
 export const KIND_ICON = { scout: '👟', pike: '🔱', lancer: '🐎', hopper: '🐸', archer: '🏹', assassin: '🗡', ram: '🐏', catapult: '🪨', champion: '👑', wall: '🧱', keg: '💣' };
 export const KIND_CSS = Object.fromEntries(Object.entries(KIND_COL).map(([k, v]) => [k, '#' + v.color.toString(16).padStart(6, '0')]));
@@ -33,6 +33,24 @@ const KINDS = ['scout', 'pike', 'lancer', 'hopper', 'archer', 'assassin', 'ram',
 // how tall each piece stands (for labels)
 export const PIECE_H = { scout: 0.75, pike: 1.0, lancer: 1.05, hopper: 0.8, archer: 1.15, assassin: 1.05, ram: 0.75, catapult: 0.95, champion: 1.25, wall: 0.7, keg: 0.6 };
 
+// size tells the role at a glance: tanks are big, fragile pieces small (like a card game's troops)
+export const ROLE_SCALE = { scout: 0.8, pike: 0.95, lancer: 1.08, hopper: 0.95, archer: 0.9, assassin: 0.9, ram: 1.25, catapult: 1.1, champion: 1.3, wall: 1.0, keg: 1 };
+// the role line under every head tag: how it fights and what it beats (numbers, no advice)
+//   ✊ melee · 🎯n shoots n squares · 💥 splash · ⤴ jumps over · » charge · ⟲ turns to strike all round
+//   🛡 tank / blocker · 🏃 no attack · ×3🐎 triple damage to that piece
+export const ROLE_TAG = (k, C) => {
+  const r = [];
+  if (!C.dmg) r.push(C.runner ? '🏃' : '🛡');
+  else if (C.zone === 'lob') r.push('💥' + (C.splash ? '3x3' : ''));
+  else if (/^line:(\d)/.test(C.zone) && +C.zone.split(':')[1] > 2) r.push('🎯' + C.zone.split(':')[1]);
+  else r.push('✊');
+  if (C.move === 'hop') r.push('⤴');
+  if (C.charge) r.push('»' + C.charge);
+  if (C.turns) r.push('⟲');
+  if (C.dmg && C.hp >= 20) r.push('🛡');
+  if (C.vs) { const by = {}; for (const [t, x] of Object.entries(C.vs)) (by[x] = by[x] || []).push(KIND_ICON[t] || t); for (const [x, ts] of Object.entries(by)) r.push('×' + x + ts.join('')); }
+  return r.join(' ');
+};
 function rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 // ---------------------------------------------------------------- geometry kit
 function lathe(pts, seg = 18) { return new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg); }
@@ -160,10 +178,10 @@ function pieceGeo(kind) {
       team.push(tr(new RoundedBoxGeometry(0.9, 0.09, 0.9, 2, 0.03), 0, 0.48), tr(new RoundedBoxGeometry(0.92, 0.07, 0.92, 2, 0.03), 0, 0.06)); cap(0, 0.7, 0, 0.12);
       for (const [x, z] of [[-0.34, -0.34], [-0.34, 0.34], [0.34, -0.34], [0.34, 0.34]]) gold.push(tr(new RoundedBoxGeometry(0.16, 0.14, 0.16, 2, 0.03), x, 0.6, z)); // battlements
       break;
-    case 'keg':
-      body.push(lathe([[0, 0.02], [0.24, 0.02], [0.3, 0.2], [0.3, 0.36], [0.24, 0.54], [0, 0.54]]));
-      team.push(tr(new THREE.TorusGeometry(0.3, 0.035, 6, 20), 0, 0.16, 0, Math.PI / 2), tr(new THREE.TorusGeometry(0.3, 0.035, 6, 20), 0, 0.4, 0, Math.PI / 2));
-      gold.push(tr(new THREE.CylinderGeometry(0.02, 0.02, 0.2, 6), 0.06, 0.62, 0, 0, 0, 0.4));
+    case 'keg': // the Firebomb: a round black bomb with a lit fuse, banded in team colour
+      body.push(tr(new THREE.SphereGeometry(0.3, 18, 14), 0, 0.32));
+      team.push(tr(new THREE.TorusGeometry(0.3, 0.04, 6, 22), 0, 0.32, 0, Math.PI / 2));
+      gold.push(tr(new THREE.CylinderGeometry(0.08, 0.1, 0.1, 10), 0, 0.64), tr(new THREE.CylinderGeometry(0.02, 0.02, 0.22, 6), 0.05, 0.78, 0, 0, 0, -0.5), tr(new THREE.SphereGeometry(0.06, 8, 6), 0.12, 0.88, 0));
       break;
   }
   return { body: merge(body), gold: merge(gold), team: merge(team) };
@@ -434,6 +452,7 @@ export class View {
     { const z0 = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < 200; i++) { this.tethH.setMatrixAt(i, z0); this.tethH.setColorAt(i, new THREE.Color(1, 1, 1)); } }
     this.world.add(this.tethH); this._tc = new THREE.Color(); this._white = new THREE.Color(0xffffff);
     this.floats = []; // damage numbers
+    this.roleTxt = {};
     this.kegs = []; for (let k = 0; k < 10; k++) { const g = this.makePiece('keg', 0); g.visible = false; this.world.add(g); this.kegs.push(g); }
     this.ghosts = {};
     const bc = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.45, 7, 16, 1, true), this.m.beacon); bc.position.y = 3.5; this.beacon = bc; this.world.add(bc);
@@ -532,7 +551,7 @@ export class View {
   // localSeats: seats played on this screen; the first one is turned to face the camera
   setMatch(m, localSeats = []) {
     const B = this.boardFor(m.b); this.mb = m.b; this._pts = null;
-    if (this.B !== B) { if (this.B) this.world.remove(this.B.G); this.B = B; this.world.add(B.G); }
+    if (this.B !== B) { if (this.B) this.world.remove(this.B.G); this.B = B; this.world.add(B.G); } this.resetZoom();
     for (const e of this.ents.values()) this.world.remove(e);
     this.ents.clear(); this.floats.length = 0;
     this.local = localSeats; this.attract = false;
@@ -640,6 +659,31 @@ export class View {
   }
 
   // screen point -> board square (or null); fx/fy are the exact (fractional) board coordinates
+  // zoom in on the board (pinch, Control-scroll, the +/- buttons): 1 = the whole board, up to 2x
+  groundAt(px, py) {
+    const rect = this.r.domElement.getBoundingClientRect();
+    const v = new THREE.Vector2((px - rect.left) / rect.width * 2 - 1, -((py - rect.top) / rect.height) * 2 + 1);
+    this.ray.setFromCamera(v, this.camera);
+    const p = new THREE.Vector3(); return this.ray.ray.intersectPlane(this.plane, p) ? p : null;
+  }
+  zoomBy(f, px, py) {
+    const z0 = this.zoom || 1, z1 = Math.max(1, Math.min(2.0, z0 * f)); if (z1 === z0) return;
+    const zp = this.zoomPan || [0, 0];
+    const p = px != null ? this.groundAt(px, py) : null;
+    if (p) { // keep the point under the fingers/cursor where it is
+      const [cx, cz] = [(this.camPan || [0, 0])[0] + zp[0], (this.camPan || [0, 0])[1] + zp[1]];
+      const k = 1 - z0 / z1; zp[0] += (p.x - cx) * k; zp[1] += (p.z - cz) * k;
+    }
+    this.zoom = z1; this.zoomPan = zp; this.clampPan();
+  }
+  panBy(dx, dz) { if ((this.zoom || 1) <= 1) return; const zp = this.zoomPan || [0, 0]; zp[0] += dx; zp[1] += dz; this.zoomPan = zp; this.clampPan(); }
+  clampPan() {
+    const B = this.B; if (!B) return; const z = this.zoom || 1, zp = this.zoomPan || [0, 0];
+    const lx = B.W / 2 * (1 - 1 / z) + 0.5, lz = B.H / 2 * (1 - 1 / z) + 0.5, L = Math.max(lx, lz);
+    zp[0] = Math.max(-L, Math.min(L, zp[0])); zp[1] = Math.max(-L, Math.min(L, zp[1]));
+    if (z <= 1) { zp[0] = 0; zp[1] = 0; }
+  }
+  resetZoom() { this.zoom = 1; this.zoomPan = [0, 0]; }
   tileAt(px, py) {
     const B = this.B; if (!B) return null;
     const rect = this.r.domElement.getBoundingClientRect();
@@ -679,7 +723,9 @@ export class View {
       cam.position.set(Math.sin(a) * d * 0.55, d * 0.62, Math.cos(a) * d * 0.72);
       cam.lookAt(0, -0.4, 0);
     } else {
-      const d = this.camDist, [px, pz] = this.camPan || [0, 0], tl = this.camTilt || [0.82, 0.56];
+      const z = this.zoom || 1, zp = this.zoomPan || [0, 0];
+      const d = this.camDist / z, [px0, pz0] = this.camPan || [0, 0], tl = this.camTilt || [0.82, 0.56];
+      const px = px0 + zp[0], pz = pz0 + zp[1];
       cam.position.set(px, d * tl[0], pz + d * tl[1]); cam.lookAt(px, 0, pz);
     }
     if (this.shakeA > 0.001) { cam.position.x += (Math.random() - 0.5) * this.shakeA; cam.position.y += (Math.random() - 0.5) * this.shakeA; this.shakeA *= Math.pow(0.0015, dt); }
@@ -773,7 +819,8 @@ export class View {
       d.inner.position.y = jump + (1 - din) * 2.2;
       const pl = d.punch * 0.42 / Math.max(0.5, Math.hypot(d.pdx || 0, d.pdz || 0));
       d.inner.position.x = (d.pdx || 0) * pl; d.inner.position.z = (d.pdz || 0) * pl;
-      const s = 1.42 * (u.card === 'champion' ? 1.12 : 1);
+      const s = 1.42 * (ROLE_SCALE[u.card] || 1);
+      if (C.move === 'hop' && u.load <= 0) d.inner.position.y += 0.22 + Math.sin(t * 4 + u.id) * 0.05; // the Hopper floats: it goes over things
       const load = u.load > 0 ? 1 - u.load / RULES.load : 1;
       const breathe = u.frozen > 0 ? 0 : Math.sin(t * 3 + u.id) * 0.015;
       d.inner.scale.set(s * (1 + d.hurt * 0.12), s * (0.82 + 0.18 * load) * (1 - d.hurt * 0.14 + breathe), s * (1 + d.hurt * 0.12));
@@ -835,9 +882,9 @@ export class View {
     this.kegs.forEach((g, i) => {
       const s = m.spells[i]; g.visible = !!s; if (!s) return;
       if (g.userData.side !== s.side) { g.userData.team.material = this.m.team[s.side]; g.userData.side = s.side; }
-      g.position.set(this.gx(s.x), Math.max(0, (s.fuse - 0.75) * 14), this.gz(s.y));
-      g.userData.inner.rotation.y += dt * (s.fuse < 0.75 ? 14 : 4);
-      g.userData.inner.scale.setScalar(1.3 * (1 + (s.fuse < 0.4 ? 0.12 * Math.sin(t * 40) : 0)));
+      g.position.set(this.gx(s.x), Math.max(0, (s.fuse - 0.35) * 12), this.gz(s.y));
+      g.userData.inner.rotation.y += dt * (s.fuse < 0.35 ? 14 : 4);
+      g.userData.inner.scale.setScalar(1.3 * (1 + (s.fuse < 0.3 ? 0.12 * Math.sin(t * 40) : 0)));
     });
     B.thrones.forEach((th, i) => {
       if (i >= m.n) return; const d = th.userData;
@@ -874,7 +921,7 @@ export class View {
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, this.lbl.width, this.lbl.height);
     if (!m || this.attract || this.hideLabels || !this.B) return;
     g.setTransform(S, 0, 0, S, 0, 0);
-    const sc = Math.max(0.65, Math.min(1.25, this.r.domElement.clientHeight / 860 * 15 / Math.max(this.B.W, this.B.H) * 1.4)) * (this.hudScale || 1);
+    const sc = Math.max(0.65, Math.min(1.25, this.r.domElement.clientHeight / 860 * 15 / Math.max(this.B.W, this.B.H) * 1.4)) * (this.hudScale || 1) * Math.pow(this.zoom || 1, 0.75);
     g.textAlign = 'center'; g.textBaseline = 'middle';
     for (const u of m.units) {
       const e = this.ents.get(u.id); if (!e) continue;
@@ -888,7 +935,7 @@ export class View {
       {
         // every piece wears a tag over its head: what it is (icon on its body colour), its health (number +
         // bar in team colour) and its damage per hit, so you can read the board like a stat sheet
-        const [x, y] = this.toScreen(e.position.x, (PIECE_H[u.card] || 1) * 1.45 + 0.35, e.position.z);
+        const [x, y] = this.toScreen(e.position.x, (PIECE_H[u.card] || 1) * 1.45 * (ROLE_SCALE[u.card] || 1) + (C.move === 'hop' ? 0.6 : 0.35), e.position.z);
         const f = Math.max(0, u.hp / u.max), fs = (hov ? 12.5 : 11) * sc;
         g.font = `800 ${fs}px system-ui`;
         const hpT = String(u.hp), dmT = C.dmg ? '⚔' + C.dmg : '';
@@ -908,6 +955,13 @@ export class View {
         bx += bw + pad * 2;
         if (dmT) { g.fillStyle = '#ffd34d'; g.fillText(dmT, bx, y + 0.5); }
         g.textAlign = 'center';
+        // the role line: how it fights and what it beats
+        const rt = this.roleTxt[u.card] || (this.roleTxt[u.card] = ROLE_TAG(u.card, C));
+        if (rt) {
+          const rf = 9.5 * sc; g.font = `800 ${rf}px system-ui`; const rw = g.measureText(rt).width + 8 * sc, rh = 12 * sc, ry = by + H + 1.5 * sc;
+          g.fillStyle = 'rgba(18,10,38,.78)'; rr(g, x - rw / 2, ry, rw, rh, 4 * sc); g.fill();
+          g.fillStyle = '#ffe9a8'; g.fillText(rt, x, ry + rh / 2 + 0.5);
+        }
       }
       if (u.frozen > 0) { const [x, y] = this.toScreen(e.position.x, 1.4, e.position.z); g.font = `${13 * sc}px system-ui`; g.fillStyle = '#dff6ff'; g.fillText('❄', x, y); }
     }
