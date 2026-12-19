@@ -5,8 +5,10 @@ import { CARDS, RULES, DIRS, cheb, dirTo, rng, canBreach } from './sim.js';
 
 // think: seconds between decisions; horizon: look-ahead seconds; cands: candidate plays tried;
 // noise: random error added to scores; save: how much it likes banking energy
+// how close an enemy fighter must be to our king to count as a raid (a charging Lancer covers 6 in ~5 s)
+let RAID = 6; export function setRaid(v) { RAID = v; }
 export const LEVELS = {
-  easy:   { name: 'Chill',  think: 2.2, react: 0.8, horizon: 0,  cands: 0,  noise: 1, search: false },
+  easy:   { name: 'Chill',  calm: 45, think: 2.2, react: 0.8, horizon: 0,  cands: 0,  noise: 1, search: false },
   normal: { name: 'Normal', think: 1.6, react: 0.4, horizon: 4,  cands: 10, noise: 0, search: true, opp: 'rule', save: 0.5 },
   hard:   { name: 'Sharp',  think: 1.4, react: 0.2, horizon: 4,  cands: 22, noise: 0, search: true, opp: 'rule', save: 0.5 },
 };
@@ -71,8 +73,8 @@ function enemyNear(m, side, x, y, r) {
   let n = 0; for (const u of m.units) if (isFoe(m, u.side, side) && cheb(u.x, u.y, x, y) <= r) n++; return n;
 }
 // the enemy fighting pieces closest to our king (within 4)
-function raiders(m, side) {
-  const t = m.b.thrones[side]; return m.units.filter((u) => isFoe(m, u.side, side) && canBreach(CARDS[u.card]) && cheb(u.x, u.y, t.x, t.y) <= 4);
+function raiders(m, side, R = RAID) {
+  const t = m.b.thrones[side]; return m.units.filter((u) => isFoe(m, u.side, side) && canBreach(CARDS[u.card]) && cheb(u.x, u.y, t.x, t.y) <= R);
 }
 // facings worth trying for a piece at (x,y)
 function facings(m, side, x, y, c) {
@@ -184,7 +186,9 @@ export class RuleCpu {
     const p = m.p[this.side];
     // bank a few points unless our king is under attack
     if (p.en < 3 + this.r() * 5 && !raiders(m, this.side).length) return;
-    const cs = candidates(m, this.side, 12, this.r);
+    let cs = candidates(m, this.side, 12, this.r);
+    // Chill opens calmly: for its first seconds it only claims ground (Runners, Walls) unless attacked
+    if (this.L.calm && m.t < this.L.calm && !raiders(m, this.side).length) cs = cs.filter((c) => c.card === 'scout' || c.card === 'wall');
     if (!cs.length) return;
     // under attack: answer the raid (the best defensive idea), most of the time
     let c = cs[Math.floor(this.r() * Math.min(cs.length, this.L.top || 6))];

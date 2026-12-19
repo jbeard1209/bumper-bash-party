@@ -119,6 +119,9 @@ export function makeBoard(n) {
     // 5 seats: on a square grid the rounded points put the bottom seat 9 king-steps from both
     // neighbours while the top pair sat 10 apart; lifting the side pair one row evens it out
     if (n === 5) { thrones[1].y -= 1; thrones[4].y -= 1; }
+    // 3 seats: the rounded points left the top pair 14 king-steps apart but 12 from the bottom seat,
+    // so the bottom seat was everyone's nearest target; one step inward each makes all three 12 apart
+    if (n === 3) { thrones[1].x += 1; thrones[2].x -= 1; }
     // 6 seats: keep the 8 straight lines out of the centre clear, so a seat whose lane to the
     // centre runs diagonally is not blocked while a seat facing straight up or down walks right in
     if (n === 6) rocks = rocks.filter((p) => { const dx = p.x - c, dy = p.y - c; return !(dx === 0 || dy === 0 || Math.abs(dx) === Math.abs(dy)); });
@@ -471,6 +474,12 @@ export class Match {
     if (jump === 2 && !this.inB(u.x + d[0], u.y + d[1])) return false;
     return true;
   }
+  // is attacker u (on king s's side) contested by a loaded, unfrozen fighter of that king's team next to it?
+  guarded(u, s) {
+    const k = this.key[s];
+    for (const v of this.units) if (v.hp > 0 && this.key[v.side] === k && v.load <= 0 && v.frozen <= 0 && CARDS[v.card].dmg && cheb(v.x, v.y, u.x, u.y) <= 1) return true;
+    return false;
+  }
   // nearest live enemy king (chebyshev distance), for a piece at x,y
   nearKing(side, x, y) {
     let bd = 99, bs = -1;
@@ -493,6 +502,8 @@ export class Match {
     if (canBreach(c) && kg.d === 1) s += 20;
     else if (canBreach(c) && kg.d <= 7) s += (8 - kg.d) * 0.6; // closing in on a king
     if (this.paint[i] !== k) s += 0.35;               // fresh ground to paint
+    // a fighter steps up next to an attacker holding a square by its own king (that pauses the clock)
+    if (c.dmg) { const g = this.gate[u.side]; for (const gi of g) { const o = this.occ[gi]; if (o > 0 && o !== u.id) { const v = this.unit(o); if (v && this.foe(v.side, u.side) && cheb(v.x, v.y, x, y) <= 1) { s += 6; break; } } } }
     // what it could hit from here
     let hit = 0;
     if (c.dmg) {
@@ -639,14 +650,16 @@ export class Match {
     // breaches: a fighting enemy piece on a square next to a king fills that king's breach bar
     this.b.thrones.forEach((t, s) => {
       const p = this.p[s]; if (p.out) return;
-      let by = -1, first = 1e9;
+      let by = -1, first = 1e9, held = false;
       for (const i of this.gate[s]) {
         const o = this.occ[i]; if (o <= 0) continue; const u = this.unit(o);
         if (!u || u.hp <= 0 || !this.foe(u.side, s) || u.load > 0 || u.frozen > 0 || !canBreach(CARDS[u.card])) continue;
+        // contested: a defending fighter standing next to the attacker stops its clock (it doesn't drain)
+        if (this.guarded(u, s)) { held = true; continue; }
         if (u.id < first) { first = u.id; by = u.side; }
       }
-      const was = p.breach;
-      if (by >= 0) { if (p.brBy < 0 || this.p[p.brBy].out) p.brBy = by; p.breach += dt; }
+      const was = p.breach; p.cont = by < 0 && held;
+      if (p.cont) { /* clock paused */ } else if (by >= 0) { if (p.brBy < 0 || this.p[p.brBy].out) p.brBy = by; p.breach += dt; }
       else { p.breach = Math.max(0, p.breach - dt * RULES.breachDecay); if (!p.breach) p.brBy = -1; }
       if (!was && p.breach > 0 && !this.quiet) this.ev.push({ e: 'breach', side: s, by });
       if (p.breach >= RULES.breach) this.eliminate(s, p.brBy);
@@ -681,7 +694,7 @@ export class Match {
   snap() {
     return {
       t: +this.t.toFixed(2), over: this.over, w: this.winner, why: this.endReason,
-      p: this.p.map(p => [+p.en.toFixed(2), +p.breach.toFixed(2), p.brBy, p.last, p.out ? 1 : 0, p.place, +p.ground.toFixed(4)]),
+      p: this.p.map(p => [+p.en.toFixed(2), +p.breach.toFixed(2), p.brBy, p.last, p.out ? 1 : 0, p.place, +p.ground.toFixed(4), p.cont ? 1 : 0]),
       u: this.units.map(u => [u.id, u.side, u.card, u.x, u.y, u.px, u.py, +u.mv.toFixed(2), u.f, u.hp, +u.load.toFixed(2), +u.frozen.toFixed(1), +(u.life || 0).toFixed(1), u.tgt]),
       k: this.spells.map(s => [s.id, s.side, s.x, s.y, +s.fuse.toFixed(2)]),
       g: enc(this.paint) + '|' + enc(this.own),
@@ -694,7 +707,7 @@ export class Match {
   }
   applySnap(s) {
     this.t = s.t; this.over = s.over; this.winner = s.w; this.endReason = s.why;
-    s.p.forEach((a, i) => { const p = this.p[i]; p.en = a[0]; p.breach = a[1]; p.brBy = a[2]; p.last = a[3]; p.place = a[5]; p.ground = a[6];
+    s.p.forEach((a, i) => { const p = this.p[i]; p.en = a[0]; p.breach = a[1]; p.brBy = a[2]; p.last = a[3]; p.place = a[5]; p.ground = a[6]; p.cont = !!a[7];
       if (a[4] && !p.out) { p.out = true; const t = this.b.thrones[i]; this.b = Object.assign({}, this.b, { kind: this.b.kind.slice() }); this.b.kind[this.idx(t.x, t.y)] = 2; } });
     const old = new Map(this.units.map(u => [u.id, u]));
     this.units = s.u.map(a => {

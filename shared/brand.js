@@ -95,6 +95,7 @@
         'Enemy pieces on your ground stripe it. Hold them off, or after 3 seconds it flips to them.',
         'No drops near an enemy king: your fighters have to walk the last five squares.',
         'A fighter beside an enemy king for 5 seconds takes it. A black flag means fighters are close; red means the clock is running.',
+        'A fighter of yours standing right next to an attacker pauses your king\u2019s countdown.',
         'Every card is in your hand. The only one you can\u2019t play is the one you just played.',
         'Press and drag on a square to choose which way a piece faces. Facing is half the game.',
         'Click your own piece to turn it for 1 energy.',
