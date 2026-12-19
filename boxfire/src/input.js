@@ -74,6 +74,7 @@ function readPad(inp) {
   if (edge(3)) inp.swap = 'toggle';
   if (edge(5)) inp.nade = true;
   if (edge(4)) inp.dash = true;
+  if (edge(12)) inp.order = true; // d-pad up: squad order
   inp.sprint = inp.sprint || b(10); // click the left stick to sprint
   inp.tab = inp.tab || b(8);
   if (!inp.lean) inp.lean = (b(15) ? 1 : 0) - (b(14) ? 1 : 0); // d-pad left / right
@@ -180,6 +181,7 @@ export function readInput() {
     swap: pressed.has('Digit1') ? 0 : pressed.has('Digit2') ? 1 : (pressed.has('KeyF') || pressed.has('WheelDown') || pressed.has('WheelUp')) ? 'toggle' : null,
     nade: pressed.has('KeyG'),
     dash: pressed.has('KeyE'),
+    order: pressed.has('KeyV'), // squad order for bot teammates: go / follow me / hold here
     tab: k('Tab'),
     lean: (k('KeyX') ? 1 : 0) - (k('KeyZ') ? 1 : 0), // Siege-style peek: hold Z (left) or X (right)
     dYaw: -mouseDX * 0.0022 * settings.sens, dPitch: -mouseDY * 0.0022 * settings.sens,
@@ -193,7 +195,8 @@ export function readInput() {
     inp.reload = inp.reload || touch.reloadP;
     if (touch.swapP) inp.swap = 'toggle';
     inp.nade = inp.nade || touch.nadeP; inp.dash = inp.dash || touch.dashP;
-    touch.swapP = touch.nadeP = touch.dashP = false;
+    inp.order = inp.order || touch.orderP;
+    touch.swapP = touch.nadeP = touch.dashP = touch.orderP = false;
     inp.dYaw += -touch.lookDX * 0.005 * settings.sens; inp.dPitch += -touch.lookDY * 0.005 * settings.sens;
     touch.lookDX = touch.lookDY = 0; touch.reloadP = false;
     // aim assist on touch is done in main.js
@@ -222,7 +225,8 @@ function buildTouch() {
     <button id="t-reload" class="tbtn sm">R</button>
     <button id="t-swap" class="tbtn sm">⇄</button>
     <button id="t-nade" class="tbtn sm">💣</button>
-    <button id="t-dash" class="tbtn sm">»</button>`;
+    <button id="t-dash" class="tbtn sm">»</button>
+    <button id="t-order" class="tbtn sm" title="Squad order">📣</button>`;
   document.body.appendChild(root);
   const joy = root.querySelector('#t-joy'), knob = root.querySelector('#t-knob');
   let joyId = null, jx = 0, jy = 0;
@@ -261,6 +265,6 @@ function buildTouch() {
   };
   hold('#t-fire', 'fire', true); hold('#t-jump', 'jump'); hold('#t-crouch', 'crouch'); hold('#t-scope', 'scope', true);
   const tap = (id, key) => root.querySelector(id).addEventListener('touchstart', (e) => { touch[key] = true; e.preventDefault(); }, { passive: false });
-  tap('#t-reload', 'reloadP'); tap('#t-swap', 'swapP'); tap('#t-nade', 'nadeP'); tap('#t-dash', 'dashP');
+  tap('#t-reload', 'reloadP'); tap('#t-swap', 'swapP'); tap('#t-nade', 'nadeP'); tap('#t-dash', 'dashP'); tap('#t-order', 'orderP');
 }
 export function showTouch(v) { const el = document.getElementById('touch'); if (el) el.style.display = v ? 'block' : 'none'; }

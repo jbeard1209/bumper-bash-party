@@ -98,27 +98,38 @@ export function thinkBot(game, p, dt) {
     let bd = 1e9;
     for (const pk of game.pickups) if (pk.up && pk.type === 'health') { const d = Math.hypot(pk.x - p.x, pk.z - p.z); if (d < bd) { bd = d; goal = pk; kind = 'health'; } }
   }
-  const hill0 = hill;
+  // squad orders from a human teammate: follow them, or hold a spot (they still fight what they see)
+  const O = p.order;
+  let ordered = false;
+  if (O && !goal) {
+    if (O.kind === 'follow') {
+      const ld = game.byId(O.id);
+      if (ld && ld.alive) { ordered = true; if (Math.hypot(ld.x - p.x, ld.z - p.z) > 4.5) { goal = { x: ld.x, y: ld.y, z: ld.z }; kind = 'follow'; } else if (!T) kind = 'hold'; }
+    } else if (O.kind === 'hold') {
+      ordered = true; if (Math.hypot(O.x - p.x, O.z - p.z) > 2) { goal = O; kind = 'follow'; } else if (!T) kind = 'hold';
+    }
+  }
+  const hill0 = ordered ? null : hill;
   // a zone only counts you on its own floor (a step or crate beside a raised site doesn't), so check the height too
   const inZone = (h) => Math.hypot(h.x - p.x, h.z - p.z) < h.r * 0.7 && (h.y === undefined || (p.y > h.y - 0.8 && p.y < h.y + 3.5));
   if (!goal && hill0 && !inZone(hill0)) { goal = hill0.walk || hill0; kind = 'hill'; }
-  if (!goal && T) {
+  if (!goal && T && !ordered) {
     const d = Math.hypot(T.x - p.x, T.z - p.z);
     const pref = RANGE[p.weapon] || 15;
     if (d > pref * 1.4) { goal = T; kind = 'chase'; }
   }
-  if (!goal && !T) {
+  if (!goal && !T && !ordered) {
     // go where we last saw or heard someone
     let recent = null;
     for (const [id, s] of B.seen) if (game.time - s.t < 6 && (!recent || s.t > recent.t)) { const o = game.byId(id); if (o && o.alive) recent = s; }
     if (recent && Math.hypot(recent.x - p.x, recent.z - p.z) > 3) { goal = recent; kind = 'hunt'; }
   }
-  if (hill && (!goal || kind === 'hunt' || kind === 'roam')) {
+  if (hill && !ordered && (!goal || kind === 'hunt' || kind === 'roam')) {
     const inHill = inZone(hill);
     if (!inHill) { goal = hill.walk || hill; kind = 'hill'; }
     else if (!T) { goal = null; kind = 'hold'; }
   }
-  if (!goal && !T && kind !== 'hold') {
+  if (!goal && !T && kind !== 'hold' && !ordered) {
     if (!B.roam || Math.hypot(B.roam.x - p.x, B.roam.z - p.z) < 3) {
       // roam toward pickups, other spawns, or high ground
       const opts = [...game.pickups.filter((q) => q.up), ...map.spawns.filter(() => Math.random() < 0.05)];
@@ -191,7 +202,7 @@ export function thinkBot(game, p, dt) {
     const px = -dz / (dist || 1), pz = dx / (dist || 1);
     const pref = RANGE[p.weapon] || 15;
     let fwd = dist > pref * 1.15 ? 1 : dist < pref * 0.6 ? -0.8 : 0;
-    if (kind === 'health' || kind === 'hill') { // keep moving toward the goal while shooting
+    if (kind === 'health' || kind === 'hill' || kind === 'follow') { // keep moving toward the goal while shooting
       wishX = moveX + px * B.strafe * 0.7; wishZ = moveZ + pz * B.strafe * 0.7;
     } else if (kind === 'chase' && B.path && B.path.length) {
       wishX = moveX * 0.8 + px * B.strafe * 0.6; wishZ = moveZ * 0.8 + pz * B.strafe * 0.6;

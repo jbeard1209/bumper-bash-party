@@ -214,6 +214,23 @@ function remix(seed) {
   };
 }
 
+// Remix arenas are shared as a 6-letter code (the seed in base 32, no I/L/O/U so
+// it reads aloud cleanly). Same code -> same arena on every device.
+const B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+export const newRemixSeed = () => 1 + Math.floor(Math.random() * 0x3ffffffe);
+export function remixCode(seed) {
+  let n = (seed >>> 0) & 0x3fffffff, s = '';
+  for (let i = 0; i < 6; i++) { s = B32[n & 31] + s; n >>>= 5; }
+  return s;
+}
+export function remixSeed(code) {
+  const c = String(code || '').toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1').replace(/U/g, 'V');
+  if (c.length !== 6) return null;
+  let n = 0;
+  for (const ch of c) { const v = B32.indexOf(ch); if (v < 0) return null; n = n * 32 + v; }
+  return n || null;
+}
+
 export const MAP_LIST = [
   { id: 'sunbaked', name: 'Sunbaked Plaza', blurb: 'Warm courtyard, corner towers, big middle.' },
   { id: 'frost', name: 'Frostline Depot', blurb: 'Icy shipping yard with long lanes.' },
