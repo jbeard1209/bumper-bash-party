@@ -95,8 +95,13 @@ export function keepRegistered(peer) {
   peer.on('close', () => { clearTimeout(timer); window.removeEventListener('online', poke); });
 }
 
+// No internet (plane, airplane mode): say so plainly instead of trying for 30 s.
+export const OFFLINE_MSG = 'Online play needs internet, and this device is offline right now. Everything else works offline: play bots or on this device.';
+const needNet = () => { if (typeof navigator !== 'undefined' && navigator.onLine === false) throw new Error(OFFLINE_MSG); };
+
 // Opens a room. makeCode() gives a fresh code; resolves { peer, code } once registered.
 export async function openRoom({ prefix, code, makeCode, onConnection, peerOpts }) {
+  needNet();
   const Peer = await loadPeerJS();
   const opts = await peerOptions(peerOpts);
   let lastErr = null;
@@ -124,6 +129,7 @@ export async function openRoom({ prefix, code, makeCode, onConnection, peerOpts 
 
 // Joins a room. Resolves { peer, conn } once the data channel is open.
 export async function joinRoom({ prefix, code, peerOpts, timeout = 20000, noun = 'room', reliable = true }) {
+  needNet();
   const Peer = await loadPeerJS();
   const opts = await peerOptions(peerOpts);
   let lastErr = null;

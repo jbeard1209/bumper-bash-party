@@ -67,6 +67,7 @@ export function clearTaunt(i) { taunts[i] = null; try { localStorage.removeItem(
 let landmarker = null;
 async function getLandmarker() {
   if (landmarker) return landmarker;
+  if (navigator.onLine === false) throw new Error('recording a dance needs internet (it downloads the pose tracker). Voice taunts and everything else work offline');
   const vision = await import(/* @vite-ignore */ `${MP_URL}/vision_bundle.mjs`);
   const fileset = await vision.FilesetResolver.forVisionTasks(`${MP_URL}/wasm`);
   landmarker = await vision.PoseLandmarker.createFromOptions(fileset, {

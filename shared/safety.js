@@ -8,6 +8,9 @@
 // 3. Sound on iPhone / iPad: plays game audio even with the ring/silent switch on silent
 //    (Safari 16.4+ Audio Session API), and wakes every Web Audio context back up after a phone
 //    call, Siri, the screen locking or the tab going to the background.
+// 4. Offline play: links the app manifest + Home Screen icon on every page (so "Add to Home
+//    Screen" works from any game), and shows a small note when the device is offline that
+//    online rooms need internet (everything else runs from the stored copy, see shared/offline.js).
 (function () {
   const here = (document.currentScript && document.currentScript.src) || location.href;
   const root = new URL('../', here); // this file lives in <root>/shared/
@@ -63,4 +66,36 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
   window.addEventListener('pageshow', wake);
   window.addEventListener('focus', wake);
+
+  // 4. install + offline note
+  try {
+    const head = document.head || document.documentElement;
+    const add = (tag, attrs) => { const el = document.createElement(tag); for (const k in attrs) el.setAttribute(k, attrs[k]); head.appendChild(el); };
+    if (!document.querySelector('link[rel="manifest"]')) add('link', { rel: 'manifest', href: new URL('manifest.webmanifest', root).href });
+    if (!document.querySelector('link[rel="apple-touch-icon"]')) add('link', { rel: 'apple-touch-icon', href: new URL('shared/icons/apple-touch-icon.png', root).href });
+    if (!document.querySelector('meta[name="apple-mobile-web-app-capable"]')) {
+      add('meta', { name: 'apple-mobile-web-app-capable', content: 'yes' });
+      add('meta', { name: 'mobile-web-app-capable', content: 'yes' });
+      add('meta', { name: 'apple-mobile-web-app-title', content: 'Game Night' });
+      add('meta', { name: 'apple-mobile-web-app-status-bar-style', content: 'black' });
+    }
+    let shown = 0;
+    const note = () => {
+      if (navigator.onLine !== false || !document.body || Date.now() - shown < 30000) return;
+      shown = Date.now();
+      const el = document.createElement('div');
+      el.textContent = '✈️ Offline: online rooms need internet. Bots and local play work.';
+      el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:2147483000;' +
+        'background:rgba(12,8,32,.92);color:#fff;font:700 13px/1.3 system-ui,sans-serif;padding:8px 14px;border-radius:999px;' +
+        'box-shadow:0 4px 18px rgba(0,0,0,.4),inset 0 0 0 1px rgba(255,255,255,.18);pointer-events:none;transition:opacity .5s;max-width:92vw;text-align:center';
+      document.body.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; }, 4500);
+      setTimeout(() => el.remove(), 5200);
+    };
+    window.addEventListener('offline', note);
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(note, 800)); else setTimeout(note, 800);
+    const mark = () => document.documentElement.classList.toggle('gn-offline', navigator.onLine === false);
+    mark(); window.addEventListener('offline', mark); window.addEventListener('online', mark);
+  } catch (e) { /* ignore */ }
 })();

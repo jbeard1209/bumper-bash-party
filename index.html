@@ -63,6 +63,8 @@
     .chip .sub { font-weight: 800; font-size: 12px; opacity: .65; letter-spacing: .06em; text-transform: uppercase; }
     .chip .who { display: flex; flex-direction: column; line-height: 1.05; text-align: left; }
     .chip.off { opacity: .55; }
+    #offl { position: relative; }
+    #offl.ready::after { content: ''; position: absolute; right: 2px; bottom: 2px; width: 12px; height: 12px; border-radius: 50%; background: #3ddc84; box-shadow: 0 0 0 2px #120a2a; }
 
     /* ---------------- hero */
     #hero { position: fixed; left: 6vw; top: 15vh; width: min(620px, 52vw); z-index: 4; }
@@ -224,6 +226,7 @@
     <div id="brand" class="fe-logo" style="--a1:#fff3a8;--a2:#ffd23f;--b1:#ff9ec0;--b2:#ff3d6e;--ink:#120a2a" aria-label="Game Night"><span class="l1" data-t="GAME">GAME</span><span class="l2" data-t="NIGHT">NIGHT</span></div>
     <div class="sp"></div>
     <a class="chip icon" href="music/" title="Soundtracks" aria-label="Soundtracks">🎵</a>
+    <button class="chip icon" id="offl" title="Play offline: download every game to this device" aria-label="Play offline">✈️</button>
     <button class="chip icon" id="snd" title="Menu sound and music (M)" aria-label="Toggle sound">🔊</button>
     <button class="chip" id="me" title="Players: your name, rivalries and stats"><span class="av" id="av">P</span><span class="who"><span id="nm">Player</span><span class="sub" id="sub">6 games ready</span></span></button>
   </header>
@@ -266,6 +269,7 @@
     import { mountPlayers } from './shared/players-ui.js';
     import { mountNight } from './shared/night-ui.js';
     import { monthTwist } from './shared/twist.js';
+    import { mountOffline } from './shared/offline-ui.js';
 
     const $ = (s) => document.querySelector(s);
     const B = window.BRAND;
@@ -378,6 +382,11 @@
         requestAnimationFrame(fitHero);
       }
     }
+    const offline = mountOffline({ games, sound: () => sfx.move(), onStatus: (st) => {
+      const b = $('#offl'); b.classList.toggle('ready', !!(st && st.ready));
+      b.title = st && st.ready ? 'Ready for offline: every game is stored on this device' : 'Play offline: download every game to this device';
+    } });
+    $('#offl').onclick = () => { offline.open(); sfx.toggle(); };
     $('#nightbtn').onclick = (e) => { e.preventDefault(); night.open(); sfx.toggle(); };
 
     // ---------------------------------------------------------------- backdrop
@@ -493,7 +502,7 @@
 
     // ---------------------------------------------------------------- keyboard + gamepad
     addEventListener('keydown', (e) => {
-      if (players.isOpen() || night.isOpen()) return;
+      if (players.isOpen() || night.isOpen() || offline.isOpen()) return;
       if (e.target && e.target.tagName === 'INPUT') return;
       const k = e.key.toLowerCase();
       if (k === 'arrowright' || k === 'd') { e.preventDefault(); sfx.move(); select(sel + 1); }
@@ -513,7 +522,7 @@
         now.a = now.a || p.buttons[0]?.pressed || p.buttons[9]?.pressed;
         now.y = now.y || p.buttons[3]?.pressed;
       }
-      const busy = players.isOpen() || night.isOpen(); // a panel is open: the pad doesn't browse or launch behind it
+      const busy = players.isOpen() || night.isOpen() || offline.isOpen(); // a panel is open: the pad doesn't browse or launch behind it
       const dir = busy ? 0 : now.l ? -1 : now.r ? 1 : 0;
       if (dir && (!(padPrev.l || padPrev.r) || t > padRepeat)) { sfx.move(); select(sel + dir); padRepeat = t + ((padPrev.l || padPrev.r) ? 140 : 380); }
       if (now.a && !padPrev.a && !busy) launch();
