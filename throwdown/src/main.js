@@ -739,7 +739,7 @@ const ACT = {
     const msg = $('#netmsg'); msg.textContent = 'Opening a room…';
     try {
       const me = roster[app.side || 0];
-      const h = new Host({ onGuest: (d) => { app.guestLook = sanitizeLook(d.look); msg.textContent = `${app.guestLook.name} joined!`; hostStart(); }, onLeave: () => netGone('Your opponent left.') });
+      const h = new Host({ onGuest: (d) => { app.guestLook = sanitizeLook(d.look); if (app.guestLook.name.toLowerCase() === String(me.name || '').toLowerCase()) app.guestLook.name = /^player 1$/i.test(me.name) ? 'Player 2' : app.guestLook.name.slice(0, 12) + ' 2'; msg.textContent = `${app.guestLook.name} joined!`; hostStart(); }, onLeave: () => netGone('Your opponent left.') });
       h.onRematch = () => { if (app.mode === 'results') hostStart(); };
       app.net = h; app.role = 'host'; app.kind = 'online'; app.hostLook = me;
       const code = await h.start();
