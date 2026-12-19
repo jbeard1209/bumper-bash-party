@@ -92,12 +92,16 @@ export function dist(a, b, max) {
   }
   return p[m];
 }
+const NUM = /^(?:[ivxlc]+|\d+)$/;
+const nums = (s) => s.split(' ').filter((w) => NUM.test(w) && (w.length > 1 || /[\dvx]/.test(w))).join(' ');
+function numsDiffer(a, b) { const x = nums(a), y = nums(b); return (x || y) && x !== y && !!x && !!y; }
 export const allowFor = (len) => (len <= 3 ? 0 : len <= 7 ? 1 : 2);
 const firstOk = (a, b) => a[0] === b[0] || (a.length > 1 && b.length > 1 && a[0] === b[1] && a[1] === b[0]);
 // Typo search over answers and wrong answers together. Returns {kind:'hit', a} | {kind:'wrong', w} | null.
 export function fuzzy(C, fs) {
   let best = null, bd = 99, second = 99;
   const consider = (f, k, item, kind) => {
+    if (numsDiffer(f, k)) return; // "Henry VI" is never a slip of "Henry IV", nor "Rocky 3" of "Rocky 2"
     const len = Math.min(k.length, f.length);
     const al = Math.min(allowFor(len), Math.floor(Math.max(k.length, f.length) * 0.25));
     if (!al || !firstOk(f, k)) return;

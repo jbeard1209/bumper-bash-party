@@ -2,7 +2,7 @@
 // rare ones send your rocket into orbit. Every point lifts you 10 km.
 import { BANK } from './bank.js';
 import { TIERS, MISS_SQ, check, compile, deeper, gem, norm, setDictionary } from './match.js';
-import { WK, APPEAL_PTS, appeal } from './appeal.js';
+import { WK, appeal } from './appeal.js';
 import { createSky } from './sky.js';
 import { sfx, unlock, setMusic, setSound, soundOn, musicLevel } from './audio.js';
 import { ControlsPanel } from '../../shared/controls.js';
@@ -187,7 +187,7 @@ function title() {
         <li>The rarer your answer, the more points. Every point lifts your rocket <b>10 km</b>.</li>
         <li>Small typos are fixed for you (“Canbera” counts as Canberra). A different real word is judged as typed.</li>
         <li>Everyday words count too: “running” is Athletics, “rifle” is Shooting.</li>
-        <li>When an answer doesn’t count you always see why. If it’s real but not on our list, it goes to <b>appeals</b> at the end: Wikipedia checks it, and a real one wins +${APPEAL_PTS}.</li>
+        <li>When an answer doesn’t count you always see why. If it’s real but not on our list, it goes to <b>appeals</b> at the end: Wikipedia checks it, and a real one scores the tier it would have had (how well known it is, by how often its Wikipedia page is read).</li>
         <li>Extra words never add points: “Spotted Dalmatian” scores as Dalmatian. A real, rarer kind that’s on the list (“Golden eagle”) scores its own, higher tier.</li>
         <li>After each prompt you see every answer on the list, rarest first.</li>
       </ul>
@@ -846,7 +846,7 @@ function summary() {
     <div class="squares" aria-label="Your launch">${p.rounds.map(sqFor).join('')}</div>
     ${statLine(saveMode, p.pts)}
     ${S.mode === 'daily' && !S.archive ? `<div class="sub nextin">Next launch in <b>${nextLaunchIn()}</b></div>` : ''}
-    ${cands.length ? `<div class="appeals" id="appeals"><h4>⚖️ Appeals <small>answers that weren’t on our list get checked on Wikipedia. A real one wins <b>+${APPEAL_PTS}</b> (one per prompt)</small></h4>${cands.map((c, k) => `<div class="ap" data-k="${k}"><span class="st">⏳</span> <b>${esc(cap1(c.text))}</b> <span class="aq">${esc(c.P.q)}</span> <span class="why">Checking…</span></div>`).join('')}</div>` : ''}
+    ${cands.length ? `<div class="appeals" id="appeals"><h4>⚖️ Appeals <small>answers that weren’t on our list get checked on Wikipedia. A real one scores the tier it would have had: the better known, the fewer points (one per prompt)</small></h4>${cands.map((c, k) => `<div class="ap" data-k="${k}"><span class="st">⏳</span> <b>${esc(cap1(c.text))}</b> <span class="aq">${esc(c.P.q)}</span> <span class="why">Checking…</span></div>`).join('')}</div>` : ''}
     <div class="row"><button class="btn go" id="share">Share result</button>${S.mode === 'daily' ? '<button class="btn" id="vs">🆚 Compare with a friend</button>' : ''}<button class="btn" id="again">${S.mode === 'daily' ? 'Quick launch' : 'Play again'}</button><button class="btn" id="stats">📊 Stats</button><button class="btn ghost" id="home">Home</button></div>
     ${roundsHTML(p)}
   </div>`, 'scr-panel');
@@ -899,21 +899,22 @@ async function runAppeals(cands, p) {
     if (res.ok && won.has(c.i)) res = { ok: false, why: 'Real, but this prompt already won an appeal.', title: res.title };
     if (res.ok) {
       won.add(c.i);
-      const bonus = Math.max(0, APPEAL_PTS - (c.kindOfTier ? TIERS[c.kindOfTier - 1].pts : 0));
+      const T = TIERS[(res.tier || 3) - 1], tierPts = S.hard && T.n === 1 ? 0 : T.pts;
+      const bonus = Math.max(0, tierPts - (c.kindOfTier ? TIERS[c.kindOfTier - 1].pts : 0));
       row.classList.add('won');
       row.querySelector('.st').textContent = '✅';
-      row.querySelector('.why').innerHTML = `Upheld: <a href="${res.url}" target="_blank" rel="noopener">${esc(res.title)}</a> ${bonus ? `<b>+${bonus}</b>` : '(already scored more)'}`;
+      row.querySelector('.why').innerHTML = `Upheld: <a href="${res.url}" target="_blank" rel="noopener">${esc(res.title)}</a> · would be <span class="aptier" style="--tc:${T.color}">${T.sq} ${T.name}</span> ${bonus ? `<b>+${bonus}</b>` : (c.kindOfTier ? '(already scored as much)' : '(Hard mode: too obvious)')}`;
       if (bonus) {
         p.pts += bonus; p.bonus += bonus;
         $('#sumPts').textContent = fmt(p.pts); $('#sumKm').textContent = fmt(p.pts * KM_PER_PT);
-        setAlt(p.pts * KM_PER_PT); sfx.hit(4); sky.burst(TIERS[4].color, 30);
+        setAlt(p.pts * KM_PER_PT); sfx.hit(T.n); sky.burst(T.color, 10 + T.n * 6);
         if (!S.rerun) {
           if (S.entry) { S.entry.pts = p.pts; S.entry.bonus = p.bonus; }
           if (S.mode === 'daily' && !S.archive && stats.daily && stats.daily.date === S.date) stats.daily.points = p.pts;
           if (S.mode === 'endless') stats.bestEndless = Math.max(stats.bestEndless, p.pts); else if (!S.archive) stats.bestDive = Math.max(stats.bestDive, p.pts);
         }
       }
-      if (!S.rerun) { stats.appeals.push({ d: dkey(), p: c.P.id, a: c.text, t: res.title }); const nb = award(gameFacts(p), stats, dkey()); if (SHOW_BADGES && nb.length) toast(`New badge: ${nb.map((b) => b.icon + ' ' + b.name).join(', ')}`); }
+      if (!S.rerun) { stats.appeals.push({ d: dkey(), p: c.P.id, a: c.text, t: res.title, tier: T.n, pts: bonus }); const nb = award(gameFacts(p), stats, dkey()); if (SHOW_BADGES && nb.length) toast(`New badge: ${nb.map((b) => b.icon + ' ' + b.name).join(', ')}`); }
       saveStats();
     } else {
       row.classList.add('lost');
