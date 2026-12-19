@@ -6,9 +6,9 @@ import { CARDS, RULES, DIRS, cheb, dirTo, rng, canBreach } from './sim.js';
 // think: seconds between decisions; horizon: look-ahead seconds; cands: candidate plays tried;
 // noise: random error added to scores; save: how much it likes banking energy
 export const LEVELS = {
-  easy:   { name: 'Chill',  think: 2.6, react: 0.8, horizon: 0,  cands: 0,  noise: 1, search: false },
-  normal: { name: 'Normal', think: 1.4, react: 0.4, horizon: 8,  cands: 12, noise: 0, search: true, opp: 'rule' },
-  hard:   { name: 'Sharp',  think: 1.4, react: 0.2, horizon: 10, cands: 22, noise: 0, search: true, opp: 'rule' },
+  easy:   { name: 'Chill',  think: 2.2, react: 0.8, horizon: 0,  cands: 0,  noise: 1, search: false },
+  normal: { name: 'Normal', think: 1.6, react: 0.4, horizon: 4,  cands: 10, noise: 0, search: true, opp: 'rule', save: 0.5 },
+  hard:   { name: 'Sharp',  think: 1.4, react: 0.2, horizon: 4,  cands: 22, noise: 0, search: true, opp: 'rule', save: 0.5 },
 };
 export function makeCpu(m, side, level, opts = {}) {
   const L = LEVELS[level] || LEVELS.normal;
@@ -17,6 +17,10 @@ export function makeCpu(m, side, level, opts = {}) {
 
 // teams: a seat's ground and shrines are stored under its team key; allies are never targets
 const TK = (m, s) => (m.key ? m.key[s] : s);
+// big cards worth saving for
+const BIG = ['ram', 'catapult', 'champion', 'lancer', 'keg'];
+// how much a point of banked energy is worth next to a point of army on the board
+export let WEN = 0.45; export function setWen(v) { WEN = v; }
 const isFoe = (m, a, b) => TK(m, a) !== TK(m, b);
 const zoneIgnoresFacing = c => c.zone === 'ring' || c.zone === 'aura' || (c.zone === 'none' && !c.runner);
 
@@ -48,7 +52,7 @@ export function value(m, side) {
     else { const t = m.b.thrones[side]; const d = cheb(u.x, u.y, t.x, t.y); if (d < 7) danger += (7 - d) * (d <= 1 ? 3 : 1) * (0.3 + 0.7 * u.hp / u.max); }
   }
   v += army * 0.5 - foe * 0.5 / no + press * 0.25 - danger * 0.35;
-  v += me.en * 0.3;
+  v += me.en * WEN;
   m.shrineOwn.forEach((o) => { if (o === ks) v += 0.8; });
   return v;
 }
@@ -172,7 +176,10 @@ export class RuleCpu {
     const m = this.m; if (m.over || m.p[this.side].out) return;
     this.t += dt;
     if (this.pending && this.t >= this.pending.at) { this.exec(this.pending); this.pending = null; return; }
-    if (this.pending || this.t < this.next) return;
+    if (this.pending) return;
+    // a raid on our king gets a quicker answer
+    const raided = this.t >= this.next - this.L.think * 0.6 && raiders(m, this.side).length > 0;
+    if (this.t < this.next && !raided) return;
     this.next = this.t + this.L.think * (0.6 + this.r() * 0.8);
     const p = m.p[this.side];
     // bank a few points unless our king is under attack
@@ -207,7 +214,13 @@ export class SearchCpu extends RuleCpu {
       if (this.t < this.next) return;
       this.next = this.t + this.L.think * (0.7 + this.r() * 0.6);
       const p = m.p[this.side];
-      const cs = candidates(m, this.side, this.K, this.L.noise ? this.r : null, this.L);
+      // now and then, save up for a big card instead of spending on small ones (unless our king is raided)
+      if (this.L.save && !this.goal && this.t >= (this.saveT || 0)) { this.saveT = this.t + 10; if (this.r() < this.L.save) { const big = BIG.filter((id) => p.hand.includes(id) && !(CARDS[id].unique && m.hasUnique(this.side, id))); if (big.length) { this.goal = big[Math.floor(this.r() * big.length)]; this.goalT = this.t + 25; } } }
+      const tk = m.b.thrones[this.side]; const raid = p.breach > 0 || raiders(m, this.side).some((u) => cheb(u.x, u.y, tk.x, tk.y) <= 2);
+      if (this.goal && (raid || p.last === this.goal || this.t > this.goalT)) this.goal = null;
+      if (this.goal && p.en < CARDS[this.goal].cost) return;
+      let cs = candidates(m, this.side, this.K, this.L.noise ? this.r : null, this.L);
+      if (this.goal) { const only = cs.filter((c) => c.card === this.goal); if (only.length) cs = only; }
       // turning a stalled piece toward a king (or a nearby enemy) is also a move
       if (p.en >= 1 && !this.L.noFacing) for (const u of m.units) if (u.side === this.side && CARDS[u.card].move !== 'stay' && u.wait > 1.5 && u.load <= 0) {
         for (const f of facings(m, this.side, u.x, u.y, CARDS[u.card])) if (f !== u.f) cs.push({ turn: true, id: u.id, f, card: u.card });
@@ -236,7 +249,7 @@ export class SearchCpu extends RuleCpu {
     this.job = null;
     const p = m.p[this.side];
     // bank energy unless the play beats waiting, or we're nearly full
-    const margin = p.en >= RULES.enMax - 0.5 ? -99 : 0.4;
+    const margin = p.en >= RULES.enMax - 0.5 || (this.goal && j.best && j.best.card === this.goal) ? -99 : 0.4;
     if (j.best && j.bv > j.base + margin) {
       const slot = j.best.turn ? 0 : p.hand.indexOf(j.best.card);
       if (slot >= 0) this.pending = Object.assign({ at: this.t + this.L.react }, j.best);

@@ -304,7 +304,7 @@ export class View {
   }
   // ---------------------------------------------------------------- boards (one per seat count, cached)
   boardFor(b) {
-    const key = b.n; if (this.boards[key]) return this.boards[key];
+    const key = b.key || b.n; if (this.boards[key]) return this.boards[key];
     const { W, H } = b; const cx = (W - 1) / 2, cy = (H - 1) / 2;
     const G = new THREE.Group();
     const cells = []; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (b.kind[y * W + x] !== 0) cells.push([x, y]);

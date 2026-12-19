@@ -2,6 +2,8 @@
 // You are a commander: you choose what to drop, where, and which way it faces. Pieces act on their own.
 import { Match, CARDS, CARD_IDS, ALL_CARDS, HAND, EN_MAX, RULES, DIRS, dirTo, makeBoard, makePuzzleBoard, canBreach } from './sim.js';
 import { LEVELS, makeCpu } from './ai.js';
+import { buildPuzzle, place, judge, goalText, PUZ_START, rate, pickNext, PUZ_DT } from './puzzles.js';
+import { PUZZLES } from './puzzledata.js';
 import { View, TEAM } from './render.js';
 import { initAudio, sfx, playMusic, musicRate, audioSettings, saveAudio, musicState } from './audio.js';
 import { Host, Client, MAX_GUESTS } from './net.js';
@@ -162,6 +164,7 @@ function showTitle() {
         <div class="fe-menu">
           <button class="fe-item primary" data-act="cpu">Play<small>VS CPU · ${S.foes + 1} PLAYERS · ${esc(LEVEL_LABEL[S.level].toUpperCase())}</small></button>
           <button class="fe-item" data-act="couch">Couch<small>2 TO 4 ON ONE SCREEN</small></button>
+          <button class="fe-item" data-act="puz">Puzzles<small>RATING ${puzState().rating} · ${Object.values(puzState().done).filter((v) => v === 1).length} OF ${PUZZLES.length} SOLVED</small></button>
           <div class="fe-pair"><button class="fe-item" data-act="host">Host online</button><button class="fe-item" data-act="join">Join code</button></div>
           <div class="fe-pair"><button class="fe-item" data-act="tut">Tutorial</button><button class="fe-item" data-act="how">How to play</button></div>
           <div class="fe-pair"><button class="fe-item" data-act="deck">Cards</button><button class="fe-item" data-act="set">Settings</button></div>
@@ -182,6 +185,7 @@ function showTitle() {
     if (a === 'deck') showCards();
     if (a === 'how') showHow();
     if (a === 'tut') startTutorial();
+    if (a === 'puz') showPuzzles();
     if (a === 'set') showSettings();
   }));
   if (!ls('cs_tut')) { const hb = $('[data-act=tut]'); if (hb) { hb.classList.add('new'); hb.innerHTML = 'Tutorial<small>NEW</small>'; } }
@@ -277,7 +281,7 @@ function showJoin() {
 function showCards(back = showTitle) {
   const rows = ALL_CARDS.map((id) => {
     const C = CARDS[id];
-    const dps = C.dmg ? (C.dmg / C.cd).toFixed(1) : '–';
+    const dps = C.dmg && C.cd ? (C.dmg / C.cd).toFixed(1) : '–';
     const mv = C.kind === 'spell' ? 'spell' : C.move === 'stay' ? '–' : `${C.step}s`;
     const sp = C.vs ? Object.entries(C.vs).map(([k, v]) => `×${v} ${CARDS[k].name}`).join(', ') : C.charge ? `charge ${C.charge}` : C.splash ? '3x3 splash' : C.thorns ? `thorns ${C.thorns}` : C.runner ? 'never fights' : '';
     return `<tr data-id="${id}"><td class="cn">${cardHTML(id, 0, 'mini')}<b>${esc(C.name)}</b></td><td>${C.cost}</td><td>${C.kind === 'spell' ? '–' : C.hp}</td><td>${C.dmg || '–'}</td><td>${C.kind === 'spell' ? '–' : C.cd ? C.cd + 's' : '–'}</td><td>${dps}</td><td>${mv}</td><td class="zc">${zonePic(id)}</td><td class="sp">${esc(sp)}</td></tr>`;
@@ -400,11 +404,11 @@ function renderHUD(m) {
         <div class="meter" title="Share of the board you hold: the most wins at the bell"><i style="width:${pct[i]}%"></i><b>▦ ${pct[i]}%</b></div></div>`;
     }).join('');
   }
-  const left = Math.max(0, m.time - m.t);
+  const left = Math.max(0, (S.puz ? S.puz.P.goal.T : m.time) - m.t);
   const ck = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
   if ($('#clock').textContent !== ck) $('#clock').textContent = ck;
-  const rush = left <= RULES.rush;
-  const gt = rush ? '⚡ Double energy' : 'Hold a square by a king';
+  const rush = left <= RULES.rush && !S.puz;
+  const gt = S.puz ? 'Puzzle' : rush ? '⚡ Double energy' : 'Hold a square by a king';
   if ($('#goal').textContent !== gt) $('#goal').textContent = gt;
   const crt = rush ? 'Most ground wins at 0:00' : '';
   if ($('#crt').textContent !== crt) $('#crt').textContent = crt;
@@ -425,13 +429,14 @@ function renderHUD(m) {
     const n = Math.floor(p.en); const enn = el.querySelector('.enn'); if (enn.textContent !== String(n)) enn.textContent = n;
     el.querySelectorAll('.card.slot').forEach((cd, s) => {
       const id = p.hand[s]; const C = CARDS[id]; if (!C) return;
-      const last = p.last === id, uniq = C.unique && m.hasUnique(l.seat, id);
+      const placed = S.puz && S.puz.placed.some((q) => q[0] === id);
+      const last = placed || (!S.puz && p.last === id), uniq = !S.puz && C.unique && m.hasUnique(l.seat, id);
       const ok = p.en >= C.cost && !last && !uniq;
       cd.classList.toggle('dim', !ok); cd.classList.toggle('resting', last || uniq);
       // the dark fill shows the energy still to come; the card you just played is shaded out
       const wait = last || uniq ? 1 : p.en >= C.cost ? 0 : 1 - p.en / C.cost;
       cd.querySelector('.fill').style.height = (wait * 100).toFixed(0) + '%';
-      const rt = last ? 'JUST PLAYED' : uniq ? 'ON BOARD' : ''; const re = cd.querySelector('.rt');
+      const rt = placed ? 'PLACED' : last ? 'JUST PLAYED' : uniq ? 'ON BOARD' : ''; const re = cd.querySelector('.rt');
       if (re.textContent !== rt) re.textContent = rt;
     });
     // the full numbers for the card you picked (or the piece under the pointer)
@@ -530,7 +535,8 @@ function canPlaceMsg(m, l, x, y) {
   const p = m.p[l.seat]; if (p.out) return 'Your king has fallen';
   const id = p.hand[l.sel], C = CARDS[id]; if (!C) return 'No card';
   if (C.unique && m.hasUnique(l.seat, id)) return `Only one ${C.name} at a time`;
-  if (p.last === id) return `You just played ${C.name}: play another card first`;
+  if (S.puz) { if (S.puz.phase !== 'plan') return 'Watch it play out'; if (S.puz.placed.some((q) => q[0] === id)) return `${C.name} is placed (Undo to move it)`; }
+  else if (p.last === id) return `You just played ${C.name}: play another card first`;
   if (p.en < C.cost) return `Need ${C.cost} energy`;
   if (C.kind === 'spell') return m.canAimAt(l.seat, x, y) ? '' : 'Too far from your ground';
   if (!m.floor(x, y)) return 'Not a floor square';
@@ -542,7 +548,14 @@ function tryPlace(l, x, y, f = l.f) {
   const m = S.m; if (!m || S.over || S.countT > 0) return false;
   const why = canPlaceMsg(m, l, x, y);
   if (why) { sfx('deny'); flashHand(l, why); return false; }
-  if (S.role === 'guest') S.client.send({ t: 'play', slot: l.sel, x, y, f });
+  if (S.puz) {
+    const Z = S.puz; if (Z.phase !== 'plan') return false;
+    const id = m.p[l.seat].hand[l.sel];
+    m.p[l.seat].last = ''; m.p[l.seat].en = 99;
+    if (!m.play(l.seat, l.sel, x, y, f)) { sfx('deny'); return false; }
+    m.p[l.seat].en = 99; m.p[l.seat].last = '';
+    Z.placed.push([id, x, y, f]); puzPanel();
+  } else if (S.role === 'guest') S.client.send({ t: 'play', slot: l.sel, x, y, f });
   else if (!m.play(l.seat, l.sel, x, y, f)) { sfx('deny'); return false; }
   sfx('drop');
   if (l.binding === 'mouse' || l.mouse) l.armed = false;
@@ -550,7 +563,7 @@ function tryPlace(l, x, y, f = l.f) {
   return true;
 }
 function tryTurn(l, id, f) {
-  const m = S.m; if (!m || S.over) return false;
+  const m = S.m; if (!m || S.over || S.puz) return false;
   const u = m.unit(id); if (!u || u.f === f) return false;
   if (m.p[l.seat].en < 1) { sfx('deny'); flashHand(l, 'Turning costs 1 energy'); return false; }
   if (S.role === 'guest') S.client.send({ t: 'turn', id, f });
@@ -571,7 +584,7 @@ function stopMatch() {
   if (S.host) { S.host.close(); S.host = null; }
   if (S.client) { S.client.close(); S.client = null; }
   spec.stop(); S.watching = false;
-  S.m = null; S.cpus = []; S.locals = []; S.over = false; S.paused = false; S.drag = null; S.tut = null; tutPanel(null);
+  S.m = null; S.cpus = []; S.locals = []; S.over = false; S.paused = false; S.drag = null; S.tut = null; tutPanel(null); S.puz = null; $('#hud').classList.remove('puzm');
   $('#pause').classList.add('hidden');
 }
 const mkLocal = (m, seat, binding) => {
@@ -769,9 +782,15 @@ function endMatch(w, why) {
   if (watched) spec.record(w < 0 ? 'Draw' : m.teams ? teamNames(m, m.key[w]) : m.p[w].name);
   sfx(won || S.locals.length > 1 ? 'win' : 'lose');
   musicRate(1);
-  const humans = m.p.filter((p, i) => !(S.players[i] && S.players[i].cpu)).map((p) => ({ name: p.name, won: w >= 0 && teamOf(m, p.side) === teamOf(m, w) }));
-  if (S.role !== 'guest' && w >= 0 && !watched) try { recordResult('crown', S.role === 'local' && S.locals.length === 1 ? [{ name: S.name || 'You', won }] : humans); } catch (e) { /* storage */ }
   const st = S.stats || [];
+  const gcEnd = m.groundCount();
+  // every human in the match (online ones marked as not on this device), with a few numbers for the shared profile
+  const humans = m.p.filter((p, i) => !(S.players[i] && S.players[i].cpu)).map((p) => {
+    const local = S.locals.some((l) => l.seat === p.side);
+    return { name: local && S.locals.length === 1 && S.role === 'local' ? (S.name || 'You') : p.name, won: w >= 0 && teamOf(m, p.side) === teamOf(m, w), local,
+      s: { pieces: st[p.side] ? st[p.side].played : p.played, takedowns: p.kills, ground: Math.round(gcEnd[teamOf(m, p.side)] / m.floorN * 100), kings: m.p.filter((q) => q.out && q.brBy === p.side).length } };
+  });
+  if (w >= 0 && !watched && !S.tut) try { recordResult('crown', humans, { mode: m.teams ? '2v2' : `${m.n} players` }); } catch (e) { /* storage */ }
   const gc = m.groundCount(); const order = m.p.slice().sort((a, b) => (a.place || 99) - (b.place || 99) || gc[teamOf(m, b.side)] - gc[teamOf(m, a.side)]);
   setTimeout(() => {
     if (!S.over || S.m !== m) return;
@@ -869,6 +888,82 @@ function hoverUnit(m) {
   const l = pointerOwner(); if (!l || !l.mouse || l.onBoard === false || l.armed) return 0;
   const o = m.occ[m.idx(l.cx, l.cy)]; return o > 0 ? o : 0;
 }
+// ---------------------------------------------------------------- puzzles (plan, then press Go)
+const PUZ_KEY = 'cs_puz5';
+function puzState() {
+  try { const st = JSON.parse(ls(PUZ_KEY)); if (st && typeof st.rating === 'number' && st.done) return st; } catch (e) { /* new */ }
+  return { rating: PUZ_START, done: {} };
+}
+function showPuzzles() {
+  stopMatch(); S.role = 'menu'; view.attract = true; hud(false);
+  const st = puzState(); const solved = Object.values(st.done).filter((v) => v === 1).length;
+  const bands = [[0, 800, 'Warm-up'], [800, 1100, 'Tricky'], [1100, 1400, 'Hard'], [1400, 9999, 'Brutal']];
+  screen(`<div class="panel puz"><h2>Puzzles</h2>
+    <p class="sub">A small board, enemy pieces already moving, and a few cards. Place them all (on your colour, with a facing), then press <b>Go</b> and watch. Nothing is random, so every puzzle has an exact answer. Solve them to raise your rating; the next one is picked near it.</p>
+    <div class="pzr"><div><small>Your rating</small><b>${st.rating}</b></div><div><small>Solved</small><b>${solved}/${PUZZLES.length}</b></div></div>
+    <div class="pzb">${bands.map(([a, b, n]) => { const l = PUZZLES.filter((P) => P.rating >= a && P.rating < b); const d = l.filter((P) => st.done[P.id] === 1).length; return `<div><b>${n}</b><small>${a}${b < 9999 ? '–' + b : '+'}</small><span>${d}/${l.length}</span></div>`; }).join('')}</div>
+    <div class="row"><button class="btn ghost" data-back>Back</button><button class="btn go big" id="pzgo">${solved ? 'Next puzzle' : 'First puzzle'}</button></div></div>`);
+  $('[data-back]').addEventListener('click', () => { sfx('click'); showTitle(); });
+  $('#pzgo').addEventListener('click', () => { sfx('click'); startPuzzle(pickNext(PUZZLES, puzState())); });
+}
+function startPuzzle(P) {
+  if (!P) return;
+  stopMatch();
+  const m = buildPuzzle(P); m.time = P.goal.T + 2;
+  S.role = 'local'; S.m = m; S.players = [{ name: S.name || 'You' }, { name: 'Rival', cpu: true }];
+  S.locals = [mkLocal(m, 0, padIndices().length ? 'solo+pad' + padIndices()[0] : 'solo')];
+  S.cpus = []; S.watching = false;
+  S.puz = { P, placed: [], phase: 'plan', tries: (S.puz && S.puz.P === P ? S.puz.tries : 0) };
+  m.p[0].en = 99;
+  beginMatch(); S.countT = 0;
+  $('#hud').classList.add('puzm');
+  puzPanel();
+}
+// replay the plan on a fresh board (used for undo and for Go: placements always go in the same order)
+function puzRebuild(run) {
+  const Z = S.puz; const m = buildPuzzle(Z.P); m.time = Z.P.goal.T + 2;
+  if (run) place(m, Z.placed);
+  else { m.p[0].en = 99; for (const [card, x, y, f] of Z.placed) { m.p[0].last = ''; m.play(0, m.p[0].hand.indexOf(card), x, y, f); } m.p[0].en = 99; m.p[0].last = ''; }
+  m.ev.length = 0;
+  S.m = m; view.setMatch(m, [0]); S.handKeys = S.handKeys.map(() => ''); S.scoreKey = '';
+  return m;
+}
+function puzPanel() {
+  const Z = S.puz; let el = $('#tut');
+  if (!Z) { if (el) el.remove(); return; }
+  if (!el) { el = document.createElement('div'); el.id = 'tut'; document.body.appendChild(el); }
+  const st = puzState(); const left = Z.P.hand.length - Z.placed.length;
+  el.classList.add('pz');
+  el.innerHTML = `<div class="tk">Puzzle · rated ${Z.P.rating} · you ${st.rating}</div><h3>${esc(goalText(Z.P))}</h3>
+    <p>${Z.phase === 'plan' ? (left ? `Place ${left === Z.P.hand.length ? 'your' : 'the last'} ${left > 1 ? `${left} cards` : 'card'}, then press Go. Enemy numbers are their health.` : 'All set. Press Go.') : Z.phase === 'run' ? 'Running…' : Z.won ? 'Solved!' : 'Not this time.'}</p>
+    <div class="pzbtn">${Z.phase === 'plan' ? `<button class="btn go" id="pzrun" ${left ? 'disabled' : ''}>Go ▶</button><button class="btn ghost" id="pzundo" ${Z.placed.length ? '' : 'disabled'}>Undo</button>` : Z.phase === 'done' ? `<button class="btn go" id="pznext">Next</button><button class="btn" id="pzretry">Retry</button>${Z.won ? '' : '<button class="btn ghost" id="pzsol">Show answer</button>'}` : ''}<button class="btn ghost" id="pzquit">Quit</button></div>`;
+  const on = (id, f) => { const b = el.querySelector(id); if (b) b.addEventListener('click', () => { sfx('click'); f(); }); };
+  on('#pzrun', () => { if (Z.placed.length < Z.P.hand.length) return; Z.phase = 'run'; puzRebuild(true); puzPanel(); });
+  on('#pzundo', () => { Z.placed.pop(); puzRebuild(false); puzPanel(); });
+  on('#pznext', () => startPuzzle(pickNext(PUZZLES, puzState())));
+  on('#pzretry', () => { Z.placed = []; Z.phase = 'plan'; Z.won = false; puzRebuild(false); puzPanel(); });
+  on('#pzsol', () => { Z.placed = Z.P.sol.map((a) => a.slice()); Z.phase = 'run'; Z.shown = true; puzRebuild(true); puzPanel(); });
+  on('#pzquit', () => showPuzzles());
+}
+// one step of a puzzle run; true when it has ended
+function puzStep(m) {
+  const Z = S.puz; const j = judge(m);
+  if (!j) return false;
+  Z.phase = 'done'; Z.won = j === 'done';
+  if (!Z.shown && !Z.rated) {
+    Z.rated = true; const st = puzState(); const was = st.rating;
+    // a first try counts fully; retries still teach, but move the rating less
+    st.rating = rate(st.rating, Z.P.rating, Z.won, Z.tries ? 12 : 32); if (Z.won || !(Z.P.id in st.done)) st.done[Z.P.id] = Z.won ? 1 : 0;
+    save(PUZ_KEY, JSON.stringify(st));
+    announce(Z.won ? `Solved! ${st.rating} (${st.rating >= was ? '+' : ''}${st.rating - was})` : `${st.rating} (${st.rating - was})`, Z.won ? 'gold big' : 'big', 1800);
+  } else announce(Z.won ? 'Solved!' : 'Not this time', Z.won ? 'gold big' : 'big', 1400);
+  sfx(Z.won ? 'win' : 'lose');
+  Z.tries++;
+  if (!Z.won) Z.rated = Z.rated || false;
+  puzPanel();
+  return true;
+}
+
 // ---------------------------------------------------------------- tutorial: a guided first match
 const T_GLYPH = { click: TOUCHY ? 'Tap' : 'Click', Click: TOUCHY ? 'Tap' : 'Click' };
 const TUT = [
@@ -915,6 +1010,7 @@ function tutEvent(e, m) {
 // tips the first time each thing comes up
 function coach(m) {
   if (S.tut) { tutStep(m); return; }
+  if (S.puz) return;
   if (!S.hintT || S.locals.length !== 1 || S.role === 'guest') return;
   const l = S.locals[0], p = m.p[l.seat];
   if (m.t > 2 && !S.said.a) { S.said.a = 1; hintOnce('drop', 'Click a card, then a square in your colour. Press and drag on the square to choose which way the piece faces.'); }
@@ -951,7 +1047,13 @@ function frame(now) {
           if (S.over) spec.skipping = false;
         }
       }
-      if (S.role !== 'guest' && !S.over) {
+      if (S.puz) {
+        // plan: the board waits; run: fixed steps until the goal is met or the time is up
+        if (S.puz.phase === 'run') {
+          S.acc = snapAcc(S.acc + dt); let k = 0;
+          while (S.acc >= PUZ_DT && k < 8 && S.puz.phase === 'run') { if (puzStep(m)) break; m.step(PUZ_DT); S.acc -= PUZ_DT; k++; for (const e of m.ev) view.onEvent(e, m); m.ev.length = 0; }
+        } else S.acc = 0;
+      } else if (S.role !== 'guest' && !S.over) {
         S.acc = S.watching ? S.acc + dt * S.speed : snapAcc(S.acc + dt * S.speed);
         let steps = 0;
         while (S.acc >= STEP && steps < 8 * S.speed) {

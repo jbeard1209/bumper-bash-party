@@ -24,23 +24,23 @@ const N8 = DIRS;
 export const CARDS = {
   scout:    { name: 'Runner',   cost: 1, kind: 'unit', hp: 3,  dmg: 0, cd: 0,   step: 0.6, move: 'run',  zone: 'none', runner: true, life: 12,
               blurb: 'Fast land-grabber. Never fights. Runs on, painting every square it crosses; turns aside at edges and pieces. Lasts 12 s.' },
-  wall:     { name: 'Wall',     cost: 2, kind: 'unit', hp: 14, dmg: 0, cd: 0,   step: 0,   move: 'stay', zone: 'ring', life: 40, thorns: 2,
-              blurb: 'The one piece that stands still. Blocks a square and lines of fire for 40 s and holds the 8 squares round it. Bites anything that hits it from next door.' },
-  pike:     { name: 'Pikeman',  cost: 2, kind: 'unit', hp: 7,  dmg: 1, cd: 1.0, step: 1.5, move: 'walk', zone: 'arc', vs: { lancer: 3, ram: 3, champion: 3 },
-              blurb: 'Cheap line-holder. Jabs the 3 squares in front. Triple damage to chargers: Lancer, Ram and Champion.' },
+  wall:     { name: 'Wall',     cost: 2, kind: 'unit', hp: 12, dmg: 0, cd: 0,   step: 0,   move: 'stay', zone: 'none', life: 30, thorns: 2,
+              blurb: 'The one piece that stands still. Blocks its square, paths and lines of fire for 30 s. Bites anything that hits it from next door.' },
+  pike:     { name: 'Pikeman',  cost: 2, kind: 'unit', hp: 5,  dmg: 1, cd: 1.2, step: 1.5, move: 'walk', zone: 'arc', vs: { lancer: 3, ram: 3 },
+              blurb: 'Cheap line-holder. Jabs the 3 squares in front. Triple damage to chargers: Lancer and Ram.' },
   archer:   { name: 'Archer',   cost: 3, kind: 'unit', hp: 4,  dmg: 2, cd: 1.4, step: 1.3, move: 'walk', zone: 'line:4', kite: true,
               blurb: 'Shoots the first enemy in its line, up to 4 squares. Keeps its distance: steps aside from anything next to it. Fragile.' },
   hopper:   { name: 'Hopper',   cost: 3, kind: 'unit', hp: 6,  dmg: 2, cd: 1.3, step: 1.6, move: 'hop',  zone: 'x',
               blurb: 'Jumps 2 squares at a time, over rocks, walls and pieces, to get round a front line. Strikes the 4 corner squares.' },
-  lancer:   { name: 'Lancer',   cost: 4, kind: 'unit', hp: 8,  dmg: 2, cd: 1.5, step: 0.8, move: 'walk', zone: 'line:2', charge: 6, push: 1,
+  lancer:   { name: 'Lancer',   cost: 4, kind: 'unit', hp: 9,  dmg: 2, cd: 1.5, step: 0.8, move: 'walk', zone: 'line:2', charge: 6, push: 1,
               blurb: 'Fast. Its first strike after moving is a charge for 6, and knocks the target back a square. Then 2 a hit. Reaches 2 squares ahead.' },
-  assassin: { name: 'Assassin', cost: 4, kind: 'unit', hp: 5,  dmg: 2, cd: 0.8, step: 0.9, move: 'diag', zone: 'ring', vs: { archer: 3, catapult: 3 },
+  assassin: { name: 'Assassin', cost: 4, kind: 'unit', hp: 6,  dmg: 2, cd: 0.8, step: 0.9, move: 'diag', zone: 'ring', vs: { archer: 3, catapult: 3 },
               blurb: 'Slips forward on the diagonals and stabs all round, fast. Triple damage to Archers and Catapults. Fragile.' },
-  ram:      { name: 'Ram',      cost: 5, kind: 'unit', hp: 18, dmg: 2, cd: 1.6, step: 1.8, move: 'walk', zone: 'line:1', vs: { wall: 5 }, bold: true,
-              blurb: 'Slow tank. Shrugs off fire and keeps coming. Hits the square in front; smashes Walls for 10.' },
+  ram:      { name: 'Ram',      cost: 5, kind: 'unit', hp: 24, dmg: 3, cd: 1.6, step: 1.8, move: 'walk', zone: 'line:1', vs: { wall: 5 }, bold: true,
+              blurb: 'Slow tank. Shrugs off fire and keeps coming. Hits the square in front; smashes Walls for 15.' },
   catapult: { name: 'Catapult', cost: 6, kind: 'unit', hp: 6,  dmg: 3, cd: 2.6, step: 2.0, move: 'walk', zone: 'lob', splash: 1,
               blurb: 'Lobs a boulder 2 to 4 squares ahead: 3 damage to everything in a 3x3. Can’t hit anything next to it.' },
-  champion: { name: 'Champion', cost: 7, kind: 'unit', hp: 18, dmg: 3, cd: 1.2, step: 1.2, move: 'walk', zone: 'champ', turns: true, unique: true,
+  champion: { name: 'Champion', cost: 7, kind: 'unit', hp: 24, dmg: 4, cd: 1.2, step: 1.2, move: 'walk', zone: 'champ', turns: true, unique: true,
               blurb: 'Strong at everything: turns to the nearest enemy, guards all round and 2 ahead. One at a time.' },
   shove:    { name: 'Shove',    cost: 2, kind: 'spell', r: 1, dmg: 1, push: 2,
               blurb: 'Pushes enemy pieces in a 3x3 up to 2 squares out from the middle (1 damage) and resets their swing.' },
@@ -68,13 +68,15 @@ export const RULES = {
   capture: 3, capDecay: 0.5, ownSpeed: 0.85, foeSpeed: 1.25,
   time: 300,                       // 5 min: then the most ground wins
   spellReach: 2,
-  yard: 4,                         // no drops this close to an enemy king
+  yard: 5,                         // no drops this close to an enemy king
 };
 
 export function rng(seed) {
   // hash the seed first: plain xorshift gives near-identical early numbers for nearby seeds
   let s = seed >>> 0; s = Math.imul(s ^ (s >>> 16), 0x85ebca6b) >>> 0; s = Math.imul(s ^ (s >>> 13), 0xc2b2ae35) >>> 0; s = (s ^ (s >>> 16)) >>> 0 || 1;
   return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; }; }
+// integer hash (for fair tie-breaks)
+export function mix(v) { v = Math.imul((v | 0) ^ ((v | 0) >>> 16), 0x85ebca6b); v = Math.imul(v ^ (v >>> 13), 0xc2b2ae35); return (v ^ (v >>> 16)) >>> 0; }
 export const cheb = (ax, ay, bx, by) => Math.max(Math.abs(ax - bx), Math.abs(ay - by));
 
 // ---------------------------------------------------------------- boards
@@ -114,6 +116,9 @@ export function makeBoard(n) {
       shrines.push(snap(sa, R * (n === 4 ? 0.62 : 0.55)));
       for (const s of [-1, 1]) { const p = snap(a + s * Math.PI / n * 0.5, R * 0.5); const k = p.x + ',' + p.y; if (!pts.has(k)) { pts.add(k); rocks.push(p); } }
     }
+    // 5 seats: on a square grid the rounded points put the bottom seat 9 king-steps from both
+    // neighbours while the top pair sat 10 apart; lifting the side pair one row evens it out
+    if (n === 5) { thrones[1].y -= 1; thrones[4].y -= 1; }
     // 6 seats: keep the 8 straight lines out of the centre clear, so a seat whose lane to the
     // centre runs diagonally is not blocked while a seat facing straight up or down walks right in
     if (n === 6) rocks = rocks.filter((p) => { const dx = p.x - c, dy = p.y - c; return !(dx === 0 || dy === 0 || Math.abs(dx) === Math.abs(dy)); });
@@ -410,7 +415,7 @@ export class Match {
       const o = this.occ[i]; if (o <= 0) return;
       const v = this.unit(o); if (!v || !this.foe(v.side, u.side) || v.hp <= 0) return;
       const kills = dmgVs(c, v.card) >= v.hp ? 0 : 1;
-      const h = kills * 100 + v.hp / Math.max(1, (c.vs && c.vs[v.card]) || 1) + cheb(ux, uy, x, y) * 0.01 + ((dirTo(x - ux, y - uy) - fd + 8) % 8) * 0.0001 + ((v.id * 2654435761) >>> 0) / 4294967296 * 0.00001;
+      const h = kills * 100 + v.hp / Math.max(1, (c.vs && c.vs[v.card]) || 1) + cheb(ux, uy, x, y) * 0.01 + Math.min((dirTo(x - ux, y - uy) - fd + 8) % 8, (fd - dirTo(x - ux, y - uy) + 8) % 8) * 0.0001 + ((v.id * 2654435761) >>> 0) / 4294967296 * 0.00001;
       if (h < bh) { bh = h; best = v; }
     }, fd, ux, uy);
     return best;
@@ -469,7 +474,14 @@ export class Match {
   // nearest live enemy king (chebyshev distance), for a piece at x,y
   nearKing(side, x, y) {
     let bd = 99, bs = -1;
-    this.b.thrones.forEach((t, s) => { if (!this.p[s].out && this.foe(s, side)) { const d = cheb(x, y, t.x, t.y); if (d < bd) { bd = d; bs = s; } } });
+    // ties (same chebyshev distance): the nearer in a straight line, then a hash of the square, so no
+    // seat is everyone's default target just because it comes first in the list
+    let be = 1e9, bh = 0;
+    this.b.thrones.forEach((t, s) => {
+      if (this.p[s].out || !this.foe(s, side)) return;
+      const d = cheb(x, y, t.x, t.y), e = (x - t.x) ** 2 + (y - t.y) ** 2, h = mix(x * 977 + y * 131 + s * 7919 + side * 31);
+      if (d < bd || (d === bd && (e < be || (e === be && h > bh)))) { bd = d; bs = s; be = e; bh = h; }
+    });
     return { d: bd, s: bs };
   }
   // score standing on square (x,y): where a smart piece wants to be
@@ -510,7 +522,11 @@ export class Match {
     const here = this.spotScore(u, u.x, u.y, true) + 0.15;
     let best = null, bs = here;
     const fwd = N8[u.f];
-    for (const f of this.moveOpts(u)) {
+    // equal-scoring left and right steps: which is tried first (and so wins a tie) is a coin flip per
+    // piece and step, not always clockwise, so mirror-image seats play the same
+    const opts = this.moveOpts(u);
+    if (mix(u.id * 2654435761 + this.stepN) & 1) for (let j = opts.length % 2; j + 1 < opts.length; j += 2) { const t = opts[j]; opts[j] = opts[j + 1]; opts[j + 1] = t; }
+    for (const f of opts) {
       const d = N8[f]; if (!this.freeStep(u, d, jump)) continue;
       const nx = u.x + d[0] * jump, ny = u.y + d[1] * jump;
       // forward progress counts a little, so pieces keep walking when nothing else matters

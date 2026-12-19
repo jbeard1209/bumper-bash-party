@@ -1,42 +1,35 @@
-// Headless balance check for Crown Snatch v3: CPU commanders play whole matches, 2 to 6 seats.
-// Seats rotate so every commander sits in every seat equally.
-//   node crown/tests/balance.mjs ladder        Sharp vs Normal vs Chill, 2 players
-//   node crown/tests/balance.mjs seats 4 40    seat fairness with 4 Chill CPUs, 40 games
-//   node crown/tests/balance.mjs spam ram 6    Sharp vs a deck of 8 Rams played greedily
-import { Match, DEFAULT_DECK, rng } from '../src/sim.js';
-import { makeCpu, GreedyCmd } from '../src/ai.js';
-
-function mk(spec, m, side, seed) {
-  const r = rng(seed * 7 + side * 13 + 1);
-  if (spec.t === 'greedy') return new GreedyCmd(m, side, { card: spec.card });
-  return makeCpu(m, side, spec.level, { rng: r });
+// Crown Snatch balance sims (headless). Run from the repo root:
+//   node crown/tests/balance.mjs ladder [N]          Sharp vs Normal vs Chill, seats alternate
+//   node crown/tests/balance.mjs seats <n> [N] [lvl] win share by seat with n players (all one level)
+//   node crown/tests/balance.mjs deny <card> [N]     full hand vs a hand without <card> (Normal vs Normal)
+//   node crown/tests/balance.mjs teams [N]           2v2 on the 4-player board: win share by team
+import { Match, rng } from '../src/sim.js';
+import { makeCpu } from '../src/ai.js';
+const [mode = 'ladder', a, b, c] = process.argv.slice(2);
+function play(n, levels, o = {}, deny = null) {
+  const m = new Match(Array.from({ length: n }, (_, i) => ({ name: 'P' + i })), o);
+  if (deny) m.p[deny.seat].hand = m.p[deny.seat].hand.filter((id) => id !== deny.card);
+  const cs = m.p.map((_, i) => makeCpu(m, i, levels[i], { rng: rng((o.seed || 1) * 7 + i) }));
+  while (!m.over) { for (const x of cs) x.update(0.05); m.step(0.05); m.ev.length = 0; }
+  return m;
 }
-export function game(specs, seed, o = {}) {
-  const m = new Match(specs.map((s, i) => ({ name: 'P' + i, deck: s.deck || DEFAULT_DECK })), { seed, ...o });
-  const c = specs.map((s, i) => mk(s, m, i, seed));
-  const dt = 0.05; let n = 0;
-  while (!m.over && n < 20 * 900) { for (const x of c) x.update(dt); m.step(dt); n++; m.ev.length = 0; }
-  return { w: m.winner, why: m.endReason, t: m.t };
-}
-export function series(specs, N, o = {}) {
-  const n = specs.length, wins = specs.map(() => 0), seatW = specs.map(() => 0), why = {}; let T = 0;
-  for (let g = 0; g < N; g++) {
-    const rot = g % n; const order = specs.map((_, i) => specs[(i + rot) % n]);
-    const r = game(order, (o.seed0 || 1000) + g, o);
-    if (r.w >= 0) { wins[(r.w + rot) % n]++; seatW[r.w]++; }
-    why[r.why] = (why[r.why] || 0) + 1; T += r.t;
+if (mode === 'ladder') {
+  const N = +(a || 12);
+  for (const [x, y] of [['hard', 'normal'], ['normal', 'easy'], ['hard', 'easy']]) {
+    const w = [0, 0]; let t = 0;
+    for (let g = 0; g < N; g++) { const sw = g % 2; const m = play(2, sw ? [y, x] : [x, y], { seed: 100 + g }); t += m.t; if (m.winner >= 0) w[(m.winner + sw) % 2]++; }
+    console.log(`${x} vs ${y}: ${w[0]}-${w[1]}, avg ${Math.round(t / N)} s`);
   }
-  return { wins, seatW, why, avgT: Math.round(T / N) };
-}
-
-const [cmd = 'ladder', a, b] = process.argv.slice(2);
-if (import.meta.url === `file://${process.argv[1]}`) {
-  const L = (level) => ({ t: 'cpu', level });
-  if (cmd === 'ladder') {
-    for (const [x, y] of [['hard', 'easy'], ['hard', 'normal'], ['normal', 'easy']]) console.log(x, 'vs', y, JSON.stringify(series([L(x), L(y)], +(a || 8))));
-  } else if (cmd === 'seats') {
-    const n = +(a || 4); console.log(n, 'seats', JSON.stringify(series(Array.from({ length: n }, () => L('easy')), +(b || 40))));
-  } else if (cmd === 'spam') {
-    const card = a || 'ram'; console.log('Sharp vs', card, 'spam', JSON.stringify(series([L('hard'), { t: 'greedy', deck: Array(8).fill(card) }], +(b || 6))));
-  }
+} else if (mode === 'seats') {
+  const n = +(a || 2), N = +(b || 12), lv = c || 'easy'; const w = new Array(n).fill(0);
+  for (let g = 0; g < N; g++) { const m = play(n, new Array(n).fill(lv), { seed: 200 + g }); if (m.winner >= 0) w[m.winner]++; }
+  console.log(`${n} seats (${lv}):`, w.join(' / '));
+} else if (mode === 'deny') {
+  const N = +(b || 16); const w = [0, 0];
+  for (let g = 0; g < N; g++) { const seat = g % 2; const m = play(2, ['normal', 'normal'], { seed: 300 + g }, { seat, card: a }); if (m.winner >= 0) w[m.winner === seat ? 1 : 0]++; }
+  console.log(`full hand ${w[0]} - ${w[1]} hand without ${a}`);
+} else if (mode === 'teams') {
+  const N = +(a || 12); const w = [0, 0];
+  for (let g = 0; g < N; g++) { const m = play(4, new Array(4).fill('easy'), { seed: 400 + g, teams: [0, 1, 1, 0] }); if (m.winner >= 0) w[m.key[m.winner] === 0 ? 0 : 1]++; }
+  console.log(`2v2: team W+S ${w[0]} - ${w[1]} team N+E`);
 }
