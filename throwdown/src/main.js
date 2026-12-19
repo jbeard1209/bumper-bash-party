@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Renderer, ARENAS, isTouch } from './render.js';
 import { FighterView, SKIN_TONES, HAIR_COLORS, GEAR_COLORS, HAIR_STYLES, OUTFITS, loadBody, loadClipSet } from './fighter.js';
-const CLOTH_COLORS = ['#b4b6b8', '#2b2d31', '#f2f0ea', '#ebe6d8', '#f8b4cd', '#2f4a7a', '#6b8f5e', '#b23a3a'];
+const CLOTH_COLORS = ['#b4b6b8', '#2b2d31', '#f2f0ea', '#dedbd2', '#e6dfcc', '#f8b4cd', '#2f4a7a', '#b23a3a'];
 import { Fight, TICK, ROUND_TIME, ROUNDS_TO_WIN, MOVES, STYLES, TRAITS } from './sim.js';
 import { makeCPU, LEVELS } from './ai.js';
 import { readPlayer, endFrame, keyPressed, touch, KEY_HELP, MOVE_HELP, PAD_HELP, padCount } from './input.js';
@@ -27,22 +27,25 @@ const ctl = new ControlsPanel(isTouch ? { top: 96, right: 10 } : { bottom: 14, r
 export const MOVESETS = { p1: 'Recorded moves 1', p2: 'Recorded moves 2', standin: 'Stand-in moves', 'standin-sp': 'Stand-in moves (southpaw)' };
 const DEFAULTS = [
   // the two recorded fighters wear what they filmed in: a grey tee and light trousers; a pink long-sleeve top and cream trousers
-  { name: sharedName() || 'Player 1', body: 'male', skin: SKIN_TONES[0], hairStyle: 'swept', hair: HAIR_COLORS[1], gloves: '#e8173c', gear: '#111318', moves: 'p1', style: 'balanced', outfit: 'tee', top: '#b4b6b8', pants: '#ebe6d8' },
-  { name: 'Player 2', body: 'female', skin: SKIN_TONES[1], hairStyle: 'long', hair: HAIR_COLORS[5], gloves: '#1f6dff', gear: '#ff5aa5', moves: 'p2', style: 'balanced', outfit: 'longsleeve', top: '#f8b4cd', pants: '#efe7d3' },
+  { name: sharedName() || 'Player 1', body: 'male', skin: SKIN_TONES[0], hairStyle: 'swept', hair: HAIR_COLORS[1], gloves: '#e8173c', gear: '#111318', moves: 'p1', style: 'balanced', outfit: 'tee', top: '#b4b6b8', pants: '#dedbd2' },
+  { name: 'Player 2', body: 'female', skin: SKIN_TONES[0], hairStyle: 'long', hair: HAIR_COLORS[4], gloves: '#1f6dff', gear: '#ff5aa5', moves: 'p2', style: 'balanced', outfit: 'longsleeve', top: '#f8b4cd', pants: '#e6dfcc' },
 ];
 // original pro fighters, each with their own style (pickable for either corner)
 const PROS = [
-  { pro: true, name: 'Viktor Hale', nick: 'The Anchor', body: 'male', skin: SKIN_TONES[1], hairStyle: 'buzz', hair: HAIR_COLORS[4], gloves: '#111318', gear: '#1f6dff', moves: 'standin', style: 'wrestler' },
-  { pro: true, name: 'Kanya Roj', nick: 'Eight Limbs', body: 'female', skin: SKIN_TONES[3], hairStyle: 'bun', hair: HAIR_COLORS[5], gloves: '#e8173c', gear: '#ffb000', moves: 'standin', style: 'muaythai' },
-  { pro: true, name: 'Dre Calloway', nick: 'Quick Hands', body: 'male', skin: SKIN_TONES[4], hairStyle: 'short', hair: HAIR_COLORS[5], gloves: '#f4f4f4', gear: '#18b866', moves: 'standin-sp', style: 'boxer' },
-  { pro: true, name: 'Ines Duarte', nick: 'The Storm', body: 'female', skin: SKIN_TONES[2], hairStyle: 'ponytail', hair: HAIR_COLORS[6], gloves: '#8b3dff', gear: '#111318', moves: 'standin', style: 'balanced' },
+  { pro: true, name: 'Viktor Hale', nick: 'The Anchor', body: 'male', skin: SKIN_TONES[1], hairStyle: 'buzz', hair: HAIR_COLORS[4], gloves: '#111318', gear: '#1f6dff', moves: 'standin', style: 'wrestler', outfit: 'tee', top: '#1f6dff', pants: '#2b2d31' },
+  { pro: true, name: 'Kanya Roj', nick: 'Eight Limbs', body: 'female', skin: SKIN_TONES[3], hairStyle: 'bun', hair: HAIR_COLORS[5], gloves: '#e8173c', gear: '#ffb000', moves: 'standin', style: 'muaythai', outfit: 'tee', top: '#ffb000', pants: '#2b2d31' },
+  { pro: true, name: 'Dre Calloway', nick: 'Quick Hands', body: 'male', skin: SKIN_TONES[4], hairStyle: 'short', hair: HAIR_COLORS[5], gloves: '#f4f4f4', gear: '#18b866', moves: 'standin-sp', style: 'boxer', outfit: 'tee', top: '#18b866', pants: '#2b2d31' },
+  { pro: true, name: 'Ines Duarte', nick: 'The Storm', body: 'female', skin: SKIN_TONES[2], hairStyle: 'ponytail', hair: HAIR_COLORS[6], gloves: '#8b3dff', gear: '#111318', moves: 'standin', style: 'balanced', outfit: 'longsleeve', top: '#8b3dff', pants: '#2b2d31' },
 ];
 const allFighters = () => [roster[0], roster[1], ...PROS];
 function loadRoster() {
   try {
     const r = JSON.parse(localStorage.getItem('td-roster'));
     // rosters saved before outfits existed take the new recorded look (clothes and hair) as well
-    if (Array.isArray(r) && r.length === 2) return r.map((f, i) => (f.outfit ? { ...DEFAULTS[i], ...f } : { ...DEFAULTS[i], ...f, outfit: DEFAULTS[i].outfit, hairStyle: DEFAULTS[i].hairStyle, hair: DEFAULTS[i].hair }));
+    // and looks left on an earlier default (skin, hair, trouser colour) move to the current one, which was matched to the videos
+    const OLD = [{ pants: ['#ebe6d8'] }, { skin: ['#eebb99'], hair: ['#121010'], pants: ['#efe7d3'] }];
+    const upd = (f, i) => { const o = { ...f }; for (const [k, vals] of Object.entries(OLD[i])) if (vals.includes(o[k])) o[k] = DEFAULTS[i][k]; return o; };
+    if (Array.isArray(r) && r.length === 2) return r.map((f, i) => upd(f.outfit ? { ...DEFAULTS[i], ...f } : { ...DEFAULTS[i], ...f, outfit: DEFAULTS[i].outfit, hairStyle: DEFAULTS[i].hairStyle, hair: DEFAULTS[i].hair }, i));
   } catch { /* fresh */ }
   return DEFAULTS.map((f) => ({ ...f }));
 }

@@ -225,8 +225,15 @@ export class Renderer {
   // compile every shader on the loading screen, so the first punch doesn't stutter
   warmUp() {
     this.fx.burst(new THREE.Vector3(0, -50, 0), 'hit', 1); this.fx.burst(new THREE.Vector3(0, -50, 0), 'block', 1);
-    this.r.compile(this.scene, this.cam);
+    // pooled objects that start hidden (impact rings etc.) must be visible while compiling, or their programs are skipped
+    const hidden = []; this.scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+    // the scene renders into the composer's target, whose programs differ from the canvas ones: compile against both
+    const prev = this.r.getRenderTarget();
+    if (this.composer.renderTarget1) { this.r.setRenderTarget(this.composer.renderTarget1); this.r.compile(this.scene, this.cam); }
+    this.r.setRenderTarget(null); this.r.compile(this.scene, this.cam);
+    this.r.setRenderTarget(prev);
     this.composer.render(0.016);
+    for (const o of hidden) o.visible = false;
     this.fx.update(10, this.cam);
   }
 }
