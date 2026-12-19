@@ -1,7 +1,6 @@
 // The sky behind the game: it climbs with your score. Near the pad it's a bright sky with
 // drifting clouds; higher up the air thins to violet, the curve of the Earth shows below and
 // stars come out. Plain 2D canvas, a handful of shapes per frame, paused when nothing moves.
-import { makeResGovernor } from '../../shared/perf.js';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
@@ -26,11 +25,10 @@ function ramp(stops, t) {
 export function createSky(canvas) {
   const ctx = canvas.getContext('2d', { alpha: false });
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-  let W = 0, H = 0, dpr = 1, want = Math.min(2, devicePixelRatio || 1);
-  let alt = 0, shown = 0, dark = false, last = 0, running = true, kick = 0;
-  // stand-in "renderer" so the shared perf layer can cap and lower our pixel ratio
-  const fake = { getPixelRatio: () => dpr, setPixelRatio: (p) => { dpr = p; size(); }, shadowMap: { enabled: false } };
-  const gov = makeResGovernor({ renderer: fake });
+  // A soft gradient sky looks the same at 1x as at Retina 2x, and 1x is a quarter of the pixels
+  // to fill every frame (Safari on a Retina Mac lagged with a full-res sky behind the cards).
+  let W = 0, H = 0, dpr = 1, want = Math.min(1, devicePixelRatio || 1);
+  let alt = 0, shown = 0, dark = false, last = 0, running = true, kick = 0, acc = 0;
   let rs = 1234567; const R = () => (rs = (rs * 16807) % 2147483647) / 2147483647;
   const stars = Array.from({ length: 140 }, () => ({ x: R(), y: R(), r: 0.4 + R() * 1.3, p: R() * 6.28, s: 0.6 + R() * 1.6 }));
   const clouds = Array.from({ length: 9 }, (_, i) => ({ x: R(), y: 0.55 + R() * 0.4, w: 0.18 + R() * 0.22, v: 0.004 + R() * 0.008, k: i }));
@@ -42,7 +40,7 @@ export function createSky(canvas) {
     if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
   }
   dpr = want; size();
-  addEventListener('resize', () => { want = Math.min(2, devicePixelRatio || 1); size(); kick = 2; });
+  addEventListener('resize', () => { want = Math.min(1, devicePixelRatio || 1); dpr = want; size(); kick = 2; });
 
   function draw(now, dt) {
     const t = clamp(Math.sqrt(shown / 7000));
@@ -109,8 +107,10 @@ export function createSky(canvas) {
     if (kick > 0) kick -= dt;
     // nothing moving and reduced motion: skip drawing entirely
     if (reduce.matches && !moving) return;
-    gov.tick(now);
-    draw(now, dt);
+    // the slow ambient drift (clouds, twinkling stars) only needs ~30 fps; climbing and sparks get every frame
+    acc += dt;
+    if (!moving && acc < 1 / 31) return;
+    draw(now, acc); acc = 0;
   }
   requestAnimationFrame(frame);
 

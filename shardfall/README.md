@@ -33,7 +33,7 @@ Everyone also has a **dodge roll** with a split second of invulnerability, **3 a
 - **☠️ Showdown**: free-for-all, break boxes for power cubes, last one standing as the storm shrinks. **Duo Showdown** (lobby Format: Duos): every robot plays in a pair; humans can share a duo or each get a bot partner; a partner knocked out before 110 s comes back next to you after 8 s while you're standing; bots stay near their partner.
 - **⭐ Featured** (main menu): one mode + arena, new every two weeks, the same on every device (`featured()` in data.js).
 - **Monthly twist**: in its featured month (January 2027: ⚡ Overcharge, supers charge twice as fast and start half full), about 1 match in 5 with a person playing gets the twist; the brief says so. Schedule in `shared/twist.js`.
-- **Skins**: Factory, Gold, Chrome, Midnight, Candy, Jungle, Frost, Lava for every robot, all free, picked in the hero picker. Cosmetic only; they show online too.
+- **One colour per hero**: skins were removed (Dec 19) so every robot always wears its own signature colour and nobody mixes heroes up.
 
 ## Arenas
 - Team arenas: Sunny Meadow, Crystal Canyon, Lazy Lagoon, Bramble Maze, Frozen Fort, Dusk River.
