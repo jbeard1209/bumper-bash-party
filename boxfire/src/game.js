@@ -30,6 +30,20 @@ export const SPAWN_SHIELD = 3; // seconds of spawn protection (ends early if you
 const RESPAWN = 3.0, REGEN_DELAY = 4.5, REGEN_RATE = 18;
 const PICKUP_RESPAWN = { health: 14, overdrive: 35 };
 
+// Face the middle of the arena, unless a wall is right there: then turn to the most open view
+// (leaning toward the middle), so nobody appears staring into a wall.
+function spawnYaw(map, c) {
+  const mid = Math.atan2(-(map.width / 2 - c.x), -(map.depth / 2 - c.z)), y = c.y + 1.6;
+  const open = (a) => rayMap(map, c.x, y, c.z, -Math.sin(a), 0, -Math.cos(a), 30).d;
+  if (open(mid) >= 14) return mid;
+  let best = mid, bestS = -1e9;
+  for (let i = 0; i < 24; i++) {
+    const a = mid + (i / 24) * Math.PI * 2, sc = open(a) + 8 * Math.cos(a - mid);
+    if (sc > bestS) { bestS = sc; best = a; }
+  }
+  return best;
+}
+
 export class Game {
   constructor(map, settings, { authority = true, onEvent = () => {} } = {}) {
     this.map = map;
@@ -199,8 +213,7 @@ export class Game {
     const c = this.spawnPoint(p);
     p.body = newBody(c.x, c.y, c.z);
     p.x = c.x; p.y = c.y; p.z = c.z;
-    // face the middle of the arena
-    p.yaw = Math.atan2(-(this.map.width / 2 - c.x), -(this.map.depth / 2 - c.z));
+    p.yaw = spawnYaw(this.map, c);
     p.pitch = 0;
     p.alive = true; p.hp = 100; p.spawnShield = SPAWN_SHIELD;
     p.spawnT = this.time; p.spawnX = c.x; p.spawnZ = c.z;

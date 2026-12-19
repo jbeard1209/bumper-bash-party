@@ -415,3 +415,11 @@ body.bf-watch #hpbox, body.bf-watch #ammobox { display: none !important; }
   .opt .seg { margin-left: auto; max-width: 100%; }
   .opt .seg button { padding: 7px 8px; font-size: 13px; }
 }
+
+/* phone held upright during a match: ask to turn it sideways */
+#rotate { display: none; }
+body.bf-upright #rotate { display: flex; position: fixed; inset: 0; z-index: 60; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 28px; text-align: center; background: rgba(12, 14, 20, .97); color: #fff; font-weight: 900; font-size: 24px; }
+#rotate b { font-size: 64px; animation: bfTurn 1.8s ease-in-out infinite; }
+#rotate small { font-size: 15px; font-weight: 700; opacity: .75; max-width: 280px; line-height: 1.4; }
+@keyframes bfTurn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+@media (prefers-reduced-motion: reduce) { #rotate b { animation: none; } }
