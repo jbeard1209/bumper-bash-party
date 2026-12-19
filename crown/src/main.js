@@ -313,6 +313,7 @@ function showHow() {
       <li><b>Every card is in your hand.</b> You can play any of them except the one you just played. Energy charges ${Math.round(1 / RULES.enRate * 10) / 10} s a point, twice as fast in the last minute, and faster for each gold well you hold.</li>
       <li><b>Pieces walk forward and sideways, never back.</b> They stop to strike anything in reach, hold back from a fight they would lose alone, and walk up to a king's side. Only the Wall stands still.</li>
       <li><b>Aim every drop:</b> click a square and 8 arrows appear round it: click the way the piece should start walking (forward, sideways or a diagonal), or the square again for the way shown. Or press and drag to drop and aim in one move. <kbd>Q</kbd>/<kbd>E</kbd> or a two-finger scroll turns it too. Send pieces sideways to take back a flank.</li>
+      <li><b>Flank:</b> a hit from behind a piece does <b>+1 damage</b> (shown as FLANK). Pieces only face one way, so get round the back of their line. Walls and the Champion have no weak side. Fall back (<kbd>R</kbd>, 2 energy) turns all your pieces for home for 6 s.</li>
       <li><b>Turn a piece</b> you already have: click it, then click the way it should face (1 energy).</li>
       <li>Every piece shows its health. Click a card to see all its numbers; the Cards page lists them all.</li>
       <li>Enemy pieces on your ground make it striped (contested); after ${RULES.capture} s alone it turns theirs. Your home squares never change hands.</li>

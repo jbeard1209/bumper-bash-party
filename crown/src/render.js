@@ -31,7 +31,7 @@ export const KIND_ICON = { scout: '👟', pike: '🔱', lancer: '🐎', hopper: 
 export const KIND_CSS = Object.fromEntries(Object.entries(KIND_COL).map(([k, v]) => [k, '#' + v.color.toString(16).padStart(6, '0')]));
 const KINDS = ['scout', 'pike', 'lancer', 'hopper', 'archer', 'assassin', 'ram', 'catapult', 'champion', 'wall', 'keg'];
 // how tall each piece stands (for labels)
-export const PIECE_H = { scout: 0.75, pike: 1.0, lancer: 1.05, hopper: 0.8, archer: 0.95, assassin: 0.95, ram: 0.75, catapult: 0.95, champion: 1.25, wall: 0.7, keg: 0.6 };
+export const PIECE_H = { scout: 0.75, pike: 1.0, lancer: 1.05, hopper: 0.8, archer: 1.15, assassin: 1.05, ram: 0.75, catapult: 0.95, champion: 1.25, wall: 0.7, keg: 0.6 };
 
 function rr(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 // ---------------------------------------------------------------- geometry kit
@@ -60,19 +60,27 @@ function pieceGeo(kind) {
   const cap = (x, y, z = 0, r = 0.13) => team.push(tr(new THREE.SphereGeometry(r, 14, 10), x, y, z), tr(new THREE.CylinderGeometry(r * 0.55, r * 0.85, r * 0.7, 12), x, y - r * 0.75, z));
   switch (kind) {
     case 'scout': // the Runner: small and quick, no weapon; swept-back gold wings and a paint brush trailing behind
-      body.push(lathe([[0, 0.12], [0.2, 0.12], [0.17, 0.3], [0.12, 0.4], [0, 0.42]]));
-      body.push(tr(new THREE.SphereGeometry(0.15, 14, 10), 0, 0.52));
+      // its own shape: one big wheel under a round head, leaning into the run
+      gold.push(tr(new THREE.TorusGeometry(0.19, 0.06, 8, 20), 0, 0.27, 0));
+      body.push(tr(new THREE.CylinderGeometry(0.06, 0.06, 0.16, 10), 0, 0.27, 0, Math.PI / 2));
+      body.push(tr(new THREE.CylinderGeometry(0.04, 0.05, 0.2, 8), 0.02, 0.42, 0, 0, 0, -0.25));
+      body.push(tr(new THREE.SphereGeometry(0.15, 14, 10), 0.06, 0.55));
       team.push(BASE(0.28), tr(new THREE.BoxGeometry(0.06, 0.06, 0.22), 0.13, 0.54, 0)); // visor
       for (const sd of [-1, 1]) gold.push(tr(new THREE.ConeGeometry(0.05, 0.3, 6), -0.12, 0.56, sd * 0.13, sd * 0.5, 0, Math.PI / 2 + 0.35)); // wings
       gold.push(rod(0.3, 0.025, -0.3, 0.2)); body.push(tr(new THREE.SphereGeometry(0.09, 10, 8).scale(1.5, 0.7, 1.2), -0.47, 0.14, 0)); // brush
       cap(0, 0.74, 0, 0.12);
       break;
     case 'lancer': // a long spear that reaches into the next two squares
-      body.push(lathe([[0, 0.12], [0.24, 0.12], [0.17, 0.32], [0.14, 0.55], [0.18, 0.62], [0, 0.64]]));
-      body.push(tr(new THREE.SphereGeometry(0.16, 14, 10), 0, 0.76));
-      cap(0, 1.0, 0, 0.13);
-      team.push(BASE(), tr(new THREE.TorusGeometry(0.16, 0.03, 6, 16), 0, 0.72, 0, Math.PI / 2));
-      gold.push(rod(1.55, 0.03, 0.55, 0.5), tip(0.3, 0.07, 1.45, 0.5));
+      // its own shape: a horse, like a chess knight, carrying the spear
+      body.push(tr(new THREE.CapsuleGeometry(0.16, 0.36, 4, 12), 0, 0.5, 0, 0, 0, Math.PI / 2));
+      for (const [x, z] of [[-0.2, -0.09], [-0.2, 0.09], [0.18, -0.09], [0.18, 0.09]]) body.push(tr(new THREE.CylinderGeometry(0.04, 0.035, 0.36, 6), x, 0.27, z));
+      body.push(tr(new RoundedBoxGeometry(0.16, 0.36, 0.14, 2, 0.05), 0.3, 0.72, 0, 0, 0, -0.45)); // neck
+      body.push(tr(new RoundedBoxGeometry(0.3, 0.14, 0.14, 2, 0.05), 0.44, 0.88, 0, 0, 0, -0.3)); // head
+      for (const e of [-1, 1]) body.push(tr(new THREE.ConeGeometry(0.035, 0.1, 5), 0.34, 0.99, e * 0.05)); // ears
+      gold.push(tr(new RoundedBoxGeometry(0.06, 0.26, 0.15, 1, 0.02), 0.2, 0.84, 0, 0, 0, -0.45)); // mane
+      team.push(BASE(), tr(new RoundedBoxGeometry(0.34, 0.05, 0.36, 2, 0.02), -0.04, 0.66, 0)); // saddle cloth
+      cap(-0.06, 0.8, 0, 0.13);
+      gold.push(rod(1.55, 0.03, 0.55, 0.62, 0.2), tip(0.3, 0.07, 1.45, 0.62, 0.2));
       break;
     case 'hopper': // a springy blob with four gold spikes to the corner squares
       body.push(tr(new THREE.SphereGeometry(0.27, 16, 12), 0, 0.5, 0, 0, 0, 0, 1).scale(1, 0.8, 1));
@@ -83,10 +91,11 @@ function pieceGeo(kind) {
       for (const a of [Math.PI / 4, 3 * Math.PI / 4, -Math.PI / 4, -3 * Math.PI / 4]) gold.push(tip(0.32, 0.06, 0.34 * Math.cos(a), 0.48, -0.34 * Math.sin(a), a));
       break;
     case 'archer': // a bow and an arrow aimed down its line
-      body.push(lathe([[0, 0.12], [0.2, 0.12], [0.14, 0.36], [0.11, 0.6], [0, 0.62]]));
-      body.push(tr(new THREE.ConeGeometry(0.17, 0.34, 12), 0, 0.8));  // hood
-      body.push(tr(new THREE.SphereGeometry(0.1, 12, 8), 0.03, 0.7));
-      team.push(BASE(0.3)); cap(0, 1.05, 0, 0.12);
+      // its own shape: a tall robe cone with a pointed hood
+      body.push(tr(new THREE.ConeGeometry(0.26, 0.78, 14), 0, 0.51));
+      body.push(tr(new THREE.SphereGeometry(0.12, 12, 8), 0.02, 0.86));
+      body.push(tr(new THREE.ConeGeometry(0.15, 0.36, 12), -0.02, 1.06, 0, 0, 0, 0.25)); // hood point
+      team.push(BASE(0.3)); cap(-0.08, 1.28, 0, 0.11);
       gold.push(tr(new THREE.TorusGeometry(0.3, 0.025, 6, 20, Math.PI), 0.18, 0.55, 0, Math.PI / 2, 0, -Math.PI / 2)); // bow
       gold.push(rod(0.62, 0.015, 0.3, 0.55), tip(0.14, 0.045, 0.66, 0.55)); // arrow
       gold.push(tr(new THREE.CylinderGeometry(0.06, 0.05, 0.36, 8), -0.16, 0.6, 0.06, 0.4, 0, 0.3)); // quiver
@@ -123,17 +132,18 @@ function pieceGeo(kind) {
       gold.push(tr(new THREE.CylinderGeometry(0.22, 0.22, 0.05, 16), 0.05, 0.5, -0.32, Math.PI / 2));
       break;
     case 'pike': // a short, square fellow behind a fan of three pikes: it jabs the three squares in front
-      body.push(lathe([[0, 0.12], [0.26, 0.12], [0.22, 0.4], [0.18, 0.56], [0, 0.58]]));
+      // its own shape: a square block body
+      body.push(tr(new RoundedBoxGeometry(0.44, 0.44, 0.44, 2, 0.06), 0, 0.36));
       body.push(tr(new THREE.SphereGeometry(0.15, 14, 10), 0, 0.7));
       team.push(BASE(0.32)); gold.push(tr(new THREE.CylinderGeometry(0.17, 0.19, 0.08, 12), 0, 0.82)); cap(0, 0.97, 0, 0.12); // kettle helm brim + cap
       gold.push(tr(new RoundedBoxGeometry(0.08, 0.42, 0.42, 2, 0.03), 0.24, 0.4, 0)); // shield
       for (const a of [-0.55, 0, 0.55]) gold.push(rod(0.85, 0.022, 0.42 * Math.cos(a), 0.46, -0.42 * Math.sin(a), a), tip(0.2, 0.05, 0.88 * Math.cos(a), 0.46, -0.88 * Math.sin(a), a));
       break;
     case 'assassin': // a slim hooded figure with two daggers held out on the diagonals
-      body.push(lathe([[0, 0.12], [0.2, 0.12], [0.13, 0.4], [0.1, 0.62], [0, 0.64]]));
-      body.push(tr(new THREE.ConeGeometry(0.16, 0.42, 10), 0, 0.84)); // hood
-      body.push(tr(new THREE.ConeGeometry(0.24, 0.5, 10, 1, true), -0.04, 0.42, 0)); // cloak
-      team.push(BASE(0.26)); gold.push(tr(new THREE.BoxGeometry(0.05, 0.03, 0.16), 0.13, 0.72, 0)); cap(0, 1.1, 0, 0.11); // eye slit
+      // its own shape: a dark diamond shard
+      body.push(new THREE.OctahedronGeometry(0.3).scale(0.75, 1.45, 0.75).translate(0, 0.58, 0));
+      body.push(tr(new THREE.ConeGeometry(0.14, 0.3, 4), 0, 0.98, 0, 0, Math.PI / 4)); // hood
+      team.push(BASE(0.26)); gold.push(tr(new THREE.BoxGeometry(0.05, 0.03, 0.16), 0.13, 0.72, 0)); cap(0, 1.2, 0, 0.11); // eye slit
       for (const sd of [-1, 1]) gold.push(rod(0.34, 0.02, 0.24, 0.46, sd * 0.24, sd * -Math.PI / 4), tip(0.22, 0.05, 0.47, 0.46, sd * 0.47, sd * -Math.PI / 4));
       break;
     case 'catapult': // a wooden cart with a throwing arm and a boulder: it lobs over the front line
@@ -599,7 +609,7 @@ export class View {
         if (card === 'catapult') { if (!e.splash) this.boulder(new THREE.Vector3(a.position.x, 0.9, a.position.z), new THREE.Vector3(tp.x, 0.3, tp.z), 0.5); }
         else if (card === 'archer') this.bolt(new THREE.Vector3(a.position.x, 0.6, a.position.z), new THREE.Vector3(tp.x, 0.5, tp.z), a.userData.side, 0.12 + 0.05 * Math.hypot(a.userData.pdx, a.userData.pdz));
         else this.sparks.emit(tp.x - a.userData.pdx * 0.2, 0.5, tp.z - a.userData.pdz * 0.2, card === 'ram' ? 0xffc83d : 0xffffff, card === 'champion' || card === 'ram' ? 12 : 7, 1.6, 1.4, 0.09, 0.35);
-        if (e.to) { const t = this.ents.get(e.to); if (t) { if (card !== 'catapult' && card !== 'archer') this.ring(tp.x, tp.z, this.RING.white, 1.5, 0.3, 0.6); t.userData.hurt = 1; t.userData.hitBy = a.userData.side; t.userData.hitDelay = card === 'catapult' ? 0.45 : card === 'archer' ? 0.15 : 0; t.userData.big = e.big; } }
+        if (e.to) { const t = this.ents.get(e.to); if (t) { if (card !== 'catapult' && card !== 'archer') this.ring(tp.x, tp.z, this.RING.white, 1.5, 0.3, 0.6); t.userData.hurt = 1; t.userData.hitBy = a.userData.side; t.userData.hitDelay = card === 'catapult' ? 0.45 : card === 'archer' ? 0.15 : 0; t.userData.big = e.big; if (e.flank) this.float(e.to, (PIECE_H[t.userData.kind] || 1) * 1.25 + 0.45, 'FLANK +' + RULES.flank, '#ffc83d', false, t.userData.hitDelay); } }
         else { B.thrones[e.throne].userData.hit = 1; this.shake(0.12); }
         break;
       }
