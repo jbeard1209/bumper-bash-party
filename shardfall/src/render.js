@@ -719,7 +719,7 @@ export class Renderer {
     this.syncPickups({ pickups: [] });
     this.syncAreas({ areas: [] });
     this.ensureStorm({ storm: null });
-    for (const v of this.heroes.values()) v.label.style.display = 'none';
+    for (const v of this.heroes.values()) { v.label.style.display = 'none'; v._hid = true; }
   }
 
   // ---------- Strike Ball ----------
@@ -901,7 +901,7 @@ export class Renderer {
       v.g.visible = visible && !hidden;
       const ghost = p.alive && p.inBush && localTeams.has(p.team);
       if (ghost !== v.ghost) { v.ghost = ghost; v.model.mats.forEach((m) => { m.transparent = ghost; m.opacity = ghost ? 0.55 : 1; m.needsUpdate = true; }); }
-      if (!v.g.visible) { v.label.style.display = 'none'; continue; }
+      if (!v.g.visible) { if (!v._hid) { v.label.style.display = 'none'; v._hid = true; } continue; }
       // leap arc: the host knows the leap's progress, guests get a flag
       let z = p.leapZ || 0;
       if (p.leap) { const f = Math.min(1, p.leap.t / p.leap.T); z = Math.sin(f * Math.PI) * 1.7; }
@@ -1020,20 +1020,21 @@ export class Renderer {
     if (view.mode === 'bounty') { carry.geometry = new THREE.OctahedronGeometry(0.15); carry.material = new THREE.MeshStandardMaterial({ color: '#ffd43b', emissive: '#b8860b', emissiveIntensity: 1, flatShading: true }); }
     this.arena.add(g);
     const label = document.createElement('div'); label.className = 'plabel';
-    label.innerHTML = '<div class="pname"></div><div class="pbar"><i class="phurt"></i><i class="php"></i></div><div class="pammo"></div><div class="pextra"></div>';
+    label.innerHTML = '<div class="pname"></div><div class="pbar"><i class="phurt"></i><i class="php"></i><span class="phn"></span><em class="psup">★</em></div><div class="pammo"></div><div class="pextra"></div>';
     document.getElementById('labels').appendChild(label);
     const v = { g, model, ring, shield, superFx, carry, label, yaw: -p.face + Math.PI / 2, dead: !p.alive, deathT: p.alive ? 0 : 9, hurtW: 1, ghost: false };
-    v.lname = label.querySelector('.pname'); v.lhp = label.querySelector('.php'); v.lhurt = label.querySelector('.phurt'); v.lammo = label.querySelector('.pammo'); v.lextra = label.querySelector('.pextra');
+    v.lname = label.querySelector('.pname'); v.lhp = label.querySelector('.php'); v.lhurt = label.querySelector('.phurt'); v.lammo = label.querySelector('.pammo'); v.lextra = label.querySelector('.pextra'); v.lhn = label.querySelector('.phn');
     this.heroes.set(p.id, v);
     return v;
   }
 
-  // HTML labels above heads: name, health, ammo (own players)
+  // HTML labels above heads, Brawl Stars style: name, a big health bar with the number on it,
+  // ammo bars under it, a gold star when the super is ready, and the mode's count (bounty stars, gems) on top
   updateLabels(view, locals, localIds) {
     const v3 = new THREE.Vector3(), w = innerWidth, h = innerHeight;
     for (const p of view.players) {
       const v = this.heroes.get(p.id); if (!v) continue;
-      if (!v.g.visible || !p.alive) { v.label.style.display = 'none'; continue; }
+      if (!v.g.visible || !p.alive) { if (!v._hid) { v.label.style.display = 'none'; v._hid = true; } continue; }
       v3.set(v.g.position.x, v.g.position.y + 1.45 * (HEROES[p.hero].scale || 1), v.g.position.z).project(this.camera);
       if (v3.z > 1) { if (!v._hid) { v.label.style.display = 'none'; v._hid = true; } continue; }
       // only touch the page when something visible changed (Safari re-styles on every write)
@@ -1052,17 +1053,18 @@ export class Renderer {
       const hw = (f * 100).toFixed(1) + '%', uw = (v.hurtW * 100).toFixed(1) + '%';
       if (v._hw !== hw) { v.lhp.style.width = hw; v._hw = hw; }
       if (v._uw !== uw) { v.lhurt.style.width = uw; v._uw = uw; }
-      const hpN = Math.ceil(p.hp); if (v._hpN !== hpN) { v.label.dataset.hp = hpN; v._hpN = hpN; }
-      if (isLocal) {
+      const hpN = Math.ceil(p.hp); if (v._hpN !== hpN) { v.lhn.textContent = hpN.toLocaleString(); v._hpN = hpN; }
+      const sup = p.superCharge >= 1; if (v._sup !== sup) { v.label.classList.toggle('sup', sup); v._sup = sup; }
+      {
         const H = HEROES[p.hero].attack;
         // build the ammo pips once, then only update each pip's fill
         if (v._ammo !== H.ammo) { v.lammo.innerHTML = '<b></b>'.repeat(H.ammo); v._ammo = H.ammo; v._pips = [...v.lammo.children]; v._pf = []; }
         for (let i = 0; i < H.ammo; i++) { const fv = (Math.max(0, Math.min(1, p.ammo - i)) * 100).toFixed(0) + '%'; if (v._pf[i] !== fv) { v._pips[i].style.setProperty('--f', fv); v._pf[i] = fv; } }
-      } else if (v._ammo) { v.lammo.innerHTML = ''; v._ammo = 0; }
+      }
       let ex = '';
-      if (p.shards) ex = `💎${p.shards}`;
-      if (view.mode === 'bounty') ex = `⭐${p.bounty}`;
-      if (p.cubes) ex = `🟩${p.cubes}`;
+      if (p.shards) ex = `💎 ${p.shards}`;
+      if (view.mode === 'bounty') ex = `⭐ ${p.bounty}`;
+      if (p.cubes) ex = `🟩 ${p.cubes}`;
       if (view.ball && view.ball.carrier === p.id) ex = '⚽';
       if (v._ex !== ex) { v.lextra.textContent = ex; v._ex = ex; }
     }

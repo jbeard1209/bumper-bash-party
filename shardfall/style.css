@@ -141,17 +141,24 @@ input[type=range] { width: 200px; accent-color: var(--gold); }
 #labels, #fx { position: fixed; inset: 0; pointer-events: none; z-index: 5; overflow: hidden; }
 .plabel { position: absolute; left: 0; top: 0; width: 0; height: 0; display: flex; flex-direction: column; align-items: center; will-change: transform; }
 .plabel > * { transform: translateX(-50%); position: relative; left: 0; }
-.pname { font-size: 14px; color: #fff; white-space: nowrap; position: absolute; bottom: 14px; left: 0; transform: translateX(-50%); }
+.pname { font-size: 15px; color: #fff; white-space: nowrap; position: absolute; bottom: 24px; left: 0; transform: translateX(-50%); text-shadow: 0 2px 0 #0d0922, 0 0 4px #0d0922; }
 .plabel.me .pname { color: var(--gold); }
-.pbar { position: absolute; top: -12px; left: 0; transform: translateX(-50%); width: 62px; height: 11px; background: #0d0922; border-radius: 6px; border: 2px solid #0d0922; overflow: hidden; }
-.pbar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
+/* big health bar with the number on it (like the popular hero brawlers) */
+.pbar { position: absolute; top: -22px; left: 0; transform: translateX(-50%); width: 92px; height: 19px; background: #0d0922; border-radius: 7px; border: 2px solid #0d0922; overflow: hidden; box-shadow: 0 2px 0 rgba(0,0,0,.35); }
+.pbar i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 5px; }
 .pbar .phurt { background: #fff; opacity: .85; }
-.pbar .php { background: var(--team, #3ddc84); box-shadow: inset 0 2px 0 rgba(255,255,255,.35); }
+.pbar .php { background: var(--team, #3ddc84); box-shadow: inset 0 3px 0 rgba(255,255,255,.35), inset 0 -3px 0 rgba(0,0,0,.18); }
 .plabel.me .php { background: #3ddc84; }
-.pammo { position: absolute; top: 2px; left: 0; transform: translateX(-50%); display: flex; gap: 2px; }
-.pammo b { width: 19px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, #ff9f1c var(--f), rgba(13,9,34,.85) var(--f)); border: 1px solid #0d0922; }
-.pextra { position: absolute; bottom: 34px; left: 0; transform: translateX(-50%); font-size: 19px; font-weight: 800; white-space: nowrap; text-shadow: 0 2px 0 rgba(0,0,0,.7); }
-.pextra:not(:empty) { background: rgba(20,10,40,.55); border-radius: 999px; padding: 1px 9px; }
+.phn { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-family: var(--font); font-size: 14px; line-height: 1; color: #fff; text-shadow: -1px -1px 0 #0d0922, 1px -1px 0 #0d0922, -1px 1px 0 #0d0922, 1px 1px 0 #0d0922; }
+.psup { display: none; position: absolute; left: 2px; top: 50%; transform: translateY(-50%); font-style: normal; font-size: 13px; line-height: 1; color: #ffd43b; text-shadow: 0 0 6px #ffd43b, 0 1px 0 #0d0922; }
+.plabel.sup .psup { display: block; }
+/* ammo: one bar per shot, fills as it reloads */
+.pammo { position: absolute; top: 0; left: 0; transform: translateX(-50%); display: flex; gap: 3px; width: 92px; }
+.pammo b { flex: 1; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #ff9f1c var(--f), rgba(13,9,34,.85) var(--f)); border: 1.5px solid #0d0922; }
+.plabel:not(.me) .pammo b { height: 6px; }
+/* mode count on top: bounty stars, gems, cubes, ball */
+.pextra { position: absolute; bottom: 44px; left: 0; transform: translateX(-50%); font-family: var(--font); font-size: 22px; color: #fff; white-space: nowrap; text-shadow: 0 2px 0 rgba(0,0,0,.7); }
+.pextra:not(:empty) { background: rgba(20,10,40,.72); border: 2px solid rgba(255,212,59,.7); border-radius: 999px; padding: 1px 10px; }
 .plabel.turret .pbar { width: 40px; height: 8px; }
 .plabel.turret.core .pbar { width: 76px; height: 11px; }
 
