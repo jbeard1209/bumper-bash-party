@@ -62,6 +62,8 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: r
 .card .hk { position: absolute; right: 3px; top: 3px; z-index: 2; font-size: 11px; padding: 0 5px; background: rgba(0,0,0,.45); }
 .card .fill { position: absolute; left: 0; right: 0; top: 0; height: 0; background: rgba(20,12,40,.55); transition: height .12s linear; z-index: 1; }
 .card.dim { filter: saturate(.45); }
+.card .rt { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; font-size: 22px; font-weight: 800; color: #fff; text-shadow: 0 2px 4px rgba(0,0,0,.7); pointer-events: none; }
+.card.resting .fill { background: rgba(10,6,24,.72); }
 .card.sel { transform: translateY(-12px) scale(1.06); border-color: var(--gold); box-shadow: 0 0 0 3px var(--gold), 0 10px 24px rgba(255,200,61,.45); }
 .card.mini { width: 54px; height: 70px; border-radius: 10px; border-width: 2px; }
 .card.mini img { width: 60px; height: 60px; }
@@ -129,7 +131,7 @@ kbd { display: inline-block; padding: 1px 7px; border-radius: 6px; background: r
 
 #hands { position: absolute; bottom: max(10px, env(safe-area-inset-bottom)); left: 0; right: 0; display: flex; justify-content: center; gap: 40px; pointer-events: none; }
 #hands.two { justify-content: space-between; padding: 0 14px; }
-.hand { pointer-events: auto; display: grid; grid-template-columns: auto auto; grid-template-areas: 'cards side' 'en en' 'st st'; align-items: end; gap: 6px 8px; padding: 8px 10px 8px; border-radius: 20px; background: rgba(16,10,40,.55); border-top: 3px solid var(--tc); }
+.hand { pointer-events: auto; display: grid; grid-template-columns: auto; grid-template-areas: 'cards' 'en' 'st'; align-items: end; gap: 6px 8px; padding: 8px 10px 8px; border-radius: 20px; background: rgba(16,10,40,.55); border-top: 3px solid var(--tc); }
 .hand .cards { grid-area: cards; display: flex; gap: 8px; padding-top: 12px; }
 .hand .side { grid-area: side; display: flex; flex-direction: column; align-items: center; }
 .hand .nextw small { display: block; font-size: 9px; letter-spacing: .12em; text-transform: uppercase; opacity: .6; text-align: center; }
@@ -266,3 +268,19 @@ svg.pat { width: 44px; height: 44px; flex: none; }
 #tut .tdots { display: flex; gap: 5px; margin-bottom: 8px; } #tut .tdots i { width: 22px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.2); } #tut .tdots i.ok { background: #46d39a; } #tut .tdots i.on { background: #ffc83d; }
 #tut .tx { pointer-events: auto; background: none; border: 0; color: rgba(255,255,255,.6); font: inherit; font-size: 12px; cursor: pointer; padding: 0; text-decoration: underline; }
 @media (max-width: 760px), (max-height: 520px) { #tut { top: 58px; bottom: auto; left: 6px; width: min(260px, 60vw); padding: 8px 10px; } #tut h3 { font-size: 15px; margin: 2px 0 4px; } #tut p { font-size: 12px; margin-bottom: 6px; } }
+
+/* v4: the whole deck (8 cards) is in hand */
+#hands.two .hand .card { width: 60px; height: 78px; } #hands.two .hand .card img { width: 66px; height: 66px; } #hands.two .hand .cards { gap: 5px; }
+#hands.many .hand .cards { display: grid; grid-template-columns: repeat(4, auto); gap: 4px; }
+#hands.many .hand .card { width: 46px; height: 60px; } #hands.many .hand .card img { width: 50px; height: 50px; }
+#hands.many .card .zp, #hands.two .card .zp { width: 20px; height: 20px; }
+@media (orientation: portrait) and (max-width: 760px) {
+  .hand .cards { display: grid; grid-template-columns: repeat(4, auto); gap: 5px; padding-top: 10px; }
+  .card { width: 58px; height: 74px; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .hand .cards { grid-template-columns: repeat(4, auto); gap: 4px; }
+  .card, #hands.two .hand .card { width: 48px; height: 62px; } .card img, #hands.two .hand .card img { width: 52px; height: 52px; }
+  .card .zp { width: 18px; height: 18px; } .card .rt { font-size: 16px; }
+}
+.sc .gr { margin-left: 8px; font-size: 11px; font-weight: 800; color: var(--tc); font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px #000; }

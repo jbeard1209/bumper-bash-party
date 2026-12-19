@@ -1,6 +1,6 @@
 // Crown Snatch v3: menus, HUD, controls, the match loop, couch play and online play for 2 to 6.
 // You are a commander: you choose what to drop, where, and which way it faces. Pieces act on their own.
-import { Match, CARDS, CARD_IDS, DEFAULT_DECK, HAND, EN_MAX, RULES, DIRS, dirTo, makeBoard } from './sim.js';
+import { Match, CARDS, CARD_IDS, DEFAULT_DECK, HAND, EN_MAX, RULES, DIRS, dirTo, makeBoard, restFor } from './sim.js';
 import { LEVELS, makeCpu } from './ai.js';
 import { View, TEAM } from './render.js';
 import { initAudio, sfx, playMusic, musicRate, audioSettings, saveAudio, musicState } from './audio.js';
@@ -72,11 +72,11 @@ const SPELL_ICON = {
 };
 // a tiny grid picture of what a piece covers (relative to facing right)
 const ZONE_PIC = {
-  scout: [[1, -1], [1, 0], [1, 1]], lancer: [[1, 0], [2, 0]], hopper: [[1, 1], [-1, 1], [1, -1], [-1, -1]],
+  scout: [], lancer: [[1, 0], [2, 0]], hopper: [[1, 1], [-1, 1], [1, -1], [-1, -1]],
   archer: [[1, 0], [2, 0], [3, 0], [4, 0]], warden: [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]],
   banner: (() => { const o = []; for (let y = -2; y <= 2; y++) for (let x = -2; x <= 2; x++) if (x || y) o.push([x, y]); return o; })(),
   keg: [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]], frost: [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]],
-  ram: [[1, 0]], champion: [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1], [2, 0]], wall: [],
+  ram: [[1, 0]], champion: [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1], [2, 0]], wall: [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]],
 };
 const MOVE_PIC = { scout: 'march', lancer: 'march', ram: 'march', champion: 'march', hopper: 'hop' };
 function zonePic(id, cls = 'pat') {
@@ -93,15 +93,16 @@ function cardHTML(id, side, cls = '', hint = '') {
   const C = CARDS[id];
   const art = C.kind === 'spell' ? `<span class="spell ${id}">${SPELL_ICON[id]}</span>` : `<img alt="" src="${view.cardArt(id, side)}">`;
   const zp = /slot|big/.test(cls) && ZONE_PIC[id] && ZONE_PIC[id].length ? `<span class="zp">${zonePic(id, 'zpic')}</span>` : '';
-  return `<div class="card ${cls}" data-id="${id}" style="--tc:${TEAM[side].css}"><span class="cost">${C.cost}</span>${zp}${art}<span class="nm">${esc(C.name)}</span>${hint ? `<kbd class="hk">${esc(hint)}</kbd>` : ''}<span class="fill"></span></div>`;
+  return `<div class="card ${cls}" data-id="${id}" style="--tc:${TEAM[side].css}"><span class="cost">${C.cost}</span>${zp}${art}<span class="nm">${esc(C.name)}</span>${hint ? `<kbd class="hk">${esc(hint)}</kbd>` : ''}<span class="fill"></span><span class="rt"></span></div>`;
 }
 function statLine(id) {
   const C = CARDS[id];
   if (id === 'keg') return `${C.dmg} damage in a 3x3 after ${C.fuse}s`;
   if (id === 'frost') return `Freezes a 3x3 for ${C.dur}s, ${C.dmg} damage`;
-  if (id === 'wall') return `${C.hp} health, lasts ${C.life}s, bites back for ${C.thorns}`;
+  if (id === 'wall') return `${C.hp} health, lasts ${C.life}s, holds the 8 squares round it, bites back for ${C.thorns}`;
+  if (C.runner) return `${C.hp} health · no attack · runs a square every ${C.step}s · lasts ${C.life}s · recharge ${restFor(id)}s`;
   const mv = C.move === 'stay' ? 'never moves' : C.move === 'hop' ? `hops 2 every ${C.step}s` : `steps every ${C.step}s`;
-  return `${C.hp} health · ${C.dmg ? `hits ${C.dmg} every ${C.cd}s` : 'no attack'}${C.siege ? ` · throne ${C.siege}` : ''} · ${mv}`;
+  return `${C.hp} health · ${C.dmg ? `hits ${C.dmg} every ${C.cd}s` : 'no attack'}${C.siege ? ` · throne ${C.siege}` : ''} · ${mv} · recharge ${restFor(id)}s`;
 }
 const avgCost = (d) => (d.reduce((a, k) => a + CARDS[k].cost, 0) / d.length).toFixed(1);
 function seg(name, opts, cur) {
@@ -160,7 +161,7 @@ function couchBindings(n) {
   for (let i = 1; i < n; i++) out.push(pads.length >= i ? 'pad' + pads[i - 1] : kb.shift() || 'kb1');
   return out;
 }
-const BIND_NAME = { mouse: 'Trackpad / mouse', kb1: 'Keys: WASD, 1-4, Q/E aim, Space', kb2: 'Keys: arrows, 7-0, , . aim, Return' };
+const BIND_NAME = { mouse: 'Trackpad / mouse', kb1: 'Keys: WASD, 1-4/Tab, Q/E aim, Space', kb2: 'Keys: arrows, 7-0, , . aim, Return' };
 const bindName2 = (b) => BIND_NAME[b] || (b.startsWith('pad') ? `Gamepad ${+b.slice(3) + 1}` : b);
 function showSetup(couch) {
   S.couch = couch;
@@ -206,7 +207,7 @@ function showJoin() {
 function showDeck() {
   let deck = S.deck.slice();
   const draw = () => {
-    screen(`<div class="panel deck"><h2>Your deck</h2><p class="sub">Pick 8 cards. You hold 4 at a time; a played card goes to the back of the line. Average cost <b>${avgCost(deck)}</b>.</p>
+    screen(`<div class="panel deck"><h2>Your deck</h2><p class="sub">Pick 8 cards. All 8 are in your hand all game; a card you play recharges before you can play it again (bigger cards take longer). Average cost <b>${avgCost(deck)}</b>.</p>
       <div class="pool">${CARD_IDS.map((id) => `<button class="pc ${deck.includes(id) ? 'in' : ''}" data-id="${id}">${cardHTML(id, 0, 'big')}<span class="bl"><b>${esc(CARDS[id].blurb)}</b><br><small>${esc(statLine(id))}</small></span>${zonePic(id)}${deck.filter((x) => x === id).length > 1 ? '<b class="x2">×2</b>' : ''}</button>`).join('')}</div>
       <p class="sub small">Click a card to add it (a card can be in twice). Click a card in the deck row to take it out. Red squares show what a piece covers when it faces right.</p>
       <div class="deckrow">${deck.map((id, i) => `<button class="dc" data-i="${i}">${cardHTML(id, 0, 'mini')}</button>`).join('')}${'<span class="dc empty"></span>'.repeat(8 - deck.length)}</div>
@@ -226,14 +227,16 @@ function showHow() {
   screen(`<div class="panel how"><h2>How to play</h2>
     <p class="sub">You never move a piece by hand. You choose <b>what</b> to drop, <b>where</b>, and <b>which way it faces</b>. Then it acts on its own.</p>
     <div class="steps">
-      <div class="st"><b>1</b><h3>Own the ground</h3><p>Every square your pieces cover turns your colour. You may only drop on your home squares or on ground you own. Striped squares are contested: nobody can drop there.</p></div>
-      <div class="st"><b>2</b><h3>Take the crown</h3><p>The crown sits on one gold shrine at a time. Own that square to fill your crown meter. It moves every ${RULES.crownStay}s, and the next shrine glows first.</p></div>
-      <div class="st"><b>3</b><h3>Cut their chain</h3><p>Kill a piece and its ground flips at once. Break a throne and that player is out. Fill your meter, or be the last throne standing.</p></div>
+      <div class="st"><b>1</b><h3>Paint the board</h3><p>Squares your pieces walk over or cover turn your colour, and they <b>stay</b> yours after the piece moves on or dies. You may only drop on your own colour.</p></div>
+      <div class="st"><b>2</b><h3>Hold your ground</h3><p>An enemy piece on your ground makes it striped (contested). If they hold it alone for ${RULES.capture}s it turns theirs. Pieces walk faster on their own colour and slower on an enemy's.</p></div>
+      <div class="st"><b>3</b><h3>Take the crown</h3><p>Your meter fills from the crown's shrine (fast) and from your share of the board (slowly). The crown moves every ${RULES.crownStay}s and the next shrine glows first. Fill your meter, or be the last throne standing.</p></div>
     </div>
     <ul class="rules">
       <li><b>Aim:</b> press on a square and drag the way the piece should face, then let go. A plain click uses the facing shown. <kbd>Q</kbd>/<kbd>E</kbd> or a two-finger scroll turns it too.</li>
       <li><b>Turn a piece</b> you already have: click it, then click the way it should face (1 energy).</li>
+      <li>Your whole deck is in your hand. A card you play recharges before you can play it again (bigger cards take longer), so you can't spam one card.</li>
       <li>A new piece powers up for ${RULES.load}s before it acts or claims ground, and it can be hit while it does.</li>
+      <li><b>Teamwork:</b> a Warden shields the pieces next to it, a Lancer knocks what it hits back a square, and a Banner takes enemy ground twice as fast around it.</li>
       <li>The small grid on each card shows what the piece covers (gold = the piece, facing right). Arrows on the ground show where a marching piece steps next.</li>
       <li>Hover any piece to see the squares it covers. Behind on the meter? Your energy charges faster.</li>
     </ul>
@@ -262,7 +265,7 @@ function setControls() {
     const pad = [['Stick / D-pad', 'move cursor'], ['X / Y', 'pick card'], ['LB / RB', 'turn facing'], ['A', 'place / turn piece'], ['B', 'cancel']];
     if (l.binding === 'mouse' || l.binding.startsWith('solo')) {
       const rows = [['Click card, click square', 'drop it'], ['Press square + drag', 'aim, let go to drop'], ['Q / E or scroll', 'turn facing'], ['Click your piece', 'turn it (1 energy)'], ['Esc', 'cancel / pause']];
-      if (l.binding !== 'mouse') rows.push(['1-4', 'pick card'], ['WASD / arrows', 'move cursor'], ['Space', 'place at cursor']);
+      if (l.binding !== 'mouse') rows.push([l.binding === 'kb2' ? '7-0 or \'' : l.binding === 'kb1' ? '1-4 or Tab' : '1-8', 'pick card'], ['WASD / arrows', 'move cursor'], ['Space', 'place at cursor']);
       return { keys: rows, pad: [...pad, ['Start', 'pause']], touch: [['Tap a card', 'pick it'], ['Tap a square', 'drop it'], ['Drag from the square', 'aim']] };
     }
     const k = KEYHELP[l.binding] || KEYHELP.solo;
@@ -280,7 +283,6 @@ function buildHands() {
   $('#hands').className = L.length > 2 ? 'many' : L.length > 1 ? 'two' : 'one';
   $('#hands').innerHTML = L.map((l, j) => `<div class="hand" data-j="${j}" style="--tc:${TEAM[l.seat].css}">
       <div class="cards"></div>
-      <div class="side"><div class="nextw"><small>Next</small><div class="next"></div></div></div>
       <div class="en"><div class="enf"></div><div class="ticks">${'<i></i>'.repeat(EN_MAX)}</div><span class="enn">0</span></div>
       <div class="hstat"></div></div>`).join('');
   S.handKeys = L.map(() => '');
@@ -300,11 +302,12 @@ function buildHands() {
 }
 function hintFor(l, slot) {
   if (l.binding.startsWith('pad') || l.binding === 'mouse' || TOUCHY) return '';
-  return (l.binding === 'kb2' ? ['7', '8', '9', '0'] : ['1', '2', '3', '4'])[slot];
+  return (l.binding === 'kb2' ? ['7', '8', '9', '0'] : l.binding === 'kb1' ? ['1', '2', '3', '4'] : ['1', '2', '3', '4', '5', '6', '7', '8'])[slot] || '';
 }
 function renderHUD(m) {
   const lead = Math.max(...m.p.map((p) => p.meter));
-  const key = m.p.map((p) => `${Math.floor(p.meter)}:${Math.ceil(p.throne)}:${p.out ? 1 : 0}`).join('|') + (m.obj === 'crown' && m.crown.live ? m.own[m.idx(m.b.shrines[m.crown.k].x, m.b.shrines[m.crown.k].y)] : '');
+  const gc = m.groundCount ? m.groundCount() : m.p.map(() => 0); const pct = gc.map((c) => Math.round(c / (m.floorN || 1) * 100));
+  const key = pct.join(',') + '#' + m.p.map((p) => `${Math.floor(p.meter)}:${Math.ceil(p.throne)}:${p.out ? 1 : 0}`).join('|') + (m.obj === 'crown' && m.crown.live ? m.own[m.idx(m.b.shrines[m.crown.k].x, m.b.shrines[m.crown.k].y)] : '');
   if (key !== S.scoreKey) {
     S.scoreKey = key;
     const crownOwner = m.obj === 'crown' && m.crown.live ? m.own[m.idx(m.b.shrines[m.crown.k].x, m.b.shrines[m.crown.k].y)] : -1;
@@ -312,7 +315,7 @@ function renderHUD(m) {
     $('#scores').innerHTML = m.p.map((p, i) => {
       const behind = lead - p.meter; const boost = Math.min(RULES.catchUpCap, RULES.catchUp * behind / 10);
       return `<div class="sc s${i} ${p.out ? 'out' : ''} ${crownOwner === i ? 'hold' : ''}" style="--tc:${TEAM[i].css}">
-        <div class="scn">${crownOwner === i ? '<i class="cr">♛</i>' : ''}${esc(p.name)}${boost >= 0.05 && !p.out ? `<em class="boost" title="Charging energy faster">⚡+${Math.round(boost * 100)}%</em>` : ''}<span class="th" title="Throne health">${p.out ? 'OUT' : '♜ ' + Math.ceil(p.throne)}</span></div>
+        <div class="scn">${crownOwner === i ? '<i class="cr">♛</i>' : ''}${esc(p.name)}${boost >= 0.05 && !p.out ? `<em class="boost" title="Charging energy faster">⚡+${Math.round(boost * 100)}%</em>` : ''}<span class="gr" title="Share of the board you have painted: it fills your meter">▦ ${pct[i]}%</span><span class="th" title="Throne health">${p.out ? 'OUT' : '♜ ' + Math.ceil(p.throne)}</span></div>
         <div class="meter"><i style="width:${(p.meter / m.goal * 100).toFixed(1)}%"></i><b>${Math.floor(p.meter)}</b></div></div>`;
     }).join('');
   }
@@ -328,21 +331,25 @@ function renderHUD(m) {
     const p = m.p[l.seat]; if (!p) return;
     const el = $(`#hands .hand[data-j="${j}"]`); if (!el) return;
     l.sel = Math.max(0, Math.min(HAND - 1, l.sel));
-    const hk = p.hand.join(',') + '|' + l.sel + '|' + l.armed + '|' + p.queue[0] + '|' + p.out;
+    const hk = p.hand.join(',') + '|' + l.sel + '|' + l.armed + '|' + p.out;
     if (hk !== S.handKeys[j]) {
       S.handKeys[j] = hk;
       const showSel = l.armed || l.binding !== 'mouse';
       el.classList.toggle('out', p.out);
       el.querySelector('.cards').innerHTML = p.hand.map((id, s) => cardHTML(id, l.seat, (s === l.sel && showSel ? 'sel ' : '') + 'slot', hintFor(l, s)).replace('class="card', `data-s="${s}" class="card`)).join('');
-      el.querySelector('.next').innerHTML = p.queue[0] ? cardHTML(p.queue[0], l.seat, 'mini') : '';
     }
     el.querySelector('.enf').style.width = (p.en / EN_MAX * 100).toFixed(1) + '%';
     const n = Math.floor(p.en); const enn = el.querySelector('.enn'); if (enn.textContent !== String(n)) enn.textContent = n;
     el.querySelectorAll('.card.slot').forEach((cd, s) => {
       const C = CARDS[p.hand[s]]; if (!C) return;
-      const ok = p.en >= C.cost && !(C.unique && m.hasUnique(l.seat, p.hand[s]));
-      cd.classList.toggle('dim', !ok);
-      cd.querySelector('.fill').style.height = ok ? '0%' : ((1 - Math.min(1, p.en / C.cost)) * 100).toFixed(0) + '%';
+      const rest = p.rest ? p.rest[s] : 0, uniq = C.unique && m.hasUnique(l.seat, p.hand[s]);
+      const ok = p.en >= C.cost && rest <= 0 && !uniq;
+      cd.classList.toggle('dim', !ok); cd.classList.toggle('resting', rest > 0 || uniq);
+      // the dark fill shows the longer wait: energy still to come, or the card's recharge
+      const wait = Math.max(p.en >= C.cost ? 0 : 1 - p.en / C.cost, rest > 0 ? rest / restFor(p.hand[s]) : 0, uniq ? 1 : 0);
+      cd.querySelector('.fill').style.height = (wait * 100).toFixed(0) + '%';
+      const rt = rest > 0 ? String(Math.ceil(rest)) : uniq ? 'ON' : ''; const re = cd.querySelector('.rt');
+      if (re.textContent !== rt) re.textContent = rt;
     });
   });
 }
@@ -367,7 +374,7 @@ function hoverAt(x, y) {
   return t;
 }
 const myUnitAt = (m, l, x, y) => { const o = m.occ[m.idx(x, y)]; if (o <= 0) return null; const u = m.unit(o); return u && u.side === l.seat ? u : null; };
-const turnable = (u) => u && !['ring', 'aura', 'none'].includes(CARDS[u.card].zone);
+const turnable = (u) => u && (CARDS[u.card].runner || !['ring', 'aura', 'none'].includes(CARDS[u.card].zone));
 gameEl.addEventListener('pointermove', (e) => {
   const l = pointerOwner(); if (!l || !S.m) return;
   if (e.pointerType === 'mouse' || S.drag || l.aim || l.turn) hoverAt(e.clientX, e.clientY);
@@ -433,6 +440,7 @@ function canPlaceMsg(m, l, x, y) {
   const p = m.p[l.seat]; if (p.out) return 'Your throne is broken';
   const id = p.hand[l.sel], C = CARDS[id]; if (!C) return 'No card';
   if (C.unique && m.hasUnique(l.seat, id)) return `Only one ${C.name} at a time`;
+  if (p.rest && p.rest[l.sel] > 0) return `${C.name} recharges in ${Math.ceil(p.rest[l.sel])} s`;
   if (p.en < C.cost) return `Need ${C.cost} energy`;
   if (C.kind === 'spell') return m.canAimAt(l.seat, x, y) ? '' : 'Too far from your ground';
   if (!m.floor(x, y)) return 'Not a floor square';
@@ -619,6 +627,8 @@ function handleEvent(e) {
     case 'thShot': sfx('zap'); break;
     case 'die': sfx('break'); break;
     case 'turn': sfx('click'); break;
+    case 'push': sfx('kick', { v: 0.35 }); break;
+    case 'flip': if (mine(e.was)) { sfx('tick', { v: 0.04 }); hintOnce('flip', 'Enemy pieces took some of your ground. Squares they stand on or cover go striped, then flip after 3 s. Strike them before that.'); } break;
     case 'shrine': {
       if (m.obj !== 'crown' || !m.crown.live || e.k !== m.crown.k) break;
       if (e.side >= 0) { sfx(mine(e.side) || !solo ? 'pickup' : 'lost'); announce(`${who(e.side)} took the crown!`, 'gold', 1300); if (st && st[e.side]) st[e.side].crowns++; }
@@ -758,11 +768,11 @@ function hoverUnit(m) {
 const T_GLYPH = { click: TOUCHY ? 'Tap' : 'Click', Click: TOUCHY ? 'Tap' : 'Click' };
 const TUT = [
   { h: 'Drop your first piece', p: () => `${T_GLYPH.Click} a card in your hand, then ${T_GLYPH.click} a glowing square next to your throne.`, done: (m, p) => p.played >= 1 },
-  { h: 'Paint the board', p: () => 'Your piece claims the squares it covers: they turn your colour after its 1 s load-up. Now drop a piece on that new ground, outside your home.', done: (m, p, T) => T.away },
+  { h: 'Paint the board', p: () => 'After its 1 s load-up, your piece paints the squares it covers, and they STAY your colour when it moves on or dies. Now drop a piece on that new ground, outside your home.', done: (m, p, T) => T.away },
   { h: 'Choose a facing', p: () => 'Facing is half the game. Press on a square, drag the way the piece should face, then let go. The gold spear or bow shows where it strikes.', done: (m, p, T) => T.aimed },
   { h: 'Turn a piece', p: () => `${T_GLYPH.Click} one of your pieces on the board, then ${T_GLYPH.click} the way it should face. Turning costs 1 energy.`, done: (m, p, T) => T.turned },
-  { h: 'Take the crown', p: () => 'The crown is landing on a gold shrine. Own that square (your pieces cover it and nobody else’s do) to fill your meter. Get to 10.', done: (m, p) => p.meter >= 10 },
-  { h: 'Now for real', p: () => 'A rival joins. The crown moves every 45 s and the next shrine glows first. Fill your meter to 40 to win. Arrows on the ground show where marching pieces walk next.', done: () => false },
+  { h: 'Take the crown', p: () => 'The crown is landing on a gold shrine. Paint that square your colour to fill your meter fast. Your painted share of the board fills it slowly too. Get to 10.', done: (m, p) => p.meter >= 10 },
+  { h: 'Now for real', p: () => 'A rival joins. Their pieces on your ground make it striped (contested): if they hold it for 3 s it turns theirs. Every card recharges after you play it, so mix them up. Fill your meter to 40 to win.', done: () => false },
 ];
 function startTutorial() {
   initAudio(); S.couch = false;
@@ -786,7 +796,7 @@ function tutStep(m) {
   const p = m.p[l.seat];
   if (T.shown !== T.i) { T.shown = T.i; tutPanel(T); }
   if (T.i < 5) {
-    p.en = Math.max(p.en, 7);                       // no waiting for energy while learning
+    p.en = EN_MAX; p.rest.fill(0);                  // no waiting for energy or recharges while learning
     m.p[1].meter = 0;
     if (T.i < 4) { m.crown.live = false; m.crown.t = 30; } // the crown waits until step 5
   }
