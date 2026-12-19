@@ -372,3 +372,4 @@ body:has(#death:not(.hidden)) #touch { visibility: hidden; }
 body.bf-watch #speedlines, body.bf-watch #vignette, body.bf-watch #slots, body.bf-watch #kit, body.bf-watch #streakbar,
 body.bf-watch #hurtdir, body.bf-watch #crosshair, body.bf-watch #spawnprot, body.bf-watch #hitmarker, body.bf-watch #scope,
 body.bf-watch #badges, body.bf-watch #keys, body.bf-watch #hints, body.bf-watch #death { display: none !important; }
+body.bf-watch #hpbox, body.bf-watch #ammobox { display: none !important; }
