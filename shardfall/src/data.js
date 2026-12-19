@@ -474,15 +474,10 @@ export const THEMES = {
 
 // ---------- Skins (cosmetic only, free to pick) ----------
 // main/trim replace the robot's body and trim colours; null keeps the hero's own.
+// Skins were removed (Dec 19): every hero always wears its own signature colour so no two heroes
+// can be mistaken for each other. Only 'classic' stays, so old saved picks and online messages fall back to it.
 export const SKINS = [
   { id: 'classic', name: 'Factory' },
-  { id: 'gold', name: 'Gold', main: '#f0b93a', trim: '#5b3a10', metal: 0.75, rough: 0.25 },
-  { id: 'chrome', name: 'Chrome', main: '#d9dee6', trim: '#262b36', metal: 0.9, rough: 0.16 },
-  { id: 'midnight', name: 'Midnight', main: '#20264a', trim: null },
-  { id: 'candy', name: 'Candy', main: '#ff9ad5', trim: '#6fd6ff' },
-  { id: 'jungle', name: 'Jungle', main: '#62803c', trim: '#2e3a1d' },
-  { id: 'frost', name: 'Frost', main: '#cdeeff', trim: '#2f6b99' },
-  { id: 'lava', name: 'Lava', main: '#2b1b1b', trim: '#ff5a1f' },
 ];
 export const SKIN_IDS = SKINS.map((s) => s.id);
 export function skinColors(heroId, skinId) {
