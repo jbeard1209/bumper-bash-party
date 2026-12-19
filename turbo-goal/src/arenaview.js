@@ -1,6 +1,7 @@
 // Builds the 3D stadium for an arena: pitch, curved walls, goals with nets, glowing trims,
 // boost pads, stands full of fans, floodlights and big score screens.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 export const TEAM_COLORS = [new THREE.Color(0x2f8cff), new THREE.Color(0xff8a1f)];
 export const TEAM_HEX = ['#2f8cff', '#ff8a1f'];
@@ -211,7 +212,29 @@ function surfaceTube(A, pts, radius, color, intensity) {
   const curve = new THREE.CatmullRomCurve3(pts, false);
   const geo = new THREE.TubeGeometry(curve, Math.max(8, pts.length * 2), radius, 6, false);
   const mat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: color, emissiveIntensity: intensity, roughness: 0.5 });
-  return new THREE.Mesh(geo, mat);
+  const m = new THREE.Mesh(geo, mat);
+  m.userData.trim = true; // static: merged by colour at the end of buildArena
+  return m;
+}
+// merge the static glowing trims that share a colour into one mesh each (~28 draw calls -> ~6)
+function mergeTrims(group) {
+  const by = new Map();
+  for (const o of [...group.children]) {
+    if (!o.isMesh || !o.userData.trim) continue;
+    const k = o.material.emissive.getHexString() + '/' + o.material.emissiveIntensity;
+    if (!by.has(k)) by.set(k, []);
+    by.get(k).push(o);
+  }
+  for (const list of by.values()) {
+    if (list.length < 2) continue;
+    const geos = list.map((o) => { o.updateMatrix(); return o.geometry.clone().applyMatrix4(o.matrix); });
+    const merged = mergeGeometries(geos, false);
+    if (!merged) continue;
+    const m = new THREE.Mesh(merged, list[0].material);
+    for (const o of list) { group.remove(o); o.geometry.dispose(); if (o.material !== m.material) o.material.dispose(); }
+    for (const g of geos) g.dispose();
+    group.add(m);
+  }
 }
 function onSurface(A, x, y, z, inset = 0.12) {
   const h = new THREE.Vector3(A.hx, A.hy, A.hz);
@@ -222,7 +245,7 @@ function onSurface(A, x, y, z, inset = 0.12) {
 }
 
 // ------------------------------------------------------------------ stadium
-export function buildArena(A, theme) {
+export function buildArena(A, theme, lite = false) {
   const group = new THREE.Group();
   const anims = [];
   const flat = { hx: A.hx - A.r, hz: A.hz - A.r };
@@ -326,9 +349,10 @@ export function buildArena(A, theme) {
   group.add(pads.group);
 
   // stands, crowd, lights, screens
-  const stands = buildStands(A, theme);
+  const stands = buildStands(A, theme, lite);
   group.add(stands.group);
 
+  mergeTrims(group);
   return { group, pads, stands, floorMat, anims, nets };
 }
 
@@ -455,7 +479,7 @@ function buildPads(A, theme) {
   };
 }
 
-function buildStands(A, theme) {
+function buildStands(A, theme, lite = false) {
   const group = new THREE.Group();
   // stepped seating bowl following a rounded rectangle around the arena
   const gap = 4, cr = 14;
@@ -505,7 +529,7 @@ function buildStands(A, theme) {
   group.add(bowl);
 
   // crowd: instanced fans on every step
-  const fanGeo = new THREE.CapsuleGeometry(0.32, 0.55, 1, 6); // low-poly: thousands of fans, seen from far away
+  const fanGeo = new THREE.CapsuleGeometry(0.32, 0.55, 1, lite ? 4 : 6); // low-poly: thousands of fans, seen from far away
   fanGeo.translate(0, 0.6, 0);
   const fanMat = new THREE.MeshStandardMaterial({ roughness: 0.75 });
   const uni = { uTime: { value: 0 }, uCheer: { value: 0 }, uCheerSide: { value: 0 }, uWave: { value: 99 } };
@@ -528,7 +552,7 @@ function buildStands(A, theme) {
     const L = loop[i];
     for (let k = 1; k < steps; k++) {
       for (let s = 0; s < 3; s++) {
-        if (Math.random() < 0.12) continue;
+        if (Math.random() < (lite ? 0.5 : 0.12)) continue; // Fast quality (phones): half the crowd
         const along = (s - 1) * 1.05 + rnd(-0.2, 0.2);
         const o = k * stepD + stepD * 0.5;
         seats.push([L.x + L.nx * o - L.nz * along, baseY + (k + 1) * stepH, L.z + L.nz * o + L.nx * along, L.z]);

@@ -5,10 +5,23 @@ import { Vector3, Quaternion } from 'three';
 import { Ball, G, RIDE, THROTTLE_MAX, BOOST_MAX } from './physics.js';
 
 export const SKILLS = {
+  beginner: { name: 'Beginner', shadow: 0, react: 0.65, aim: 7, aerial: false, dodge: 0, jumpH: 4.6, boostUse: 0.1, speed: 0.68, rotate: 0.3 },
   rookie: { name: 'Rookie', shadow: 0, react: 0.42, aim: 4.5, aerial: false, dodge: 0.1, jumpH: 5.2, boostUse: 0.3, speed: 0.78, rotate: 0.5 },
   pro: { name: 'Pro', shadow: 0.8, react: 0.17, aim: 1.7, aerial: true, aerialH: 10, dodge: 0.6, jumpH: 6.2, boostUse: 0.85, speed: 0.85, rotate: 0.85 },
   allstar: { name: 'All-Star', shadow: 1, react: 0.05, aim: 0.5, aerial: true, aerialH: 20, dodge: 0.95, jumpH: 6.6, boostUse: 1, speed: 0.9, rotate: 1 },
+  legend: { name: 'Legend', shadow: 1, react: 0.03, aim: 0.35, aerial: true, aerialH: 22, dodge: 1, jumpH: 6.6, boostUse: 1, speed: 0.93, rotate: 1 },
 };
+// the levels players pick from, weakest first ('ladder' is added at run time for ranked)
+export const LEVELS = ['beginner', 'rookie', 'pro', 'allstar', 'legend'];
+// "Mixed": each team gets the same spread of levels, shuffled, so some bots are weak and some
+// strong but neither side is favoured. Returns a skill per bot slot of one team.
+export function mixedSkills(n, rnd = Math.random) {
+  const pool = ['beginner', 'rookie', 'pro', 'allstar'];
+  const start = Math.floor(rnd() * pool.length);
+  const out = [];
+  for (let i = 0; i < n; i++) out.push(pool[(start + Math.round((i * pool.length) / Math.max(1, n))) % pool.length]);
+  return out;
+}
 
 const PRED_DT = 1 / 30;
 const PRED_N = 120; // 4 s

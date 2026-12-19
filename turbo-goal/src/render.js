@@ -302,7 +302,7 @@ export class View {
     if (this.arenaGroup) { this.scene.remove(this.arenaGroup); disposeTree(this.arenaGroup); }
     const theme = THEMES[arena.theme] || THEMES.sunset;
     this.theme = theme;
-    const built = buildArena(arena, theme);
+    const built = buildArena(arena, theme, this.quality === 'low');
     this.arenaView = built;
     this.arenaGroup = built.group;
     this.scene.add(built.group);
@@ -929,6 +929,8 @@ export class CamRig {
     this.ballCam = true;
     this.fov = 72;
     this.upS = new THREE.Vector3(0, 1, 0);
+    this.lookYaw = 0; // look-around offset (touch drag / right stick), radians around the car's up
+    this.yawS = 0;
   }
   follow(dt, car, ball, arena, shake) {
     if (!car) return;
@@ -944,14 +946,20 @@ export class CamRig {
       if (want.lengthSq() < 4) want.copy(this.dir);
     } else {
       want = _p.copy(car.vel);
-      if (want.lengthSq() < 9) want.set(0, 0, 1).applyQuaternion(car.quat);
+      const fwd = _vd.set(0, 0, 1).applyQuaternion(car.quat);
+      // reversing keeps the camera behind the car's nose instead of spinning round to the tail
+      if (want.lengthSq() < 9 || (car.grounded && want.dot(fwd) < 0)) want.copy(fwd);
       want.addScaledVector(up, -want.dot(up));
       if (want.lengthSq() < 1e-4) want.copy(this.dir);
     }
     want.normalize();
     this.dir.lerp(want, this.ballCam ? 1 - Math.exp(-dt * 6) : 1 - Math.exp(-dt * 4)).normalize();
+    // look-around: swing the view around the car, then ease back when let go
+    this.yawS += (this.lookYaw - this.yawS) * (1 - Math.exp(-dt * (this.lookYaw ? 14 : 7)));
+    if (Math.abs(this.yawS) < 1e-3) this.yawS = 0;
+    const vdir = this.yawS ? _vd.copy(this.dir).applyAxisAngle(up, this.yawS) : this.dir;
     const dist = 10.5, height = 4.3;
-    const target = _t.copy(car.pos).addScaledVector(this.dir, -dist).addScaledVector(up, height);
+    const target = _t.copy(car.pos).addScaledVector(vdir, -dist).addScaledVector(up, height);
     if (up.y > 0.95) target.y = Math.max(car.pos.y, 0.6) + height;
     // keep the camera inside the arena
     if (arena) {
@@ -963,8 +971,8 @@ export class CamRig {
     }
     const k = 1 - Math.exp(-dt * 9);
     this.pos.lerp(target, k);
-    const lookAt = _l.copy(car.pos).addScaledVector(this.dir, 7).addScaledVector(up, 1.7);
-    if (this.ballCam && ball) lookAt.addScaledVector(up, Math.min(4, Math.max(0, _p.copy(ball.pos).sub(car.pos).dot(up)) * 0.18));
+    const lookAt = _l.copy(car.pos).addScaledVector(vdir, 7).addScaledVector(up, 1.7);
+    if (this.ballCam && ball && !this.yawS) lookAt.addScaledVector(up, Math.min(4, Math.max(0, _p.copy(ball.pos).sub(car.pos).dot(up)) * 0.18));
     this.look.lerp(lookAt, 1 - Math.exp(-dt * 14));
     this.camera.position.copy(this.pos);
     if (shake > 0) this.camera.position.add(new THREE.Vector3(rand(shake), rand(shake), rand(shake)).multiplyScalar(0.5 * shakeScale()));
@@ -1029,5 +1037,5 @@ export class CamRig {
     this.camera.fov = 62;
   }
 }
-const _t = new THREE.Vector3(), _l = new THREE.Vector3(), _u2 = new THREE.Vector3(), _wu = new THREE.Vector3(0, 1, 0);
+const _t = new THREE.Vector3(), _l = new THREE.Vector3(), _u2 = new THREE.Vector3(), _wu = new THREE.Vector3(0, 1, 0), _vd = new THREE.Vector3();
 export { isTouch };

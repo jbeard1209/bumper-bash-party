@@ -144,10 +144,18 @@ table.career-t td, table.career-t th { font-size: 14px; }
 table.career-t th:first-child { font-size: 14px; }
 
 /* touch */
-#touch { position: fixed; inset: 0; z-index: 6; pointer-events: none; }
+#touch { position: fixed; inset: 0; z-index: 6; pointer-events: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.tzone { position: absolute; top: 14vh; bottom: 0; pointer-events: auto; touch-action: none; }
+.tzl { left: 0; width: 42vw; }
+.tzr { right: 0; width: 58vw; }
+.tstick.on { background: rgba(255,255,255,.14); }
+.tlookhint { position: absolute; right: 30vw; top: 40vh; font: 12px var(--hd); letter-spacing: 2px; color: rgba(255,255,255,.35); pointer-events: none; animation: tlh 1s 6s forwards; }
+@keyframes tlh { to { opacity: 0; } }
+.tpause { left: max(10px, env(safe-area-inset-left)); top: 10px; width: 42px; height: 42px; font-size: 14px; letter-spacing: -1px; border-radius: 10px; }
+body.touchui .fi, body.touchui #tip { backdrop-filter: none; -webkit-backdrop-filter: none; }
 .tstick { position: absolute; left: 4vw; bottom: 6vh; width: 150px; height: 150px; border-radius: 50%; background: rgba(255,255,255,.08); border: 2px solid rgba(255,255,255,.25); pointer-events: auto; touch-action: none; }
 .tknob { position: absolute; left: 45px; top: 45px; width: 60px; height: 60px; border-radius: 50%; background: rgba(255,255,255,.55); box-shadow: 0 0 20px rgba(255,255,255,.3); }
-.tbtn { position: absolute; pointer-events: auto; touch-action: none; border-radius: 50%; border: 2px solid rgba(255,255,255,.4); color: #fff; font-family: var(--hd); background: rgba(10,14,30,.45); backdrop-filter: blur(6px); }
+.tbtn { position: absolute; pointer-events: auto; touch-action: none; border-radius: 50%; border: 2px solid rgba(255,255,255,.4); color: #fff; font-family: var(--hd); background: rgba(10,14,30,.55); }
 .tbtn.on { background: rgba(255,255,255,.35); }
 .tjump { right: 4vw; bottom: 8vh; width: 96px; height: 96px; font-size: 16px; border-color: #69f0ae; }
 .tboost { right: calc(4vw + 110px); bottom: 4vh; width: 84px; height: 84px; font-size: 14px; border-color: #ffb02e; }

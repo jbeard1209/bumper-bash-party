@@ -3,11 +3,11 @@ import * as THREE from 'three';
 import { Game, MODES, GADGETS, PACKS } from './game.js';
 import { TIERS, freshLadder, rankOf, applyResult, ladderSkill, nextLadderMatch, fmtKey, botWord } from './ladder.js';
 import { ARENAS } from './arena.js';
-import { BotBrain, assignRoles, predictBall, SKILLS } from './bots.js';
+import { BotBrain, assignRoles, predictBall, SKILLS, LEVELS, mixedSkills } from './bots.js';
 import { View, CamRig } from './render.js';
 import { BODIES, PAINTS } from './cars.js';
 import { TEAM_HEX } from './arenaview.js';
-import { readInput, endFrame, setupTouch, showTouch, HELP, PAD_HELP, STRIP, bindMouse, anyMenuPress, padIndexFor } from './input.js';
+import { readInput, endFrame, setupTouch, showTouch, HELP, PAD_HELP, STRIP, bindMouse, anyMenuPress, padIndexFor, touchPausePressed, touch } from './input.js';
 import { comfortControls, rumble, HitStop, onLeave, applyHudScale } from '../../shared/feel.js';
 import { makeResGovernor } from '../../shared/perf.js';
 import { continueKey } from '../../shared/continuekey.js';
@@ -87,9 +87,12 @@ function buildPlayers(remote = [], watch = false) {
   const per = cfg.mode === 'practice' ? 0 : Math.max(size, teams[0].length, teams[1].length);
   const names = [...BOT_NAMES].sort(() => Math.random() - 0.5);
   const players = [];
+  const mix = mixedSkills(per); // used by "Mixed": both teams get the same spread of levels
+  const skillFor = (k, i) => (k === 'mixed' ? mix[i] : SKILLS[k] && k !== 'ladder' ? k : 'pro');
   for (const t of [0, 1]) {
     for (const h of teams[t]) players.push({ ...h, team: t });
-    for (let i = teams[t].length; i < per; i++) players.push({ name: names.pop(), team: t, bot: true, skill: watch && t === 1 && SKILLS[cfg.skill1] ? cfg.skill1 : cfg.skill, body: Math.floor(Math.random() * 3), paint: 'team' });
+    const k = watch && t === 1 && cfg.skill1 ? cfg.skill1 : cfg.skill;
+    for (let i = teams[t].length; i < per; i++) players.push({ name: k === 'mixed' ? `${names.pop()} · ${SKILLS[mix[i]].name}` : names.pop(), team: t, bot: true, skill: skillFor(k, i), body: Math.floor(Math.random() * 3), paint: 'team' });
   }
   return players;
 }
@@ -390,7 +393,7 @@ function step(dt) {
   const local = sess.kind !== 'attract';
 
   // pause (local games only)
-  if (local && (keyPressedAny(['Escape', 'KeyP']) || padStart())) togglePause();
+  if (local && (keyPressedAny(['Escape', 'KeyP']) || padStart() || touchPausePressed())) togglePause();
   if (sess.paused) { view.render(); return; }
 
   // inputs
@@ -398,6 +401,7 @@ function step(dt) {
   if (local) {
     sess.localCars.forEach((c, i) => {
       const inp = readInput(i, sess.localCars.length);
+      rigs[i].lookYaw = inp.look || 0;
       if (inp.cam) { rigs[i].ballCam = !rigs[i].ballCam; if (i === 0) { cfg.ballCam = rigs[0].ballCam; saveCfg(); } toast(rigs[i].ballCam ? 'Ball cam ON' : 'Ball cam OFF', i); }
       if (inp.drill && game.mode === 'practice') { const k = game.serve(c.id); if (k) toast(`🏋️ ${k.name}: ${k.tip}`, i); }
       if (inp.drill && game.train) game.retryShot();
@@ -1005,6 +1009,11 @@ const pickNew = (list, last) => { const c = list.filter((x) => x !== last); cons
 function opt(name, value, label, cur, extra = '') {
   return `<button class="chip ${String(cur) === String(value) ? 'on' : ''}" data-a="set" data-k="${name}" data-v="${value}" ${extra}>${label}</button>`;
 }
+const skillName = (k) => (k === 'mixed' ? 'mixed-skill' : (SKILLS[k] || SKILLS.pro).name);
+function skillOpts(name, cur) {
+  return LEVELS.map((k) => opt(name, k, SKILLS[k].name, cur)).join('') +
+    opt(name, 'mixed', 'Mixed', cur, 'title="Bots of different levels, weak to strong. Both teams get the same mix."');
+}
 function setupScreen(forHost = false) {
   const modes = Object.values(MODES).map((m) => `
     <button class="card ${cfg.mode === m.id ? 'on' : ''}" data-a="set" data-k="mode" data-v="${m.id}"><div class="ci">${m.icon}</div><div class="cn">${m.name}</div><div class="cb">${m.blurb}</div></button>`).join('');
@@ -1035,9 +1044,9 @@ function setupScreen(forHost = false) {
         </div>
         <div>
           <div class="sec">${cfg.watch && !forHost ? 'Blue bot skill' : 'Bot skill'}</div>
-          <div class="row">${Object.entries(SKILLS).map(([k, s]) => opt('skill', k, s.name, cfg.skill)).join('')}</div>
+          <div class="row">${skillOpts('skill', cfg.skill)}</div>
           ${cfg.watch && !forHost ? `<div class="sec">Orange bot skill</div>
-          <div class="row">${Object.entries(SKILLS).map(([k, s]) => opt('skill1', k, s.name, cfg.skill1 || cfg.skill)).join('')}</div>` : ''}
+          <div class="row">${skillOpts('skill1', cfg.skill1 || cfg.skill)}</div>` : ''}
           <div class="sec">Match length</div>
           <div class="row">${[3, 5, 7].map((m) => opt('minutes', m, m + ' min', cfg.minutes)).join('')}</div>
           <div class="sec">Demolitions</div>
@@ -1070,7 +1079,7 @@ function setupScreen(forHost = false) {
 
 function helpScreen(back, tab = 'kb') {
   const rows = (list) => list.map(([a, k]) => `<tr><td>${a}</td><td>${k.split(' or ').map((x) => `<kbd>${x}</kbd>`).join(' or ')}</td></tr>`).join('');
-  const TOUCH = [['Drive and steer (in the air: pull back to climb)', 'Left stick'], ['Jump (tap again with a direction = dash)', 'JUMP'], ['Boost (also drives forward)', 'BOOST'], ['Powerslide', 'SLIDE'], ['Ball cam on/off', 'CAM']];
+  const TOUCH = [['Drive and steer: thumb anywhere on the left, push to go, pull back to reverse (in the air: pull back to climb)', 'Left side'], ['Look around (let go to snap back)', 'Drag right side'], ['Jump (tap again with a direction = dash)', 'JUMP'], ['Boost (also drives forward)', 'BOOST'], ['Powerslide', 'SLIDE'], ['Ball cam on/off', 'CAM'], ['Pause', 'II (top left)']];
   const tabs = { kb: ['Keyboard', HELP[0]], kb2: ['Player 2 keyboard', HELP[1]], pad: ['Controller', PAD_HELP], touch: ['Phone / tablet', TOUCH] };
   const step = (n, title, keys, text) => `<div class="hstep"><div class="hn">${n}</div><div><div class="ht">${title} <span class="hk">${keys}</span></div><div class="hd">${text}</div></div></div>`;
   openScreen(`
@@ -1194,7 +1203,7 @@ function renderLobby() {
         <div class="pl t${cfg.together || true ? 0 : 0}">${esc(cfg.name)} <small>host</small></div>
         ${guests.map((g, i) => `<button class="pl t${g.team}" data-a="team" data-i="${i}">${esc(g.name)}</button>`).join('') || '<div class="hint">Waiting for players…</div>'}
       </div>
-      <div class="hint">${MODES[cfg.mode].name} · ${ARENAS[cfg.arena].name} ${cfg.mode === 'practice' ? ' · no bots, no clock' : ` · ${cfg.size}v${cfg.size} · empty spots get ${SKILLS[cfg.skill].name} bots`}</div>
+      <div class="hint">${MODES[cfg.mode].name} · ${ARENAS[cfg.arena].name} ${cfg.mode === 'practice' ? ' · no bots, no clock' : ` · ${cfg.size}v${cfg.size} · empty spots get ${skillName(cfg.skill)} bots`}</div>
       <div class="row center">
         <button class="btn" data-a="cancel">Cancel</button>
         <button class="btn primary big" data-a="start">Start match</button>
@@ -1286,8 +1295,9 @@ function clientStep(dt) {
   const s = S;
   if (!s.roster || !s.frame) { view.render(); return; }
   const inp = readInput(0, 1);
+  rigs[0].lookYaw = inp.look || 0;
   if (inp.cam) { rigs[0].ballCam = !rigs[0].ballCam; toast(rigs[0].ballCam ? 'Ball cam ON' : 'Ball cam OFF'); }
-  if (keyPressedAny(['Escape', 'KeyP'])) { if (screen.classList.contains('show')) closeScreen(); else clientMenu(); }
+  if (keyPressedAny(['Escape', 'KeyP']) || touchPausePressed()) { if (screen.classList.contains('show')) closeScreen(); else clientMenu(); }
   s.client.sendControls(inp, dt);
   // interpolate ~90 ms behind the newest snapshot
   const t = performance.now() - 90;
@@ -1383,7 +1393,7 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 // ------------------------------------------------------------------ first-match tips
 function keyName(what) {
   const pad = navigator.getGamepads && [...navigator.getGamepads()].some((p) => p && p.connected);
-  if (hasTouch) return { jump: 'JUMP', boost: 'BOOST', fwd: 'stick up', back: 'stick down', slide: 'SLIDE' }[what];
+  if (hasTouch) return { jump: 'JUMP', boost: 'BOOST', fwd: 'stick', back: 'stick back', slide: 'SLIDE' }[what];
   if (pad) return { jump: 'A', boost: 'B', fwd: 'RT', back: 'stick back', slide: 'X' }[what];
   return { jump: 'Space', boost: 'Shift', fwd: 'W', back: 'S', slide: 'C' }[what];
 }
@@ -1413,7 +1423,7 @@ function runTips(sess, src, car, f) {
   const goalName = myTeam === 0 ? '<b class="t1">ORANGE</b>' : '<b class="t0">BLUE</b>';
   tip('goal', el2 > 0.5, sess.pack === 'keeper'
     ? `🧤 Keep the ball out of <b class="t0">your</b> goal: get between it and the net, or knock it away. Steer with ${hasTouch ? 'the stick' : '<kbd>A</kbd> <kbd>D</kbd>'}.`
-    : `🎯 Hit the ball into the ${goalName} goal. Hold ${K('fwd')} to drive, steer with ${hasTouch ? 'the stick' : '<kbd>A</kbd> <kbd>D</kbd>'}.`);
+    : `🎯 Hit the ball into the ${goalName} goal. ${hasTouch ? 'Push the stick (put your thumb anywhere on the left) to drive and steer, pull it back to reverse. Drag on the right to look around.' : `Hold ${K('fwd')} to drive, steer with <kbd>A</kbd> <kbd>D</kbd>.`}`);
   tip('boost', el2 > 8 && !T.boosted, `🚀 Hold ${K('boost')} to boost. You go way faster, and you can fly with it.`);
   tip('pads', car.boost < 15 && el2 > 12, `⚡ Out of boost? Drive over the glowing pads. Big orange orbs refill it all the way.`);
   tip('jump', ball.pos.y > 4 && car.pos.distanceTo(ball.pos) < 18 && !T.jumped, `🦘 Ball in the air? Tap ${K('jump')} to jump. Tap it again in the air to jump higher.`);
