@@ -155,7 +155,7 @@ const ROLL_POLICY = { name: 'roll', think: 1.6, react: 0, horizon: 0, cands: 0, 
 // opp: 'idle' (others do nothing) or 'rule' (others play quick heuristic moves)
 export function startRollout(m, side, cand, secs, opp = 'idle') {
   const s = m.clone();
-  if (cand) { if (cand.turn) s.turn(side, cand.id, cand.f); else s.play(side, cand.slot, cand.x, cand.y, cand.f); }
+  if (cand) { if (cand.recall) s.recall(side); else if (cand.turn) s.turn(side, cand.id, cand.f); else s.play(side, cand.slot, cand.x, cand.y, cand.f); }
   s.ev = { push() {}, length: 0 }; // events are not needed in look-ahead
   const others = [];
   if (opp === 'rule') for (const q of s.p) if (q.side !== side && !q.out) others.push(new RuleCpu(s, q.side, ROLL_POLICY, { rng: rng(((m.t * 131) | 0) + q.side * 7 + 1) }));
@@ -197,7 +197,7 @@ export class RuleCpu {
   }
   exec(c) {
     const m = this.m; const slot = m.p[this.side].hand.indexOf(c.card);
-    if (c.turn) m.turn(this.side, c.id, c.f); else if (slot >= 0) m.play(this.side, slot, c.x, c.y, c.f);
+    if (c.recall) m.recall(this.side); else if (c.turn) m.turn(this.side, c.id, c.f); else if (slot >= 0) m.play(this.side, slot, c.x, c.y, c.f);
   }
 }
 
@@ -229,6 +229,8 @@ export class SearchCpu extends RuleCpu {
       if (p.en >= 1 && !this.L.noFacing) for (const u of m.units) if (u.side === this.side && CARDS[u.card].move !== 'stay' && u.wait > 1.5 && u.load <= 0) {
         for (const f of facings(m, this.side, u.x, u.y, CARDS[u.card])) if (f !== u.f) cs.push({ turn: true, id: u.id, f, card: u.card });
       }
+      // Fall back is a move too (weighed by the same look-ahead)
+      if (this.useRecall !== false && m.canRecall(this.side)) cs.push({ recall: true, card: 'recall' });
       if (!cs.length) return;
       this.job = { cs, i: 0, best: null, bv: -Infinity, base: null, cur: null };
     }
@@ -238,7 +240,7 @@ export class SearchCpu extends RuleCpu {
       if (!j.cur) {
         if (j.base != null && j.i >= j.cs.length) break;
         let c = null;
-        if (j.base != null) { c = j.cs[j.i++]; if (!c.turn && m.p[this.side].hand.indexOf(c.card) < 0) continue; }
+        if (j.base != null) { c = j.cs[j.i++]; if (!c.turn && !c.recall && m.p[this.side].hand.indexOf(c.card) < 0) continue; }
         j.cur = startRollout(m, this.side, c, this.horizon, this.L.opp || 'idle');
       }
       const done = advance(j.cur, isFinite(this.budget) ? 4 : 1e9);
@@ -255,7 +257,7 @@ export class SearchCpu extends RuleCpu {
     // bank energy unless the play beats waiting, or we're nearly full
     const margin = p.en >= RULES.enMax - 0.5 || (this.goal && j.best && j.best.card === this.goal) ? -99 : 0.4;
     if (j.best && j.bv > j.base + margin) {
-      const slot = j.best.turn ? 0 : p.hand.indexOf(j.best.card);
+      const slot = j.best.turn || j.best.recall ? 0 : p.hand.indexOf(j.best.card);
       if (slot >= 0) this.pending = Object.assign({ at: this.t + this.L.react }, j.best);
     }
   }
