@@ -249,7 +249,7 @@ body.playing #touch { display: block; }
 @media (pointer: coarse) { #hud-me { bottom: auto; top: 10px; left: 10px; transform: scale(.8); transform-origin: top left; } #hud-help { display: none; } #feed { top: 70px; } }
 @media (max-height: 520px) {
   #hud-top { transform: translateX(-50%) scale(.62); transform-origin: top center; top: 4px; }
-  .sub { display: none; }
+  .sub:not(:has(b)) { display: none; } /* keep the important lines ("Blue wins in 9", overtime, core breaking) */
   #hud-me { transform: scale(.6) !important; top: 6px !important; }
   #feed { transform: scale(.75); transform-origin: top right; top: 6px; }
   #screen { padding: 10px; }
@@ -340,3 +340,11 @@ body.playing #touch { display: block; }
 body.watching #touch, body.watching #hud-me, body.watching #hud-dead { display: none !important; }
 /* monthly featured twist line on the briefing card */
 #brief .btw { margin: 0 auto 8px; width: fit-content; padding: 5px 14px; border-radius: 999px; background: linear-gradient(160deg, #ffe066, #ffb703); color: #1a1030; font-weight: 900; font-size: 14px; text-align: center; }
+
+/* narrow portrait phones: the score bar is wider than the screen, so it shrinks to fit and
+   the hero card, controls card and kill feed stack underneath it instead of overlapping it */
+@media (max-width: 560px) and (orientation: portrait) {
+  #hud-top { transform: translateX(-50%) scale(.76); transform-origin: top center; top: max(6px, env(safe-area-inset-top)); }
+  #hud-me { top: 74px !important; left: 8px !important; bottom: auto !important; transform: scale(.66) !important; transform-origin: top left; }
+  body.playing #feed, #feed { top: 150px; right: 8px; transform: scale(.8); transform-origin: top right; }
+}

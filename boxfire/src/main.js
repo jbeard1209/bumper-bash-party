@@ -148,6 +148,7 @@ function beginPlay(g) {
   renderScreen();
   hud.classList.remove('hidden');
   showTouch(!S.watch);
+  checkUpright();
   if (!S.watch) requestLock();
   feed.innerHTML = '';
 }
@@ -640,6 +641,17 @@ startPadMenu({
 });
 // switching tabs or apps pauses a solo match (online matches keep running for everyone else)
 onLeave(() => { if (S.view === 'play' && S.role === 'solo' && S.game && !S.game.over) setPaused(true); });
+
+// a phone held upright leaves a shooter too narrow to play: ask to turn it (a solo match pauses meanwhile)
+const uprightPhone = matchMedia('(orientation: portrait) and (pointer: coarse) and (max-width: 600px)');
+function checkUpright() {
+  const on = uprightPhone.matches && S.view === 'play' && !S.watch && !!S.game && !S.game.over;
+  document.body.classList.toggle('bf-upright', on);
+  if (!on) return;
+  $('#rotate small').textContent = S.role === 'solo' ? 'Boxfire plays in landscape. Your match is paused.' : 'Boxfire plays in landscape. The online match keeps going.';
+  if (S.role === 'solo') setPaused(true);
+}
+uprightPhone.addEventListener?.('change', checkUpright);
 
 function setPaused(v) {
   if (S.paused === v) return;
@@ -1259,6 +1271,7 @@ function endMatch(e) {
 // ------------------------------------------------------------------ menus
 let shownView = null;
 function renderScreen(busy) {
+  if (S.view !== 'play') document.body.classList.remove('bf-upright');
   screen.className = S.view + (S.view !== shownView ? ' enter' : '');
   shownView = S.view;
   $('#pause').classList.add('hidden');

@@ -50,6 +50,10 @@ const skinOk = (k) => (SKIN_IDS.includes(k) ? k : 'classic');
 const pic = (hero, skin) => (skin && skin !== 'classic' && portraits[hero] ? skinPortrait(hero, skin) : portraits[hero]);
 let match = null;      // current match
 const ctlPanel = new ControlsPanel();
+// touch: top right; on a narrow portrait phone it drops below the score bar (which fills the top there)
+const narrowPortrait = matchMedia('(max-width: 560px) and (orientation: portrait)');
+function placeCtlPanel() { ctlPanel.setOffset(isTouch ? { top: narrowPortrait.matches ? 74 : 8, bottom: null } : { bottom: 10 }); }
+narrowPortrait.addEventListener?.('change', placeCtlPanel);
 // "Watch bots": a match with only bots in it, a free camera and speed controls
 const spec = makeSpectator({
   game: 'bolt-brawl',
@@ -598,7 +602,7 @@ function buildHud() {
   $('#hud-help').textContent = '';
   // always-visible controls card, one block per player on this device
   const two = match.locals.length > 1;
-  ctlPanel.setOffset(isTouch ? { top: 8, bottom: null } : { bottom: 10 });
+  placeCtlPanel();
   if (match.watch) ctlPanel.set([{ label: 'Watching', rows: SPEC_ROWS }]);
   else ctlPanel.set(match.locals.map((l) => { const p = g.byId(l.id); return { label: two ? (p ? p.name : '') : '', color: p ? HEROES[p.hero].color : null, rows: CONTROL_ROWS[l.scheme] || CONTROL_ROWS.mouse }; }));
   ctlPanel.show(true);
