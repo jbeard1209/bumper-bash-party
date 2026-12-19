@@ -8,13 +8,14 @@ import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
-import { Kart, collideKarts, laneX, DASH_COST, ZAP_COST, CLASSES, CLASS_IDS } from './kart.js';
+import { Kart, collideKarts, laneX, DASH_COST, ZAP_COST, CLASSES, CLASS_IDS, PLAYER_COLORS, PLAYER_CSS, PAINT_NAMES, TRAILS } from './kart.js';
+import { Recorder } from './replay.js';
 import { MODES, StarMode, BombMode, BOLT_MATS, PracticeMode, PRACTICE_STEPS } from './modes.js';
 import { itemShowcase } from './track.js';
 import { makeSky, makeHills, Particles } from './world.js';
 import { hasTaunt, hasPose, getPose, playTaunt, recordTaunt, recordPose, clearTaunt, clearPose, Puppet, showPodium } from './record.js';
 import { readControls, blankControls, endFrame, keyPressed, CONTROL_HELP, setupTouch, showTouch, touch } from './input.js';
-import { initAudio, sfx, startMusic, stopMusic, toggleMute, setEngine } from './audio.js';
+import { initAudio, sfx, startMusic, stopMusic, toggleMute, setEngine, horn, HORNS } from './audio.js';
 import { Host, Client } from './net.js';
 import { ControlsPanel } from '../../shared/controls.js';
 import { continueKey } from '../../shared/continuekey.js';
@@ -117,9 +118,9 @@ const $ = (id) => document.getElementById(id);
 const screenEl = $('screen');
 // Space or Return presses the main button on the round intro, results, winner and pause screens
 continueKey({
-  active: () => ['intro', 'results', 'winner', 'paused'].includes(game.state),
+  active: () => ['intro', 'results', 'winner', 'paused', 'replay'].includes(game.state),
   root: () => screenEl,
-  selector: '#b-ready, #b-next, #b-again, #b-resume',
+  selector: '#b-ready, #b-next, #b-again, #b-resume, #b-skiprep',
 });
 const hudEl = $('hud');
 
@@ -138,9 +139,27 @@ const EFFECTS = {
 
 let saved = null;
 try { saved = JSON.parse(localStorage.getItem('bbp-settings') || 'null'); } catch (e) { saved = null; }
-const settings = saved || { humans: 2, cpus: 4, length: 'normal', bots: 'normal', names: ['Player 1', 'Player 2', 'Player 3', 'Player 4'] };
+const DEFAULTS = { humans: 2, cpus: 4, length: 'normal', bots: 'normal', names: ['Player 1', 'Player 2', 'Player 3', 'Player 4'] };
+const settings = saved && typeof saved === 'object' ? saved : { ...DEFAULTS };
+// a save from an older version (or a damaged one) can miss fields: fill or repair them
+if (!LENGTHS[settings.length]) settings.length = 'normal';
+if (!BOT_LEVELS[settings.bots]) settings.bots = 'normal';
+if (![1, 2, 3, 4].includes(settings.humans)) settings.humans = 2;
+if (!Number.isInteger(settings.cpus) || settings.cpus < 0) settings.cpus = 4;
+if (!Array.isArray(settings.names)) settings.names = [];
+for (let i = 0; i < 4; i++) if (typeof settings.names[i] !== 'string' || !settings.names[i].trim()) settings.names[i] = `Player ${i + 1}`;
 // player 1 uses the name you set on the hub (or in any other game) until you type another here
 settings.names[0] = syncName(settings.names[0]);
+// each player's look: paint colour, boost trail and horn (all free to pick)
+if (!Array.isArray(settings.styles)) settings.styles = [];
+for (let i = 0; i < 4; i++) {
+  const st = settings.styles[i] || (settings.styles[i] = {});
+  if (!Number.isInteger(st.paint)) st.paint = i;
+  if (!TRAILS[st.trail]) st.trail = 'classic';
+  if (!HORNS[st.horn]) st.horn = ['beep', 'air', 'duck', 'bell'][i];
+}
+if (settings.vote === undefined) settings.vote = 1; // vote on the next round between rounds
+if (settings.replays === undefined) settings.replays = 1; // slow-motion replay of each round's winning grab
 // v2: two humans get a crowd of CPU karts by default (Star Chase is best with 4+ karts)
 if (!settings.classes) settings.classes = ['allround', 'racer', 'bruiser', 'techie'];
 // phones: one touch screen drives one kart, so start with a single human (more players need gamepads)
@@ -155,8 +174,13 @@ const game = {
   role: 'local', net: null, snap: null, myKart: null, clientLive: false,
   toast, giveItem, center, holos: [],
 };
-game.onStarGrab = (k) => {
-  if (k.slot === undefined || game.attract) return;
+const recorder = new Recorder();
+game.onStarGrab = (k, from) => {
+  if (game.attract) return;
+  if (game.mode && !game.practice) recorder.grab(game.mode.time, k.idx, from ? from.idx : -1);
+  // people honk their horn when they take the star (a recorded taunt plays instead, if they made one)
+  if (!k.isBot && !(k.slot !== undefined && hasTaunt(k.slot))) { horn(k.horn, viewKarts().includes(k) ? 1 : 0.7); game.netEvent('horn', k.horn); }
+  if (k.slot === undefined) return;
   playTaunt(k.slot);
   if (hasPose(k.slot)) {
     const p = new Puppet(getPose(k.slot), k.color, { glow: true });
@@ -376,24 +400,29 @@ function startMatch() {
   document.body.classList.toggle('kart-watch', game.watch);
   ctlKey = '';
   let idx = 0;
-  for (let i = 0; i < (game.watch ? 0 : settings.humans); i++) { const k = new Kart(scene, idx++, settings.names[i] || `Player ${i + 1}`, false, settings.classes[i]); k.slot = i; game.karts.push(k); }
+  // every kart gets its own paint: people first (their pick, or the next free colour), then CPUs
+  const used = new Set();
+  const takePaint = (want) => { let p = Number.isInteger(want) ? want : 0; for (let j = 0; j < PLAYER_CSS.length && used.has(p); j++) p = (p + 1) % PLAYER_CSS.length; used.add(p); return p; };
+  for (let i = 0; i < (game.watch ? 0 : settings.humans); i++) { const st = settings.styles[i]; const k = new Kart(scene, idx++, settings.names[i] || `Player ${i + 1}`, false, settings.classes[i], { ...st, paint: takePaint(st.paint) }); k.slot = i; game.karts.push(k); }
   if (game.role === 'host') {
     game.net.locked = true;
     for (const c of game.net.players().slice(0, MAX_KARTS - game.karts.length)) {
-      const k = new Kart(scene, idx++, c.name, false, c.cls);
+      const st = c.style || {};
+      const k = new Kart(scene, idx++, c.name, false, c.cls, { ...st, paint: takePaint(st.paint) });
       k.remote = true; c.kart = k; game.karts.push(k);
     }
   }
   const names = [...CPU_NAMES].sort(() => Math.random() - 0.5);
-  for (let i = 0; i < (game.watch ? Math.max(2, settings.cpus) : settings.cpus) && game.karts.length < MAX_KARTS; i++) game.karts.push(new Kart(scene, idx++, names[i], true, CLASS_IDS[Math.floor(Math.random() * CLASS_IDS.length)]));
+  for (let i = 0; i < (game.watch ? Math.max(2, settings.cpus) : settings.cpus) && game.karts.length < MAX_KARTS; i++) game.karts.push(new Kart(scene, idx, names[i], true, CLASS_IDS[Math.floor(Math.random() * CLASS_IDS.length)], { paint: takePaint(idx++ % PLAYER_CSS.length) }));
   const n = game.karts.length;
   if (game.role === 'host') {
-    const roster = game.karts.map((k) => ({ name: k.name, isBot: k.isBot, idx: k.idx, cls: k.cls }));
+    const roster = game.karts.map((k) => ({ name: k.name, isBot: k.isBot, idx: k.idx, cls: k.cls, paint: k.paint, trail: k.trailStyle, horn: k.horn }));
     for (const c of game.net.players()) game.net.sendTo(c, { t: 'roster', karts: roster, you: c.kart ? c.kart.idx : -1 });
   }
   game.target = Math.round(LENGTHS[settings.length].base * (2 * n - 1) / 3);
   game.botSkill = BOT_LEVELS[settings.bots].skill;
-  game.round = 0; game.playlist = []; game.lastRoundRank = new Map(); game.lastMode = null;
+  game.round = 0; game.playlist = []; game.lastRoundRank = new Map(); game.lastMode = null; game.nextPick = null; game.modePlays = new Map();
+  game.vote = null; game.replay = null;
   nextRound();
 }
 
@@ -446,6 +475,12 @@ function showPracticeDone() {
 }
 
 function nextModeClass() {
+  if (game.nextPick) {
+    const M = game.nextPick; game.nextPick = null;
+    const at = game.playlist.indexOf(M); if (at >= 0) game.playlist.splice(at, 1);
+    game.lastMode = M;
+    return M;
+  }
   if (game.playlist.length === 0) {
     const all = MODES.filter((M) => !M.info.minKarts || game.karts.length >= M.info.minKarts).sort(() => Math.random() - 0.5);
     if (!game.lastMode) { all.splice(all.indexOf(StarMode), 1); all.unshift(StarMode); }
@@ -474,6 +509,8 @@ function setHandicaps() {
 function nextRound() {
   game.round++;
   const M = nextModeClass();
+  if (game.modePlays) game.modePlays.set(M, (game.modePlays.get(M) || 0) + 1);
+  recorder.reset();
   loadMode(M);
   game.mode.spawn(game.karts);
   setHandicaps();
@@ -512,12 +549,20 @@ function controlCards(count) {
   let h = '<div class="controls">';
   for (let i = 0; i < count; i++) {
     const c = CONTROL_HELP[i];
-    const css = ['#ff3d6e', '#3d9bff', '#ffc61a', '#3ddc84'][i];
+    const st = settings.styles[i];
+    const css = PLAYER_CSS[st.paint] || PLAYER_CSS[i];
     h += `<div class="ctl" style="--c:${css}"><b>${esc(settings.names[i])}</b><br>`;
-    h += c ? `Go: ${c.go} · Brake: ${c.back}<br>Change lanes: ${c.dash}<br>Jump: ${c.jump}<br>⚡ Action: ${c.action}` : `Gamepad ${i + 1}`;
-    h += `<br><span class="tip">Gamepad: stick to steer, RT to go, A jump, X action</span>`;
+    if (i === 0 && touch.enabled) h += 'Your kart drives itself. Hold BRAKE to slow down<br>Swipe left/right to change lanes<br>Tap or swipe up to jump<br>⚡ button: Action';
+    else {
+      h += c ? `Go: ${c.go} · Brake: ${c.back}<br>Change lanes: ${c.dash}<br>Jump: ${c.jump}<br>⚡ Action: ${c.action}` : `Gamepad ${i + 1}`;
+      h += `<br><span class="tip">Gamepad: stick to steer, RT to go, A jump, X action</span>`;
+    }
     const cl = settings.classes[i] || 'allround';
     h += `<div class="classpick">${CLASS_IDS.map((id) => `<button class="${id === cl ? 'sel' : 'alt'} small" data-cls="${i}:${id}" title="${CLASSES[id].desc}">${CLASSES[id].icon} ${CLASSES[id].name}</button>`).join('')}</div><div class="tip">${CLASSES[cl].desc}</div>`;
+    // the kart's look: paint (one colour per player), boost trail and horn
+    h += `<div class="stylepick"><span class="sl">Paint</span>${PLAYER_CSS.map((c2, p) => `<button class="sw${st.paint === p ? ' on' : ''}" data-paint="${i}:${p}" style="--sw:${c2}" title="${PAINT_NAMES[p]}" aria-label="${PAINT_NAMES[p]} paint"></button>`).join('')}</div>`;
+    h += `<div class="stylepick"><span class="sl">Trail</span>${Object.entries(TRAILS).map(([id, t]) => `<button class="${st.trail === id ? 'sel' : 'alt'} small" data-trail="${i}:${id}">${t.icon} ${t.name}</button>`).join('')}</div>`;
+    h += `<div class="stylepick"><span class="sl">Horn</span>${Object.entries(HORNS).map(([id, t]) => `<button class="${st.horn === id ? 'sel' : 'alt'} small" data-horn="${i}:${id}">${t.icon} ${t.name}</button>`).join('')}</div>`;
     h += `<div class="rec"><button class="alt small" data-taunt="${i}">🎤 ${hasTaunt(i) ? 'Re-record' : 'Record'} taunt</button><button class="alt small" data-pose="${i}">💃 ${hasPose(i) ? 'Re-record' : 'Record'} dance</button></div></div>`;
   }
   return h + '</div>';
@@ -574,6 +619,8 @@ function showHowTo() {
       <p><b>🤸 Air tricks:</b> press jump again while you're in the air to do a flip. Land it for a speed boost and energy. Land mid-flip and you wipe out! Close calls fill energy too: hop a wall, or skim right past one at speed.</p>
       <p><b>🏎️ Pick a ride:</b> All-rounder, ⚡ Racer (fastest, but light), 🛡️ Bruiser (heavy, wins every bump), 🔋 Techie (faster energy, longer Zaps), 🦘 Hopper (big jumps, bigger trick boosts).</p>
       <p><b>Rounds:</b> Star Chase, Frosty Star (ice and snowballs), Sky Star (holes in the road), Neon Night (two stars), 👑 Star Royale (lowest score is knocked out every few seconds), 🤝 Team Star (two teams share the score; two players are always on the same team), plus party rounds Lava Escape and Hot Potato.</p>
+      <p><b>Between rounds</b> everyone votes for the next one (steer left/right, click, or tap), and the winning grab plays back in slow motion. Turn either off in match setup.</p>
+      <p><b>Your kart, your look:</b> pick any paint, boost trail and horn in match setup. Your horn honks when you grab the star.</p>
       <p><b>Scoring:</b> you earn match points by place each round, and later rounds are worth more. Reach the target to get on <b style="color:#ff6b6b">MATCH POINT</b>, then win a round to win the match.</p>
       <p><b>Catch-up:</b> the leader's 👑 crown makes them 7% slower. Players who are behind get up to +14% speed, better power-ups, and a +3 comeback bonus for winning a round from last place.</p>
       <p><b>Record yourself:</b> in match setup, record a voice taunt and a webcam dance. Your taunt plays and a hologram of your dance pops up when you grab the star, and your dance plays on the winner's podium.</p>
@@ -606,7 +653,9 @@ function showSetup() {
       <div class="row"><span class="label">CPU karts</span>${optButtons('cpus', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter((n) => n <= maxCpu), ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'])}</div>
       <div class="row"><span class="label">CPU skill</span>${optButtons('bots', ['easy', 'normal', 'hard'], ['Chill', 'Normal', 'Spicy'])}</div>
       <div class="row"><span class="label">Match length</span>${optButtons('length', ['quick', 'normal', 'long'], ['Quick', 'Normal', 'Marathon'])}</div>
-      ${watch ? '' : `<div class="row">${Array.from({ length: settings.humans }, (_, i) => `<input data-name="${i}" value="${esc(settings.names[i])}" maxlength="12" class="namebox" style="border-color:${['#ff3d6e', '#3d9bff', '#ffc61a', '#3ddc84'][i]}">`).join('')}</div>
+      ${watch ? '' : `<div class="row"><span class="label">Next round</span>${optButtons('vote', [1, 0], ['🗳️ Vote', '🎲 Surprise me'])}</div>`}
+      <div class="row"><span class="label">Replays</span>${optButtons('replays', [1, 0], ['⏪ Winning grab', 'Off'])}</div>
+      ${watch ? '' : `<div class="row">${Array.from({ length: settings.humans }, (_, i) => `<input data-name="${i}" value="${esc(settings.names[i])}" maxlength="12" class="namebox" style="border-color:${PLAYER_CSS[settings.styles[i].paint] || PLAYER_CSS[i]}">`).join('')}</div>
       ${controlCards(settings.humans)}`}
       ${!watch && PHONE && settings.humans > 1 ? '<div class="tip">On a phone the touch controls drive Player 1. Players 2 to 4 need a gamepad each.</div>' : ''}
       <div class="tip">${total < 2 ? 'Add a CPU kart or another player to start.' : total === 2 ? 'Just the two of you? It works as a tense 1v1 chase. Add CPU karts for more chaos.' : 'CPU karts turn every round into a real free-for-all.'}</div>
@@ -619,8 +668,22 @@ function showSetup() {
   });
   bindRecordButtons(showSetup);
   screenEl.querySelectorAll('button[data-cls]').forEach((b) => { b.onclick = () => { const [i, id] = b.dataset.cls.split(':'); settings.classes[+i] = id; showSetup(); }; });
+  bindStyleButtons(showSetup);
   $('b-go').onclick = () => { stopAttract(); startMatch(); };
   $('b-back').onclick = showMenu;
+}
+
+// paint swaps with whoever already has that colour, so every player stays easy to tell apart
+function bindStyleButtons(rerender) {
+  const keep = () => { const y = screenEl.scrollTop; rerender(); screenEl.scrollTop = y; };
+  screenEl.querySelectorAll('button[data-paint]').forEach((b) => { b.onclick = () => {
+    const [i, p] = b.dataset.paint.split(':').map(Number);
+    const other = settings.styles.findIndex((st, j) => j !== i && j < settings.humans && st.paint === p);
+    if (other >= 0) settings.styles[other].paint = settings.styles[i].paint;
+    settings.styles[i].paint = p; keep();
+  }; });
+  screenEl.querySelectorAll('button[data-trail]').forEach((b) => { b.onclick = () => { const [i, id] = b.dataset.trail.split(':'); settings.styles[+i].trail = id; keep(); }; });
+  screenEl.querySelectorAll('button[data-horn]').forEach((b) => { b.onclick = () => { const [i, id] = b.dataset.horn.split(':'); settings.styles[+i].horn = id; initAudio(); horn(id); keep(); }; });
 }
 
 function bindRecordButtons(back) {
@@ -647,7 +710,7 @@ function showPoseRecorder(i, back) {
       ${hasPose(i) ? '<button class="alt" id="r-clear">Delete my dance</button>' : ''}
       <button class="alt" id="r-back">Back</button>
     </div>`;
-  if (hasPose(i)) showPodium($('r-pod'), getPose(i), [0xff3d6e, 0x3d9bff, 0xffc61a, 0x3ddc84][i]);
+  if (hasPose(i)) showPodium($('r-pod'), getPose(i), PLAYER_COLORS[settings.styles[i].paint] ?? PLAYER_COLORS[i]);
   const status = (t) => { const el = $('r-status'); if (el) el.textContent = t; };
   $('r-go').onclick = async () => {
     $('r-go').disabled = true;
@@ -712,6 +775,8 @@ function showResults(res) {
   const rowsH = res.rows.map((r) => `<div style="font-size:20px;font-weight:700;color:${r.k.css}">${ord[r.place]} · ${esc(r.k.name)} <span class="gain">+${r.pts}</span>${r.bonus ? ` <span class="tag under">COMEBACK +${r.bonus}</span>` : ''}</div>`).join('');
   setHandicaps();
   const missed = game.matchPoint.filter((k) => res.rows.find((r) => r.k === k).place !== 0);
+  game.vote = null;
+  if (settings.vote && !game.watch && game.karts.some((k) => !k.isBot)) startVote();
   screenEl.className = '';
   screenEl.innerHTML = `
     <div class="panel">
@@ -720,11 +785,13 @@ function showResults(res) {
       ${missed.length ? `<div class="mpinfo">${missed.map((k) => esc(k.name)).join(' & ')} didn't close it out. The match goes on!</div>` : ''}
       <div id="podium" class="podium"></div>
       ${standingsHTML(gains)}
+      ${game.vote ? voteHTML() : ''}
       <button id="b-next">Next round</button>
       <button class="alt" id="b-quit">Quit</button>
     </div>`;
   celebrate(res.rows[0].k);
-  $('b-next').onclick = () => { if (game.state === 'results') nextRound(); };
+  bindVote();
+  $('b-next').onclick = () => { if (game.state === 'results') { resolveVote(); nextRound(); } };
   if (game.watch) { const r = game.round; setTimeout(() => { if (game.watch && game.round === r && game.state === 'results') nextRound(); }, 5000 / spec.speed); }
   $('b-quit').onclick = () => { startMusic('menu'); showMenu(); };
 }
@@ -764,9 +831,160 @@ function showWinner(k) {
 // the winner's recorded dance on a golden podium, and their voice taunt
 function celebrate(k) {
   const el = $('podium');
-  if (!el || k.slot === undefined || game.role === 'client') return;
+  if (!el || game.role === 'client') return;
+  // people's horn honks for their win (their recorded taunt plays instead, if they made one)
+  if (!k.isBot && !(k.slot !== undefined && hasTaunt(k.slot))) { setTimeout(() => horn(k.horn), 300); game.netEvent('horn', k.horn); }
+  if (k.slot === undefined) return;
   if (hasPose(k.slot)) showPodium(el, getPose(k.slot), k.color);
   playTaunt(k.slot);
+}
+
+// ---------------------------------------------------------------- next-round vote
+// On the results screen everyone picks the next round: steer left/right, click or tap it, or
+// press 1-3. "Next round" goes with the most votes (a tie is a coin flip). CPUs don't vote.
+function voteOptions() {
+  const played = game.modePlays || new Map();
+  const ok = MODES.filter((M) => (!M.info.minKarts || game.karts.length >= M.info.minKarts) && M !== game.lastMode);
+  for (let i = ok.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ok[i], ok[j]] = [ok[j], ok[i]]; }
+  ok.sort((a, b) => (played.get(a) || 0) - (played.get(b) || 0)); // rounds you haven't played yet come first
+  return ok.slice(0, 3);
+}
+function startVote() {
+  const opts = voteOptions();
+  if (opts.length < 2) return;
+  const mid = Math.floor((opts.length - 1) / 2);
+  game.vote = { opts, picks: new Map(game.karts.filter((k) => !k.isBot).map((k) => [k, mid])) };
+}
+function voteTally(v) {
+  const t = v.opts.map(() => 0);
+  for (const [k, p] of v.picks) if (!k.isBot && t[p] !== undefined) t[p]++;
+  return t;
+}
+function voteHint() { return `${touch.enabled ? 'Tap a round to vote.' : 'Steer left/right, click, or press 1-3 to vote.'} Next round goes with the most votes.`; }
+function voteHTML() {
+  const v = game.vote;
+  const t = voteTally(v), top = Math.max(...t), leaders = t.filter((n) => n === top).length;
+  const me = game.karts.find((k) => !k.isBot && !k.remote);
+  return `<div class="vote" id="vote"><h3>🗳️ Pick the next round</h3><div class="tip">${voteHint()}</div><div class="vopts">${v.opts.map((M, i) => {
+    const who = [...v.picks].filter(([k, p]) => p === i && !k.isBot).map(([k]) => `<i style="background:${k.css}" title="${esc(k.name)}">${esc(initial(k.name))}</i>`).join('');
+    const cls = (top > 0 && t[i] === top && leaders === 1 ? ' win' : '') + (me && v.picks.get(me) === i ? ' mine' : '');
+    return `<div class="vopt${cls}" data-vote="${i}" role="button"><span class="vk">${i + 1}</span><span class="vi">${M.info.icon}</span><b>${esc(M.info.name)}</b><span class="vc">${who}</span></div>`;
+  }).join('')}</div></div>`;
+}
+// "Player 2" shows as 2, everyone else by their first letter
+function initial(name) { const m = /^player (\d+)$/i.exec(name || ''); return m ? m[1] : (name || '?')[0].toUpperCase(); }
+function refreshVote() { const el = $('vote'); if (el && game.vote) { el.outerHTML = voteHTML(); bindVote(); } }
+function bindVote() {
+  screenEl.querySelectorAll('[data-vote]').forEach((el) => {
+    el.onclick = () => { const me = game.karts.find((k) => !k.isBot && !k.remote); if (me) setVote(me, +el.dataset.vote); };
+  });
+}
+function setVote(k, i) {
+  const v = game.vote;
+  if (!v || game.state !== 'results' || !v.picks.has(k)) return;
+  i = Math.max(0, Math.min(v.opts.length - 1, i | 0));
+  if (v.picks.get(k) === i) return;
+  v.picks.set(k, i); sfx.dash(); refreshVote();
+}
+// each person on this device moves their own pick with their own lane keys (or gamepad)
+function voteTick() {
+  const v = game.vote;
+  if (!v || game.state !== 'results') return;
+  game.karts.filter((k) => !k.isBot && !k.remote).forEach((k, i) => {
+    const c = readControls(i);
+    let p = v.picks.get(k);
+    if (c.left) p--;
+    if (c.right) p++;
+    if (i === 0) for (let d = 0; d < v.opts.length; d++) if (keyPressed('Digit' + (d + 1)) || keyPressed('Numpad' + (d + 1))) p = d;
+    setVote(k, p);
+  });
+}
+function resolveVote() {
+  const v = game.vote;
+  game.vote = null;
+  if (!v) return;
+  const t = voteTally(v), top = Math.max(...t);
+  const best = v.opts.filter((_, i) => t[i] === top);
+  game.nextPick = best[Math.floor(Math.random() * best.length)];
+}
+function onRemoteVote(c, i) { if (c.kart) setVote(c.kart, i); }
+// a guest's own pick (their screen is a copy of the host's, so only the highlight is local)
+function clientVote(i) {
+  const n = screenEl.querySelectorAll('[data-vote]').length;
+  if (!n || !game.net) return;
+  game.myVote = Math.max(0, Math.min(n - 1, i));
+  game.net.vote(game.myVote);
+  markClientVote();
+}
+function markClientVote() {
+  const tip = screenEl.querySelector('#vote .tip');
+  if (tip) tip.textContent = voteHint(); // the host's screen has the host's controls in it
+  screenEl.querySelectorAll('[data-vote]').forEach((el) => {
+    el.classList.toggle('mine', +el.dataset.vote === game.myVote);
+    el.onclick = () => clientVote(+el.dataset.vote);
+  });
+}
+
+// ---------------------------------------------------------------- star-grab replay
+// After a star round the winner's last grab plays back in slow motion from a trackside camera
+// (Setup: Replays). The host replays its recording into the karts themselves, so online guests
+// see it through the normal snapshots.
+function endRound(res) {
+  const win = res.rows.length ? res.rows[0].k : null;
+  const w = settings.replays && win && game.mode && game.mode.stars ? recorder.windowFor(win.idx) : null;
+  if (!w) { showResults(res); return; }
+  const from = w.grab.from >= 0 ? game.karts.find((q) => q.idx === w.grab.from) : null;
+  const s0 = recorder.sample(w.grab.t);
+  const wx = s0 ? s0.k[game.karts.indexOf(win)][0] : win.x;
+  game.replay = { res, k: win, t: w.t0, t0: w.t0, t1: w.t1, gt: w.grab.t, side: wx >= 0 ? 1 : -1, p: 0, honked: false };
+  game.state = 'replay';
+  hudEl.classList.add('hidden');
+  screenEl.className = 'clear replay';
+  screenEl.innerHTML = `<div class="replaybars"></div><div class="reptag"><span class="rec">●</span><span>REPLAY · <span style="color:${win.css}">${esc(win.name)}</span> ${from ? `steals the star from <span style="color:${from.css}">${esc(from.name)}</span>` : 'grabs the star'}</span><button class="alt small" id="b-skiprep">Skip ▸</button></div>`;
+  $('b-skiprep').onclick = endReplay;
+}
+function replayTick(dt) {
+  const r = game.replay;
+  const step = dt * (Math.abs(r.t - r.gt) < 0.3 ? 0.3 : 0.6); // slowest right at the grab
+  r.t += step;
+  r.p = Math.min(1, (r.t - r.t0) / Math.max(0.1, r.t1 - r.t0));
+  if (!r.honked && r.t >= r.gt) { r.honked = true; sfx.item(); if (!r.k.isBot) { horn(r.k.horn, 0.8); game.netEvent('horn', r.k.horn); } }
+  const s = recorder.sample(r.t);
+  if (s) {
+    game.karts.forEach((k, i) => {
+      const a = s.k[i];
+      if (!a) return;
+      k.x = a[0]; k.y = a[1]; k.z = a[2]; k.lane = a[3]; k.speed = a[4];
+      k.stun = a[5]; k.shield = a[6]; k.ghost = a[7]; k.boost = a[8]; k.comet = a[9]; k.mega = a[10]; k.out = !!a[11];
+      k.magnet = a[16]; k.tilt = a[17]; k.dashT = a[19]; k.trick = a[20]; k.vy = a[21]; k.grounded = !!a[22];
+      k.scale += ((k.mega ? 1.55 : 1) - k.scale) * Math.min(1, step * 6);
+      k.syncMesh(step, simTime);
+      trail(k);
+    });
+    game.mode.applyNet(s.m);
+  }
+  simTime += step;
+  game.mode.clientUpdate(step, simTime, game.karts);
+  game.particles.update(step);
+  if (r.t >= r.t1) endReplay();
+}
+function endReplay() {
+  if (game.state !== 'replay' || !game.replay) return;
+  const { res } = game.replay;
+  game.replay = null;
+  showResults(res);
+}
+// trackside dolly: starts behind the winner and slides past them as they take the star
+function replayCamera(W, H, list) {
+  const r = game.replay, k = r.k;
+  const p = r.ps === undefined ? r.p : (r.ps += (r.p - r.ps) * 0.2);
+  const y = Math.max(0, k.y) * 0.6;
+  const far = W / H < 1 ? 1.45 : 1; // portrait screens are narrow: stand further back
+  mainCam.position.set(k.x * 0.3 + r.side * 14 * far, 7.5 * far + y, k.z - 13 + 17 * p);
+  mainCam.lookAt(k.x * 0.8, 2.4 + y, k.z + 2);
+  mainCam.fov = W / H < 1 ? 72 : 50; mainCam.aspect = W / H; mainCam.updateProjectionMatrix();
+  placeSun(k.z);
+  list.push({ cam: mainCam, x: 0, y: 0, w: W, h: H, before: () => { clearView(mainCam, k); sky.position.copy(mainCam.position); hills.position.z = k.z; } });
 }
 
 function showPause() {
@@ -927,9 +1145,11 @@ function render(dt) {
   updatePops(dt);
   for (const k of game.karts) { k._vis = k.group.visible; k._blobVis = k.blob.visible; }
   const W = window.innerWidth, H = window.innerHeight;
-  const views = viewKarts();
+  const replaying = game.state === 'replay' && game.replay && game.replay.k;
+  const views = replaying ? [] : viewKarts();
   const list = [];
-  if (views.length) {
+  if (replaying) replayCamera(W, H, list);
+  else if (views.length) {
     const n = views.length;
     const cols = n === 1 ? 1 : 2, rows = n <= 2 ? 1 : 2;
     views.forEach((k, i) => {
@@ -958,7 +1178,7 @@ function render(dt) {
     placeSun(z);
     list.push({ cam: mainCam, x: 0, y: 0, w: W, h: H, before: () => { clearView(mainCam, null); sky.position.copy(mainCam.position); hills.position.z = z; } });
   }
-  if (views.length) placeSun(Math.min(...views.map((k) => k.z)), Math.max(...views.map((k) => k.z)));
+  if (views.length && !replaying) placeSun(Math.min(...views.map((k) => k.z)), Math.max(...views.map((k) => k.z)));
   viewsPass.views = list;
   renderer.shadowMap.needsUpdate = true;
   if (!game.direct) { composer.render(dt); return; }
@@ -1008,6 +1228,7 @@ async function startHosting() {
     $('b-back').onclick = showOnline;
     return;
   }
+  host.onVote = onRemoteVote;
   game.net = host; game.role = 'host';
   if (settings.humans > 2) settings.humans = 1;
   showHostLobby();
@@ -1063,7 +1284,7 @@ function showJoin(code) {
     endOnline();
     const client = new Client({ onMessage: onHostMessage, onClose: () => { if (game.role === 'client') { showMenu(); toast('The host closed the game.', '#ff6b6b'); } } });
     try {
-      await client.join(c, name, settings.classes[0]);
+      await client.join(c, name, settings.classes[0], settings.styles[0]);
       game.net = client; game.role = 'client';
       screenEl.innerHTML = `<div class="panel"><h2>You're in! 🎉</h2><p class="howto">Waiting for the host to start the match…</p><p class="tip">Hold W or ↑ to go, A/D or ←/→ to change lanes, Space to jump, E or Shift for ⚡ Action. On a phone: swipe, tap, and the ⚡ button.</p><button class="alt" id="b-leave">Leave</button></div>`;
       $('b-leave').onclick = showMenu;
@@ -1090,6 +1311,7 @@ function hostBroadcast(dt) {
     tl: m.timeLeft, hud: game.karts.map((k) => m.hudText(k)), k: game.karts.map(packKart),
     m: m.netState(), mp: (game.matchPoint || []).map((k) => k.idx),
     hudOn: !hudEl.classList.contains('hidden'), ev: game.net.takeEvents(),
+    rp: game.state === 'replay' && game.replay ? [game.replay.k.idx, +game.replay.p.toFixed(3), game.replay.side] : 0,
   };
   const html = screenEl.innerHTML;
   if (html !== lastScreen || screenT <= 0) {
@@ -1104,7 +1326,7 @@ function onHostMessage(d) {
   if (d.t === 'full') { toast('That game is full or already started.', '#ff6b6b'); return; }
   if (d.t === 'roster') {
     stopAttract(); clearKarts();
-    for (const r of d.karts) game.karts.push(new Kart(scene, r.idx, r.name, r.isBot, r.cls));
+    for (const r of d.karts) game.karts.push(new Kart(scene, r.idx, r.name, r.isBot, r.cls, { paint: r.paint, trail: r.trail, horn: r.horn }));
     game.myKart = game.karts.find((k) => k.idx === d.you) || null;
     for (const k of game.karts) if (!k.isBot && k !== game.myKart) k.remote = true;
     game.clientLive = true; game.modeKey = null;
@@ -1123,6 +1345,12 @@ function onHostMessage(d) {
   m.time = d.mt;
   game.matchPoint = game.karts.filter((k) => d.mp.includes(k.idx));
   m.applyNet(d.m);
+  if (d.rp) {
+    const k = game.karts.find((q) => q.idx === d.rp[0]);
+    if (!game.replay || game.replay.k !== k) game.replay = { k, p: d.rp[1], ps: d.rp[1], side: d.rp[2] };
+    game.replay.p = d.rp[1];
+  } else game.replay = null;
+  if (d.st !== 'results') game.myVote = undefined;
   if (d.taken) for (const id of d.taken) if (!m.track.taken.has(id)) m.track.takeId(id);
   d.k.forEach((a, i) => { if (game.karts[i]) game.karts[i].net = a; });
   hudEl.classList.toggle('hidden', !d.hudOn);
@@ -1130,6 +1358,7 @@ function onHostMessage(d) {
     if (e[0] === 'sfx' && sfx[e[1]]) sfx[e[1]]();
     else if (e[0] === 'toast') toast(e[1], e[2]);
     else if (e[0] === 'center') center(e[1], e[2]);
+    else if (e[0] === 'horn') horn(e[1], 0.8);
     else if (e[0] === 'fx') game.particles.emit(...e.slice(1));
     else if (e[0] === 'take') m.track.takeId(e[1]);
     else if (e[0] === 'zap') { const a = game.karts.find((k) => k.idx === e[1]), b = game.karts.find((k) => k.idx === e[2]); if (a && b) m.addBolt(a, b); }
@@ -1144,12 +1373,25 @@ function onHostMessage(d) {
       if (p) p.insertAdjacentHTML('beforeend', '<div class="tip" style="margin-top:10px">Waiting for the host… <button class="alt small" id="b-leave">Leave</button></div>');
       const lb = $('b-leave'); if (lb) lb.onclick = showMenu;
     }
+    if (screenEl.querySelector('[data-vote]')) {
+      // until this guest votes, their pick is whatever the host's screen shows for them
+      if (game.myVote === undefined) { const mine = game.myKart && [...screenEl.querySelectorAll('.vopt')].findIndex((el) => [...el.querySelectorAll('.vc i')].some((i) => i.title === game.myKart.name)); game.myVote = mine >= 0 ? mine : 1; }
+      markClientVote();
+    }
   }
 }
 
 function clientTick(dt) {
   simTime += dt;
-  game.net.sendControls(readControls(0), dt);
+  const myCtl = readControls(0);
+  game.net.sendControls(myCtl, dt);
+  if (game.state === 'results' && game.myVote !== undefined) {
+    let p = game.myVote;
+    if (myCtl.left) p--;
+    if (myCtl.right) p++;
+    for (let d = 0; d < 3; d++) if (keyPressed('Digit' + (d + 1)) || keyPressed('Numpad' + (d + 1))) p = d;
+    if (p !== game.myVote) { clientVote(p); sfx.dash(); }
+  }
   const a = 1 - Math.exp(-18 * dt);
   for (const k of game.karts) {
     const n = k.net;
@@ -1181,7 +1423,7 @@ let simTime = 0;
 
 function trail(k) {
   if (k.out) return;
-  if ((k.boost > 0 || k.dashT > 0 || k.comet > 0) && Math.random() < 0.5) game.particles.emitFx(k.x + (Math.random() - 0.5), 0.7 + k.y, k.z - 2.6, k.comet ? 0xffb020 : k.dashT > 0 ? 0x66e8ff : 0x74c0fc, 2, 2, 1);
+  if ((k.boost > 0 || k.dashT > 0 || k.comet > 0) && Math.random() < 0.5) game.particles.emitFx(k.x + (Math.random() - 0.5), 0.7 + k.y, k.z - 2.6, (TRAILS[k.trailStyle] || TRAILS.classic).col(simTime, k), 2, 2, 1);
 }
 
 function simulate(dt, first = true) {
@@ -1212,6 +1454,8 @@ function simulate(dt, first = true) {
     collideKarts(game.karts, onBump);
     if (game.state !== 'finish') m.update(dt, game.karts, simTime);
     else for (const k of game.karts) if (!k.out && m.finishCollide) m.finishCollide(k);
+    // the last seconds of every real round are kept for the star-grab replay
+    if (game.state === 'play' && !game.attract && !game.practice && m.stars) recorder.capture(m.time, game.karts, m.netState(), packKart);
     if (game.state === 'play' && m.isOver()) finishRound();
     if (game.attract && m.duration && m.timeLeft < 20) m.duration += 60; // the menu race never ends
   } else if (m) {
@@ -1244,6 +1488,7 @@ function skipWatch() {
       if (res.winner) { hudEl.classList.add('hidden'); showResults(res); return true; }
       nextRound(); return false;
     }
+    if (st === 'replay') { endReplay(); return false; }
     if (st === 'results') { nextRound(); return false; }
     return true; // winner screen, paused or menu
   });
@@ -1273,11 +1518,13 @@ function tick(dt) {
   }
   if (game.state === 'finish') {
     game.finishT -= dt;
-    if (game.finishT <= 0) { center('', false); if (game.practice) showPracticeDone(); else showResults(scoreRound()); }
+    if (game.finishT <= 0) { center('', false); if (game.practice) showPracticeDone(); else endRound(scoreRound()); }
   }
+  if (game.state === 'replay') replayTick(dt);
+  if (game.state === 'results') voteTick();
   // slow frames must not slow the game down (that made the 3-2-1 take 9 seconds): step the
   // simulation in small pieces so the game clock always keeps up with the real one
-  if (game.state !== 'paused' && game.mode) {
+  if (game.state !== 'paused' && game.state !== 'replay' && game.mode) {
     const steps = Math.max(1, Math.ceil(dt / (1 / 30 + 1e-6)));
     for (let i = 0; i < steps; i++) simulate(dt / steps, i === 0);
   }

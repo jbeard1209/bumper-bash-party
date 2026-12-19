@@ -543,7 +543,7 @@ export class StarMode extends Mode {
     this.game.toast(from ? `${k.name} stole the star from ${from.name}!` : `${k.name} grabbed the star!`, k.css);
     this.game.particles.emit(k.x, 3, k.z, 0xffd43b, 24, 7, 6);
     sfx.item();
-    this.game.onStarGrab && this.game.onStarGrab(k);
+    this.game.onStarGrab && this.game.onStarGrab(k, from);
   }
 
   // throw the star out ahead of where it was
