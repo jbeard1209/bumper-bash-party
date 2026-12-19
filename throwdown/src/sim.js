@@ -8,8 +8,8 @@
 export const TICK = 1 / 60;
 export const WALL = 3.6;            // half-width of the ring floor the fighters can use
 export const MIN_GAP = 0.62;        // bodies can't get closer than this (centre to centre)
-export const ROUND_TIME = 60;       // seconds
-export const ROUNDS_TO_WIN = 2;
+export const ROUND_TIME = 90;       // seconds a round lasts by default (Settings can change it)
+export const ROUNDS = 3;            // UFC rules: 3 rounds (5 for a title fight); a knockout, stoppage or tap ends it, otherwise the judges decide
 
 // frame data (ticks at 60/s). reach = centre-to-centre distance the strike connects at.
 // height: high (ducking dodges it), mid (hits ducking fighters), low (leg kick).
@@ -48,13 +48,46 @@ export function comboDone(chain) {
   return COMBOS.find((c) => c.seq.length === chain.length && c.seq.every((m, i) => chain[i] === m)) || null;
 }
 const SURGE_TICKS = 360;
-const DMG_SCALE = 0.8; // tuned so a round lasts about 40 seconds between even fighters
+const DMG_SCALE = 0.095; // tuned so about half of fights between even fighters end inside the distance (3 rounds of 90 s, damage carries over)
 const GUARD_MAX = 100;
 // MMA ground game: a takedown beats a block, a sprawl (duck) stuffs a takedown, strikes beat a duck.
 const GROUND_IN = 27;        // ticks of the slam before the ground game starts
-const GROUND_MAX = 300;      // the referee stands them up after 5 s
+const GROUND_QUIET = 420;    // the referee stands them up after 7 s with nothing happening on the ground
 const GP_HIT = 12, GP_LEN = 24; // ground punch: impact tick and length
 const GAP_GROUND = 0.4;
+// Positions on the ground, worst to best for the fighter on top. Strikes from a better position hurt more.
+export const POSITIONS = [
+  { id: 'guard', name: 'Full guard', gp: 0.55 },
+  { id: 'half', name: 'Half guard', gp: 0.8 },
+  { id: 'side', name: 'Side control', gp: 1.0 },
+  { id: 'mount', name: 'Mount', gp: 1.3 },
+];
+// What each button does on the ground, for the fighter on top or underneath, in a position.
+// Every move (except strikes and cover) takes a moment to work: the other fighter stops it by
+// pressing the SAME button before it finishes. Kick always moves you one step toward your goal:
+// on top toward mount, underneath back toward your feet.
+export function groundMoves(role, pos) {
+  if (role === 'top') return {
+    punch: { kind: 'gp', name: 'Strike' },
+    kick: pos < 3 ? { kind: 'pass', name: ['Pass to half guard', 'Pass to side control', 'Take the mount'][pos], t: [34, 30, 36][pos] } : null,
+    grab: pos >= 2 ? { kind: 'sub', name: pos === 3 ? 'Arm-triangle choke' : 'Kimura', t: 42 } : null,
+    back: { kind: 'leave', name: 'Stand up', t: 16 },
+  };
+  return {
+    punch: pos === 0 ? { kind: 'armbar', name: 'Armbar', t: 46 } : null,
+    kick: { kind: 'escape', name: ['Get up', 'Recover guard', 'Back to half guard', 'Escape the mount'][pos], t: [40, 32, 36, 44][pos] },
+    grab: pos <= 1 ? { kind: 'sweep', name: 'Sweep', t: [36, 42][pos] } : null,
+    block: { kind: 'cover', name: 'Cover up' },
+  };
+}
+// a submission finishes if the fighter caught in it is this hurt (health at or below); otherwise they fight out of it, hurt
+const SUB_FINISH = { sub: [0, 0, 24, 33], armbar: 22 };
+// three judges, each weighing damage, clean strikes, knockdowns, takedowns (and sweeps), control time (seconds on top) and submission attempts
+const JUDGES = [
+  { dmg: 1, landed: 0.15, kd: 8, td: 2, ctl: 0.12, sub: 1.5 },
+  { dmg: 0.85, landed: 0.2, kd: 7, td: 3, ctl: 0.25, sub: 2 },
+  { dmg: 1.15, landed: 0.12, kd: 9, td: 1.5, ctl: 0.06, sub: 1 },
+];
 
 export function pickMove(f, inp) {
   if (inp.grab) return 'takedown';
@@ -76,7 +109,7 @@ export function pickMove(f, inp) {
 // Fighting styles: small, readable edges. Each fighter gets its own copy of the frame data.
 export const STYLES = {
   balanced: { name: 'All-rounder', blurb: 'No weak spots' },
-  wrestler: { name: 'Wrestler', blurb: 'Faster, longer takedowns and heavier ground punches', grab: { startup: -4, reach: 0.12 }, punch: { dmg: 0.92 }, kick: { dmg: 0.9 }, gp: 1.3, esc: 1.25 },
+  wrestler: { name: 'Wrestler', blurb: 'Faster, longer takedowns, quicker on the ground, heavier ground strikes', grab: { startup: -4, reach: 0.12 }, punch: { dmg: 0.92 }, kick: { dmg: 0.9 }, gp: 1.15, gt: 0.92, subs: 1.05 },
   muaythai: { name: 'Muay Thai', blurb: 'Faster, harder kicks', kick: { dmg: 1.2, startup: -2 }, punch: { dmg: 0.95 } },
   boxer: { name: 'Boxer', blurb: 'Quicker, harder hands; slower to shoot', punch: { dmg: 1.12, startup: -1 }, kick: { dmg: 0.85 }, grab: { startup: 2 } },
 };
@@ -92,7 +125,7 @@ export const TRAITS = {
 };
 // Win-rate balance per fighter (moves:style), tuned with CPU-vs-CPU round robins at Normal, Hard and Pro: tests/balance.mjs.
 // pow scales all damage dealt so every fighter wins about as often as every other.
-export const BALANCE = {"p1:balanced":1.14,"p2:balanced":0.945,"standin:wrestler":0.824,"standin:muaythai":0.83,"standin-sp:boxer":1.12,"standin:balanced":1.145};
+export const BALANCE = {"p1:balanced":1.214,"p2:balanced":0.981,"standin:wrestler":0.698,"standin:muaythai":0.855,"standin-sp:boxer":1.066,"standin:balanced":1.187};
 const styleCache = {};
 export function movesFor(style = 'balanced', moves = '') {
   const key = style + '|' + moves;
@@ -122,7 +155,8 @@ export function makeFighter(i, opts = {}) {
     hp: 100, meter: 0, guard: GUARD_MAX, surge: 0, armor: 0,
     st: 'idle', sf: 0, move: null, moveT: 0, hit: false, connected: false, counterable: false,
     combo: 0, comboDmg: 0, wins: 0, walk: 0, dashT: 0, lastTap: { dir: 0, t: -99 }, prevL: false, prevR: false,
-    stun: 0, kdCount: 0, stats: { landed: 0, thrown: 0, blocked: 0, dodged: 0, kd: 0, maxCombo: 0, dmg: 0 },
+    stun: 0, kdCount: 0, glock: 0, gq: null, gpRun: 0,
+    stats: { landed: 0, thrown: 0, blocked: 0, dodged: 0, kd: 0, maxCombo: 0, dmg: 0, td: 0, ctl: 0, sub: 0, sweep: 0 },
   };
 }
 
@@ -130,36 +164,49 @@ export class Fight {
   constructor(opts = {}) {
     this.f = [makeFighter(0, opts.p1), makeFighter(1, opts.p2)];
     this.round = 1; this.events = []; this.tick = 0; this.hitstop = 0;
-    this.phase = 'intro'; this.phaseT = 0; this.time = ROUND_TIME; this.winner = -1; this.roundWinner = -1;
+    this.rounds = opts.rounds || ROUNDS; this.roundTime = opts.roundTime || ROUND_TIME;
+    this.phase = 'intro'; this.phaseT = 0; this.time = this.roundTime; this.winner = -1; this.roundWinner = -1;
+    this.result = null; this.cards = JUDGES.map(() => []);
     this.introTicks = opts.introTicks ?? 120;
     this.comeback = opts.comeback !== false;
     this.resetRound();
   }
   emit(e) { this.events.push(e); }
-  // a round that goes the distance is scored like a judge would: health left, then clean strikes landed this round,
-  // then work rate. Only a truly level round is a draw, and from round 5 on a winner is always named.
-  decision() {
-    const [a, b] = this.f, rs = this.roundStats || [{ landed: 0, thrown: 0, dmg: 0 }, { landed: 0, thrown: 0, dmg: 0 }];
-    const d = (k) => [a.stats[k] - rs[0][k], b.stats[k] - rs[1][k]];
-    if (a.hp !== b.hp) return a.hp > b.hp ? 0 : 1;
-    for (const k of ['landed', 'thrown']) { const [x, y] = d(k); if (x !== y) return x > y ? 0 : 1; }
-    if (this.round < 5) return -1;
-    if (a.stats.dmg !== b.stats.dmg) return a.stats.dmg > b.stats.dmg ? 0 : 1;
-    if (a.stats.landed !== b.stats.landed) return a.stats.landed > b.stats.landed ? 0 : 1;
-    return this.round % 2; // nothing separates them at all: alternate, so the match still ends (same on every peer)
+  // the judges score a round that goes the distance, 10-9 to the better fighter (10-8 for a lopsided round).
+  // Each judge weighs things a little differently, like real cageside judges do.
+  scoreRound() {
+    const rs = this.roundStats, d = this.f.map((f, i) => Object.fromEntries(Object.keys(rs[i]).map((k) => [k, f.stats[k] - rs[i][k]])));
+    const votes = [0, 0];
+    JUDGES.forEach((J, j) => {
+      const sc = d.map((x) => x.dmg * J.dmg + x.landed * J.landed + x.kd * J.kd + x.td * J.td + x.ctl / 60 * J.ctl + x.sub * J.sub + x.sweep * J.td);
+      const diff = sc[0] - sc[1];
+      let card = [10, 10];
+      if (Math.abs(diff) >= 0.5) { const w = diff > 0 ? 0 : 1; card[1 - w] = Math.abs(diff) > 35 && Math.min(...sc) < 0.4 * Math.max(...sc) ? 8 : 9; /* 10-8 only for a one-sided beating */ votes[w]++; }
+      this.cards[j].push(card);
+    });
+    return votes[0] > votes[1] ? 0 : votes[1] > votes[0] ? 1 : -1;
+  }
+  // after the last round: add up each judge's cards
+  verdict() {
+    const tot = this.cards.map((c) => c.reduce((a, r) => [a[0] + r[0], a[1] + r[1]], [0, 0]));
+    const v = [0, 0]; for (const t of tot) if (t[0] !== t[1]) v[t[0] > t[1] ? 0 : 1]++;
+    const w = v[0] > v[1] ? 0 : v[1] > v[0] ? 1 : -1;
+    const detail = w < 0 ? (v[0] === 0 ? 'Draw' : 'Split draw') : v[w] === 3 ? 'Unanimous decision' : v[1 - w] === 0 ? 'Majority decision' : 'Split decision';
+    return { winner: w, how: w < 0 ? 'draw' : 'dec', detail, totals: tot };
   }
   resetRound() {
     this.ground = null;
-    this.roundStats = this.f.map((f) => ({ landed: f.stats.landed, thrown: f.stats.thrown, dmg: f.stats.dmg }));
+    this.roundStats = this.f.map((f) => ({ landed: f.stats.landed, dmg: f.stats.dmg, kd: f.stats.kd, td: f.stats.td, ctl: f.stats.ctl, sub: f.stats.sub, sweep: f.stats.sweep }));
     for (const f of this.f) {
-      const keepMeter = f.meter;
-      Object.assign(f, { x: f.i === 0 ? -1.3 : 1.3, face: f.i === 0 ? 1 : -1, vx: 0, hp: 100, guard: GUARD_MAX, surge: 0, armor: 0, st: 'idle', sf: 0, move: null, combo: 0, comboDmg: 0, stun: 0, dashT: 0, kdCount: 0, gp: -1, esc: 0, gh: 0, covering: false });
+      // damage carries over between rounds; the corner gets back a third of what's missing
+      const keepMeter = f.meter, hp = this.round === 1 ? 100 : Math.min(100, f.hp + (100 - f.hp) / 3);
+      Object.assign(f, { x: f.i === 0 ? -1.3 : 1.3, face: f.i === 0 ? 1 : -1, vx: 0, hp: Math.round(hp * 10) / 10, guard: GUARD_MAX, surge: 0, armor: 0, st: 'idle', sf: 0, move: null, combo: 0, comboDmg: 0, stun: 0, dashT: 0, kdCount: 0, gp: -1, gh: 0, covering: false, glock: 0, gq: null, gpRun: 0 });
       f.meter = keepMeter;
     }
     // catch-up: whoever lost the last round starts this one with at least half a Surge bar
     if (this.comeback && this.roundWinner >= 0) { const l = this.f[1 - this.roundWinner]; l.meter = Math.max(l.meter, 50); }
-    this.time = ROUND_TIME; this.phase = 'intro'; this.phaseT = 0;
-    this.emit({ type: 'round', round: this.round });
+    this.time = this.roundTime; this.phase = 'intro'; this.phaseT = 0;
+    this.emit({ type: 'round', round: this.round, last: this.round === this.rounds });
   }
 
   // one 60 Hz step
@@ -171,8 +218,7 @@ export class Fight {
       for (const f of this.f) {
         const inp = inputs[f.i] || {};
         if (f.st === 'attack') this.bufferPress(f, inp);
-        else if (f.st === 'top' && (inp.punch || inp.kick)) f.gpQ = true;
-        else if (f.st === 'bottom' && f.sf >= GROUND_IN && (inp.punch || inp.kick || inp.grab)) f.esc = (f.esc || 0) + 7;
+        else if (f.st === 'top' || f.st === 'bottom') { const k = inp.kick ? 'kick' : inp.grab ? 'grab' : inp.punch ? 'punch' : null; if (k) f.gq = k; }
       }
       return;
     }
@@ -184,16 +230,16 @@ export class Fight {
     }
     if (this.phase === 'fight') {
       this.time -= TICK;
-      if (this.time <= 0) { this.time = 0; this.endRound(this.decision(), 'time'); }
+      if (this.time <= 0) { this.time = 0; this.endRound(); }
     }
     const live = this.phase === 'fight';
     for (const f of this.f) this.stepFighter(f, live ? inputs[f.i] || {} : {}, this.f[1 - f.i]);
     // whose hit resolves first on a frame where both connect alternates every tick, so neither corner wins every trade
     if (live) for (const i of (this.tick & 1 ? [1, 0] : [0, 1])) { const f = this.f[i]; if (f.st === 'attack') this.checkHit(f, this.f[1 - i]); }
-    if (this.ground) this.stepGround(); else this.separate();
+    if (this.ground) this.stepGround(live ? inputs : []); else this.separate();
     if (this.phase === 'end') {
       if (this.phaseT >= 200) {
-        if (this.winner >= 0) { this.phase = 'over'; this.phaseT = 0; this.emit({ type: 'match', winner: this.winner }); }
+        if (this.result) { this.phase = 'over'; this.phaseT = 0; this.emit({ type: 'match', winner: this.winner, result: this.result }); }
         else { this.round++; this.resetRound(); }
       }
     }
@@ -236,27 +282,19 @@ export class Fight {
         if (f.sf >= 46) this.setState(f, 'idle');
         break;
       case 'top': {
-        // ground and pound: punch to strike down, one at a time
-        if (inp.punch || inp.kick) f.gpQ = true; // a press during the last punch queues the next one
+        // ground strikes play out here; starting them (and every other ground move) is in stepGround
         if (f.gp >= 0) {
           f.gp++;
           if (f.gp === GP_HIT) this.groundHit(f, o);
           if (f.gp >= GP_LEN) f.gp = -1;
-        } else if (f.gpQ && f.sf >= GROUND_IN) {
-          f.gp = 0; f.gpQ = false; f.gpN = (f.gpN || 0) + 1; f.stats.thrown++;
-          this.emit({ type: 'swing', who: f.i, move: 'groundPunch', heavy: false });
         }
+        f.backHeld = !!back;
         break;
       }
-      case 'bottom': {
-        // mash to get back up; hold block to cover up
+      case 'bottom':
         if (f.gh > 0) f.gh--;
         f.covering = !!inp.block;
-        const tap = inp.punch || inp.kick || inp.grab || (inp.l && !f.prevL) || (inp.r && !f.prevR) || (inp.duck && !f.prevD);
-        f.esc = Math.max(0, (f.esc || 0) - 0.22) + (tap && f.sf >= GROUND_IN ? 7 * (f.sty.esc || 1) : 0);
-        f.prevD = !!inp.duck;
         break;
-      }
       case 'attack': {
         const m = f.mv[f.move], total = this.len(f, m);
         // combos: a press during the strike is remembered, and once the strike has landed the next
@@ -280,6 +318,8 @@ export class Fight {
           f.meter = 0; f.surge = SURGE_TICKS; f.armor = 1; f.hp = Math.min(100, f.hp + 8);
           this.setState(f, 'surgeStart'); this.emit({ type: 'surge', who: f.i }); break;
         }
+        // follow a knocked-down fighter to the mat
+        if (inp.grab && o.st === 'knockdown' && o.sf < 52 && Math.abs(o.x - f.x) < 1.7 && this.phase === 'fight') { this.pounce(f, o); break; }
         const mv = pickMove(f, inp);
         if (mv) { this.startMove(f, mv, false); break; }
         if (inp.block) { if (f.st !== 'block') this.setState(f, 'block'); f.walk = 0; break; }
@@ -377,15 +417,24 @@ export class Fight {
     a.combo = (a.combo || 0) + 1; a.comboDmg += dmg; a.stats.landed++; a.stats.dmg += dmg;
     a.stats.maxCombo = Math.max(a.stats.maxCombo, a.combo);
     d.combo = 0; d.comboDmg = 0;
-    const kd = d.hp > 0 && m.heavy && (counter || d.hp < 30 || d.st === 'dizzy');
+    const kd = d.hp > 0 && m.heavy && (counter || d.hp < 22 || d.st === 'dizzy');
     this.emit({ type: 'hit', who: d.i, by: a.i, move: a.move, dmg, counter, heavy: !!m.heavy, kd, x: d.x - a.face * 0.12, y, combo: a.combo, limb: m.limb, comboName: finished ? finished.name : undefined });
+    // a heavy shot to the head on the counter, or onto a fighter already worn down: lights out
+    if (d.hp > 0 && m.heavy && m.height !== 'low' && (counter ? d.hp < 28 : d.hp < 12) && !(d.armor > 0 && d.surge > 0)) d.hp = 0;
     if (d.hp <= 0) {
       this.setState(d, 'ko'); d.vx = a.face * 2.5; this.hitstop = 14; a.stats.kd++;
-      this.emit({ type: 'ko', who: d.i, by: a.i });
-      this.endRound(a.i, 'ko');
+      this.emit({ type: 'ko', who: d.i, by: a.i, how: 'ko' });
+      this.finish(a.i, 'ko', 'Knockout');
       return;
     }
     if (d.armor > 0 && d.surge > 0) { d.armor--; this.emit({ type: 'armor', who: d.i }); this.hitstop = 5; return; }
+    // dropped when already badly hurt: the referee jumps in and waves it off
+    if (kd && (d.hp <= 12 || d.kdCount >= 3)) {
+      this.setState(d, 'ko'); d.vx = a.face * 2.2; this.hitstop = 14; a.stats.kd++;
+      this.emit({ type: 'ko', who: d.i, by: a.i, how: 'tko' });
+      this.finish(a.i, 'tko', 'TKO (punches)');
+      return;
+    }
     if (kd) {
       this.setState(d, 'knockdown'); d.vx = a.face * 2.2; d.kdCount++; a.stats.kd++;
       this.hitstop = 10; this.emit({ type: 'knockdown', who: d.i, by: a.i });
@@ -409,47 +458,155 @@ export class Fight {
     const dmg = Math.round(a.mv.takedown.dmg * DMG_SCALE * a.tr.pow * d.tr.taken * (a.surge > 0 ? 1.3 : 1) * 10) / 10;
     d.hp = Math.max(1, d.hp - dmg);
     if (this.comeback) d.meter = Math.min(100, d.meter + dmg * 1.1);
-    a.meter = Math.min(100, a.meter + dmg * 0.4); a.stats.landed++; a.stats.dmg += dmg;
-    this.setState(a, 'top'); this.setState(d, 'bottom');
-    a.gp = -1; a.gpQ = false; d.esc = 0; d.gh = 0; d.covering = false;
+    a.meter = Math.min(100, a.meter + dmg * 0.4); a.stats.landed++; a.stats.dmg += dmg; a.stats.td++;
+    // where they land: a wrestler's shot passes straight to half guard; catching someone hurt or off balance lands in side control
+    const pos = ['dizzy', 'stuffed', 'hitstun'].includes(d.st) ? 2 : a.style === 'wrestler' ? 1 : 0;
     // the slam carries them forward a little
     d.x += a.face * 0.25;
-    this.ground = { top: a.i, bot: d.i, t: 0 };
+    this.goGround(a, d, pos, 0);
     this.hitstop = 8;
-    this.emit({ type: 'takedown', who: d.i, by: a.i, x: d.x, y: 0.4, dmg });
+    this.emit({ type: 'takedown', who: d.i, by: a.i, x: d.x, y: 0.4, dmg, pos });
+  }
+  // follow a knocked-down fighter to the mat (press takedown while they're down)
+  pounce(a, d) {
+    this.goGround(a, d, 2, GROUND_IN - 12);
+    this.emit({ type: 'pounce', who: d.i, by: a.i, x: d.x, y: 0.4, pos: 2 });
+  }
+  goGround(a, d, pos, sf) {
+    this.setState(a, 'top'); this.setState(d, 'bottom'); a.sf = sf;
+    a.gp = -1; a.gpQ = false; d.gh = 0; d.covering = false; a.glock = d.glock = 0; a.gq = d.gq = null; d.gpRun = 0;
+    if (sf) d.sf = GROUND_IN; // already lying down: no fall
+    this.ground = { top: a.i, bot: d.i, t: sf, pos, act: null, quiet: 0 };
   }
 
   groundHit(a, d) {
-    let dmg = 4.5 * DMG_SCALE * a.tr.pow * d.tr.taken * (a.sty.gp || 1) * (a.surge > 0 ? 1.3 : 1) * (d.covering ? 0.35 : 1);
+    const g = this.ground; if (!g) return;
+    let dmg = 7 * DMG_SCALE * POSITIONS[g.pos].gp * a.tr.pow * d.tr.taken * (a.sty.gp || 1) * (a.surge > 0 ? 1.3 : 1) * (d.covering ? 0.35 : 1);
     dmg = Math.round(dmg * 10) / 10;
-    d.hp = Math.max(0, d.hp - dmg); d.gh = 18;
+    d.hp = Math.max(0, d.hp - dmg); d.gh = 18; g.quiet = 0;
+    // getting hit while trying to get out slows the escape down; covering up keeps it going
+    if (!d.covering && g.act && g.act.who === d.i) g.act.len = Math.min(g.act.base * 1.6, g.act.len + 8);
+    d.gpRun = d.covering ? 0 : d.gpRun + 1;
     if (this.comeback) d.meter = Math.min(100, d.meter + dmg * 1.1);
     a.meter = Math.min(100, a.meter + dmg * 0.4); a.stats.landed++; a.stats.dmg += dmg;
     a.combo = (a.combo || 0) + 1; a.stats.maxCombo = Math.max(a.stats.maxCombo, a.combo);
     this.hitstop = d.covering ? 2 : 4;
     this.emit({ type: d.covering ? 'block' : 'hit', who: d.i, by: a.i, move: 'groundPunch', dmg, counter: false, heavy: false, kd: false, x: d.x, y: 0.3, combo: a.combo, limb: 'hand_r', ground: true });
-    if (d.hp <= 0) {
+    // out cold, or eating unanswered shots while badly hurt: the referee stops it
+    if (d.hp <= 0 || (d.hp < 28 && d.gpRun >= 4)) {
       this.ground = null;
-      this.setState(d, 'ko'); this.hitstop = 14; a.stats.kd++;
-      this.emit({ type: 'ko', who: d.i, by: a.i });
-      this.endRound(a.i, 'ko');
+      this.setState(d, 'ko'); this.hitstop = 14;
+      this.emit({ type: 'ko', who: d.i, by: a.i, how: 'tko' });
+      this.finish(a.i, 'tko', 'TKO (ground and pound)');
     }
   }
 
-  stepGround() {
+  // the ground game: positions, strikes, passes, escapes, sweeps and submissions
+  stepGround(inputs) {
     const g = this.ground, top = this.f[g.top], bot = this.f[g.bot];
     if (top.st !== 'top' || bot.st !== 'bottom') { this.ground = null; return; }
-    g.t++;
+    g.t++; g.quiet++; top.gpos = bot.gpos = g.pos;
     bot.x = Math.max(-WALL + 0.5, Math.min(WALL - 0.5, bot.x));
     top.face = bot.x >= top.x ? 1 : -1; bot.face = -top.face;
     top.x = bot.x - top.face * GAP_GROUND;
-    if (bot.esc >= 100 || g.t >= GROUND_MAX) {
-      const escaped = bot.esc >= 100;
-      this.ground = null;
-      this.setState(bot, 'getup'); this.setState(top, 'getup');
-      top.x = bot.x - top.face * 0.7; top.gp = -1;
-      this.emit({ type: 'standUp', who: bot.i, escaped });
+    for (const f of this.f) if (f.glock > 0) f.glock--;
+    if (this.phase !== 'fight' || g.t < GROUND_IN) {
+      // a press in the last moment of the slam is kept and used as soon as the ground game starts
+      for (const f of this.f) { const inp = inputs[f.i] || {}, k = inp.kick ? 'kick' : inp.grab ? 'grab' : inp.punch ? 'punch' : null; f.gq = g.t >= GROUND_IN - 12 ? k || f.gq : null; }
+      return;
     }
+    top.stats.ctl++;
+    const used = new Set();
+    const press = (f, k) => {
+      if (used.has(f.i + k)) return false;
+      if (k === 'back') return !!f.backHeld && !(inputs[f.i] || {}).grab;
+      return !!(inputs[f.i] || {})[k] || f.gq === k;
+    };
+    // 1. a move on its way: the other fighter stops it by pressing the same button in time
+    if (g.act) {
+      const A = g.act, by = this.f[A.who], def = this.f[1 - A.who];
+      A.t++;
+      if (A.key !== 'back' && A.t >= 3 && press(def, A.key) && !(def === top && top.gp >= 0)) {
+        used.add(def.i + A.key);
+        g.act = null; g.quiet = 0; by.glock = 30; def.gpRun = 0;
+        if (this.comeback) def.meter = Math.min(100, def.meter + 4);
+        this.hitstop = 4;
+        this.emit({ type: 'gDefend', who: def.i, by: by.i, kind: A.kind, name: A.name, x: bot.x, y: 0.45 });
+      } else if (A.t >= A.len) { g.act = null; this.groundDone(A, top, bot); if (!this.ground) { for (const f of this.f) f.gq = null; return; } }
+    }
+    // 2. start something new (turn order alternates so neither seat always goes first)
+    const G = this.ground, T = this.f[G.top], B = this.f[G.bot];
+    for (const f of (this.tick & 1 ? [B, T] : [T, B])) {
+      if (G.act) break;
+      if (f.glock > 0 || (f === T && T.gp >= 0)) continue;
+      const M = groundMoves(f === T ? 'top' : 'bot', G.pos);
+      for (const k of ['kick', 'grab', 'punch', 'back']) {
+        const m = M[k];
+        if (!m || m.kind === 'gp' || m.kind === 'cover' || !press(f, k)) continue;
+        used.add(f.i + k);
+        const len = Math.round(m.t * (f.sty.gt || 1));
+        G.act = { who: f.i, key: k, kind: m.kind, name: m.name, t: 0, len, base: len };
+        if (m.kind === 'sub' || m.kind === 'armbar') f.stats.sub++;
+        if (f === B) B.gpRun = 0;
+        this.emit({ type: 'gStart', who: f.i, kind: m.kind, name: m.name, key: k, len });
+        break;
+      }
+    }
+    // 3. strikes from the top (one at a time; a press during the last one queues the next)
+    if (press(T, 'punch') && !(G.act && G.act.who === T.i)) T.gpQ = true;
+    if (T.gp < 0 && T.gpQ && !(G.act && G.act.who === T.i)) {
+      T.gp = 0; T.gpQ = false; T.gpN = (T.gpN || 0) + 1; T.stats.thrown++;
+      this.emit({ type: 'swing', who: T.i, move: 'groundPunch', heavy: false });
+    }
+    for (const f of this.f) f.gq = null;
+    // 4. nothing happening for a while: the referee stands them up
+    if (G.quiet >= GROUND_QUIET) this.standUp(B, T, 'ref');
+  }
+
+  groundDone(A, top, bot) {
+    const g = this.ground, by = this.f[A.who], other = this.f[1 - A.who];
+    g.quiet = 0;
+    const subDmg = (a, d, base) => { const dmg = Math.round(base * DMG_SCALE * a.tr.pow * d.tr.taken * 10) / 10; d.hp = Math.max(1, d.hp - dmg); a.stats.dmg += dmg; return dmg; };
+    switch (A.kind) {
+      case 'pass': g.pos++; this.emit({ type: 'gPos', who: top.i, pos: g.pos, kind: 'pass', x: bot.x, y: 0.4 }); break;
+      case 'escape':
+        if (g.pos === 0) { this.standUp(bot, top, 'escape'); return; }
+        g.pos = g.pos === 3 ? 1 : g.pos - 1; bot.gpRun = 0;
+        this.emit({ type: 'gPos', who: bot.i, pos: g.pos, kind: 'escape', x: bot.x, y: 0.4 }); break;
+      case 'leave': this.standUp(bot, top, 'leave'); return;
+      case 'sweep': {
+        // reversal: the fighter underneath ends up on top, in half guard
+        bot.stats.sweep++;
+        this.setState(bot, 'top'); this.setState(top, 'bottom'); bot.sf = top.sf = GROUND_IN;
+        bot.gp = -1; bot.gpQ = false; top.gh = 0; top.covering = false; top.gpRun = 0; bot.glock = top.glock = 0;
+        g.top = bot.i; g.bot = top.i; g.pos = 1; g.t = GROUND_IN;
+        this.hitstop = 6;
+        this.emit({ type: 'sweep', who: top.i, by: bot.i, x: top.x, y: 0.4 });
+        break;
+      }
+      case 'sub': case 'armbar': {
+        const d = other, need = A.kind === 'sub' ? SUB_FINISH.sub[g.pos] : SUB_FINISH.armbar;
+        if (d.hp <= need * (by.sty.subs || 1)) {
+          this.ground = null; this.setState(d, 'ko'); this.hitstop = 12;
+          this.emit({ type: 'tap', who: d.i, by: by.i, name: A.name });
+          this.finish(by.i, 'sub', 'Submission (' + A.name.toLowerCase() + ')');
+          return;
+        }
+        const dmg = subDmg(by, d, A.kind === 'sub' ? 12 : 9);
+        this.emit({ type: 'gSurvive', who: d.i, by: by.i, name: A.name, dmg, x: bot.x, y: 0.4 });
+        if (A.kind === 'armbar') { this.standUp(bot, top, 'scramble'); return; } // the top fighter rips the arm free and stands
+        g.pos = 1; // they scramble out to half guard
+        break;
+      }
+    }
+  }
+
+  standUp(bot, top, why) {
+    this.ground = null;
+    // the fighter underneath gets up; the one on top was only kneeling, so they just rise
+    this.setState(bot, 'getup'); this.setState(top, 'idle');
+    top.x = bot.x - top.face * 0.7; top.gp = -1;
+    this.emit({ type: 'standUp', who: bot.i, escaped: why === 'escape', why });
   }
 
   separate() {
@@ -466,34 +623,44 @@ export class Fight {
     }
   }
 
-  endRound(w, how) {
+  // the bell: the judges score the round; after the last one they give their verdict
+  endRound() {
     if (this.phase !== 'fight') return;
-    this.phase = 'end'; this.phaseT = 0; this.roundWinner = w;
-    if (w >= 0) this.f[w].wins++;
-    // past round 4 a decision on time settles the match
-    if (how === 'time' && w >= 0 && this.round >= 5) this.f[w].wins = Math.max(this.f[w].wins, ROUNDS_TO_WIN);
-    this.ground = null;
-    const champ = this.f.find((f) => f.wins >= ROUNDS_TO_WIN);
-    if (champ) this.winner = champ.i;
-    // a draw on the deciding round: both are on match point, keep going
+    this.phase = 'end'; this.phaseT = 0; this.ground = null;
+    const w = this.scoreRound();
+    this.roundWinner = w; if (w >= 0) this.f[w].wins++;
+    if (this.round >= this.rounds) { const v = this.verdict(); this.winner = v.winner; this.result = { ...v, round: this.round, time: this.roundTime }; }
+    for (const f of this.f) this.setState(f, this.result && f.i === this.winner ? 'win' : 'idle');
+    this.emit({ type: 'roundEnd', winner: w, how: 'time', round: this.round, cards: this.cards.map((c) => c[c.length - 1]), result: this.result });
+  }
+  // a finish ends the fight on the spot: knockout, referee stoppage or a tap
+  finish(w, how, detail) {
+    if (this.phase !== 'fight') return;
+    this.phase = 'end'; this.phaseT = 0; this.ground = null;
+    this.winner = w; this.roundWinner = w;
+    this.result = { winner: w, how, detail, round: this.round, time: Math.round((this.roundTime - this.time) * 10) / 10 };
     for (const f of this.f) if (f.st !== 'ko') this.setState(f, f.i === w ? 'win' : 'idle');
-    this.emit({ type: 'roundEnd', winner: w, how, round: this.round });
+    this.emit({ type: 'roundEnd', winner: w, how, round: this.round, result: this.result });
   }
 
   // compact state for online play
   snapshot() {
     return {
-      t: this.tick, ph: this.phase, pt: this.phaseT, tm: Math.round(this.time * 100) / 100, r: this.round, w: this.winner, rw: this.roundWinner, hs: this.hitstop,
-      f: this.f.map((f) => [Math.round(f.x * 1000) / 1000, f.face, Math.round(f.hp * 10) / 10, Math.round(f.meter), Math.round(f.guard), f.surge, f.st, f.sf, f.move, f.walk, f.wins, f.combo, f.hitHeight || 'high', f.stun || 0, f.gp ?? -1, f.gpN || 0, Math.round(f.esc || 0), f.gh || 0, f.covering ? 1 : 0]),
-      g: this.ground ? [this.ground.top, this.ground.bot, this.ground.t] : null,
+      t: this.tick, ph: this.phase, pt: this.phaseT, tm: Math.round(this.time * 100) / 100, r: this.round, w: this.winner, rw: this.roundWinner, hs: this.hitstop, rn: this.rounds, rt: this.roundTime,
+      f: this.f.map((f) => [Math.round(f.x * 1000) / 1000, f.face, Math.round(f.hp * 10) / 10, Math.round(f.meter), Math.round(f.guard), f.surge, f.st, f.sf, f.move, f.walk, f.wins, f.combo, f.hitHeight || 'high', f.stun || 0, f.gp ?? -1, f.gpN || 0, f.glock || 0, f.gh || 0, f.covering ? 1 : 0, f.kdCount]),
+      g: this.ground ? [this.ground.top, this.ground.bot, this.ground.t, this.ground.pos, this.ground.quiet, this.ground.act ? [this.ground.act.who, this.ground.act.key, this.ground.act.kind, this.ground.act.name, this.ground.act.t, this.ground.act.len] : 0] : null,
+      res: this.result, cards: this.phase === 'end' || this.phase === 'over' ? this.cards : undefined,
     };
   }
   applySnapshot(s) {
-    Object.assign(this, { tick: s.t, phase: s.ph, phaseT: s.pt, time: s.tm, round: s.r, winner: s.w, roundWinner: s.rw, hitstop: s.hs });
+    Object.assign(this, { tick: s.t, phase: s.ph, phaseT: s.pt, time: s.tm, round: s.r, winner: s.w, roundWinner: s.rw, hitstop: s.hs, rounds: s.rn || this.rounds, roundTime: s.rt || this.roundTime, result: s.res || null });
+    if (s.cards) this.cards = s.cards;
     s.f.forEach((a, i) => {
       const f = this.f[i];
-      [f.x, f.face, f.hp, f.meter, f.guard, f.surge, f.st, f.sf, f.move, f.walk, f.wins, f.combo, f.hitHeight, f.stun, f.gp, f.gpN, f.esc, f.gh, f.covering] = a;
+      [f.x, f.face, f.hp, f.meter, f.guard, f.surge, f.st, f.sf, f.move, f.walk, f.wins, f.combo, f.hitHeight, f.stun, f.gp, f.gpN, f.glock, f.gh, f.covering, f.kdCount] = a;
     });
-    this.ground = s.g ? { top: s.g[0], bot: s.g[1], t: s.g[2] } : null;
+    const A = s.g && s.g[5];
+    this.ground = s.g ? { top: s.g[0], bot: s.g[1], t: s.g[2], pos: s.g[3], quiet: s.g[4], act: A ? { who: A[0], key: A[1], kind: A[2], name: A[3], t: A[4], len: A[5], base: A[5] } : null } : null;
+    if (this.ground) for (const f of this.f) f.gpos = this.ground.pos;
   }
 }
