@@ -124,6 +124,7 @@ function frost() {
   g.rect2(12, 16, 16, 17, 2.5, 5);
   g.rect2(4, 10, 5, 17, 1.5, 6);
   g.rect(18, 11, 21, 16, 2, 3); g.rect(19, 12, 20, 15, 4, 4);
+  g.rect2(21, 13, 21, 13, 3, 3); // a step up to the top (the overdrive and the zone centre used to be out of reach)
   g.stairs(18, 9, 0, 1, 0.5, 1.5, 6, 2, 2);
   g.stairs(22, 13, 1, 0, 0.5, 1.5, 6, 2, 2);
   // long cover walls splitting lanes with gaps
@@ -237,7 +238,7 @@ export function loadMap(id, seed = 1) {
   map.width = g.W * CELL; map.depth = g.D * CELL;
   ensureReachable(map);
   map.pickups.forEach((p) => { p.y = groundAt(map, p.x, p.z, 0.3); });
-  map.hills.forEach((p) => { p.y = groundAt(map, p.x, p.z, 0.3); });
+  map.hills.forEach((p) => { p.y = groundAt(map, p.x, p.z, 0.3); p.walk = walkSpot(map, p); });
   map.spawns = findSpawns(map);
   rateSpawns(map);
   map.nav = buildNav(map);
@@ -391,6 +392,21 @@ function ensureReachable(map) {
   for (let i = 0; i < N; i++) map.navOk[i] = fwd[i] && back[i] ? 1 : 0;
 }
 
+// where bots head for a zone: its centre if you can walk there, else the closest spot inside it you can
+function walkSpot(map, z) {
+  const cx = Math.floor(z.x / CELL), cz = Math.floor(z.z / CELL);
+  if (map.navOk[cz * map.W + cx]) return null;
+  let best = null, bd = 1e9;
+  const R = Math.ceil(z.r / CELL);
+  for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+    const x = cx + dx, y = cz + dz;
+    if (x <= 0 || y <= 0 || x >= map.W - 1 || y >= map.D - 1 || !map.navOk[y * map.W + x]) continue;
+    const wx = (x + 0.5) * CELL, wz = (y + 0.5) * CELL, d = Math.hypot(wx - z.x, wz - z.z);
+    if (d < z.r * 0.6 && d < bd) { bd = d; best = { x: wx, z: wz, y: map.h[y * map.W + x], r: z.r }; }
+  }
+  return best;
+}
+
 function reach(map, s, reverse) {
   const N = map.W * map.D, seen = new Uint8Array(N), q = [s];
   seen[s] = 1;
@@ -409,6 +425,24 @@ function buildNav(map) {
   const N = map.W * map.D;
   const adj = new Array(N);
   for (let i = 0; i < N; i++) adj[i] = neighbours(map, i);
+  // launch pads: a pad throws you ~5.7 m up and lets you steer ~3 cells, so bots can path through
+  // them onto high ground (some Hill Hold zones and Defuse sites can only be reached this way)
+  const W = map.W, R = 3;
+  for (let i = 0; i < N; i++) {
+    if (!map.pad[i]) continue;
+    const cx = i % W, cz = (i / W) | 0, h0 = map.h[i];
+    for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+      const dd = Math.hypot(dx, dz);
+      if (dd < 1 || dd > R + 0.2) continue;
+      const nx = cx + dx, nz = cz + dz;
+      if (nx <= 0 || nz <= 0 || nx >= W - 1 || nz >= map.D - 1) continue;
+      const j = nz * W + nx;
+      if (map.pad[j] || map.h[j] - h0 > 5 || map.h[j] - h0 <= JUMP) continue; // only for spots you couldn't walk or hop to
+      let clear = true; // nothing taller than the arc in between
+      for (let k = 1; k < 6 && clear; k++) { const t = k / 6, m = Math.round(cz + dz * t) * W + Math.round(cx + dx * t); if (map.h[m] - h0 > 5.3) clear = false; }
+      if (clear) adj[i].push({ j, pad: true, cost: dd + 2 });
+    }
+  }
   return { adj };
 }
 
@@ -437,12 +471,12 @@ export function findPath(map, ax, az, bx, bz) {
     if (i === t) { found = true; break; }
     for (const n of map.nav.adj[i]) {
       const ng = g[i] + n.cost;
-      if (ng < g[n.j]) { g[n.j] = ng; from[n.j] = i; jump[n.j] = n.jump ? 1 : 0; push(n.j, ng + hfn(n.j)); }
+      if (ng < g[n.j]) { g[n.j] = ng; from[n.j] = i; jump[n.j] = n.pad ? 2 : n.jump ? 1 : 0; push(n.j, ng + hfn(n.j)); }
     }
   }
   if (!found) return null;
   const path = [];
-  for (let i = t; i !== s && i >= 0; i = from[i]) path.push({ x: (i % W + 0.5) * CELL, z: (((i / W) | 0) + 0.5) * CELL, y: map.h[i], jump: !!jump[i] });
+  for (let i = t; i !== s && i >= 0; i = from[i]) path.push({ x: (i % W + 0.5) * CELL, z: (((i / W) | 0) + 0.5) * CELL, y: map.h[i], jump: jump[i] === 1, launch: jump[i] === 2, onPad: !!map.pad[i] });
   path.reverse();
   return path;
 }

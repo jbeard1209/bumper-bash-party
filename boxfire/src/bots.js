@@ -2,7 +2,7 @@
 // they last saw you, path-find around the arena, strafe while shooting, grab health
 // when they're hurt, play the objective, and aim like a person (reaction time,
 // a bit of shake that settles the longer they track you).
-import { findPath, canSee } from './maps.js';
+import { findPath, canSee, CELL } from './maps.js';
 import { eyeHeight, leanOffset } from './physics.js';
 import { WEAPONS } from './weapons.js';
 
@@ -99,7 +99,9 @@ export function thinkBot(game, p, dt) {
     for (const pk of game.pickups) if (pk.up && pk.type === 'health') { const d = Math.hypot(pk.x - p.x, pk.z - p.z); if (d < bd) { bd = d; goal = pk; kind = 'health'; } }
   }
   const hill0 = hill;
-  if (!goal && hill0 && Math.hypot(hill0.x - p.x, hill0.z - p.z) > hill0.r * 0.7) { goal = hill0; kind = 'hill'; }
+  // a zone only counts you on its own floor (a step or crate beside a raised site doesn't), so check the height too
+  const inZone = (h) => Math.hypot(h.x - p.x, h.z - p.z) < h.r * 0.7 && (h.y === undefined || (p.y > h.y - 0.8 && p.y < h.y + 3.5));
+  if (!goal && hill0 && !inZone(hill0)) { goal = hill0.walk || hill0; kind = 'hill'; }
   if (!goal && T) {
     const d = Math.hypot(T.x - p.x, T.z - p.z);
     const pref = RANGE[p.weapon] || 15;
@@ -112,8 +114,8 @@ export function thinkBot(game, p, dt) {
     if (recent && Math.hypot(recent.x - p.x, recent.z - p.z) > 3) { goal = recent; kind = 'hunt'; }
   }
   if (hill && (!goal || kind === 'hunt' || kind === 'roam')) {
-    const inHill = Math.hypot(hill.x - p.x, hill.z - p.z) < hill.r * 0.7;
-    if (!inHill) { goal = hill; kind = 'hill'; }
+    const inHill = inZone(hill);
+    if (!inHill) { goal = hill.walk || hill; kind = 'hill'; }
     else if (!T) { goal = null; kind = 'hold'; }
   }
   if (!goal && !T && kind !== 'hold') {
@@ -128,13 +130,17 @@ export function thinkBot(game, p, dt) {
   // ---------------------------------------------------------- follow path
   B.repathT -= dt;
   if (goal && (!B.path || B.repathT <= 0 || !B.pathGoal || Math.hypot(B.pathGoal.x - goal.x, B.pathGoal.z - goal.z) > 4)) {
-    B.path = findPath(map, p.x, p.z, goal.x, goal.z) || [];
+    const found = findPath(map, p.x, p.z, goal.x, goal.z);
+    B.path = found || [];
     B.pathI = 0; B.pathGoal = { x: goal.x, z: goal.z }; B.repathT = 1.2 + Math.random() * 0.6;
+    if (!found && kind === 'roam') B.roam = null; // can't get there (a pickup up on a roof): pick somewhere else next time
   }
   if (!goal) B.path = null;
   let moveX = 0, moveZ = 0;
   if (B.path && B.path.length) {
-    while (B.pathI < B.path.length - 1 && Math.hypot(B.path[B.pathI].x - p.x, B.path[B.pathI].z - p.z) < 0.9) B.pathI++;
+    // a launch pad fires as soon as you step on it, so its node counts as reached then; in the air, steer for the landing spot
+    const onCell = (q) => Math.floor(q.x / CELL) === Math.floor(p.x / CELL) && Math.floor(q.z / CELL) === Math.floor(p.z / CELL);
+    while (B.pathI < B.path.length - 1 && (Math.hypot(B.path[B.pathI].x - p.x, B.path[B.pathI].z - p.z) < 0.9 || (B.path[B.pathI].onPad && B.path[B.pathI + 1].launch && (onCell(B.path[B.pathI]) || !p.body.grounded)))) B.pathI++;
     // skip ahead when the next-next node is in sight on flat ground
     const n = B.path[B.pathI];
     if (n) {
@@ -251,6 +257,9 @@ export function thinkBot(game, p, dt) {
     if ((wishX || wishZ) && moved < 0.5) { jump = true; B.repathT = 0; B.roam = null; B.strafe *= -1; }
     B.stuckT = 0; B.lastX = p.x; B.lastZ = p.z;
   }
+
+  // a jump needs a fresh press (holding it doesn't re-jump), so let go for a frame after each press: a bot pinned to a ledge keeps trying
+  if (jump && p.body.jumpHeld) jump = false;
 
   const wl = Math.hypot(wishX, wishZ);
   if (wl > 1) { wishX /= wl; wishZ /= wl; }
