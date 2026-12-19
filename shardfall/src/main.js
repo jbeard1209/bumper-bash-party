@@ -817,11 +817,11 @@ function showHome() {
         ${B.logo('shardfall')}
         ${welcomeHTML()}
         <div class="fe-menu">
-          <button class="fe-item primary" id="h-play">Play<small>1–10 PLAYERS</small></button>
+          <button class="fe-item primary" id="h-play">Play<small>THIS DEVICE + BOTS</small></button>
+          <button class="fe-item online" id="h-online">🌐 Play online<small>SEPARATE DEVICES</small></button>
           <button class="fe-item" id="h-ladder">🏆 Ranked ladder<small>${ladderTag()}</small></button>
           <button class="fe-item" id="h-feat">⭐ Featured<small>${featTag()}</small></button>
           <button class="fe-item" id="h-surprise">🎲 Surprise me<small>RANDOM MODE + MAP</small></button>
-          <div class="fe-pair"><button class="fe-item" id="h-host">Host online</button><button class="fe-item" id="h-join">Join with code</button></div>
           <button class="fe-item" id="h-heroes">Heroes<small>8 ROBOTS</small></button>
           <div class="fe-pair"><button class="fe-item" id="h-how">How to play</button><button class="fe-item" id="h-set">Settings</button></div>
         </div>
@@ -831,12 +831,11 @@ function showHome() {
     <div class="logo"><div class="crystal"></div><h1>BOLT BRAWL</h1><div class="tag">Robot arena brawler · 1 to 10 players</div></div>
     ${welcomeHTML()}
     <div class="homebtns">
-      <button class="btn big go" id="h-play">▶ Play</button>
+      <button class="btn big go" id="h-play">▶ Play on this device</button>
       <button class="btn big" id="h-ladder">🏆 Ranked ladder</button>
       <button class="btn big" id="h-feat">⭐ Featured: ${featTag()}</button>
       <button class="btn big" id="h-surprise">🎲 Surprise me</button>
-      <button class="btn big" id="h-host">🌐 Host online</button>
-      <button class="btn big" id="h-join">🔗 Join with code</button>
+      <button class="btn big go" id="h-online">🌐 Play online</button>
       <div class="row">
         <button class="btn" id="h-heroes">Heroes</button>
         <button class="btn" id="h-how">How to play</button>
@@ -864,8 +863,7 @@ function showHome() {
     saveSettings(); showLobby();
     toast(`⭐ Featured until ${new Date(f.ends).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}`);
   };
-  $('#h-host').onclick = () => { sfx('click'); hostOnline(); };
-  $('#h-join').onclick = () => { sfx('click'); showJoin(); };
+  $('#h-online').onclick = () => { sfx('click'); showJoin(); };
   $('#h-heroes').onclick = () => { sfx('click'); showHeroes(); };
   $('#h-ladder').onclick = () => { sfx('click'); leaveOnline(); S.role = 'local'; showLadder(); };
   $('#h-how').onclick = () => { sfx('click'); showHow(); };
@@ -969,7 +967,7 @@ function showLobby() {
     <div class="lobbywrap">
       <div class="panel players" ${watch ? 'style="opacity:.45" title="Not playing: you are watching the bots"' : ''}>
         <div class="ptitle">${online ? `Room code <span class="code">${S.net ? S.net.code : '…'}</span>` : 'Players'}</div>
-        ${online ? `<div class="hint">Friends open this game and tap <b>Join with code</b>, or send them this link:<br><input class="linkbox" readonly value="${location.origin + location.pathname}?room=${S.net ? S.net.code : ''}"></div>` : ''}
+        ${online ? `<div class="hint">${S.net && S.net.open ? 'On their own phone or computer, friends open Bolt Brawl, tap <b>Play online</b> and type the code, or just open this link:' : 'Opening your room…'}<br><input class="linkbox" readonly value="${location.origin + location.pathname}?room=${S.net ? S.net.code : ''}"><button class="btn small" id="lb-copy">${navigator.share && isTouch ? 'Share link' : 'Copy link'}</button></div>` : (watch ? '' : '<button class="btn small invite" id="lb-invite">🌐 Invite friends online</button>')}
         <div class="plist">
           ${S.locals.map((l, i) => `
             <div class="pcard" style="--hc:${HEROES[l.hero].color}">
@@ -1027,6 +1025,12 @@ function showLobby() {
   $("#bminus").onclick = () => { st.bots = Math.max(0, st.bots - 1); rerender(); };
   $("#bplus").onclick = () => { st.bots = Math.min(maxBots, st.bots + 1); rerender(); };
   $('#lb-back').onclick = () => { sfx('click'); leaveOnline(); showHome(); };
+  const inv = $('#lb-invite'); if (inv) inv.onclick = () => { sfx('click'); hostOnline(); };
+  const cp = $('#lb-copy'); if (cp) cp.onclick = async () => {
+    sfx('click'); const url = scr.querySelector('.linkbox').value;
+    try { if (navigator.share && isTouch) await navigator.share({ title: 'Bolt Brawl', text: `Join my Bolt Brawl room ${S.net.code}`, url }); else { await navigator.clipboard.writeText(url); toast('Link copied'); } }
+    catch (e) { scr.querySelector('.linkbox').select(); }
+  };
   $('#lb-start').onclick = () => { sfx('click'); launch(); };
   const lb = scr.querySelector('.linkbox'); if (lb) lb.onclick = () => { lb.select(); try { navigator.clipboard.writeText(lb.value); toast('Link copied'); } catch (e) { /* ignore */ } };
 }
@@ -1207,24 +1211,31 @@ function sendLobby() {
 
 function showJoin(prefill = '') {
   const scr = $('#screen'); scr.className = 'show how';
-  scr.innerHTML = `<div class="panel joinp"><div class="ptitle">Join a friend</div>
+  scr.innerHTML = `<div class="panel joinp onlinep"><div class="ptitle">🌐 Play online</div>
+    <div class="hint small">Everyone plays on their own phone, tablet or computer. One person creates a room, the others join with its code.</div>
     <div class="opt"><span>Your name</span><input id="j-name" maxlength="14" value="${esc(S.locals[0].name)}"></div>
-    <div class="opt"><span>Room code</span><input id="j-code" maxlength="5" placeholder="ABCDE" value="${esc(prefill)}" style="text-transform:uppercase;letter-spacing:4px"></div>
+    ${prefill ? '' : `<div class="osec"><b>Start a room</b><button class="btn go big" id="j-host">Create room</button><span class="hint small">You pick the mode, map and bots. Friends join you.</span></div><div class="ordiv"><span>or</span></div>`}
+    <div class="osec"><b>Join a friend's room</b><div class="jrow"><input id="j-code" maxlength="5" placeholder="CODE" value="${esc(prefill)}" autocomplete="off" autocapitalize="characters" spellcheck="false"><button class="btn go big" id="j-go">Join</button></div></div>
     <div class="hint small" id="j-msg">Ask the host for the 5-letter code on their screen.</div>
-    <div class="row end"><button class="btn ghost" id="j-back">Back</button><button class="btn go big" id="j-go">Join</button></div></div>`;
-  $('#j-back').onclick = () => { sfx('click'); showHome(); };
+    <div class="row end"><button class="btn ghost" id="j-back">Back</button></div></div>`;
+  $('#j-back').onclick = () => { sfx('click'); if (prefill) history.replaceState(null, '', location.pathname); showHome(); };
+  const saveName = () => { S.locals[0].name = $('#j-name').value.trim().slice(0, 14) || S.locals[0].name; saveLocals(); };
+  const hb = $('#j-host'); if (hb) hb.onclick = () => { sfx('click'); saveName(); hostOnline(); };
+  $('#j-code').onkeydown = (e) => { if (e.key === 'Enter') $('#j-go').click(); };
+  if (!prefill) setTimeout(() => { if (!isTouch) $('#j-code') && $('#j-code').focus(); }, 50);
   $('#j-go').onclick = async () => {
     sfx('click');
     const name = $('#j-name').value.trim().slice(0, 14) || 'Guest', code = $('#j-code').value.trim();
     S.locals[0].name = name; saveLocals();
-    $('#j-msg').textContent = 'Connecting…';
+    if (code.replace(/[^A-Za-z0-9]/g, '').length !== 5) { $('#j-msg').textContent = 'Room codes are 5 letters or numbers.'; return; }
+    $('#j-msg').textContent = 'Connecting…'; $('#j-go').disabled = true;
     leaveOnline();
     const cl = new Client({
       onMessage: (d) => onGuestMessage(d),
       onClose: () => { toast('Disconnected from the host'); leaveOnline(); clearMatch(); startAttract(); showHome(); },
     });
     try { await cl.join(code, name, S.myGuestHero); S.net = cl; S.role = 'guest'; if (S.myGuestSkin !== 'classic') cl.send({ t: 'pick', hero: S.myGuestHero, skin: S.myGuestSkin }); showGuestLobby(); }
-    catch (e) { $('#j-msg').textContent = e.message; }
+    catch (e) { const m = $('#j-msg'); if (m) m.textContent = e.message; const b = $('#j-go'); if (b) b.disabled = false; }
   };
 }
 
