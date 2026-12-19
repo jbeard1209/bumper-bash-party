@@ -1194,7 +1194,7 @@ function awardXP(won) {
 }
 
 function optionRow(label, key, opts) {
-  return `<div class="opt"><span>${label}</span><div class="seg">${opts.map(([v, t]) => `<button class="${S.setup[key] === v ? 'on' : ''}" data-set="${key}" data-val="${v}">${t}</button>`).join('')}</div></div>`;
+  return `<div class="opt"><span>${label}</span><div class="seg">${opts.map(([v, t]) => `<button class="${S.setup[key] === v || (v === false && !S.setup[key]) ? 'on' : ''}" data-set="${key}" data-val="${v}">${t}</button>`).join('')}</div></div>`;
 }
 
 function loadoutCards(cur, attr = 'data-load') {

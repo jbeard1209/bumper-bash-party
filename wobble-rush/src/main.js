@@ -818,7 +818,7 @@ function showChampion() {
   const teamMine = team && team.some((x) => app.locals.some((p) => p.id === x.id));
   show(`<div class="panel champ"><div class="crownbig">👑</div><div class="cname" style="--c:#${COLORS[r.color % 12][1].toString(16).padStart(6, '0')}">${team ? team.map((x) => esc(x.name)).join(' & ') : esc(r.name)}</div>
     <div class="csub">${team ? (teamMine ? 'YOUR TEAM WON THE SHOW!' : 'win the show together!') : mine ? 'YOU WON THE SHOW!' : 'wins the show!'}</div>
-    <div class="podium">${sorted.slice(0, 3).map((x, i) => `<div class="pod p${i}"><span>${['🥇', '🥈', '🥉'][i]}</span>${esc(x.name)}${S.mode === 'party' ? `<b>${x.score}</b>` : ''}</div>`).join('')}</div>
+    <div class="podium">${sorted.slice(0, 3).map((x, i) => `<div class="pod p${i}"><span>${['🥇', '🥈', '🥉'][i]}</span>${esc(x.name)}${S.mode === 'party' ? `<b>${x.score}</b>${x.id === id && sorted.some((q) => q.score > x.score) ? '<small style="display:block;font-size:11px;opacity:.75;font-weight:700">won the final</small>' : ''}` : ''}</div>`).join('')}</div>
     <div class="row">${S.authority ? `<button class="btn primary big" data-go="rematch">${app.watch ? 'Watch another show' : 'Play again'}</button>` : ''}<button class="btn" data-go="leave">Menu</button></div>
     ${awards}${rivalry ? `<div style="text-align:center">${rivalry}</div>` : ''}${app.watch ? `<div style="text-align:center">${spec.tallyHTML('Shows watched this session')}</div>` : ''}</div>`);
   screen.classList.add('overlay');

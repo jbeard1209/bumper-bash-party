@@ -699,7 +699,7 @@ function endMatch(src) {
   const cars = src.cars ? src.cars.map((c) => ({ name: c.name, team: c.team, stats: c.stats, bot: c.bot })) : src.endStats;
   if (!cars) return;
   const win = score[0] === score[1] ? -1 : score[0] > score[1] ? 0 : 1;
-  const mvp = cars.reduce((a, c) => (!a || c.stats.score > a.stats.score ? c : a), null);
+  const mvp = cars.filter((c) => win < 0 || c.team === win).reduce((a, c) => (!a || c.stats.score > a.stats.score ? c : a), null) || cars[0]; // MVP comes from the winning team, like the real thing
   const myTeams = S && S.watch ? new Set() : S && S.localCars ? new Set(S.localCars.map((c) => c.team)) : new Set([S && S.myTeam]);
   if (S && S.watch && !S.recorded) { S.recorded = true; spec.record(win < 0 ? 'Draw' : win ? 'Orange' : 'Blue'); }
   const youWon = myTeams.size === 1 && myTeams.has(win);

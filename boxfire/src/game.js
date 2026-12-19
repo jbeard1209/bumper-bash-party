@@ -82,6 +82,8 @@ export class Game {
 
   fillBots(total) {
     if (this.mode.coop) { this.balanceTeams(); return; } // Bot Siege spawns its own waves
+    // team modes always get even teams: an odd total (5 bots watched, or you + 4 bots) gets one more bot, not a 3v2
+    if (this.mode.teams && total % 2 && total < 10) total++;
     const humans = this.players.filter((p) => p.kind !== 'bot').length;
     let want = Math.max(0, Math.min(10, total) - humans);
     const bots = this.players.filter((p) => p.kind === 'bot');

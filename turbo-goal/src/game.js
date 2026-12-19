@@ -215,7 +215,7 @@ export class Game {
     const clampX = (x) => Math.max(-A.hx + A.r + 3, Math.min(A.hx - A.r - 3, x));
     const clampZ = (z) => Math.max(-A.hz + A.r + 4, Math.min(A.hz - A.r - 4, z));
     const at = (d, side) => [clampX(c.pos.x + hx * d - hz * side), clampZ(c.pos.z + hz * d + hx * side)];
-    b.spin.set(0, 0, 0); b.homing = 0; b.lastTouch = null;
+    b.spin.set(0, 0, 0); b.homing = 0; b.lastTouch = null; b.shotBy = null;
     if (k.id === 'roll') {
       const [x, z] = at(26, (Math.random() - 0.5) * 8);
       b.pos.set(x, b.r, z); b.vel.set(c.pos.x - x, 0, c.pos.z - z).setLength(12);
@@ -386,7 +386,7 @@ export class Game {
       const epic = b.pos.y > 4 || Math.abs(b.pos.z) > this.arena.hz - 4;
       this.events.push(['save', c.id, epic]);
     } else if (after === -ownGoal && before !== -ownGoal) {
-      c.stats.shots++; c.stats.score += 10;
+      c.stats.shots++; c.stats.score += 10; b.shotBy = c;
       this.events.push(['shot', c.id]);
     }
     if (b.pos.y > 6 && !c.grounded) this.events.push(['aerial', c.id]);
@@ -396,7 +396,11 @@ export class Game {
     this.score[team]++;
     const scorer = b.lastTouch && b.lastTouch.team === team ? b.lastTouch : null;
     const assist = scorer && b.prevTouch && b.prevTouch.team === team && b.prevTouch !== scorer && this.clock - b.touchTime < 6 ? b.prevTouch : null;
-    if (scorer) { scorer.stats.goals++; scorer.stats.score += 100; }
+    if (scorer) {
+      scorer.stats.goals++; scorer.stats.score += 100;
+      if (b.shotBy !== scorer) scorer.stats.shots++; // a slow roller or a bounce in still counts as a shot (the scoreboard showed 2 goals, 0 shots)
+    }
+    b.shotBy = null;
     if (assist) { assist.stats.assists++; assist.stats.score += 50; }
     const speed = b.vel.length();
     this.lastGoal = { team, scorer: scorer ? scorer.id : -1, assist: assist ? assist.id : -1, own: !scorer && b.lastTouch ? b.lastTouch.id : -1, speed, x: b.pos.x, y: b.pos.y, z: b.pos.z };

@@ -716,7 +716,9 @@ function showResults(title, color) {
   if (!match) return;
   const g = match.g;
   const rows = [...g.players].sort((a, b) => mvpScore(b, g) - mvpScore(a, g));
-  const mvp = rows[0];
+  // the MVP comes from the team that won (a losing bot topping the card read like a mistake)
+  const wt = g.def.teams && g.over && g.over.winner >= 0 ? g.over.winner : null;
+  const mvp = (wt !== null && rows.find((p) => p.team === wt)) || rows[0];
   const isLocal = S.role !== 'guest';
   const series = [...S.series.entries()].filter(([n]) => g.players.some((p) => p.human && p.name === n));
   const col = (p) => (g.def.teams ? TEAM_HEX[p.team] : '#ffd43b');
