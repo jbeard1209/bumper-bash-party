@@ -316,8 +316,22 @@ export class BotBrain {
     }
     if (m === 'knockout') {
       const mates = g.players.filter((q) => q.team === p.team && q.alive && q !== p);
-      if (mates.length) { const cx = mates.reduce((s, q) => s + q.x, 0) / mates.length, cy = mates.reduce((s, q) => s + q.y, 0) / mates.length; return { x: (cx * 2 + g.center.x) / 3, y: (cy * 2 + g.center.y) / 3, hold: true }; }
-      return { x: g.center.x, y: g.center.y, hold: true };
+      let gx = g.center.x, gy = g.center.y;
+      if (mates.length) { const cx = mates.reduce((s, q) => s + q.x, 0) / mates.length, cy = mates.reduce((s, q) => s + q.y, 0) / mates.length; gx = (cx * 2 + g.center.x) / 3; gy = (cy * 2 + g.center.y) / 3; }
+      // no stand-offs: once a round has gone quiet for a while, the team pushes (together) toward
+      // where an enemy was last seen, or the enemy's side, instead of both teams waiting for the storm
+      if (this.lastFightT == null || g.roundT < this.lastFightT) this.lastFightT = 0; // new round
+      if (this.target || p.combatT < 1) this.lastFightT = g.roundT;
+      const quiet = g.roundT - this.lastFightT;
+      if (quiet > 7) {
+        let best = null, bd = Infinity;
+        for (const [id, mm] of this.mem) { const q = g.byId(id); if (!q || !q.alive || g.time - mm.t > 12) continue; const d = hypot(mm.x - p.x, mm.y - p.y); if (d < bd) { bd = d; best = mm; } }
+        const es = g.spawns[p.team === 0 ? 'b' : 'a'];
+        const tgt = best || (es && es.length ? { x: es.reduce((s, q) => s + q.x, 0) / es.length, y: es.reduce((s, q) => s + q.y, 0) / es.length } : g.center);
+        const k = Math.min(0.85, 0.35 + (quiet - 7) * 0.05);
+        return { x: gx + (tgt.x - gx) * k, y: gy + (tgt.y - gy) * k };
+      }
+      return { x: gx, y: gy, hold: true };
     }
     if (m === 'showdown') {
       // duos: stay within reach of your partner (a duo that splits up gets picked off one by one)
