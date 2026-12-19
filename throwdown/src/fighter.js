@@ -146,7 +146,21 @@ function hairGeometry(style, body = 'male') {
     parts.push(blob(0.03, 1, 1, 1, 0, 0.045, -0.118));
     const t = new THREE.CapsuleGeometry(0.03, 0.2, 6, 12); t.scale(1, 1, 0.8); t.rotateX(0.32); t.translate(cx, cy - 0.08, cz - 0.16); parts.push(t);
   }
-  if (style === 'long') { const p = new THREE.CylinderGeometry(rx * 1.05, rx * 1.25, 0.28, 28, 1, true, Math.PI * 0.6, Math.PI * 0.8); p.translate(cx, cy - 0.11, cz - 0.015); parts.push(p); }
+  if (style === 'long') {
+    // a short inner layer, then separate locks that fan out and end at different lengths, so it reads as hair from behind
+    const p = new THREE.CylinderGeometry(rx * 1.04, rx * 1.16, 0.2, 28, 1, true, Math.PI * 0.6, Math.PI * 0.8); p.translate(cx, cy - 0.07, cz - 0.015); parts.push(p);
+    const N = 17;
+    for (let i = 0; i < N; i++) {
+      const u = i / (N - 1), a = Math.PI * (0.56 + 0.88 * u);
+      const len = 0.2 + 0.09 * Math.sin(u * Math.PI) + ((i * 7) % 5) * 0.008;
+      const lock = new THREE.CapsuleGeometry(0.025, len, 4, 8);
+      lock.scale(1.25, 1, 0.55); lock.translate(0, -len / 2, 0);
+      lock.rotateX(-0.12); lock.rotateY(a);
+      const out = 1.08 + 0.05 * Math.sin(u * Math.PI);
+      lock.translate(cx + Math.sin(a) * rx * out, cy + 0.02, cz - 0.015 + Math.cos(a) * rz * out);
+      parts.push(lock);
+    }
+  }
   return mergeGeoms(parts);
 }
 function mergeGeoms(list) {
@@ -210,7 +224,7 @@ export class FighterView {
   addHair(look) {
     const geo = hairGeometry(look.hairStyle, look.body);
     if (!geo) return;
-    const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(look.hair), roughness: 0.62, metalness: 0.0, side: THREE.DoubleSide });
+    const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(look.hair), roughness: 0.5, metalness: 0.0, side: THREE.DoubleSide });
     const m = new THREE.Mesh(geo, mat); m.castShadow = true;
     this.attach('Head', m); this.mats.push(mat); this.hairMesh = m;
   }
