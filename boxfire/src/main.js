@@ -43,6 +43,7 @@ if (!S.setup.goalScale) S.setup.goalScale = 1;
 const saveSetup = () => localStorage.setItem('bf_setup', JSON.stringify(S.setup));
 
 // ------------------------------------------------------------------ XP and levels (saved in this browser)
+// Switched off Dec 19 (no reward hooks): nothing awards or shows XP now; saved XP is kept in bf_profile.
 const profile = (() => { try { return JSON.parse(localStorage.getItem('bf_profile')) || { xp: 0 }; } catch (e) { return { xp: 0 }; } })();
 function levelInfo(xp) {
   let lv = 1, need = 600, left = xp;
@@ -1174,7 +1175,7 @@ function hillColor(g) {
 function scoreboardHTML(g) {
   const rows = [...g.players].sort((a, b) => b.score - a.score || b.kills - a.kills);
   const scoreName = g.s.mode === 'hill' ? 'Points' : g.s.mode === 'ladder' ? 'Progress' : 'Score';
-  const row = (p) => `<tr class="${p.id === S.myId ? 'me' : ''}"><td><i style="background:${p.color}"></i>${p.kind === 'bot' || p.kind === 'remoteBot' ? '' : `<span class="lvl">${p.level || 1}</span>`}${p.leader ? '♛ ' : ''}${esc(p.name)}${p.kind === 'bot' || p.kind === 'remoteBot' ? ' <em>bot</em>' : ''}</td><td>${p.score}</td><td>${p.kills}</td><td>${p.deaths}</td></tr>`;
+  const row = (p) => `<tr class="${p.id === S.myId ? 'me' : ''}"><td><i style="background:${p.color}"></i>${p.leader ? '♛ ' : ''}${esc(p.name)}${p.kind === 'bot' || p.kind === 'remoteBot' ? ' <em>bot</em>' : ''}</td><td>${p.score}</td><td>${p.kills}</td><td>${p.deaths}</td></tr>`;
   let body = '';
   if (g.mode.teams) {
     for (const t of [0, 1]) body += `<tr class="th"><td colspan="4" style="color:${TEAM_COLORS[t]}">${TEAM_NAMES[t]} · ${g.teamScore[t]}</td></tr>` + rows.filter((p) => p.team === t).map(row).join('');
@@ -1289,7 +1290,7 @@ function renderScreen(busy) {
 const logo = `<div class="logo"><span class="b1">BOX</span><span class="b2">FIRE</span><div class="tag">fast blocky arena shooter</div></div>`;
 
 function menuHTML() {
-  const B = window.BRAND, L = levelInfo(profile.xp);
+  const B = window.BRAND;
   if (!B) return oldMenuHTML();
   const nm = settings.name || 'Player';
   return `<div class="fe-title" style="--acc:${B.games.boxfire.accent}">
@@ -1308,8 +1309,6 @@ function menuHTML() {
     <div class="fe-tr"><div class="fe-card">
       <span class="fe-av">${esc((nm.trim()[0] || 'P').toUpperCase())}</span>
       <input id="name" maxlength="14" placeholder="Your name" value="${esc(settings.name)}" aria-label="Your name">
-      <span class="fe-lv">Lv ${L.lv}</span>
-      <div class="fe-xp"><small>${L.into.toLocaleString()} / ${L.need.toLocaleString()} XP</small><i><b style="width:${(100 * L.into / L.need).toFixed(1)}%"></b></i></div>
     </div></div>
     <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>WASD</kbd> move <kbd>Mouse</kbd> aim <kbd>Space</kbd> jump <kbd>Q</kbd> aim <kbd>R</kbd> reload</span></div>
   </div>`;
@@ -1318,7 +1317,6 @@ function menuHTML() {
 function oldMenuHTML() {
   return `<div class="panel menu">
     ${logo}
-    ${profileHTML()}
     ${welcomeHTML()}
     <label class="field">Your name<input id="name" maxlength="14" placeholder="Player" value="${esc(settings.name)}"></label>
     <button class="btn primary" data-act="solo">Play vs bots</button>
@@ -1328,26 +1326,6 @@ function oldMenuHTML() {
     <div class="row2"><button class="btn ghost" data-act="settings">Settings</button><button class="btn ghost" data-act="help">How to play</button></div>
   </div>
   <div class="foot">An original game · move fast, aim true</div>`;
-}
-
-function profileHTML() {
-  const L = levelInfo(profile.xp);
-  return `<div class="profile"><div class="lvbig">Lv ${L.lv}</div><div class="xp"><small>${L.into.toLocaleString()} / ${L.need.toLocaleString()} XP to level ${L.lv + 1}</small><div class="bar"><i style="width:${(100 * L.into / L.need).toFixed(1)}%"></i></div></div></div>`;
-}
-
-function awardXP(won) {
-  if (S.xpAwarded) return S.xpGain;
-  S.xpAwarded = true;
-  const st = S.stats;
-  const rows = [['Match played', 150], [`${st.kills} kills`, st.kills * 100], [`${st.heads} headshots`, st.heads * 30], [`${st.streaks} streak rewards`, st.streaks * 75], [`${st.nadeKills} grenade kills`, st.nadeKills * 40]];
-  if (won) rows.push(['Victory', 500]);
-  if (S.game && S.game.mode.coop) rows.push([`${S.game.teamScore[0]} waves survived`, S.game.teamScore[0] * 120]);
-  const total = rows.reduce((a, r) => a + r[1], 0);
-  const before = levelInfo(profile.xp).lv;
-  profile.xp += total; saveProfile();
-  const after = levelInfo(profile.xp).lv;
-  S.xpGain = { rows: rows.filter((r) => r[1] > 0), total, levelUp: after > before ? after : 0 };
-  return S.xpGain;
 }
 
 function optionRow(label, key, opts) {
@@ -1420,10 +1398,8 @@ function endHTML() {
   const g = S.game, e = S.endInfo || {};
   const title = !g ? 'Match over' : g.mode.coop ? (e.team === 0 ? `You survived all ${g.goal} waves!` : `Overrun on wave ${g.wave} of ${g.goal}`) : e.team !== undefined ? `${TEAM_NAMES[e.team]} team wins!` : (e.id === S.myId ? 'You win!' : `${esc(g.byId(e.id)?.name || '?')} wins!`);
   const mine = !S.watch && (e.team !== undefined ? g?.byId(S.myId)?.team === e.team : e.id === S.myId);
-  const xp = g && !S.watch ? awardXP(mine) : null;
   return `<div class="panel wide">
     <h2 class="win ${mine ? 'me' : ''}">${mine ? '🏆 ' : ''}${title}</h2>
-    ${xp ? `<div class="xpgain"><b class="total">+${xp.total.toLocaleString()} XP</b>${xp.levelUp ? `<b>LEVEL UP! You're now level ${xp.levelUp}</b>` : ''}<div class="rows">${xp.rows.map((r) => `<span>${r[0]} +${r[1]}</span>`).join('')}</div>${profileHTML()}</div>` : ''}
     ${g ? `<div class="board-end">${scoreboardHTML(g)}</div>` : ''}
     ${g ? remixEndHTML(g) : ''}
     <div class="row2">

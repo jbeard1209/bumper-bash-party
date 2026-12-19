@@ -38,6 +38,7 @@ heart and a new topic starts with you. Last one floating wins.
 - **Pick your topics:** 🎲 Everything, or tap a topic group to play only that (Sports only, Food only),
   then tap more to add them. Each chip shows how many prompts it has.
 - **Teams:** Red vs Blue (4, 6, 8 or 10 players): seats alternate teams, team hearts are shared.
+- **Challenge (new every two weeks):** the same 5 prompts for everyone, 30 s each, rare answers score 1/2/3/5. One try per challenge; share the result code and paste a friend's to compare side by side (`src/daily.js`; it was daily until Dec 19).
 - **Recap:** results list every prompt played, what was said, and the full answer list on tap.
 - **Catch-up:** whoever pops starts the next topic (easiest turn), +2 s per turn on your last heart.
 

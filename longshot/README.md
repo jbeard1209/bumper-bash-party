@@ -18,7 +18,7 @@ and every point lifts your rocket 10 km. A perfect 7-prompt launch reaches 7,000
 - **Hard mode** (title chip, Quick picker, Pass & play, online host): Liftoff-tier answers don't count. Never in Today's launch.
 - **Steal mode** (Pass & play, online): an answer counts once per prompt; later players get "Taken". Online, the host keeps the first claim on each answer.
 - **Daily duel** (online topic list, "Today's launch"): everyone plays today's 7 prompts. With Hard and Steal off it counts as your daily if you haven't played it.
-- **Badges** (`src/badges.js`): 17 goals, checked after each game; shown on the summary and the stats page.
+- **Badges** (`src/badges.js`): switched off Dec 19 (no reward hooks). Still recorded in `stats.badges`, never shown; set `SHOW_BADGES` in main.js to bring them back.
 
 ## Tiers
 Liftoff 10 · Trick Shot 15 (the "clever" pick lots of people reach for) · Cloud Nine 30 · Stratosphere 60 · Orbit 85 · Moonshot 100.

@@ -10,7 +10,7 @@ import { recordResult, rivalryHTML } from '../../shared/awards.js';
 import { sharedName, setSharedName } from '../../shared/profile.js';
 import { Host, Client } from './net.js';
 import { TOPICS } from './topics.js';
-import { BADGES, award } from './badges.js';
+import { award } from './badges.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -866,12 +866,14 @@ function saveDaily(p, date, no) {
   stats.lastDaily = date;
 }
 const gameFacts = (p, extra = {}) => ({ mode: S.mode, pts: p.pts, rounds: p.rounds, hard: S.hard, steal: S.steal, duel: S.duel, sunday: !!S.sunday && S.mode === 'daily', endlessLen: p.rounds.length, won: false, ...extra });
+// Badges are switched off (Dec 19, no reward hooks): they are still recorded in stats.badges, never shown.
+const SHOW_BADGES = false;
 function badgesNewHTML(list) {
-  if (!list || !list.length) return '';
+  if (!SHOW_BADGES || !list || !list.length) return '';
   setTimeout(() => { sfx.hit(5); }, 700);
   return `<div class="newbadges"><h4>New badge${list.length > 1 ? 's' : ''}!</h4>${list.map((b, k) => `<span class="badge-card" style="--d:${(0.15 + k * 0.12).toFixed(2)}s"><span class="bi">${b.icon}</span><b>${esc(b.name)}</b><small>${esc(b.how)}</small></span>`).join('')}</div>`;
 }
-function showBadges(list) { if (list && list.length) { const box = $('#badgeSlot'); if (box) box.innerHTML = badgesNewHTML(list); else toast(`New badge: ${list.map((b) => b.icon + ' ' + b.name).join(', ')}`); } }
+function showBadges(list) { if (SHOW_BADGES && list && list.length) { const box = $('#badgeSlot'); if (box) box.innerHTML = badgesNewHTML(list); else toast(`New badge: ${list.map((b) => b.icon + ' ' + b.name).join(', ')}`); } }
 const cap1 = (t) => String(t).trim().replace(/(^|\s)\S/g, (c) => c.toUpperCase());
 // how this game compares with your average for the mode
 function statLine(mode, pts) {
@@ -911,7 +913,7 @@ async function runAppeals(cands, p) {
           if (S.mode === 'endless') stats.bestEndless = Math.max(stats.bestEndless, p.pts); else if (!S.archive) stats.bestDive = Math.max(stats.bestDive, p.pts);
         }
       }
-      if (!S.rerun) { stats.appeals.push({ d: dkey(), p: c.P.id, a: c.text, t: res.title }); const nb = award(gameFacts(p), stats, dkey()); if (nb.length) toast(`New badge: ${nb.map((b) => b.icon + ' ' + b.name).join(', ')}`); }
+      if (!S.rerun) { stats.appeals.push({ d: dkey(), p: c.P.id, a: c.text, t: res.title }); const nb = award(gameFacts(p), stats, dkey()); if (SHOW_BADGES && nb.length) toast(`New badge: ${nb.map((b) => b.icon + ' ' + b.name).join(', ')}`); }
       saveStats();
     } else {
       row.classList.add('lost');
@@ -1072,8 +1074,6 @@ function statsScreen() {
     <h2>Your stats</h2>
     <div class="scards">${card('daily', '📅')}${card('quick', '⚡')}${card('endless', '♾️')}</div>
     <div class="ssm wide"><span><b>${streak}</b> day streak</span><span><b>${stats.bestStreak || 0}</b> best streak</span><span><b>${stats.moonshots}</b> Moonshots</span><span><b>${stats.appeals.length}</b> appeals won</span><span><b>${stats.log.length}</b> answers typed</span></div>
-    <h3>Badges <small>${Object.keys(stats.badges || {}).length} of ${BADGES.length}</small></h3>
-    <div class="bgrid">${BADGES.map((b) => { const d = (stats.badges || {})[b.id]; return `<div class="bg ${d ? 'got' : ''}" title="${esc(b.how)}"><span class="bi">${b.icon}</span><b>${esc(b.name)}</b><small>${d ? 'Earned ' + esc(d.slice(5).replace('-', '/')) : esc(b.how)}</small></div>`; }).join('')}</div>
     <h3>Daily launches</h3>
     <p class="sub">Tap a day you missed to play that launch. It goes in your history as a past launch and doesn’t touch your streak.</p>
     ${cal}
