@@ -119,7 +119,8 @@ kbd { font-family: var(--tx); font-weight: 700; background: rgba(255,255,255,.1)
 .menu { display: flex; flex-direction: column; gap: 12px; width: min(420px, 90vw); }
 .menu .btn { text-align: left; backdrop-filter: blur(10px); background: rgba(12,16,32,.6); }
 .menu .btn.primary { background: linear-gradient(135deg, #ff9a2e, #ff5e3a); }
-.menu .row .btn { flex: 1; }
+.menu .row { flex-wrap: wrap; }
+.menu .row .btn { flex: 1 1 auto; white-space: nowrap; font-size: 16px; padding: 10px 14px; }
 .foot { margin-top: 26px; } .foot a { color: #9fb4ff; text-decoration: none; font-size: 16px; }
 
 /* end */
@@ -135,6 +136,8 @@ table.stats td { text-align: right; padding: 6px 8px; border-top: 1px solid rgba
 table.stats td:first-child { text-align: left; }
 table.stats tr.mvp td { color: #ffd43b; }
 table.stats small { opacity: .5; }
+/* narrow phones: the six stat columns did not fit (Demos was cut off) */
+@media (max-width: 480px) { table.stats { font-size: 13px; } table.stats th { font-size: 10px; letter-spacing: 0; padding: 4px 3px; } table.stats th:first-child { font-size: 14px; } table.stats td { padding: 4px 3px; } }
 .career { text-align: center; margin: 6px 0 2px; font-size: 15px; opacity: .9; }
 .career b { color: #ffd43b; }
 table.career-t td, table.career-t th { font-size: 14px; }
@@ -197,6 +200,8 @@ table.career-t th:first-child { font-size: 14px; }
 #tip.show { opacity: 1; transform: translate(-50%, 0); }
 #tip kbd { font-size: 16px; }
 @media (max-width: 760px) { #tip { bottom: 120px; font-size: 16px; } }
+/* phone portrait: the touch buttons fill the bottom third, so tips sit under the scoreboard */
+@media (max-width: 560px) and (orientation: portrait) { #tip { bottom: auto; top: 100px; font-size: 14px; padding: 8px 14px; max-width: 88vw; } }
 #hud.ended #pviews, #hud.ended #tip { display: none; }
 
 /* ---------------------------------------------------------------- touch: boost lives on the BOOST button */
@@ -246,7 +251,53 @@ body.touchui .pkeys { display: none; }
   .logo .l1, .logo .l2 { font-size: 46px; }
   .tag { margin: 4px 0 8px; }
   .menu { gap: 5px; }
-  .menu .btn { padding: 6px 14px; }
+  .menu .btn, .menu .row .btn { padding: 6px 14px; }
+  .menu { display: grid; grid-template-columns: 1fr 1fr; width: min(560px, 62vw); }
+  .menu > .btn:nth-child(5), .menu > .row { grid-column: 1 / -1; }
+  .panel.ladderp { margin: 0 auto; padding: 12px 18px; gap: 7px; max-width: 640px; }
+  .panel.ladderp h2 { font-size: 24px; }
+  .ladderp .lrank { padding: 6px 12px; } .ladderp .lbadge { font-size: 30px; } .ladderp .lrname { font-size: 20px; }
+  .ladderp .ltiers { display: none; } .ladderp .lnext { padding: 6px 12px; } .ladderp .lnm { font-size: 18px; }
+  .ladderp .hint { font-size: 12px; } .ladderp .row.center { margin-top: 2px; } .ladderp .btn.big { font-size: 18px; padding: 8px 18px; }
+  .lresult { margin: 2px auto 6px; }
 }
 /* Watch bots: no controls help or touch buttons, just the scoreboard and the followed car's boost */
 body.tg-watch #touch, body.tg-watch .pkeys, body.tg-watch .tboost, body.tg-watch .pcam { display: none !important; }
+
+/* training packs */
+.packs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 12px 0; }
+.btn.pack { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto auto; column-gap: 12px; text-align: left; padding: 12px 14px; }
+.btn.pack .pi { grid-row: 1 / 4; font-size: 34px; align-self: center; }
+.btn.pack b { font-size: 18px; }
+.btn.pack small { font-size: 12px; opacity: 0.8; font-weight: 600; }
+.btn.pack .pb { font-size: 13px; color: #ffd43b; margin-top: 3px; }
+.shotlist { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px 14px; margin: 4px auto 14px; max-width: 420px; text-align: left; font-size: 14px; }
+.shotlist .ok { color: #69db7c; } .shotlist .no { color: #ff8787; }
+@media (max-width: 560px) { .packs { grid-template-columns: 1fr; } }
+/* ranked ladder */
+.panel.ladderp { max-width: 560px; display: flex; flex-direction: column; gap: 12px; }
+.panel.ladderp h2 { margin: 0; }
+.lrank { display: flex; gap: 14px; align-items: center; background: rgba(0,0,0,.25); border: 2px solid var(--rc); border-radius: 16px; padding: 10px 14px; }
+.lbadge { font-size: 44px; line-height: 1; }
+.lrinfo { flex: 1; text-align: left; }
+.lrname { font-family: var(--hd); font-size: 26px; color: var(--rc); }
+.lbar { height: 12px; border-radius: 6px; background: rgba(255,255,255,.12); overflow: hidden; margin: 6px 0 4px; }
+.lbar i { display: block; height: 100%; background: var(--rc); border-radius: 6px; }
+.lpts { font-size: 13px; color: #dfe3ff; font-weight: 600; }
+.ltiers { display: flex; justify-content: space-between; font-size: 24px; padding: 0 8px; }
+.ltiers span { opacity: .3; filter: grayscale(1); } .ltiers span.on { opacity: 1; filter: none; }
+.lstats { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; color: #dfe3ff; font-weight: 600; }
+.lstats b { color: #fff; }
+.lnext { background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.12); border-radius: 14px; padding: 10px 14px; }
+.lnm { font-family: var(--hd); font-size: 22px; } .lnmap { font-size: 14px; opacity: .8; margin-top: 2px; }
+.ladderp .hint { margin: 0; font-size: 13px; line-height: 1.35; opacity: .8; font-weight: 600; }
+.lresult { margin: 6px auto 10px; max-width: 520px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 12px; }
+.lresult .lrank { flex: 1; padding: 6px 12px; }
+.lresult .lbadge { font-size: 30px; } .lresult .lrname { font-size: 19px; } .lresult .lbar { margin: 3px 0 2px; height: 9px; }
+.ldelta { font-family: var(--hd); font-size: 26px; } .ldelta.pos { color: #69ff8a; } .ldelta.neg { color: #ff7a7a; }
+.lpromo { font-family: var(--hd); font-size: 18px; color: #ffd43b; width: 100%; text-align: center; }
+.lpromo.dim { font-family: var(--tx); font-size: 14px; color: #dfe3ff; }
+.lresult.up .lrank { animation: lpop .6s ease-out 2; }
+@keyframes lpop { 50% { transform: scale(1.06); box-shadow: 0 0 30px var(--rc); } }
+.btn small.rk { font-size: 13px; opacity: .8; margin-left: 6px; font-weight: 700; }
+@media (max-width: 560px) { .panel.ladderp { gap: 9px; } .lbadge { font-size: 34px; } .lrname { font-size: 21px; } .lnm { font-size: 18px; } .ltiers { font-size: 20px; } }

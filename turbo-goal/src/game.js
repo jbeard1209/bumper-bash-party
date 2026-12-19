@@ -10,6 +10,46 @@ export const DRILLS = [
   { id: 'wall', name: 'Off the wall', tip: 'The ball rolls up the side wall and drops back: read the bounce.' },
   { id: 'center', name: 'Ball to centre', tip: 'Ball back on the centre spot.' },
 ];
+// Training packs: fixed shots on the Sunset Coliseum, one try each, a score per pack (best kept).
+// car: [x, z, dirX, dirZ]; ball: [x, y, z]; vel: [vx, vy, vz] or arc: [toX, toZ, seconds] (lands
+// there); t: seconds for the try; save: stop it going into your own goal instead of scoring.
+export const PACKS = {
+  striker: { name: 'Striker', icon: '⚽', blurb: 'Ground shots: still balls, rollers, crosses and a bouncer.', shots: [
+    { name: 'Straight on', car: [0, 8, 0, 1], ball: [0, 0, 30], t: 7 },
+    { name: 'Off to the side', car: [-8, 12, 0, 1], ball: [16, 0, 34], t: 7 },
+    { name: 'Cross from the left', car: [0, 14, 0, 1], ball: [-26, 0, 34], vel: [11, 0, 0], t: 7 },
+    { name: 'Coming at you', car: [4, 6, 0, 1], ball: [0, 0, 42], vel: [0, 0, -10], t: 7 },
+    { name: 'Bouncer', car: [0, 12, 0, 1], ball: [0, 10, 34], vel: [0, 3, 0], t: 7 },
+    { name: 'From the corner', car: [14, 22, 0, 1], ball: [30, 0, 46], vel: [-9, 0, -2], t: 7 },
+    { name: 'Long range', car: [0, -14, 0, 1], ball: [0, 0, 6], t: 8 },
+    { name: 'Chase it down', car: [-6, -4, 0, 1], ball: [-12, 0, 16], vel: [0, 0, 6], t: 8 },
+  ] },
+  air: { name: 'Air Time', icon: '🛫', blurb: 'Lobs and high balls: jump, double-jump or fly to meet them.', shots: [
+    { name: 'Drop in', car: [0, 14, 0, 1], ball: [0, 2, 46], arc: [0, 30, 2.0], t: 8 },
+    { name: 'High ball', car: [0, 16, 0, 1], ball: [0, 14, 36], vel: [0, 4, 0], t: 8 },
+    { name: 'Across the box', car: [-4, 18, 0, 1], ball: [-22, 2, 22], arc: [6, 36, 2.0], t: 8 },
+    { name: 'Side lob', car: [-10, 20, 0, 1], ball: [24, 2, 44], arc: [4, 32, 2.2], t: 8 },
+    { name: 'Pop-up', car: [0, 22, 0, 1], ball: [0, 0, 34], vel: [0, 12, 0], t: 8 },
+    { name: 'Back post', car: [10, 18, 0, 1], ball: [-28, 2, 46], arc: [-6, 40, 2.0], t: 8 },
+  ] },
+  walls: { name: 'Wall Play', icon: '🧱', blurb: 'Balls off the side walls, the corners and the back wall.', shots: [
+    { name: 'Right wall drop', car: [14, 20, 0, 1], ball: [27, 0, 38], vel: [22, 0, 0], t: 8 },
+    { name: 'Left wall drop', car: [-14, 18, 0, 1], ball: [-27, 0, 36], vel: [-22, 0, 0], t: 8 },
+    { name: 'Along the wall', car: [18, 4, 0, 1], ball: [30, 0, 16], vel: [10, 0, 12], t: 8 },
+    { name: 'Corner rebound', car: [8, 24, 0, 1], ball: [22, 0, 40], vel: [10, 0, 12], t: 8 },
+    { name: 'Off the back wall', car: [0, 24, 0, 1], ball: [16, 0, 34], vel: [0, 6, 24], t: 8 },
+    { name: 'High on the wall', car: [-12, 16, 0, 1], ball: [-26, 6, 30], vel: [-20, 10, 4], t: 8 },
+  ] },
+  keeper: { name: 'Keeper', icon: '🧤', blurb: 'Shots at your goal. Stop them for 5 seconds, or clear the ball upfield.', shots: [
+    { name: 'Straight shot', car: [-11, -45, 1, 0], ball: [0, 0, -12], vel: [0, 0, -24], t: 5, save: true },
+    { name: 'Low corner', car: [-9, -45, 1, 0], ball: [-16, 0, -14], toward: [7, -56, 26], t: 5, save: true },
+    { name: 'Chip', car: [2, -44, 0, 1], ball: [0, 2, -20], arc: [-4, -53, 1.6], t: 5, save: true },
+    { name: 'Cross shot', car: [-3, -47, 0, 1], ball: [24, 0, -30], toward: [-5, -56, 24], t: 5, save: true },
+    { name: 'Bouncer', car: [0, -47, 0, 1], ball: [6, 8, -22], vel: [-3, 2, -18], t: 5, save: true },
+    { name: 'Rocket', car: [11, -45, -1, 0], ball: [-6, 0, 0], toward: [4, -56, 32], t: 5, save: true },
+  ] },
+};
+
 export const MODES = {
   classic: { id: 'classic', name: 'Classic', icon: '⚽', blurb: 'Standard match. Most goals when the clock runs out wins. Tied? Next goal wins.' },
   seeker: { id: 'seeker', name: 'Seeker Ball', icon: '🎯', blurb: 'After every touch the ball curves toward the goal it is heading for, and gets faster each time.' },
@@ -69,6 +109,7 @@ export class Game {
       const A = this.arena;
       for (const [x, z] of [[-0.5, -0.32], [0.5, -0.32], [-0.5, 0.32], [0.5, 0.32], [0, 0.62], [0, -0.62]]) this.gadgets.push({ x: x * A.hx, z: z * A.hz, t: 4, kind: GADGET_KEYS[(Math.random() * GADGET_KEYS.length) | 0] });
     }
+    this.train = this.mode === 'training' && PACKS[opts.pack] ? { id: opts.pack, pack: PACKS[opts.pack], i: 0, res: [], shotT: 0, cur: null } : null;
     this.balls = [new Ball(0)];
     if (this.mode === 'twin') this.balls.push(new Ball(1));
     this.applyBallSettings();
@@ -93,19 +134,22 @@ export class Game {
   }
 
   // catch-up: the team that is behind gets boost regen, harder hits and more kickoff boost
+  // (ranked ladder matches turn it off: opts.catchup === false)
   underdog(team) {
+    if (this.opts.catchup === false || this.train) return 0;
     const diff = this.score[1 - team] - this.score[team];
     return Math.max(0, Math.min(3, diff));
   }
   applyCatchup() {
     for (const c of this.cars) {
       const u = this.underdog(c.team);
-      c.boostRegen = u * 4;
-      c.hitBonus = 1 + u * 0.08;
+      c.boostRegen = u * 7;
+      c.hitBonus = 1 + u * 0.12;
     }
   }
 
   kickoff() {
+    if (this.train) return this.setupShot();
     const A = this.arena;
     const s = A.hz / 54;
     const spots = [
@@ -179,9 +223,16 @@ export class Game {
       if (this.phaseT <= 0) this.afterReplay();
       return;
     }
+    if (P === 'tres') {
+      // a training shot is over: watch it play out for a moment, then the next one
+      this.phaseT -= dt;
+      this.physics(dt * (this.phaseT > 0.7 ? 0.5 : 1), false);
+      if (this.phaseT <= 0) { this.train.i++; if (this.train.i >= this.train.pack.shots.length) this.finish(); else this.setupShot(); }
+      return;
+    }
     if (P === 'ended') return;
     // play
-    if (this.mode === 'practice') { /* free play: no clock */ } else if (!this.overtime) {
+    if (this.train) { if (this.trainTick(dt)) return; } else if (this.mode === 'practice') { /* free play: no clock */ } else if (!this.overtime) {
       // the clock keeps running at 0 until the ball touches the ground (like the real sport's "last play")
       this.time -= dt;
       if (this.time <= 0) {
@@ -241,6 +292,43 @@ export class Game {
     return k;
   }
   skipReplay() { if (this.phase === 'replay') this.afterReplay(); }
+  // ---- training packs ----
+  setupShot() {
+    const T = this.train, sh = T.pack.shots[T.i], c = this.cars[0], b = this.balls[0];
+    T.cur = sh;
+    if (c) { c.place(sh.car[0], sh.car[1], Math.atan2(sh.car[2], sh.car[3])); c.boost = 100; c.power = null; c.stunT = 0; c.boostRegen = 0; c.hitBonus = 1; }
+    b.pos.set(sh.ball[0], Math.max(b.r, sh.ball[1] || 0), sh.ball[2]);
+    b.spin.set(0, 0, 0); b.homing = 0; b.lastTouch = null; b.prevTouch = null; b.shotBy = null;
+    if (sh.arc) {
+      const [tx, tz, Tt] = sh.arc, g = G * this.grav;
+      b.vel.set((tx - b.pos.x) / Tt, (b.r - b.pos.y + 0.5 * g * Tt * Tt) / Tt, (tz - b.pos.z) / Tt);
+    } else if (sh.toward) {
+      const [tx, tz, sp] = sh.toward; b.vel.set(tx - b.pos.x, 0, tz - b.pos.z).setLength(sp);
+    } else b.vel.set(...(sh.vel || [0, 0, 0]));
+    T.vel0 = b.vel.clone(); T.pos0 = b.pos.clone();
+    // the ball waits (frozen) through the short countdown, then goes
+    b.vel.set(0, 0, 0);
+    T.shotT = sh.t || 7; this.time = T.shotT;
+    for (const p of this.arena.pads) p.t = 0;
+    this.phase = 'countdown'; this.phaseT = 1.2;
+    this.events.push(['shot', T.i, sh.name]);
+  }
+  retryShot() { if (this.train && this.phase !== 'ended') this.setupShot(); }
+  trainTick(dt) {
+    const T = this.train, b = this.balls[0];
+    if (T.vel0) { b.vel.copy(T.vel0); b.pos.copy(T.pos0); T.vel0 = null; }
+    T.shotT -= dt; this.time = Math.max(0, T.shotT);
+    if (T.cur.save && b.pos.z > -10 && b.vel.z > 0) { this.trainResult(true); return true; } // cleared upfield
+    if (T.shotT <= 0) { this.trainResult(!!T.cur.save); return true; }
+    return false;
+  }
+  trainResult(ok) {
+    const T = this.train;
+    if (this.phase !== 'play') return;
+    T.res.push(!!ok); this.score[ok ? 0 : 1]++;
+    this.events.push(['shotres', !!ok, T.i, !!T.cur.save]);
+    this.phase = 'tres'; this.phaseT = 1.4;
+  }
   afterReplay() {
     if (this.mode === 'mayhem') {
       this.resetMutators();
@@ -300,7 +388,7 @@ export class Game {
       }
       if (live) {
         const g = this.arena.goalCheck(b.pos, b.r);
-        if (g) { this.goal(g > 0 ? 0 : 1, b); return; }
+        if (g) { if (this.train) this.trainResult(g > 0); else this.goal(g > 0 ? 0 : 1, b); return; }
       }
     }
     if (live) this.pads(dt);

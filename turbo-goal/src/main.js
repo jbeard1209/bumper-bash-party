@@ -1,6 +1,7 @@
 // Turbo Goal: menus, match flow, split screen, HUD, replays and online play.
 import * as THREE from 'three';
-import { Game, MODES, GADGETS } from './game.js';
+import { Game, MODES, GADGETS, PACKS } from './game.js';
+import { TIERS, freshLadder, rankOf, applyResult, ladderSkill, nextLadderMatch, fmtKey, botWord } from './ladder.js';
 import { ARENAS } from './arena.js';
 import { BotBrain, assignRoles, predictBall, SKILLS } from './bots.js';
 import { View, CamRig } from './render.js';
@@ -111,6 +112,123 @@ async function startLocal(watch = false) {
   if (watch) spec.start(); else spec.stop();
   document.body.classList.toggle('tg-watch', watch);
   await prepMatch(game, players);
+}
+
+// ------------------------------------------------------------------ training packs (one player, fixed shots)
+const PACK_KEY = 'tg-packs';
+function packBests() { try { return JSON.parse(localStorage.getItem(PACK_KEY) || '{}') || {}; } catch (e) { return {}; } }
+async function startTraining(id) {
+  stopAttract(); spec.stop(); document.body.classList.remove('tg-watch');
+  const me = buildPlayers([], false).find((p) => !p.bot && p.local === 0) || { name: cfg.name || 'Player', local: 0, body: 0, paint: 'team', bot: false };
+  const players = [{ ...me, team: 0 }];
+  const game = new Game({ arena: 'sunset', mode: 'training', pack: id, minutes: 99, demos: false, players });
+  S = makeSession('local', game, { watch: false, pack: id });
+  await prepMatch(game, players);
+}
+function trainingScreen() {
+  const bests = packBests();
+  openScreen(`
+    <div class="panel">
+      <h2>🎯 Training packs</h2>
+      <p class="hint">Set shots on the Sunset Coliseum, one try each. Your best score for each pack is kept. ${hasTouch ? 'Pause to retry a shot.' : 'R (or Back on a controller) retries a shot.'}</p>
+      <div class="packs">${Object.entries(PACKS).map(([id, P]) => `
+        <button class="btn pack" data-a="p_${id}"><span class="pi">${P.icon}</span><b>${esc(P.name)}</b><small>${esc(P.blurb)}</small><span class="pb">${bests[id] != null ? `Best ${bests[id]} / ${P.shots.length}` : `${P.shots.length} shots`}</span></button>`).join('')}
+      </div>
+      <div class="row center"><button class="btn" data-a="back">Back</button></div>
+    </div>`, Object.assign({ back: () => titleScreen() }, Object.fromEntries(Object.keys(PACKS).map((id) => ['p_' + id, () => startTraining(id)]))));
+}
+function trainingEnd(game) {
+  const T = game.train, P = T.pack, id = T.id;
+  const got = T.res.filter(Boolean).length, n = P.shots.length;
+  const bests = packBests(); const old = bests[id];
+  const isBest = old == null || got > old;
+  if (isBest) { bests[id] = got; try { localStorage.setItem(PACK_KEY, JSON.stringify(bests)); } catch (e) { /* private mode */ } }
+  const ids = Object.keys(PACKS), next = ids[(ids.indexOf(id) + 1) % ids.length];
+  setTimeout(() => {
+    if (!S || S.game !== game) return;
+    showTouch(false);
+    openScreen(`
+      <div class="panel narrow endp">
+        <div class="result t0">${P.icon} ${esc(P.name)}</div>
+        <div class="final"><span class="t0">${got}</span> / ${n}</div>
+        <div class="mvpline">${isBest && old != null ? '🏆 New best!' : old != null ? `Best ${old} / ${n}` : 'First run: that is your best so far.'}</div>
+        <div class="shotlist">${P.shots.map((sh, i) => `<div class="${T.res[i] ? 'ok' : 'no'}">${T.res[i] ? '✓' : '✗'} ${esc(sh.name)}</div>`).join('')}</div>
+        <div class="row center">
+          <button class="btn primary" data-a="again">Try again</button>
+          <button class="btn" data-a="next">${PACKS[next].icon} ${esc(PACKS[next].name)}</button>
+          <button class="btn" data-a="menu">Menu</button>
+        </div>
+      </div>`, { again: () => startTraining(id), next: () => startTraining(next), menu: () => quitToMenu() });
+  }, 900);
+}
+
+// ------------------------------------------------------------------ ranked ladder (you + bot teammates vs bots, no underdog boost)
+const LADDER_KEY = 'tg-ladder';
+let ladderPick = null;
+function ladderStore() { try { const L = JSON.parse(localStorage.getItem(LADDER_KEY) || 'null'); return L && typeof L.pts === 'number' ? L : freshLadder(); } catch (e) { return freshLadder(); } }
+function saveLadder(L) { try { localStorage.setItem(LADDER_KEY, JSON.stringify(L)); } catch (e) { /* private mode */ } }
+function rankBarHTML(pts) {
+  const r = rankOf(pts);
+  return `<div class="lrank" style="--rc:${r.color}"><div class="lbadge">${r.icon}</div><div class="lrinfo"><div class="lrname">${r.full}</div>
+    <div class="lbar"><i style="width:${Math.round(Math.min(1, r.frac) * 100)}%"></i></div>
+    <div class="lpts">${Math.round(pts)} pts${r.next ? ` · ${r.next - Math.round(pts)} to ${rankOf(r.next).full}` : ' · top rank'}</div></div></div>`;
+}
+function ladderScreen() {
+  const L = ladderStore();
+  if (!ladderPick) ladderPick = nextLadderMatch(L);
+  const p = ladderPick, M = MODES[p.mode], A = ARENAS[p.arena], r = rankOf(L.pts);
+  openScreen(`
+    <div class="panel ladderp">
+      <h2>🏆 Ranked</h2>
+      ${rankBarHTML(L.pts)}
+      <div class="ltiers">${TIERS.map((t, i) => `<span class="${r.tier >= i ? 'on' : ''}" title="${t.name}">${t.icon}</span>`).join('')}</div>
+      <div class="lstats"><span><b>${L.played}</b> played</span><span><b>${L.wins}</b> wins</span><span><b>${L.streak}</b> win streak</span><span>Best <b>${rankOf(L.best).full}</b></span></div>
+      <div class="lnext"><div class="lnm">${M.icon} ${p.size} vs ${p.size} · ${esc(M.name)}</div><div class="lnmap">${esc(A.name)} · 3 minutes · ${botWord(L.pts)} bots${p.size > 1 ? ', your teammates too' : ''}</div></div>
+      <p class="hint">Win to climb: +30, more on a win streak, +5 for best on your team. A loss costs 20, but you never drop out of a tier once you reach it. Bots get sharper as you rise. Ranked has no underdog boost, and leaving a match after the first 20 seconds counts as a loss.</p>
+      <div class="row center"><button class="btn primary big" data-a="go">Play ranked match</button><button class="btn" data-a="skip">Different match</button><button class="btn" data-a="back">Back</button></div>
+    </div>`, {
+    go: () => startRanked(),
+    skip: () => { ladderPick = nextLadderMatch({ ...L, lastMode: fmtKey(p) }); ladderScreen(); },
+    back: () => titleScreen(),
+  });
+}
+async function startRanked() {
+  const L = ladderStore();
+  const pick = ladderPick || nextLadderMatch(L);
+  ladderPick = null;
+  L.lastMode = fmtKey(pick); saveLadder(L);
+  ladderSkill(L.pts); // SKILLS.ladder, read by every bot brain below
+  stopAttract(); spec.stop(); document.body.classList.remove('tg-watch');
+  const names = [...BOT_NAMES].sort(() => Math.random() - 0.5);
+  const bot = (team) => ({ name: names.pop(), team, bot: true, skill: 'ladder', body: Math.floor(Math.random() * 3), paint: 'team' });
+  const players = [{ name: cfg.name || 'Player', local: 0, body: cfg.body0, paint: cfg.paint0, bot: false, team: 0 }];
+  for (let i = 1; i < pick.size; i++) players.push(bot(0));
+  for (let i = 0; i < pick.size; i++) players.push(bot(1));
+  const game = new Game({ arena: pick.arena, mode: pick.mode, minutes: 3, demos: true, players, catchup: false });
+  game.replays = !!cfg.replays;
+  S = makeSession('local', game, { watch: false, ranked: { pick } });
+  await prepMatch(game, players);
+}
+// your result: win/loss, and a bonus for being best on your team (not in 1v1, where you always are)
+function rankedResult(sess, cars, win, forfeit) {
+  if (!sess || !sess.ranked || sess.ranked.res) return sess && sess.ranked && sess.ranked.res;
+  const L = ladderStore(), me = cars.find((c) => !c.bot);
+  if (!me) return null;
+  const best = me.stats.score > 0 && cars.every((c) => c === me || c.team !== me.team || c.stats.score < me.stats.score);
+  const result = forfeit ? 'loss' : win < 0 ? 'draw' : win === me.team ? 'win' : 'loss';
+  sess.ranked.res = applyResult(L, result, !forfeit && sess.ranked.pick.size > 1 && best);
+  sess.ranked.res.forfeit = !!forfeit;
+  saveLadder(L);
+  return sess.ranked.res;
+}
+function ladderCardHTML(r) {
+  if (!r) return '';
+  const d = r.delta;
+  return `<div class="lresult ${r.promoted ? 'up' : ''}">
+    <div class="ldelta ${d > 0 ? 'pos' : d < 0 ? 'neg' : ''}">${d > 0 ? '+' : ''}${d} pts</div>
+    ${rankBarHTML(r.after)}
+    ${r.promoted ? `<div class="lpromo">Ranked up to ${r.to.icon} ${r.to.full}!</div>` : r.protectedDrop ? `<div class="lpromo dim">Tier protection: you stay in ${r.to.name}.</div>` : ''}
+  </div>`;
 }
 
 async function prepMatch(game, players) {
@@ -271,6 +389,7 @@ function step(dt) {
       const inp = readInput(i, sess.localCars.length);
       if (inp.cam) { rigs[i].ballCam = !rigs[i].ballCam; if (i === 0) { cfg.ballCam = rigs[0].ballCam; saveCfg(); } toast(rigs[i].ballCam ? 'Ball cam ON' : 'Ball cam OFF', i); }
       if (inp.drill && game.mode === 'practice') { const k = game.serve(c.id); if (k) toast(`🏋️ ${k.name}: ${k.tip}`, i); }
+      if (inp.drill && game.train) game.retryShot();
       ins[c.id] = inp;
     });
     if ((game.phase === 'replay') && sess.localCars.some((c) => ins[c.id] && ins[c.id].jumpPressed)) game.skipReplay();
@@ -465,7 +584,15 @@ function handleEvents(events, game, sess) {
         if (!quiet) { audio.sfx('demo'); if (sess.kind === 'local') stop.trigger(0.06, 0.2); }
         break;
       case 'mutator': if (!quiet) big(`<div class="goaltxt mut">🎲 ${esc(e[1])}</div>`, 2.2); break;
-      case 'end': if (!quiet) { audio.sfx('whistle'); podium(game, sess); endMatch(game || sess); } break;
+      case 'shot': if (!quiet && game && game.train) { const sh = game.train.pack.shots[e[1]]; big(`<div class="goaltxt mut">${sh.save ? '🧤' : '🎯'} ${esc(e[2])}</div><div class="goalsub">Shot ${e[1] + 1} of ${game.train.pack.shots.length}${sh.save ? ' · keep it out' : ''}</div>`, 1.2); } break;
+      case 'shotres':
+        if (!quiet) {
+          audio.sfx(e[1] ? (e[3] ? 'save' : 'goal') : 'whistle');
+          big(`<div class="goaltxt ${e[1] ? 't0' : 't1'}">${e[1] ? (e[3] ? 'SAVED!' : 'GOAL!') : (e[3] ? 'CONCEDED' : 'MISSED')}</div>`, 1.2);
+          if (e[1] && !e[3] && game) { const b = game.balls[0]; view.goalFx(b.pos.x, Math.max(2, b.pos.y), b.pos.z, 0); }
+        }
+        break;
+      case 'end': if (!quiet) { if (game && game.train) { audio.sfx('whistle'); trainingEnd(game); break; } audio.sfx('whistle'); podium(game, sess); endMatch(game || sess); } break;
       default: break;
     }
   }
@@ -538,7 +665,7 @@ function refreshKeyStrips(force) {
   keysSig = sig;
   sig.split(',').forEach((k, i) => {
     const box = pvs[i] && pvs[i].querySelector('.pkeys');
-    const extra = S && S.game && S.game.mode === 'practice' ? [[k === 'pad' ? 'Back' : k === 'kb1' ? 'N' : 'R', 'next drill']] : [];
+    const extra = S && S.game && (S.game.mode === 'practice' || S.game.train) ? [[k === 'pad' ? 'Back' : k === 'kb1' ? 'N' : 'R', S.game.train ? 'retry shot' : 'next drill']] : [];
     if (box) box.innerHTML = [...(STRIP[k] || []), ...extra].map(([key, what]) => `<span>${key.split(' / ').map((x) => `<kbd>${x}</kbd>`).join('<i class="kor">or</i>')}${what}</span>`).join('');
   });
 }
@@ -595,13 +722,14 @@ function updateHud(src, f, sess) {
   if (++keysT % 60 === 0) refreshKeyStrips(false); // a controller was plugged in or unplugged
   if (H.s0.textContent !== String(score[0])) { H.s0.textContent = score[0]; bump(H.s0); }
   if (H.s1.textContent !== String(score[1])) { H.s1.textContent = score[1]; bump(H.s1); }
-  const clock = src.mode === 'practice' ? '∞' : fmtTime(time, src.overtime);
+  const clock = src.mode === 'practice' ? '∞' : src.mode === 'training' ? fmtTime(Math.ceil(time), false) : fmtTime(time, src.overtime);
   setText(H.clock, clock);
   setCls(H.clock, 'ot', src.overtime);
-  tension.update(src.time, !src.overtime && src.mode !== 'practice' && sess && sess.kind !== 'attract');
+  tension.update(src.time, !src.overtime && src.mode !== 'practice' && src.mode !== 'training' && sess && sess.kind !== 'attract');
   const mut = src.mutator ? (typeof src.mutator === 'string' ? src.mutator : src.mutator.name) : '';
   const modeName = MODES[src.mode] ? MODES[src.mode].name : '';
-  setText(H.sub, [modeName !== 'Classic' ? modeName : '', mut].filter(Boolean).join(' · '));
+  const tr = src.train; // training: pack and shot number instead of the mode
+  setText(H.sub, tr ? `${tr.pack.name} · shot ${Math.min(tr.i + 1, tr.pack.shots.length)} of ${tr.pack.shots.length}` : [modeName !== 'Classic' ? modeName : '', mut].filter(Boolean).join(' · '));
   const key = score.join('-') + clock;
   if (key !== lastScreenKey && view.arenaView) { lastScreenKey = key; view.arenaView.stands.setScore(score, clock, src.overtime ? 'OVERTIME' : modeName.toUpperCase()); }
   // per-view boost + ball arrow
@@ -663,6 +791,7 @@ function togglePause() {
   S.paused = !S.paused;
   if (S.paused) { pauseMenu(); audio.stopEngines(); } else closeScreen();
 }
+function rankedForfeits() { return !!(S && S.ranked && !S.ranked.res && S.game && S.game.phase !== 'ended' && S.game.clock > 20); }
 function pauseMenu() {
   openScreen(`
     <div class="panel narrow">
@@ -671,17 +800,19 @@ function pauseMenu() {
         <button class="btn primary" data-a="resume">Resume</button>
         <button class="btn" data-a="cam">Ball cam: ${rigs[0].ballCam ? 'ON' : 'OFF'}</button>
         <button class="btn" data-a="mute">${audio.isMuted() ? 'Sound: OFF' : 'Sound: ON'}</button>
-        ${S && S.kind === 'local' ? '<button class="btn" data-a="restart">Restart</button>' : ''}
+        ${S && S.game && S.game.train ? '<button class="btn" data-a="retry">Retry this shot</button>' : ''}
+        ${S && S.kind === 'local' && !S.ranked ? '<button class="btn" data-a="restart">Restart</button>' : ''}
         <button class="btn" data-a="help">Controls</button>
-        <button class="btn danger" data-a="quit">Quit match</button>
+        <button class="btn danger" data-a="quit">${rankedForfeits() ? 'Quit match (counts as a loss)' : 'Quit match'}</button>
       </div>
     </div>`, {
     resume: () => { if (S) S.paused = false; closeScreen(); },
     cam: () => { rigs[0].ballCam = !rigs[0].ballCam; cfg.ballCam = rigs[0].ballCam; saveCfg(); pauseMenu(); },
     mute: () => { audio.toggleMute(); pauseMenu(); },
     help: () => helpScreen(pauseMenu),
-    quit: () => quitToMenu(),
-    restart: () => { if (!S || S.kind !== 'local') return; const w = S.watch; quitToMenu(); startLocal(w); },
+    quit: () => { const fo = rankedForfeits(); if (fo) rankedResult(S, S.game.cars, -1, true); quitToMenu(); if (fo) ladderScreen(); },
+    retry: () => { if (S && S.game && S.game.train) { S.game.retryShot(); S.paused = false; closeScreen(); } },
+    restart: () => { if (!S || S.kind !== 'local') return; if (S.pack) { const id = S.pack; quitToMenu(); startTraining(id); return; } const w = S.watch; quitToMenu(); startLocal(w); },
   });
 }
 function quitToMenu() {
@@ -733,6 +864,7 @@ function endMatch(src) {
     recordResult('turbo-goal', humanCars.map((c) => ({ name: c.name, won: c.team === win, local: mineSet.has(c.name), s: { goals: c.stats.goals || 0, saves: c.stats.saves || 0 } })), { mode: src.mode });
   }
   const rivalry = S && !S.watch ? rivalryHTML('turbo-goal', humanCars.map((c) => c.name)) : '';
+  const ranked = S && S.ranked ? ladderCardHTML(rankedResult(S, cars, win)) : '';
   const watched = !!(S && S.watch);
   setTimeout(() => {
     if (!S) return;
@@ -744,15 +876,18 @@ function endMatch(src) {
         <div class="result ${win === -1 ? '' : 't' + win}">${myTeams.size === 1 ? (youWon ? 'VICTORY!' : 'DEFEAT') : win === -1 ? 'DRAW' : (win ? 'ORANGE' : 'BLUE') + ' WINS!'}</div>
         <div class="final"><span class="t0">${score[0]}</span> – <span class="t1">${score[1]}</span></div>
         <div class="mvpline">MVP: <b>${esc(mvp.name)}</b> (${mvp.stats.score} pts)</div>
+        ${ranked}
         ${table(0)}${table(1)}
         <div class="row center">
-          ${S.kind === 'client' ? '<span class="hint">Waiting for the host to start a rematch…</span>' : `<button class="btn primary" data-a="again">${watched ? 'Watch another' : 'Rematch'}</button>`}
+          ${S.kind === 'client' ? '<span class="hint">Waiting for the host to start a rematch…</span>' : `<button class="btn primary" data-a="again">${watched ? 'Watch another' : S.ranked ? 'Next ranked match' : 'Rematch'}</button>`}
+          ${S.ranked ? '<button class="btn" data-a="ladder">🏆 Ranked</button>' : ''}
           <button class="btn" data-a="menu">Main menu</button>
         </div>
         ${careerHTML}${awards}${rivalry ? `<div style="text-align:center">${rivalry}</div>` : ''}
         ${watched ? `<div style="text-align:center">${spec.tallyHTML()}</div>` : ''}
       </div>`, {
-      again: () => { if (S.kind === 'host') hostRematch(); else startLocal(watched); },
+      again: () => { if (S.kind === 'host') hostRematch(); else if (S.ranked) startRanked(); else startLocal(watched); },
+      ladder: () => { quitToMenu(); ladderScreen(); },
       menu: () => quitToMenu(),
     });
   }, watchSkipping ? 300 : 4800);
@@ -781,9 +916,11 @@ function titleScreen() {
         <button class="btn primary big" data-a="quick">⚡ Quick Play</button>
         <button class="btn big" data-a="surprise">🎲 Surprise Me</button>
         <button class="btn big" data-a="custom">🏟️ Custom Match</button>
+        <button class="btn big" data-a="ranked">🏆 Ranked <small class="rk">${(() => { const r = rankOf(ladderStore().pts); return r.icon + ' ' + r.full; })()}</small></button>
         <button class="btn big" data-a="online">🌐 Play Online</button>
         <div class="row">
           <button class="btn" data-a="practice">🏋️ Free Play</button>
+          <button class="btn" data-a="training">🎯 Training</button>
           <button class="btn" data-a="stats">📊 My stats</button>
         </div>
         <div class="row">
@@ -797,6 +934,8 @@ function titleScreen() {
     custom: () => setupScreen(),
     // Variety research (party games rotate modes/maps so sessions stay fresh): pick a new mode + arena each time.
     practice: () => { cfg.mode = 'practice'; saveCfg(); startLocal(); },
+    training: () => trainingScreen(),
+    ranked: () => ladderScreen(),
     stats: () => statsScreen(),
     surprise: () => { cfg.mode = pickNew(Object.keys(MODES).filter((m) => m !== 'practice'), cfg.mode); cfg.arena = pickNew(Object.keys(ARENAS), cfg.arena); saveCfg(); startLocal(); },
     online: () => onlineScreen(),
@@ -1166,12 +1305,19 @@ function clientMenu() {
 const INTRO_T = 3; // short: players want to get to kickoff (jump skips it)
 function startIntro(arena, mode) {
   if (!S) return;
+  if (S.pack) { // training: no team flyover, the first shot banner is the intro
+    S.introT = 0.01;
+    const n = hud.querySelectorAll('.sbn');
+    if (n.length === 2) { n[0].textContent = 'MADE'; n[1].textContent = 'MISSED'; }
+    const ck = $('#clock'); if (ck) ck.textContent = '';
+    return;
+  }
   S.introT = INTRO_T;
   const pv = $('#hud');
   const d = el('div', 'intro', `
     <div class="ib"><span class="t0">BLUE</span><i>VS</i><span class="t1">ORANGE</span></div>
     <div class="ia">${esc(arena.name)}</div>
-    <div class="im">${esc((MODES[mode] || MODES.classic).name)} · ${esc((MODES[mode] || MODES.classic).blurb)}</div>
+    <div class="im">${S.ranked ? `🏆 Ranked · ${S.ranked.pick.size} vs ${S.ranked.pick.size} · ` : ''}${esc((MODES[mode] || MODES.classic).name)} · ${esc((MODES[mode] || MODES.classic).blurb)}</div>
     <div class="is">${S && S.watch ? 'Press Space to skip · K skips to the result' : 'Press jump to skip'}</div>`);
   pv.appendChild(d);
   hud.classList.add('introing');
@@ -1239,7 +1385,9 @@ function runTips(sess, src, car, f) {
   const tip = (id, cond, html) => { if (!T.shown.has(id) && cond && performance.now() - (T.last || 0) > 7000) { T.shown.add(id); T.last = performance.now(); showTip(html); } };
   const ball = f.balls[0];
   const goalName = myTeam === 0 ? '<b class="t1">ORANGE</b>' : '<b class="t0">BLUE</b>';
-  tip('goal', el2 > 0.5, `🎯 Hit the ball into the ${goalName} goal. Hold ${K('fwd')} to drive, steer with ${hasTouch ? 'the stick' : '<kbd>A</kbd> <kbd>D</kbd>'}.`);
+  tip('goal', el2 > 0.5, sess.pack === 'keeper'
+    ? `🧤 Keep the ball out of <b class="t0">your</b> goal: get between it and the net, or knock it away. Steer with ${hasTouch ? 'the stick' : '<kbd>A</kbd> <kbd>D</kbd>'}.`
+    : `🎯 Hit the ball into the ${goalName} goal. Hold ${K('fwd')} to drive, steer with ${hasTouch ? 'the stick' : '<kbd>A</kbd> <kbd>D</kbd>'}.`);
   tip('boost', el2 > 8 && !T.boosted, `🚀 Hold ${K('boost')} to boost. You go way faster, and you can fly with it.`);
   tip('pads', car.boost < 15 && el2 > 12, `⚡ Out of boost? Drive over the glowing pads. Big orange orbs refill it all the way.`);
   tip('jump', ball.pos.y > 4 && car.pos.distanceTo(ball.pos) < 18 && !T.jumped, `🦘 Ball in the air? Tap ${K('jump')} to jump. Tap it again in the air to jump higher.`);
@@ -1265,7 +1413,7 @@ continueKey({ active: () => !!S && screen.classList.contains('show'), root: () =
 window.__tg = {
   manual(on) { manual = on; },
   run(n, dt = 1 / 60, keys = null) { for (let i = 0; i < n; i++) { skipRender = i < n - 1; if (keys) keys(i); step(dt); endFrame(); } skipRender = false; },
-  get S() { return S; }, get attract() { return attract; }, view, rigs, cfg, startLocal, titleScreen, setupScreen, helpScreen, onlineScreen };
+  get S() { return S; }, get attract() { return attract; }, view, rigs, cfg, startLocal, titleScreen, setupScreen, helpScreen, onlineScreen, ladderScreen, startRanked, pauseMenu };
 
 // Gamepad menu navigation (D-pad/stick to move, A to press, B to go back) on menus, results and pause.
 startPadMenu({

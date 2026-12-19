@@ -9,14 +9,16 @@ An original rocket-car soccer game that runs in the browser. Boost, jump, flip a
 - Modes: Classic, Seeker Ball, Moon Ball, Twin Balls, Gadget Ball (grab Power Hit, Magnet, Rocket and Shockwave pickups), Mayhem (a new twist after every goal).
 - Arenas: Sunset Coliseum, Neon Nightbowl, Frostbite Rink (slippery), Greenfield Park (small), Titan Dome (big).
 - Drive up the curved walls, powerslide, demolish opponents at top speed, watch goal replays.
-- Catch-up: the team that is behind gets extra kickoff boost, boost that refills and harder hits.
+- Catch-up: the team that is behind gets extra kickoff boost, boost that refills and harder hits (not in Ranked).
+- Training packs: Striker, Air Time, Wall Play and Keeper, set shots on the Sunset Coliseum with your best score kept. R (or Back) retries a shot.
+- Ranked: you plus bot teammates against bots, 3-minute matches in a new format each time (1v1, 2v2, 3v3, sometimes a twist mode). Rank points and tiers from Bronze to Champion are shared code with Bolt Brawl (`shared/ladder.js`); the bots get sharper as you climb.
 
 ## Controls
 
 | | Player 1 | Player 2 | Controller |
 |---|---|---|---|
 | Drive / tilt | W A S D | Arrow keys | RT / LT, left stick |
-| Jump (twice = flip) | Space or right mouse | . | A |
+| Jump (twice = dash) | Space | . | A |
 | Boost | Shift or left mouse | / or Right Shift | B |
 | Powerslide / air roll | Ctrl or C | , | X |
 | Roll | Q / E | K / L | LB / RB |
