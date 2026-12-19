@@ -141,7 +141,9 @@
         for (const b of document.querySelectorAll(GO)) {
           if (b === proxy || b.closest('#hud, .hud, #touch, #spec-bar') || !shown(b)) continue;
           const r = b.getBoundingClientRect();
-          if (r.top >= 0 && r.bottom <= innerHeight + 1) { target = null; break; } // a Start button is already on screen
+          // already on screen and not covered by anything: nothing to do
+          const hit = r.top >= 0 && r.bottom <= innerHeight + 1 && document.elementFromPoint(Math.min(Math.max(r.left + r.width / 2, 1), innerWidth - 1), r.top + r.height / 2);
+          if (hit && (hit === b || b.contains(hit))) { target = null; break; }
           if (!target) target = b;
         }
       }
