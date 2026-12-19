@@ -96,7 +96,8 @@ const trails = [100, 100];
 function updateHUD(F, dt) {
   for (const f of F.f) {
     const i = f.i;
-    H('name' + i).textContent = app.looks[i].name + (app.cpu[i] ? ` · CPU ${LEVELS[app.kind === 'watch' ? (i ? app.level2 || app.level : app.level) : app.cpuLevel || app.level].label}` : app.kind === 'training' && i === 1 ? ' · SPARRING' : '');
+    const tag = app.cpu[i] ? `CPU ${LEVELS[app.kind === 'watch' ? (i ? app.level2 || app.level : app.level) : app.cpuLevel || app.level].label}` : app.kind === 'training' && i === 1 ? 'SPARRING' : '';
+    H('name' + i).innerHTML = esc(app.looks[i].name) + (tag ? `<small class="tag">${tag}</small>` : '');
     H('hp' + i).style.width = f.hp + '%';
     trails[i] = f.hp < trails[i] ? trails[i] - Math.min(trails[i] - f.hp, dt * 40) : f.hp;
     H('trail' + i).style.width = trails[i] + '%';
@@ -120,7 +121,11 @@ function updateHUD(F, dt) {
 // the key (or button) that does a ground move for fighter i on this device
 function gKey(i, k, f) {
   const away = f.face > 0 ? 'l' : 'r';
-  if (isTouch && (app.kind !== 'local' || i === 0)) return { punch: 'PUNCH', kick: 'KICK', grab: 'SHOOT', block: 'BLOCK', back: away === 'l' ? '◀' : '▶' }[k];
+  if (isTouch && (app.kind !== 'local' || i === 0)) {
+    // the same word as on the button, which relabels itself on the ground
+    const b = k !== 'back' && touchEl && touchEl.querySelector(`[data-t="${k}"]`);
+    return b ? b.textContent : { punch: 'PUNCH', kick: 'KICK', grab: 'SHOOT', block: 'BLOCK', back: away === 'l' ? '◀' : '▶' }[k];
+  }
   const pad = app.kind === 'local' && (i === 0 ? app.p1pad : app.p2pad) >= 0;
   if (pad) return { punch: 'A', kick: 'B', grab: 'X', block: 'RB', back: away === 'l' ? '◀' : '▶' }[k];
   const set = app.kind === 'local' ? i : 0;
@@ -166,7 +171,8 @@ function updateGround(F) {
         <ul>${rows}</ul><small>${theirs && !A.miss ? 'Press the button shown, once, before the bar fills. A wrong button lets it through.' : 'They can stop any move with the same button. Mix it up.'}</small>`;
     }
     const bar = el.querySelector('.gstop b, .gwork b'); if (bar && A) bar.style.width = Math.min(100, (100 * A.t) / A.len) + '%';
-  }
+  }  // the ground panel replaces the standing-moves card while it's up
+  document.body.classList.toggle('td-onground', !!(gSig[0] || gSig[1]));
 }
 let callT = 0, call2T = 0;
 function callout(text, cls = '', t = 1.1) { const c = H('call'); if (!c) return; c.textContent = text; c.className = 'callout show ' + cls; void c.offsetWidth; callT = t; }
@@ -383,7 +389,8 @@ function frame(now) {
   if (app.mode === 'fight' && app.fight) {
     // the replay starts once the knocked-out fighter has hit the canvas (70 sim ticks after the KO)
     if (app.replayAt && app.fight.tick >= app.replayKo + 70 && !app.paused) startReplay();
-    if (app.replay && !document.hidden) replayFrame(dt);
+    if (app.paused && (keyPressed('Escape') || keyPressed('KeyP'))) togglePause(false); // the same key that paused resumes
+    else if (app.replay && !document.hidden) replayFrame(dt);
     else if (!app.paused && !document.hidden) {
       if (keyPressed('Escape') || keyPressed('KeyP')) togglePause(true);
       if (app.train && keyPressed('KeyT')) cycleDummy();
@@ -798,7 +805,7 @@ screen.addEventListener('keydown', (e) => { if (e.target.id === 'code' && e.key 
 
 // ---------------------------------------------------------------- controls card + touch
 function setControls() {
-  if (app.kind === 'watch') { ctl.set([{ label: 'Watching', rows: [['1 2 3 4', 'speed'], ['K', 'skip to the result'], ['P / Esc', 'pause']] }]); return; }
+  if (app.kind === 'watch' || app.cpu.every(Boolean)) { ctl.set([{ label: 'Watching', rows: [['1 2 3 4', 'speed'], ['K', 'skip to the result'], ['P / Esc', 'pause']] }]); return; }
   const solo = app.kind !== 'local';
   const keys = (i) => KEY_HELP[i].slice(0, 6);
   const rows = solo
