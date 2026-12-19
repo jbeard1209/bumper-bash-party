@@ -39,7 +39,7 @@ const S = {
   role: 'menu', // menu | local | host | guest
   m: null, cpus: [], locals: [], players: [],
   name: syncName(ls('cs_name', '')),
-  level: LEVELS[ls('cs_level')] ? ls('cs_level') : 'normal',
+  level: LEVELS[ls('cs_level')] ? ls('cs_level') : 'easy', // new players start against Chill
   len: LENGTHS[ls('cs_len')] ? ls('cs_len') : 'standard',
   foes: Math.max(1, Math.min(5, +ls('cs_foes', 1) || 1)),
   humans: Math.max(2, Math.min(4, +ls('cs_humans', 2) || 2)),
@@ -304,7 +304,7 @@ function showHow() {
     <div class="steps">
       <div class="st"><b>1</b><h3>Take ground</h3><p>Squares your pieces walk over or cover turn your colour and <b>stay</b> yours. You can drop on any square of your colour, so ground is how you get close.</p></div>
       <div class="st"><b>2</b><h3>Reach a king</h3><p>No drops within ${RULES.yard} squares of an enemy king: you have to walk in. Its flag goes up black when your fighters are close.</p></div>
-      <div class="st"><b>3</b><h3>Hold the square</h3><p>A fighting piece standing next to an enemy king for <b>${RULES.breach} s</b> takes it (the flag turns red). The king hits back, weakly. Last king standing wins; at the bell, the most ground wins.</p></div>
+      <div class="st"><b>3</b><h3>Hold the square</h3><p>A fighting piece standing next to an enemy king for <b>${RULES.breach} s</b> takes it (the flag turns red). A defending fighter right next to the attacker pauses the clock. The king hits back, weakly. Last king standing wins; at the bell, the most ground wins.</p></div>
     </div>
     <ul class="rules">
       <li><b>Every card is in your hand.</b> You can play any of them except the one you just played. Energy charges ${Math.round(1 / RULES.enRate * 10) / 10} s a point, twice as fast in the last minute, and faster for each gold well you hold.</li>
@@ -348,8 +348,12 @@ function setControls() {
   };
   ctlPanel.set(L.map((l) => ({ label: L.length > 1 ? `P${L.indexOf(l) + 1} · ${TEAM[l.seat].name}` : '', color: TEAM[l.seat].css, rows: rowsFor(l), device: l.binding.startsWith('pad') ? 'pad' : L.length > 1 ? 'keys' : 'auto' })));
 }
+// short windows put the hand in a right-hand column: keep the controls card clear of it, bottom-left
+function placeCtl() { const short = innerHeight <= 500; ctlPanel.setOffset(short ? { bottom: 8, left: 8 } : { bottom: 196, right: 12, left: null }); }
+addEventListener('resize', placeCtl);
 function hud(on) {
   $('#hud').classList.toggle('hidden', !on);
+  if (on) placeCtl();
   ctlPanel.show(on && !TOUCHY);
   if (!on) { view.setInsets(0, 0); $('#hands').innerHTML = ''; $('#scores').innerHTML = ''; S.handKeys = []; S.scoreKey = ''; }
 }
@@ -751,11 +755,11 @@ function handleEvent(e) {
     case 'shrine': if (e.side >= 0 && mineK(e.side)) hintOnce('well', `You hold a gold well: +${Math.round(RULES.wellBoost * 100)}% energy while it stays your colour.`); break;
     case 'breach': {
       const by = e.by >= 0 ? e.by : -1;
-      if (mine(e.side)) { sfx('lost'); rumble(0.4, 90); announce(`⚑ Your king is under attack! ${RULES.breach} s`, 'big warn', 1600); hintOnce('breach', `An enemy fighter is next to your king. Kill it or push it off (Shove!) before the ${RULES.breach} s run out.`); }
+      if (mine(e.side)) { sfx('lost'); rumble(0.4, 90); announce(`⚑ Your king is under attack! ${RULES.breach} s`, 'big warn', 1600); hintOnce('breach', `An enemy fighter is next to your king. Kill it, push it off, or drop a fighter right next to it (that pauses the clock) before the ${RULES.breach} s run out.`); }
       else if (by >= 0 && (mine(by) || mineK(teamOf(m, by)))) { sfx('pickup'); announce(`⚑ Hold it! ${RULES.breach} s to take ${who(e.side)}’s king`, 'gold', 1500); }
       break;
     }
-    case 'out': sfx(mine(e.side) ? 'lose' : 'steal'); announce(`${who(e.side)} ${solo && mine(e.side) ? 'are' : 'is'} out!`, 'big', 2000); break;
+    case 'out': if (mine(e.side)) $('#toasts').innerHTML = ''; sfx(mine(e.side) ? 'lose' : 'steal'); announce(`${who(e.side)} ${solo && mine(e.side) ? 'are' : 'is'} out!`, 'big', 2000); break;
     case 'keg': sfx('fuse'); break;
     case 'boom': sfx('boom'); break;
     case 'frost': sfx('frost'); break;

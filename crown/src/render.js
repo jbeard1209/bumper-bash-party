@@ -827,8 +827,8 @@ export class View {
       if (p.breach > 0) {
         const left = Math.max(0, RULES.breach - p.breach), r = 17 * sc;
         g.fillStyle = 'rgba(40,0,10,.8)'; g.beginPath(); g.arc(x, y + 8 * sc, r + 3 * sc, 0, Math.PI * 2); g.fill();
-        g.lineWidth = 4 * sc; g.strokeStyle = '#ff2a3d'; g.beginPath(); g.arc(x, y + 8 * sc, r, -Math.PI / 2, -Math.PI / 2 + (p.breach / RULES.breach) * Math.PI * 2); g.stroke();
-        g.font = `400 ${17 * sc}px 'Lilita One', 'Arial Black', sans-serif`; g.fillStyle = '#fff'; g.fillText(left.toFixed(1), x, y + 9 * sc);
+        g.lineWidth = 4 * sc; g.strokeStyle = p.cont ? '#b9b0d6' : '#ff2a3d'; g.beginPath(); g.arc(x, y + 8 * sc, r, -Math.PI / 2, -Math.PI / 2 + (p.breach / RULES.breach) * Math.PI * 2); g.stroke();
+        g.font = `400 ${17 * sc}px 'Lilita One', 'Arial Black', sans-serif`; g.fillStyle = p.cont ? '#cfc8e6' : '#fff'; g.fillText(p.cont ? '❚❚' : left.toFixed(1), x, y + 9 * sc);
       }
     });
   }
