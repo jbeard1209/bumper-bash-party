@@ -50,6 +50,20 @@ async function store(url, res) {
   } catch (e) { /* storage full or blocked: the page still works online */ }
 }
 
+// A stored games.json never carries a lock. A lock means "being changed right now", and the
+// stored files are the last finished version this device has, so offline (on a plane, where
+// nothing can update) every downloaded game stays playable instead of reading "UPGRADING"
+// for the whole trip. Online, the live list (locks included) is used as usual.
+async function stored(url, res) {
+  if (!res || !/\/games\.json$/.test(new URL(url).pathname)) return res;
+  try {
+    const list = await res.clone().json();
+    if (!Array.isArray(list) || !list.some((g) => g && g.locked)) return res;
+    const open = list.map((g) => { const o = { ...g }; delete o.locked; return o; });
+    return new Response(JSON.stringify(open), { headers: { 'content-type': 'application/json' } });
+  } catch (e) { return res; }
+}
+
 const offlinePage = () => new Response(
   '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline</title>' +
   '<body style="margin:0;display:grid;place-items:center;height:100vh;background:#0b0820;color:#fff;font:600 18px system-ui;text-align:center;padding:24px">' +
@@ -134,7 +148,7 @@ self.addEventListener('fetch', (e) => {
       if (usable(res) && res.status === 200) e.waitUntil(store(r.url, res.clone()));
       return res;
     });
-    const cached = await fromCache(r.url);
+    const cached = await stored(r.url, await fromCache(r.url));
     if (!cached) {
       try { return await fresh; } catch (err) { return nav ? offlinePage() : Response.error(); }
     }
