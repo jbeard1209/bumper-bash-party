@@ -9,6 +9,7 @@ import { continueKey } from '../../shared/continuekey.js';
 import { comfortControls, rumble, onLeave, applyHudScale } from '../../shared/feel.js';
 import { makeResGovernor } from '../../shared/perf.js';
 import { awardsHTML, best, recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
+import { makeSpectator, runFor } from '../../shared/spectate.js';
 import { Show, PHASE_T } from './game.js';
 import { World, mkPlayer } from './sim.js';
 import { buildRound, ROUNDS } from './rounds.js';
@@ -38,6 +39,13 @@ initInput(R.canvas);
 
 const app = { mode: 'menu', show: null, net: null, me: 'host', locals: [], views: [], paused: false, lobby: null, sendT: 0, lastPhase: null, msgs: [], spect: [0, 0] };
 window.__wr = app; window.__wrR = R; window.__wrPhaseT = PHASE_T;
+// "Watch bots": a whole show played by CPUs, with a free camera, speed and skip
+const spec = makeSpectator({
+  game: 'wobble-rush',
+  targets: () => (app.watch && app.show ? app.show.world.players.filter((p) => !p.out && !p.hidden).map((p) => ({ id: p.id, name: p.name, color: '#' + COLORS[(p.color || 0) % 12][1].toString(16).padStart(6, '0') })) : []),
+  autoName: () => (app.watchCam && app.watchCam.p ? app.watchCam.p.name : ''),
+});
+const WATCH_ROWS = [['← / →', 'follow a player'], ['A', 'auto camera'], ['1 2 3 4', 'speed'], ['K', 'skip to the champion'], ['P / Esc', 'pause']];
 
 // ---------------- menu lobby scene ----------------
 function startLobby(players) {
@@ -191,9 +199,9 @@ const GO = {
     $('#s-sfx').oninput = (e) => { vol.sfx = +e.target.value; setVolumes(); sfx('jump'); };
     screen.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => { cfg.quality = b.dataset.q; saveAll(); screen.querySelectorAll('[data-q]').forEach((x) => x.classList.toggle('on', x === b)); });
   },
-  resume() { app.paused = false; hideScreen(); },
+  resume() { app.paused = false; hideScreen(); if (app.watch) spec.hideBar(false); },
   restart() { if (app.net) return; app.paused = false; hideScreen(); startShow(); },
-  leave() { app.paused = false; playMusic('menu'); if (app.net && app.net.kind === 'host') app.net.host.send({ t: 'menu' }); app.show = null; GO.title(); refreshLobby(); },
+  leave() { app.paused = false; app.watch = false; spec.stop(); document.body.classList.remove('wr-watch'); playMusic('menu'); if (app.net && app.net.kind === 'host') app.net.host.send({ t: 'menu' }); app.show = null; GO.title(); refreshLobby(); },
   rematch() { if (app.net && app.net.kind === 'client') return; startShow(); },
   next() { if (app.show && app.show.authority) advance(); },
 };
@@ -206,7 +214,7 @@ function bestLine(id) { return ROUNDS[id].type === 'race' || id === 'summit' ? (
 function renderSetup() {
   app.mode = 'menu'; marks.update([]); ctlPanel.show(false);
   const host = app.net && app.net.kind === 'host';
-  const humans = 1 + (cfg.two ? 1 : 0) + (host ? [...app.net.host.clients.values()].filter((c) => c.id !== null).length : 0);
+  const humans = cfg.watch && !host ? 0 : 1 + (cfg.two ? 1 : 0) + (host ? [...app.net.host.clients.values()].filter((c) => c.id !== null).length : 0);
   const maxBots = Math.max(0, 10 - humans);
   if (cfg.bots > maxBots) cfg.bots = maxBots;
   const card = (i) => {
@@ -227,6 +235,8 @@ function renderSetup() {
         ${guests.map((c) => `<div class="pcard guest"><div class="ptitle">Online</div><div class="gname" style="--c:#${COLORS[c.color % 12][1].toString(16).padStart(6, '0')}">${esc(c.name)}</div></div>`).join('')}
       </div>
       <div class="opts">
+        ${host ? '' : `<div class="seg"><span>Who plays</span><button class="${cfg.watch ? '' : 'on'}" data-watch="0">You + CPUs</button><button class="${cfg.watch ? 'on' : ''}" data-watch="1">👀 Watch CPUs</button></div>
+        ${cfg.watch ? '<p class="muted small">CPUs only: watch them play the whole show, then see who gets crowned. Speed it up or skip to the champion. Pick a different CPU skill to see how they do.</p>' : ''}`}
         <div class="seg"><span>Show</span><button class="${cfg.show === 'party' ? 'on' : ''}" data-show="party">Party Points</button><button class="${cfg.show === 'knockout' ? 'on' : ''}" data-show="knockout">Knockout</button><button class="${cfg.show === 'single' ? 'on' : ''}" data-show="single">One Round</button></div>
         ${cfg.show === 'single' ? `<div class="seg rpick"><span>Round</span>${PICKABLE.map((id) => `<button class="${cfg.round === id ? 'on' : ''}" data-round="${id}" title="${esc(ROUNDS[id].desc)}">${ROUNDS[id].icon} ${esc(ROUNDS[id].name)}</button>`).join('')}</div>` : ''}
         <p class="muted small">${cfg.show === 'single' ? `Play just ${esc(ROUNDS[cfg.round].name)}: practise it, or settle a rematch. ${bestLine(cfg.round)}` : cfg.show === 'party' ? '6 rounds. Score points by placing. The lowest totals are cut after rounds 3, 4 and 5, then the last one standing in the final wins the show.' : 'Miss the cut and you are out. Last one standing in the final wins.'}</p>
@@ -236,7 +246,7 @@ function renderSetup() {
         ${cfg.show === 'party' && humans === 2 ? `<div class="seg"><span>Players</span><button class="${cfg.teamUp ? 'on' : ''}" data-duo="1">Team up 🤝</button><button class="${!cfg.teamUp ? 'on' : ''}" data-duo="0">Rivals ⚔️</button></div>
         <p class="muted small">${cfg.teamUp ? 'You two are one team: you both score the better of your two results, get cut together, and win the final together.' : 'Every player for themselves (switch to Team up to play as one team).'}</p>` : ''}
         ${cfg.show === 'knockout' && humans + cfg.bots < 4 ? '<p class="warn small">Knockout needs at least 4 players, so CPU players will fill in.</p>' : ''}
-        <div class="row"><button class="btn big primary" data-go="start">${cfg.show === 'single' ? 'Start the round' : 'Start the show'}</button></div>
+        <div class="row"><button class="btn big primary" data-go="start">${cfg.watch && !host ? 'Watch the show 👀' : cfg.show === 'single' ? 'Start the round' : 'Start the show'}</button></div>
         <button class="btn ghost" data-go="title">Back</button>
       </div>
     </div></div>`);
@@ -246,6 +256,7 @@ function renderSetup() {
   screen.querySelectorAll('[data-add]').forEach((b) => b.addEventListener('click', () => { cfg.two = true; sfx('click'); saveAll(); refreshLobby(); renderSetup(); }));
   screen.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', () => { cfg.two = false; saveAll(); refreshLobby(); renderSetup(); }));
   screen.querySelectorAll('[data-show]').forEach((b) => b.addEventListener('click', () => { cfg.show = b.dataset.show; sfx('click'); saveAll(); renderSetup(); }));
+  screen.querySelectorAll('[data-watch]').forEach((b) => b.addEventListener('click', () => { cfg.watch = b.dataset.watch === '1'; if (cfg.watch && cfg.bots < 2) cfg.bots = 6; sfx('click'); saveAll(); renderSetup(); }));
   screen.querySelectorAll('[data-duo]').forEach((b) => b.addEventListener('click', () => { cfg.teamUp = b.dataset.duo === '1'; sfx('click'); saveAll(); renderSetup(); }));
   screen.querySelectorAll('[data-vote]').forEach((b) => b.addEventListener('click', () => { cfg.vote = b.dataset.vote === '1'; sfx('click'); saveAll(); renderSetup(); }));
   screen.querySelectorAll('[data-round]').forEach((b) => b.addEventListener('click', () => { cfg.round = b.dataset.round; sfx('click'); saveAll(); renderSetup(); }));
@@ -269,11 +280,16 @@ function startShow() {
   const roster = [];
   const usedC = new Set(), usedH = new Set();
   const add = (o) => { roster.push(o); usedC.add(o.color); usedH.add(o.hat); };
-  add({ id: 0, name: prof[0].name, human: true, color: prof[0].color, hat: prof[0].hat, owner: 'host', slot: 0 });
-  if (cfg.two && !(app.net && app.net.kind === 'client')) add({ id: 1, name: prof[1].name, human: true, color: prof[1].color, hat: prof[1].hat, owner: 'host', slot: 1 });
+  app.watch = !!cfg.watch && !app.net;
+  if (app.watch) spec.start(); else spec.stop();
+  document.body.classList.toggle('wr-watch', app.watch);
+  app.watchCam = null;
+  if (!app.watch) add({ id: 0, name: prof[0].name, human: true, color: prof[0].color, hat: prof[0].hat, owner: 'host', slot: 0 });
+  if (!app.watch && cfg.two && !(app.net && app.net.kind === 'client')) add({ id: 1, name: prof[1].name, human: true, color: prof[1].color, hat: prof[1].hat, owner: 'host', slot: 1 });
   if (app.net && app.net.kind === 'host') for (const c of app.net.host.clients.values()) if (c.id !== null) add({ id: c.id, name: c.name, human: true, color: c.color, hat: c.hat, owner: c.conn.peer });
   let bots = cfg.bots;
   if (cfg.show === 'knockout') bots = Math.max(bots, 4 - roster.length);
+  if (app.watch) bots = Math.max(bots, 2);
   bots = Math.min(bots, 10 - roster.length);
   const names = [...BOT_NAMES].sort(() => Math.random() - 0.5);
   for (let i = 0; i < bots; i++) {
@@ -304,6 +320,7 @@ const WR_CTL = {
 };
 function setControlsPanel() {
   const n = app.locals.length;
+  if (app.watch) { ctlPanel.set([{ label: 'Watching', rows: WATCH_ROWS }]); return; }
   if (n < 2) { ctlPanel.set([{ rows: WR_CTL.solo }]); return; }
   ctlPanel.set(app.locals.map((p, i) => ({
     label: p.name || 'Player ' + (i + 1),
@@ -392,10 +409,21 @@ function frame(now) {
     if (!e && i === 0 && padPressed(3)) e = ((p.emote || 0) % 4) + 1;
     if (e) { p.emote = e; p.emoteT = 2.4; }
   });
-  if (!app.paused || (app.net)) {
-    acc = snapAcc(acc + dt);
+  if (app.watch && spec.skipping && !app.paused) {
+    // skip to the champion: run the show as fast as this device allows
+    const S0 = app.show;
+    runFor(30, () => {
+      if (app.show !== S0) return true;
+      if (S0.phase === 'results' && S0.results && S0.results.last) { advance(); return true; }
+      if (S0.phase === 'champion') return true;
+      stepGame(STEP);
+      return false;
+    });
+    if (app.show !== S0 || S0.phase === 'champion') spec.skipping = false;
+  } else if (!app.paused || (app.net)) {
+    acc = app.watch ? acc + dt * spec.speed : snapAcc(acc + dt);
     let n = 0;
-    while (acc >= STEP && n < 4) { stepGame(STEP); acc -= STEP; n++; }
+    while (acc >= STEP && n < 4 * (app.watch ? spec.speed : 1)) { stepGame(STEP); acc -= STEP; n++; }
     if (n === 4) acc = 0;
   }
   R.update(dt, S);
@@ -440,7 +468,7 @@ function advance() {
   const S = app.show;
   if (!S || !S.results || S.phase === 'vote') return;
   if (S.results.last) { S.phase = 'champion'; if (app.net && app.net.kind === 'host') app.net.host.send({ t: 'champ' }); showChampion(); return; }
-  const opts = cfg.vote && S.mode === 'party' && S.authority && S.phase !== 'vote' ? S.voteOptions(S.roundNo + 1) : null;
+  const opts = cfg.vote && !app.watch && S.mode === 'party' && S.authority && S.phase !== 'vote' ? S.voteOptions(S.roundNo + 1) : null;
   if (opts && opts.length > 1) { startVote(S, opts); return; }
   const msg = S.next();
   onRoundStart(msg);
@@ -579,6 +607,7 @@ function updateCameras(dt) {
     }
     // who are we looking at?
     let p = v.target;
+    if (app.watch) p = watchSubject(W, Rd);
     if (!p || p.out || (p.done && Rd.type !== 'race')) {
       const alive = W.players.filter((q) => !q.out && !q.hidden);
       if (alive.length) {
@@ -600,6 +629,24 @@ function updateCameras(dt) {
     v.pitch += ((Rd.cam.pitch + (v.pitchAdj || 0)) - v.pitch) * Math.min(1, dt * 6);
     v.fov = 62 + Math.min(8, Math.max(0, Math.hypot(p.vx, p.vz) - 8) * 1.5);
   });
+}
+
+// Watching CPUs: follow the picked player, or (auto) the race leader / a different player every 8 s
+function watchSubject(W, Rd) {
+  const alive = W.players.filter((q) => !q.out && !q.hidden && !(q.done && Rd.type === 'race'));
+  const id = spec.focusId();
+  if (id != null) { const q = W.players.find((x) => x.id === id); if (q && !q.hidden) return q; }
+  const c = app.watchCam || (app.watchCam = { p: null, t: 0 });
+  const now = performance.now();
+  if (!alive.length) return c.p;
+  if (Rd.type === 'race' && Rd.finishZ) {
+    const lead = alive.reduce((a, b) => (b.z > a.z ? b : a));
+    if (!c.p || c.p !== lead && (now > c.t || !alive.includes(c.p))) { c.p = lead; c.t = now + 2500; }
+  } else if (!c.p || !alive.includes(c.p) || now > c.t) {
+    const others = alive.filter((q) => q !== c.p);
+    c.p = others.length ? others[Math.floor(Math.random() * others.length)] : alive[0]; c.t = now + 8000;
+  }
+  return c.p;
 }
 
 // ---------------- edge markers ----------------
@@ -754,6 +801,7 @@ function showChampion() {
   const r = S.roster.find((x) => x.id === id) || { name: '?', color: 0 };
   const mine = app.locals.some((p) => p.id === id);
   sfx('crown');
+  if (app.watch) { spec.hideBar(true); if (!S.watchRecorded) { S.watchRecorded = true; spec.record(S.results && S.results.champTeam ? S.results.champTeam.map((tid) => (S.roster.find((x) => x.id === tid) || {}).name).join(' & ') : r.name); } }
   for (let k = 0; k < 4; k++) setTimeout(() => { const v = app.views[0]; if (v) R.fx.confetti(v.x + (Math.random() - 0.5) * 6, v.y + 3, v.z + 4, 120, 1.5); }, k * 500);
   const sorted = [...S.roster].sort((a, b) => (b.id === id) - (a.id === id) || b.score - a.score || b.wins - a.wins);
   const hex = (x) => '#' + COLORS[x.color % 12][1].toString(16).padStart(6, '0');
@@ -771,8 +819,8 @@ function showChampion() {
   show(`<div class="panel champ"><div class="crownbig">👑</div><div class="cname" style="--c:#${COLORS[r.color % 12][1].toString(16).padStart(6, '0')}">${team ? team.map((x) => esc(x.name)).join(' & ') : esc(r.name)}</div>
     <div class="csub">${team ? (teamMine ? 'YOUR TEAM WON THE SHOW!' : 'win the show together!') : mine ? 'YOU WON THE SHOW!' : 'wins the show!'}</div>
     <div class="podium">${sorted.slice(0, 3).map((x, i) => `<div class="pod p${i}"><span>${['🥇', '🥈', '🥉'][i]}</span>${esc(x.name)}${S.mode === 'party' ? `<b>${x.score}</b>` : ''}</div>`).join('')}</div>
-    <div class="row">${S.authority ? '<button class="btn primary big" data-go="rematch">Play again</button>' : ''}<button class="btn" data-go="leave">Menu</button></div>
-    ${awards}${rivalry ? `<div style="text-align:center">${rivalry}</div>` : ''}</div>`);
+    <div class="row">${S.authority ? `<button class="btn primary big" data-go="rematch">${app.watch ? 'Watch another show' : 'Play again'}</button>` : ''}<button class="btn" data-go="leave">Menu</button></div>
+    ${awards}${rivalry ? `<div style="text-align:center">${rivalry}</div>` : ''}${app.watch ? `<div style="text-align:center">${spec.tallyHTML('Shows watched this session')}</div>` : ''}</div>`);
   screen.classList.add('overlay');
 }
 
