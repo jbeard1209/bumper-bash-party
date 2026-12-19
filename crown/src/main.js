@@ -13,6 +13,9 @@ import { syncName, setSharedName } from '../../shared/profile.js';
 import { recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
 import { makeResGovernor } from '../../shared/perf.js';
 import { ControlsPanel } from '../../shared/controls.js';
+import { makeSpectator, runFor } from '../../shared/spectate.js';
+// "Watch CPUs": every seat is a CPU commander; one shared board camera, so no follow buttons
+const spec = makeSpectator({ game: 'crown', follow: false, targets: () => [] });
 import { guardContext } from '../../shared/glguard.js';
 
 const $ = (q) => document.querySelector(q);
@@ -171,14 +174,16 @@ function showSetup(couch) {
     const binds = couch ? couchBindings(humans) : [];
     screen(`<div class="panel setup">
       <h2>${couch ? 'Couch match' : 'Match vs CPU'}</h2>
+      ${couch ? '' : `<div class="opt"><span>Who plays</span>${seg('watch', [[0, 'You + CPUs'], [1, '👀 Watch CPUs']], S.watch ? 1 : 0)}</div>
+        ${S.watch ? '<p class="sub small">CPUs only: every seat is played by the computer. Watch it play out, speed it up with 1–4, or press K to skip to the result.</p>' : ''}`}
       ${couch ? `<div class="opt"><span>Players here</span>${seg('humans', [2, 3, 4].map((n) => [n, n]), S.humans)}</div>
         <div class="who">${binds.map((b, i) => `<div class="pl" style="--tc:${TEAM[i].css}"><span class="dot"></span><b>P${i + 1}</b> ${esc(bindName2(b))}</div>`).join('')}</div>
         <div class="opt"><span>Add CPUs</span>${seg('extra', [0, 1, 2, 3, 4].filter((n) => n + S.humans <= 6).map((n) => [n, n]), Math.min(S.extra, 6 - S.humans))}</div>`
-        : `<div class="opt"><span>Opponents</span>${seg('foes', [1, 2, 3, 4, 5].map((n) => [n, `${n}<small>${n + 1}P</small>`]), S.foes)}</div>`}
+        : `<div class="opt"><span>${S.watch ? 'CPUs' : 'Opponents'}</span>${seg('foes', [1, 2, 3, 4, 5].map((n) => [n, S.watch ? `${n + 1}` : `${n}<small>${n + 1}P</small>`]), S.foes)}</div>`}
       ${cpus ? `<div class="opt"><span>CPU skill</span>${seg('level', Object.keys(LEVELS).map((k) => [k, LEVEL_LABEL[k]]), S.level)}</div><p class="sub small">${LEVEL_NOTE[S.level]}</p>` : ''}
       <div class="opt"><span>Length</span>${seg('len', Object.entries(LENGTHS).map(([k, v]) => [k, `${v.name}<small>${v.goal} pts · ${v.time / 60}m</small>`]), S.len)}</div>
       <p class="sub small">${total} players · board for ${total}${total === 4 ? ' (a quad, a throne on every side)' : total === 2 ? ' (a long field)' : ' (a round arena)'}</p>
-      <div class="row"><button class="btn ghost" data-back>Back</button><button class="btn go big" id="go">Start</button></div>
+      <div class="row"><button class="btn ghost" data-back>Back</button><button class="btn go big" id="go">${!couch && S.watch ? 'Watch 👀' : 'Start'}</button></div>
     </div>`);
     bindSegs($('#screen'), (k, v) => {
       if (k === 'level') { S.level = v; save('cs_level', v); }
@@ -186,6 +191,7 @@ function showSetup(couch) {
       if (k === 'foes') { S.foes = +v; save('cs_foes', v); }
       if (k === 'humans') { S.humans = +v; save('cs_humans', v); S.extra = Math.min(S.extra, 6 - S.humans); }
       if (k === 'extra') { S.extra = +v; save('cs_extra', v); }
+      if (k === 'watch') S.watch = +v === 1;
       draw();
     });
     $('[data-back]').addEventListener('click', () => { sfx('click'); showTitle(); });
@@ -261,6 +267,7 @@ function showSettings() {
 const ctlPanel = new ControlsPanel({ bottom: 196, right: 12 });
 function setControls() {
   const L = S.locals;
+  if (S.watching) { ctlPanel.set([{ label: 'Watching', rows: [['1 2 3 4', 'speed'], ['K', 'skip to the result'], ['P / Esc', 'pause']] }]); return; }
   const rowsFor = (l) => {
     const pad = [['Stick / D-pad', 'move cursor'], ['X / Y', 'pick card'], ['LB / RB', 'turn facing'], ['A', 'place / turn piece'], ['B', 'cancel']];
     if (l.binding === 'mouse' || l.binding.startsWith('solo')) {
@@ -480,6 +487,7 @@ function flashHand(l, msg) {
 function stopMatch() {
   if (S.host) { S.host.close(); S.host = null; }
   if (S.client) { S.client.close(); S.client = null; }
+  spec.stop(); S.watching = false;
   S.m = null; S.cpus = []; S.locals = []; S.over = false; S.paused = false; S.drag = null; S.tut = null; tutPanel(null);
   $('#pause').classList.add('hidden');
 }
@@ -490,7 +498,8 @@ const mkLocal = (m, seat, binding) => {
 function startLocal(opts = {}) {
   stopMatch();
   const couch = !!S.couch;
-  const humans = couch ? S.humans : 1, cpus = Math.min(6 - humans, couch ? S.extra : S.foes);
+  const watch = !couch && !!S.watch && !opts.tutorial;
+  const humans = watch ? 0 : couch ? S.humans : 1, cpus = watch ? Math.min(6, S.foes + 1) : Math.min(6 - humans, couch ? S.extra : S.foes);
   const binds = couch ? couchBindings(humans) : [padIndices().length ? 'solo+pad' + padIndices()[0] : 'solo'];
   const names = CPU_NAMES.slice().sort(() => Math.random() - 0.5);
   const players = [];
@@ -500,13 +509,15 @@ function startLocal(opts = {}) {
   const L = LENGTHS[opts.len || S.len];
   const m = new Match(players, { seed: opts.seed || ((Math.random() * 1e9) | 0), goal: L.goal, time: L.time, objective: opts.objective });
   S.role = 'local'; S.m = m; S.players = players;
-  S.locals = binds.map((b, i) => mkLocal(m, i, b));
+  S.locals = watch ? [] : binds.map((b, i) => mkLocal(m, i, b));
+  S.watching = watch;
   const nc = players.filter((p) => p.cpu).length;
   S.cpus = players.map((p, i) => (p.cpu ? makeCpu(m, i, opts.level || S.level, { budget: Math.max(0.7, 4 / nc) }) : null)).filter(Boolean);
   beginMatch();
 }
 function beginMatch() {
   const m = S.m;
+  if (S.role === 'local' && S.watching) spec.start(); else { spec.stop(); S.watching = false; }
   S.over = false; S.paused = false; S.speed = S.speed || 1; S.acc = 0; S.evq = []; S.said = {};
   S.stats = m.p.map(() => ({ played: 0, kills: 0, crowns: 0 }));
   S.scoreKey = '';
@@ -664,15 +675,18 @@ function endMatch(w, why) {
   S.over = true;
   const m = S.m;
   const won = S.locals.some((l) => l.seat === w);
+  const watched = !!S.watching;
+  if (watched) spec.record(w < 0 ? 'Draw' : m.p[w].name);
   sfx(won || S.locals.length > 1 ? 'win' : 'lose');
   musicRate(1);
   const humans = m.p.filter((p, i) => !(S.players[i] && S.players[i].cpu)).map((p) => ({ name: p.name, won: p.side === w }));
-  if (S.role !== 'guest' && w >= 0) try { recordResult('crown', S.role === 'local' && S.locals.length === 1 ? [{ name: S.name || 'You', won }] : humans); } catch (e) { /* storage */ }
+  if (S.role !== 'guest' && w >= 0 && !watched) try { recordResult('crown', S.role === 'local' && S.locals.length === 1 ? [{ name: S.name || 'You', won }] : humans); } catch (e) { /* storage */ }
   const st = S.stats || [];
   const order = m.p.slice().sort((a, b) => (a.place || 99) - (b.place || 99) || b.meter - a.meter);
   setTimeout(() => {
     if (!S.over || S.m !== m) return;
     hud(false);
+    spec.hideBar(true);
     const can = S.role !== 'guest';
     const title = w < 0 ? 'Draw!' : S.locals.length === 1 ? (won ? 'You win!' : `${esc(m.p[w].name)} wins!`) : `${esc(m.p[w].name)} wins!`;
     screen(`<div class="panel results">
@@ -680,8 +694,8 @@ function endMatch(w, why) {
       <h2 style="color:${w >= 0 ? TEAM[w].css : '#fff'}">${title}</h2>
       <p class="sub">${w >= 0 ? esc(WHY[why] || '') : 'Dead even.'}</p>
       <div class="podium">${order.map((p) => { const i = p.side; return `<div class="pr ${i === w ? 'win' : ''}" style="--tc:${TEAM[i].css}"><b>${p.place || '–'}</b><span class="pn">${esc(p.name)}</span><span class="pp">${Math.floor(p.meter)}</span><span class="ps"><span>${p.out ? 'throne broken' : `throne ${Math.ceil(p.throne)}/${RULES.throneHp}`}</span><span>${st[i] ? st[i].played : 0} pieces</span><span>${p.kills} takedowns</span><span>${st[i] ? st[i].crowns : 0} crown grabs</span></span></div>`; }).join('')}</div>
-      <div class="rv-wrap">${S.role !== 'guest' ? rivalryHTML('crown', humans.length >= 2 ? humans.map((h) => h.name) : [S.name || 'You']) : ''}</div>
-      <div class="row">${can ? '<button class="btn go big" id="again">Rematch</button>' : '<p class="sub">Waiting for the host…</p>'}<button class="btn ghost" id="menu">Menu</button></div></div>`);
+      <div class="rv-wrap">${watched ? spec.tallyHTML('CPU matches watched this session') : S.role !== 'guest' ? rivalryHTML('crown', humans.length >= 2 ? humans.map((h) => h.name) : [S.name || 'You']) : ''}</div>
+      <div class="row">${can ? `<button class="btn go big" id="again">${watched ? 'Watch another' : 'Rematch'}</button>` : '<p class="sub">Waiting for the host…</p>'}<button class="btn ghost" id="menu">Menu</button></div></div>`);
     if (can) $('#again').addEventListener('click', () => { sfx('click'); if (S.role === 'host') hostStart(); else startLocal(); });
     $('#menu').addEventListener('click', () => { sfx('click'); showTitle(); });
   }, 1800);
@@ -846,8 +860,16 @@ function frame(now) {
       if (S.countT <= 0) { announce('GO!', 'count go', 500); sfx('count', { go: true }); }
     } else if (!S.over) {
       for (const l of S.locals) readLocal(l);
-      if (S.role !== 'guest') {
-        S.acc = snapAcc(S.acc + dt * S.speed);
+      if (S.watching) {
+        S.speed = spec.speed;
+        if (spec.skipping) {
+          // skip to the result: play the rest out as fast as this device allows
+          runFor(30, () => { for (const c of S.cpus) c.update(STEP); m.step(STEP); for (const e of m.ev) if (e.e === 'win' || e.e === 'out') handleEvent(e); m.ev.length = 0; return S.over; });
+          if (S.over) spec.skipping = false;
+        }
+      }
+      if (S.role !== 'guest' && !S.over) {
+        S.acc = S.watching ? S.acc + dt * S.speed : snapAcc(S.acc + dt * S.speed);
         let steps = 0;
         while (S.acc >= STEP && steps < 8 * S.speed) {
           for (const c of S.cpus) c.update(STEP);
