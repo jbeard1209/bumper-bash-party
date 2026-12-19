@@ -14,6 +14,9 @@ import { makeResGovernor } from '../../shared/perf.js';
 import { startPadMenu } from '../../shared/padmenu.js';
 import { continueKey } from '../../shared/continuekey.js';
 import { recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
+import { makeSpectator, runFor } from '../../shared/spectate.js';
+// "Watch CPU vs CPU": both corners fought by the computer, each at its own level
+const spec = makeSpectator({ game: 'throwdown', follow: false, targets: () => [] });
 import { sharedName } from '../../shared/profile.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -92,7 +95,7 @@ const trails = [100, 100];
 function updateHUD(F, dt) {
   for (const f of F.f) {
     const i = f.i;
-    H('name' + i).textContent = app.looks[i].name + (app.cpu[i] ? ` · CPU ${LEVELS[app.cpuLevel || app.level].label}` : app.kind === 'training' && i === 1 ? ' · SPARRING' : '');
+    H('name' + i).textContent = app.looks[i].name + (app.cpu[i] ? ` · CPU ${LEVELS[app.kind === 'watch' ? (i ? app.level2 || app.level : app.level) : app.cpuLevel || app.level].label}` : app.kind === 'training' && i === 1 ? ' · SPARRING' : '');
     H('hp' + i).style.width = f.hp + '%';
     trails[i] = f.hp < trails[i] ? trails[i] - Math.min(trails[i] - f.hp, dt * 40) : f.hp;
     H('trail' + i).style.width = trails[i] + '%';
@@ -211,14 +214,18 @@ function ladderFight() {
 // ---------------------------------------------------------------- fight loop
 function startFight({ kind, cpu = [false, true], net = null, role = null, level = null }) {
   app.kind = kind; app.net = net; app.role = role; app.cpuLevel = level || app.level;
-  app.cpu = cpu.map((c, i) => (c ? makeCPU(app.cpuLevel, 1 + i * 17 + (Date.now() & 255)) : null));
+  if (kind === 'watch') cpu = [true, true];
+  const lv = (i) => (kind === 'watch' ? (i ? app.level2 || app.level : app.level) : app.cpuLevel);
+  app.cpu = cpu.map((c, i) => (c ? makeCPU(lv(i), 1 + i * 17 + (Date.now() & 255)) : null));
+  if (kind === 'watch') spec.start(); else spec.stop();
+  document.body.classList.toggle('td-watch', kind === 'watch');
   app.train = kind === 'training' ? { done: new Set(), dummy: app.train ? app.train.dummy : 'stand', cpu: makeCPU('easy', 99), last: '' } : null;
   app.fight = new Fight({ p1: { name: app.looks[0].name, cpu: cpu[0], style: app.looks[0].style, moves: app.looks[0].moves }, p2: { name: app.looks[1].name, cpu: cpu[1], style: app.looks[1].style, moves: app.looks[1].moves } });
   app.mode = 'fight'; app.paused = false; app.camMode = 'intro'; R.camT = 0; app.acc = 0; trails[0] = trails[1] = 100;
   screen.innerHTML = ''; screen.classList.add('hidden');
   buildHUD(); hud.classList.remove('hidden'); document.body.classList.add('ingame');
   setControls(); ctl.show(true);
-  touchUI(true);
+  touchUI(kind !== 'watch');
   initAudio(); playMusic('play', Math.floor(Math.random() * 2)); crowd(0.35);
   handleEvents(app.fight.events.splice(0));
   if (app.train) drawTraining();
@@ -261,9 +268,15 @@ function frame(now) {
         app.net.sendInput(readPlayer({ solo: true, useTouch: isTouch }), now);
         handleEvents(app.guestEvents.splice(0));
       } else {
-        app.acc = app.slowT > 0 ? app.acc + sdt : snapAcc(app.acc + sdt);
+        const sp = app.kind === 'watch' ? spec.speed : 1;
+        if (app.kind === 'watch' && spec.skipping && F.phase !== 'over') {
+          // skip to the result: fight the rest out as fast as this device allows
+          runFor(30, () => { F.step(inputsFor(F)); handleEvents(F.events.splice(0).filter((e) => e.type === 'match' || e.type === 'round')); return F.phase === 'over'; });
+          app.acc = 0;
+        }
+        app.acc = app.slowT > 0 || sp > 1 ? app.acc + sdt * sp : snapAcc(app.acc + sdt);
         let steps = 0;
-        while (app.acc >= TICK && steps < 5) {
+        while (app.acc >= TICK && steps < 5 * sp) {
           F.step(inputsFor(F)); trainTick(F); app.acc -= TICK; steps++;
           const ev = F.events.splice(0);
           handleEvents(ev);
@@ -324,6 +337,8 @@ function showResults(w) {
   const F = app.fight; if (!F) return;
   app.mode = 'results'; ctl.show(false); touchUI(false);
   const humans = F.f.filter((f) => !app.cpu[f.i]).map((f) => ({ name: app.looks[f.i].name, won: f.i === w }));
+  const watching = app.kind === 'watch';
+  if (watching) { spec.skipping = false; spec.hideBar(true); spec.record(app.looks[w].name); }
   if (app.kind !== 'online' || app.role === 'host') recordResult('throwdown', humans);
   const row = (k, l) => `<tr><td>${F.f[0].stats[k]}</td><th>${l}</th><td>${F.f[1].stats[k]}</td></tr>`;
   show(`<div class="panel results">
@@ -331,9 +346,9 @@ function showResults(w) {
     <div class="score">${F.f[0].wins} – ${F.f[1].wins}</div>
     <table class="stats"><tr><td>${esc(app.looks[0].name)}</td><th></th><td>${esc(app.looks[1].name)}</td></tr>
       ${row('landed', 'Strikes landed')}${row('blocked', 'Blocked')}${row('dodged', 'Slipped')}${row('kd', 'Knockdowns')}${row('maxCombo', 'Best combo')}</table>
-    ${rivalryHTML('throwdown', humans.map((h) => h.name))}
+    ${watching ? spec.tallyHTML('CPU fights watched this session') : rivalryHTML('throwdown', humans.map((h) => h.name))}
     ${ladderHTML(w)}
-    <div class="row">${app.ladder ? (app.ladder.stage < app.ladder.opps.length ? `<button class="btn primary" data-a="ladnext">${w === 0 ? 'Next fight' : 'Try again'}</button>` : '') : app.kind === 'online' && app.role === 'guest' ? '<button class="btn primary" data-a="ask-rematch">Ask for a rematch</button>' : '<button class="btn primary" data-a="rematch">Rematch</button>'}
+    <div class="row">${app.ladder ? (app.ladder.stage < app.ladder.opps.length ? `<button class="btn primary" data-a="ladnext">${w === 0 ? 'Next fight' : 'Try again'}</button>` : '') : app.kind === 'online' && app.role === 'guest' ? '<button class="btn primary" data-a="ask-rematch">Ask for a rematch</button>' : `<button class="btn primary" data-a="rematch">${watching ? 'Watch another' : 'Rematch'}</button>`}
     <button class="btn ghost" data-a="quit">Menu</button></div></div>`);
   stopMusic(); crowd(0.6);
 }
@@ -342,6 +357,7 @@ function showResults(w) {
 function show(html) { screen.innerHTML = html; screen.classList.remove('hidden'); applyHudScale(screen); }
 function leaveFight() {
   if (app.net) { app.net.close(); app.net = null; }
+  spec.stop(); document.body.classList.remove('td-watch');
   app.fight = null; app.mode = 'menu'; app.kind = 'cpu'; hud.classList.add('hidden'); hud.innerHTML = ''; ctl.show(false); touchUI(false);
   document.body.classList.remove('ingame'); crowd(0.15); R.camT = 0;
 }
@@ -362,6 +378,7 @@ const GO = {
           <div class="fe-pair"><button class="fe-item" data-go="ladder">Arcade ladder</button><button class="fe-item" data-go="setup" data-kind="training">Training</button></div>
           <button class="fe-item" data-go="setup" data-kind="local">Two players<small>SAME SCREEN</small></button>
           <button class="fe-item" data-go="online">Play online<small>ROOM CODE</small></button>
+          <button class="fe-item" data-go="setup" data-kind="watch">👀 Watch CPU vs CPU<small>SEE WHO WINS</small></button>
           <div class="fe-pair three"><button class="fe-item" data-go="fighters">Fighters</button><button class="fe-item" data-go="howto">How to play</button><button class="fe-item" data-go="settings">Settings</button></div>
         </div>
       </div>
@@ -397,16 +414,18 @@ const GO = {
         <div class="cyc"><button class="btn ghost sm" data-a="cycle" data-i="${i}" data-d="-1" aria-label="Previous fighter">◀</button><b>${esc(f.name)}</b><button class="btn ghost sm" data-a="cycle" data-i="${i}" data-d="1" aria-label="Next fighter">▶</button></div>
         <span>${f.nick ? '“' + esc(f.nick) + '” · ' : ''}${st.name}${TRAITS[f.moves] ? ' · ' + TRAITS[f.moves].name : ''}</span><em>${TRAITS[f.moves] ? TRAITS[f.moves].blurb : st.blurb}</em></div>`; };
     const pads = padCount();
-    show(`<div class="panel setup"><h2>${kind === 'cpu' ? 'Fight the computer' : kind === 'training' ? 'Training' : 'Two players'}</h2>
+    const lvSeg = (a, cur) => `<div class="seg">${Object.entries(LEVELS).map(([k, v]) => `<button class="${cur === k ? 'on' : ''}" data-a="${a}" data-v="${k}">${v.label}</button>`).join('')}</div>`;
+    show(`<div class="panel setup"><h2>${kind === 'cpu' ? 'Fight the computer' : kind === 'training' ? 'Training' : kind === 'watch' ? 'Watch CPU vs CPU' : 'Two players'}</h2>
       <div class="vs">
-        ${corner(0, kind === 'cpu' || kind === 'training' ? 'You' : 'Player 1 · left')}
+        ${corner(0, kind === 'watch' ? 'Computer · left' : kind === 'cpu' || kind === 'training' ? 'You' : 'Player 1 · left')}
         <button class="btn swap" data-a="swap" title="Swap fighters">⇄ Swap</button>
-        ${corner(1, kind === 'cpu' ? 'Computer' : kind === 'training' ? 'Sparring partner' : 'Player 2 · right')}
+        ${corner(1, kind === 'cpu' ? 'Computer' : kind === 'watch' ? 'Computer · right' : kind === 'training' ? 'Sparring partner' : 'Player 2 · right')}
       </div>
-      ${kind === 'training' ? `<div class="opt"><span>How it works</span><div class="hint">Your partner never goes down and the clock never runs out. Tick off every move and combo on the list. Press <kbd>T</kbd> to make your partner stand, block, duck or fight back.</div></div>` : kind === 'cpu' ? `<div class="opt"><span>Difficulty</span><div class="seg">${Object.entries(LEVELS).map(([k, v]) => `<button class="${app.level === k ? 'on' : ''}" data-a="level" data-v="${k}">${v.label}</button>`).join('')}</div></div>` : `
+      ${kind === 'watch' ? `<div class="opt"><span>Left skill</span>${lvSeg('level', app.level)}</div><div class="opt"><span>Right skill</span>${lvSeg('level2', app.level2 || app.level)}</div>
+        <div class="opt"><span>How it works</span><div class="hint">The computer fights both corners with each fighter's own recorded moves and style. Sit back and watch, change the speed with <kbd>1</kbd>–<kbd>4</kbd>, or press <kbd>K</kbd> to skip to the result.</div></div>` : kind === 'training' ? `<div class="opt"><span>How it works</span><div class="hint">Your partner never goes down and the clock never runs out. Tick off every move and combo on the list. Press <kbd>T</kbd> to make your partner stand, block, duck or fight back.</div></div>` : kind === 'cpu' ? `<div class="opt"><span>Difficulty</span><div class="seg">${Object.entries(LEVELS).map(([k, v]) => `<button class="${app.level === k ? 'on' : ''}" data-a="level" data-v="${k}">${v.label}</button>`).join('')}</div></div>` : `
         <div class="opt"><span>Controls</span><div class="hint">Player 1: <kbd>A</kbd><kbd>D</kbd> <kbd>W</kbd><kbd>S</kbd> <kbd>F</kbd> <kbd>G</kbd> <kbd>E</kbd> <kbd>R</kbd> · Player 2: arrows <kbd>K</kbd> <kbd>L</kbd> <kbd>I</kbd> <kbd>J</kbd>${pads ? ` · ${pads} controller${pads > 1 ? 's' : ''} found: controller 1 is Player 1, controller 2 is Player 2` : ' · Controllers work too'}</div></div>`}
       <div class="opt"><span>Arena</span><div class="seg">${Object.entries(ARENAS).map(([k, v]) => `<button class="${app.arena === k ? 'on' : ''}" data-a="arena" data-v="${k}">${v.name}</button>`).join('')}</div></div>
-      <div class="row"><button class="btn primary" data-a="go">${kind === 'training' ? 'Start training' : 'Fight!'}</button><button class="btn ghost" data-go="title">Back</button></div></div>`);
+      <div class="row"><button class="btn primary" data-a="go">${kind === 'training' ? 'Start training' : kind === 'watch' ? 'Watch the fight 👀' : 'Fight!'}</button><button class="btn ghost" data-go="title">Back</button></div></div>`);
   },
 
   async fighters(el) {
@@ -483,6 +502,7 @@ const ACT = {
   swap() { app.picks = [app.picks[1], app.picks[0]]; GO.setup(); },
   cycle(el) { const n = allFighters().length, i = +el.dataset.i; app.picks[i] = (app.picks[i] + +el.dataset.d + n) % n; GO.setup(); },
   level(el) { app.level = el.dataset.v; localStorage.setItem('td-level', app.level); GO.setup(); },
+  level2(el) { app.level2 = el.dataset.v; GO.setup(); },
   async arena(el) { app.arena = el.dataset.v; localStorage.setItem('td-arena', app.arena); R.buildArena(app.arena); GO.setup(); },
   go() { startFight({ kind: app.kind, cpu: app.kind === 'cpu' ? [false, true] : [false, false] }); },
   ladcycle(el) { const n = allFighters().length; app.ladPick = ((app.ladPick ?? 0) + +el.dataset.d + n) % n; GO.ladder(); },
@@ -565,6 +585,7 @@ screen.addEventListener('keydown', (e) => { if (e.target.id === 'code' && e.key 
 
 // ---------------------------------------------------------------- controls card + touch
 function setControls() {
+  if (app.kind === 'watch') { ctl.set([{ label: 'Watching', rows: [['1 2 3 4', 'speed'], ['K', 'skip to the result'], ['P / Esc', 'pause']] }]); return; }
   const solo = app.kind !== 'local';
   const keys = (i) => KEY_HELP[i].slice(0, 6);
   const rows = solo
