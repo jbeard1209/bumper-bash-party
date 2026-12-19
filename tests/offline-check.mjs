@@ -44,6 +44,7 @@ const server = createServer(async (req, res) => {
   } catch { res.writeHead(404); res.end(); }
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
+// (fonts: shared/fonts/ is the local copy sw.js serves for Google Fonts; tools/fetch-fonts.mjs)
 const BASE = `http://127.0.0.1:${server.address().port}${PREFIX}/`;
 
 // set FONTS_ONLINE=1 where Google Fonts is reachable (CI) to also require fonts offline
@@ -55,7 +56,7 @@ const GAMES = {
   kart: async (p) => { await p.evaluate(() => window.__game && window.__game.beginCountdown && window.__game.beginCountdown()); },
   boxfire: async (p) => { await p.locator('text=PLAY').first().click({ timeout: 5000 }).catch(() => {}); },
   'turbo-goal': async (p) => { await p.evaluate(async () => { await window.__tg.startLocal(); window.__tg.manual(true); window.__tg.run(240); }); },
-  shardfall: async (p) => { await p.evaluate(() => { window.__sf.launch(); }); await sleep(1500); await p.evaluate(() => window.__sf.ff(5)); },
+  shardfall: async (p) => { await p.waitForFunction(() => window.__sf && window.__sf.R, null, { timeout: 30000 }); await p.evaluate(() => { window.__sf.launch(); }); await sleep(1500); await p.evaluate(() => window.__sf.ff(5)); },
   'wobble-rush': async (p) => { await p.evaluate(() => window.__wrStart({ show: 'single' })); },
   crown: async (p) => { await p.evaluate(() => { window.CS.startLocal(); window.CS.setSpeed(40); }); },
   throwdown: async (p) => { await p.evaluate(() => { window.__td.startFight({ kind: 'cpu', cpu: [true, true] }); window.__td.step(600); }); },

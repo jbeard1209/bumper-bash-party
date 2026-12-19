@@ -30,6 +30,11 @@ export function isOfflineFile(path) {
   return true;
 }
 
+// Google Fonts stylesheet URL -> name of its local copy in shared/fonts/ (see tools/fetch-fonts.mjs, sw.js)
+export function fontSlug(url) {
+  return new URL(url).search.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase().slice(0, 120);
+}
+
 // Group a file under the game folder it lives in; hub, shared/, vendor/ and the rest are 'core'.
 export function groupOf(path, gameDirs) {
   const top = path.split('/')[0];
