@@ -328,3 +328,4 @@ body.playing #touch { display: block; }
 .lpromo.dim { font-size: 14px; color: #dfe3ff; font-family: system-ui, sans-serif; }
 .lresult.up .lrank { animation: lpop .6s ease-out 2; }
 @keyframes lpop { 50% { transform: scale(1.05); } }
+body.watching #touch, body.watching #hud-me, body.watching #hud-dead { display: none !important; }
