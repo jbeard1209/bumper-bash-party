@@ -368,3 +368,7 @@ body:has(#death:not(.hidden)) #touch { visibility: hidden; }
   .panel > .btn.big.primary:last-child, .panel .btn.big.primary.sticky { position: sticky; bottom: 0; z-index: 2; box-shadow: 0 4px 0 #c99a14, 0 -10px 24px rgba(14,16,30,0.9); }
   .foot { display: none; }
 }
+/* Watch bots: no first-person aids, just the scores, feed, minimap and the followed bot's health/ammo */
+body.bf-watch #speedlines, body.bf-watch #vignette, body.bf-watch #slots, body.bf-watch #kit, body.bf-watch #streakbar,
+body.bf-watch #hurtdir, body.bf-watch #crosshair, body.bf-watch #spawnprot, body.bf-watch #hitmarker, body.bf-watch #scope,
+body.bf-watch #badges, body.bf-watch #keys, body.bf-watch #hints, body.bf-watch #death { display: none !important; }

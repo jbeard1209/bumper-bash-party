@@ -50,6 +50,7 @@ const ctlPanel = new ControlsPanel();
 // "Watch bots": a match with only bots in it, a free camera and speed controls
 const spec = makeSpectator({
   game: 'bolt-brawl',
+  autoName: () => { const w = match && match.watchCam; const p = w && w.id != null ? match.g.byId(w.id) : null; return p ? `${p.name} · ${HEROES[p.hero].name}` : ''; },
   targets: () => (match ? match.g.players.map((p) => ({ id: p.id, name: `${p.name} · ${HEROES[p.hero].name}`, color: match.g.def.teams ? TEAM_HEX[p.team] : HEROES[p.hero].color })) : []),
 });
 const SPEC_ROWS = [['← / →', 'follow a player'], ['A', 'auto camera'], ['1 2 3 4', 'speed'], ['K', 'skip to result'], ['P / Esc', 'pause']];

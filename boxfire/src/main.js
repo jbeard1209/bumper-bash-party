@@ -16,6 +16,7 @@ import { continueKey } from '../../shared/continuekey.js';
 import { startPadMenu } from '../../shared/padmenu.js';
 import { awardsHTML, best, recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
 import { makeTension } from '../../shared/tension.js';
+import { makeSpectator, runFor } from '../../shared/spectate.js';
 
 const $ = (s) => document.querySelector(s);
 const screen = $('#screen');
@@ -52,6 +53,48 @@ function saveProfile() { try { localStorage.setItem('bf_profile', JSON.stringify
 const myLevel = () => levelInfo(profile.xp).lv;
 S.stats = { kills: 0, heads: 0, streaks: 0, nadeKills: 0 };
 
+// ------------------------------------------------------------------ "Watch bots": a bots-only match you spectate
+const spec = makeSpectator({
+  game: 'boxfire',
+  autoName: () => (S.game && S.watchId != null ? S.game.byId(S.watchId)?.name || '' : ''),
+  targets: () => (S.game && S.watch ? S.game.players.map((p) => ({ id: p.id, name: p.name, color: p.team !== undefined && TEAM_COLORS[p.team] ? TEAM_COLORS[p.team] : p.color })) : []),
+});
+const canWatch = () => S.setup.mode !== 'siege';
+// who the camera follows: the picked player, or (auto) the leader, then whoever knocked out the one we were following
+function watchTarget(g) {
+  const id = spec.focusId();
+  if (id != null && g.byId(id)) return g.byId(id);
+  let p = S.watchId != null ? g.byId(S.watchId) : null;
+  const now = performance.now();
+  if (p && !p.alive && S.watchDeadT && now - S.watchDeadT > 1600) {
+    const k = S.watchKiller != null ? g.byId(S.watchKiller) : null;
+    p = k && k.alive ? k : null; S.watchDeadT = 0;
+  }
+  if (!p || (!p.alive && !S.watchDeadT)) {
+    const alive = g.players.filter((q) => q.alive);
+    p = [...(alive.length ? alive : g.players)].sort((a, b) => b.score - a.score)[0];
+  }
+  if (p) S.watchId = p.id;
+  return p;
+}
+// third-person chase camera behind the followed bot, pulled in when a wall is in the way
+function watchView(g, dt) {
+  const p = watchTarget(g);
+  if (!p) return { x: g.map.width / 2, y: 30, z: g.map.depth / 2, yaw: 0, pitch: -1.2, showGun: false, fov: 65 };
+  const W = S.wcam || (S.wcam = { yaw: p.yaw, x: p.x, y: p.y, z: p.z });
+  let dy = p.yaw - W.yaw; while (dy > Math.PI) dy -= 2 * Math.PI; while (dy < -Math.PI) dy += 2 * Math.PI;
+  const k = Math.min(1, dt * 4);
+  W.yaw += dy * Math.min(1, dt * 3); W.x += (p.x - W.x) * k * 2; W.y += (p.y - W.y) * k * 2; W.z += (p.z - W.z) * k * 2;
+  const head = { x: W.x, y: W.y + 1.7, z: W.z };
+  let back = 4.2;
+  for (; back > 1.2; back -= 0.4) {
+    const c = { x: head.x + Math.sin(W.yaw) * back, y: head.y + 1.1, z: head.z + Math.cos(W.yaw) * back };
+    if (canSee(g.map, head, c)) break;
+  }
+  const x = head.x + Math.sin(W.yaw) * back, z = head.z + Math.cos(W.yaw) * back, y = head.y + 1.1 * (back / 4.2) + 0.2;
+  return { x, y, z, yaw: W.yaw, pitch: -0.22, fov: 68, showGun: false };
+}
+
 // ------------------------------------------------------------------ attract mode: bots fighting behind the menu
 function startDemo() {
   R.endCam = false; R.celebrate = null;
@@ -75,6 +118,10 @@ function makeGame(setup, seed, authority) {
 
 function beginPlay(g) {
   S.demo = null;
+  S.watch = S.role === 'solo' && !!S.setup.watch && canWatch();
+  S.watchId = null; S.watchKiller = null; S.watchDeadT = 0; S.wcam = null;
+  if (S.watch) spec.start(); else spec.stop();
+  document.body.classList.toggle('bf-watch', S.watch);
   R.endCam = false; R.celebrate = null; hud.classList.remove('ended');
   S.game = g;
   R.buildWorld(g.map);
@@ -86,16 +133,16 @@ function beginPlay(g) {
   if (me) { S.cam.yaw = me.yaw; S.cam.pitch = 0; }
   renderScreen();
   hud.classList.remove('hidden');
-  showTouch(true);
-  requestLock();
+  showTouch(!S.watch);
+  if (!S.watch) requestLock();
   feed.innerHTML = '';
 }
 
 function startSolo() {
   S.role = 'solo'; S.myId = 1;
   const g = makeGame(S.setup, (Math.random() * 1e9) | 0, true);
-  g.addPlayer({ id: 1, name: settings.name || 'You', kind: 'local', loadout: S.loadout });
-  g.fillBots(1 + S.setup.bots);
+  if (S.setup.watch && canWatch()) { S.myId = -1; g.fillBots(Math.max(2, S.setup.bots)); }
+  else { g.addPlayer({ id: 1, name: settings.name || 'You', kind: 'local', loadout: S.loadout }); g.fillBots(1 + S.setup.bots); }
   beginPlay(g);
 }
 
@@ -118,6 +165,7 @@ function leaveMatch() {
   if (S.host) { S.host.close(); S.host = null; }
   if (S.client) { S.client.close(); S.client = null; }
   S.role = 'solo'; S.game = null;
+  S.watch = false; spec.stop(); document.body.classList.remove('bf-watch');
   releaseLock();
   hud.classList.add('hidden'); showTouch(false);
   S.view = 'menu';
@@ -282,8 +330,9 @@ function handleEvent(e, demo) {
   const g = demo ? S.demo : S.game;
   if (!g) return;
   if (!demo && S.host && e.e !== 'move' && e.e !== 'reload') S.outbox.push(e);
-  const me = demo ? null : g.byId(S.myId);
+  const me = demo ? null : g.byId(S.watch ? S.watchId : S.myId);
   const meX = me ? me.x : 0, meZ = me ? me.z : 0;
+  if (!demo && S.watch && e.e === 'kill' && e.vic === S.watchId) { S.watchKiller = e.att; S.watchDeadT = performance.now(); }
   switch (e.e) {
     case 'shot': {
       if (!demo && e.id === S.myId) break; // our own shots are drawn instantly when fired
@@ -475,13 +524,16 @@ function runGame(dt, t) {
   const active = S.view === 'play' && !S.paused && (locked() || isTouch);
   const solo = S.role === 'solo';
   // give the browser a moment to grab the mouse before treating "not locked" as a pause
-  if (S.view === 'play' && !isTouch && !locked() && !S.paused && !window.__bench && !g.over && performance.now() - (S.playStart || 0) > 900) setPaused(true);
+  if (S.view === 'play' && !S.watch && !isTouch && !locked() && !S.paused && !window.__bench && !g.over && performance.now() - (S.playStart || 0) > 900) setPaused(true);
+  if (S.watch && S.view === 'play' && !g.over && (keyPressed('KeyP') || keyPressed('Escape'))) setPaused(!S.paused);
   const frozen = solo && S.paused;
 
   if (!frozen) {
     const sdt = solo ? stop.step(dt) : dt;
     if (me && me.alive && me.kind !== 'bot') controlMe(g, me, active ? inp : null, sdt);
-    g.update(sdt);
+    if (S.watch && spec.skipping && !g.over) runFor(30, () => { g.update(1 / 60); return !!g.over; });
+    else if (S.watch && !g.over) for (let i = 0; i < spec.speed; i++) g.update(sdt);
+    else g.update(sdt);
     // smooth other players toward their latest network position
     for (const p of g.players) {
       if (p.tx === undefined || p.id === S.myId) continue;
@@ -512,9 +564,9 @@ function runGame(dt, t) {
   { const me = g.byId(S.myId); if (me && me.alive) otherFootsteps(g, me, dt); }
   if (S.host || S.role === 'solo') sweepAvatars(g);
   R.setHill(g.currentHill(), hillColor(g));
-  const view = g.over && S.endInfo ? endView(g, dt) : cameraView(g, me, dt, inp);
+  const view = g.over && S.endInfo ? endView(g, dt) : S.watch ? watchView(g, dt) : cameraView(g, me, dt, inp);
   R.render(view);
-  updateHUD(g, me, dt, inp);
+  updateHUD(g, S.watch ? g.byId(S.watchId) : me, dt, inp);
 }
 
 // controller can drive every menu, the pause screen and pop-ups
@@ -830,7 +882,7 @@ function updateHUD(g, me, dt, inp) {
     const top = sorted[0];
     const myRank = sorted.indexOf(me) + 1;
     const unit = g.s.mode === 'ladder' ? '' : '';
-    mid = `<span class="me">#${myRank} <b>${me.score}</b>${unit}</span><span class="goal">${g.s.mode === 'ladder' ? 'finish the ladder' : 'first to ' + g.goal}</span><span class="lead" style="--c:${top.color}">${top === me ? 'You lead' : esc(top.name)} <b>${top.score}</b></span>`;
+    mid = `<span class="me">#${myRank} <b>${me.score}</b>${unit}</span><span class="goal">${g.s.mode === 'ladder' ? 'finish the ladder' : 'first to ' + g.goal}</span><span class="lead" style="--c:${top.color}">${top === me && !S.watch ? 'You lead' : esc(top.name)} <b>${top.score}</b></span>`;
   }
   let extra = '';
   if (g.s.mode === 'hill') {
@@ -863,7 +915,7 @@ function updateHUD(g, me, dt, inp) {
   if (badges.innerHTML !== b) badges.innerHTML = b;
 
   // death screen
-  if (!me.alive && !g.over) {
+  if (!me.alive && !g.over && !S.watch) {
     death.classList.toggle('hidden', false);
     // before your first spawn this is a "get ready" card, not a death
     const first = !me.deaths && !S.killer && !me.life;
@@ -1032,6 +1084,11 @@ function showHurtDir(a, me) {
 function endMatch(e) {
   const g = S.game;
   S.endInfo = e;
+  if (S.watch) {
+    spec.record(e.team !== undefined ? `${TEAM_NAMES[e.team]} team` : g.byId(e.id)?.name || '?');
+    if (spec.skipping) { spec.skipping = false; S.view = 'end'; spec.hideBar(true); renderScreen(); return; }
+    setTimeout(() => { if (S.game === g) spec.hideBar(true); }, 3400);
+  }
   sfx.win();
   setTimeout(() => {
     if (S.game !== g) return;
@@ -1148,6 +1205,8 @@ function setupHTML(busy) {
       </div>
       <div>
         <h3>Match</h3>
+        ${!host && canWatch() ? optionRow('Who plays', 'watch', [[false, 'You + bots'], [true, '👀 Watch bots']]) : ''}
+        ${!host && canWatch() && S.setup.watch ? '<p class="note">Bots only: watch them play it out from a chase camera, then see the results. Speed it up or skip to the end.</p>' : ''}
         ${S.setup.mode === 'siege' ? '<p class="note">Bots come in waves: a few easy ones first, then bigger, smarter, tougher groups. Invite a friend with Host online room to play together.</p>' : `<div class="opt"><span>Bots</span><div class="stepper"><button data-act="bots-">−</button><b>${S.setup.bots}</b><button data-act="bots+">+</button></div></div>
         ${optionRow('Bot skill', 'difficulty', [['rookie', 'Rookie'], ['chill', 'Easy'], ['normal', 'Normal'], ['sharp', 'Hard'], ['elite', 'Elite']])}`}
         ${optionRow('Length', 'goalScale', [[0.5, 'Short'], [1, 'Normal'], [1.6, 'Long']])}
@@ -1157,7 +1216,7 @@ function setupHTML(busy) {
         <p class="note">Catch-up is always on: whoever is behind hits harder and respawns faster, and the leader wears a crown everyone can see.</p>
       </div>
     </div>
-    <button class="btn primary big" data-act="start" ${host && !code ? 'disabled' : ''}>Start match</button>
+    <button class="btn primary big" data-act="start" ${host && !code ? 'disabled' : ''}>${!host && S.setup.watch && canWatch() ? 'Watch match 👀' : 'Start match'}</button>
   </div>`;
 }
 
@@ -1177,16 +1236,16 @@ function lobbyHTML(busy) {
 function endHTML() {
   const g = S.game, e = S.endInfo || {};
   const title = !g ? 'Match over' : g.mode.coop ? (e.team === 0 ? `You survived all ${g.goal} waves!` : `Overrun on wave ${g.wave} of ${g.goal}`) : e.team !== undefined ? `${TEAM_NAMES[e.team]} team wins!` : (e.id === S.myId ? 'You win!' : `${esc(g.byId(e.id)?.name || '?')} wins!`);
-  const mine = e.team !== undefined ? g?.byId(S.myId)?.team === e.team : e.id === S.myId;
-  const xp = g ? awardXP(mine) : null;
+  const mine = !S.watch && (e.team !== undefined ? g?.byId(S.myId)?.team === e.team : e.id === S.myId);
+  const xp = g && !S.watch ? awardXP(mine) : null;
   return `<div class="panel wide">
     <h2 class="win ${mine ? 'me' : ''}">${mine ? '🏆 ' : ''}${title}</h2>
     ${xp ? `<div class="xpgain"><b class="total">+${xp.total.toLocaleString()} XP</b>${xp.levelUp ? `<b>LEVEL UP! You're now level ${xp.levelUp}</b>` : ''}<div class="rows">${xp.rows.map((r) => `<span>${r[0]} +${r[1]}</span>`).join('')}</div>${profileHTML()}</div>` : ''}
     ${g ? `<div class="board-end">${scoreboardHTML(g)}</div>` : ''}
     <div class="row2">
-      ${S.role === 'guest' ? '<div class="note">Waiting for the host…</div>' : '<button class="btn primary" data-act="again">Play again</button>'}
+      ${S.role === 'guest' ? '<div class="note">Waiting for the host…</div>' : `<button class="btn primary" data-act="again">${S.watch ? 'Watch another' : 'Play again'}</button>`}
       <button class="btn ghost" data-act="${S.role === 'solo' ? 'tomenu' : S.role === 'host' ? 'tolobby' : 'leave'}">${S.role === 'host' ? 'Change settings' : S.role === 'guest' ? 'Leave room' : 'Main menu'}</button>
-    </div>${g ? endAwards(g, mine) : ''}</div>`;
+    </div>${g ? endAwards(g, mine) : ''}${S.watch ? spec.tallyHTML() : ''}</div>`;
 }
 
 // Small "story of the match" cards plus a running personal record (Bungie-style
@@ -1245,7 +1304,7 @@ function act(a) {
   if (a === 'back') { if (S.host) { S.host.close(); S.host = null; } S.role = 'solo'; S.view = 'menu'; renderScreen(); }
   if (a === 'leave' || a === 'tomenu') leaveMatch();
   if (a === 'bots-') { S.setup.bots = Math.max(0, S.setup.bots - 1); saveSetup(); renderScreen(); sendLobby(); }
-  if (a === 'bots+') { S.setup.bots = Math.min(9, S.setup.bots + 1); saveSetup(); renderScreen(); sendLobby(); }
+  if (a === 'bots+') { S.setup.bots = Math.min(S.setup.watch && S.role !== 'host' ? 10 : 9, S.setup.bots + 1); saveSetup(); renderScreen(); sendLobby(); }
   if (a === 'start') { if (S.role === 'host') startHosted(); else startSolo(); }
   if (a === 'again') { if (S.role === 'host') startHosted(); else startSolo(); }
   if (a === 'tolobby') { S.game = null; S.view = 'setup'; startDemo(); renderScreen(); sendLobby(); }
@@ -1345,12 +1404,12 @@ addEventListener('keydown', (e) => {
 });
 
 // pause menu
-$('#pause-resume').onclick = () => { setPaused(false); requestLock(); };
+$('#pause-resume').onclick = () => { setPaused(false); if (!S.watch) requestLock(); };
 $('#pause-settings').onclick = () => openSettings();
 // Restart (solo only): one press back to a fresh match with the same setup
 $('#pause-restart').onclick = () => { if (S.role !== 'solo') return; setPaused(false); startSolo(); };
 $('#pause-leave').onclick = () => { setPaused(false); leaveMatch(); };
-R.canvas.addEventListener('click', () => { if (S.view === 'play' && !locked()) { setPaused(false); requestLock(); } });
+R.canvas.addEventListener('click', () => { if (S.view === 'play' && !S.watch && !locked()) { setPaused(false); requestLock(); } });
 document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) setPaused(false); });
 
 function esc(s) { return String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }

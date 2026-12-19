@@ -5,6 +5,7 @@
 //   const spec = makeSpectator({
 //     game: 'bolt-brawl',                         // key for the "bot series" tally
 //     targets: () => [{ id, name, color }],       // who the camera can follow (in order)
+//     autoName: () => 'Nova',                      // optional: who the auto camera is on right now
 //     onSkip: () => {},                            // optional: called when "Skip to result" is pressed
 //   });
 //   spec.start();                 // when a bots-only match begins (shows the bar)
@@ -36,7 +37,7 @@ const CSS = `
 #spec-bar kbd{font:700 10px system-ui;opacity:.6;margin-left:4px}
 #spec-bar .sb-skip{background:#ffb703;color:#111}
 #spec-bar .sb-skip.busy{opacity:.6}
-.spec-tally{margin:10px auto 0;border-collapse:collapse;font-size:14px;min-width:220px}
+.spec-tally{margin:10px auto 0;border-collapse:collapse;font-size:14px;min-width:220px;width:auto!important}
 .spec-tally caption{font-weight:800;margin-bottom:4px;opacity:.85}
 .spec-tally td{padding:2px 10px;text-align:left}
 .spec-tally td:last-child{text-align:right;font-weight:800}
@@ -46,7 +47,7 @@ const CSS = `
 const SPEEDS = [1, 2, 4, 8];
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-export function makeSpectator({ game = 'game', targets = () => [], onSkip = null, keys = true } = {}) {
+export function makeSpectator({ game = 'game', targets = () => [], autoName = null, onSkip = null, keys = true } = {}) {
   if (!document.getElementById('spec-css')) {
     const st = document.createElement('style'); st.id = 'spec-css'; st.textContent = CSS; document.head.appendChild(st);
   }
@@ -94,7 +95,8 @@ export function makeSpectator({ game = 'game', targets = () => [], onSkip = null
   let lastWho = '';
   function render() {
     const t = targets();
-    let who = '🎥 Auto camera';
+    const an = autoName ? autoName() : '';
+    let who = an ? '🎥 ' + esc(an) : '🎥 Auto camera';
     let dot = '';
     if (api.focus >= 0 && t.length) { const p = t[api.focus % t.length]; who = esc(p.name); dot = p.color ? `<span class="sb-dot" style="background:${esc(p.color)}"></span>` : ''; }
     const html = dot + who;
