@@ -143,6 +143,11 @@ const SPRAWL = { crouch: 0.56, lean: 1.1, pz: -0.12, hipYaw: 0, shYaw: 0, headYa
   la: v(0.22, 0.05, -0.58), ra: v(-0.22, 0.05, -0.66), lkPole: v(0.3, -1, 0), rkPole: v(-0.3, -1, 0), lToe: v(0, -0.5, -1), rToe: v(0, -0.5, -1),
   lw: v(0.2, 0.42, 0.5), rw: v(-0.2, 0.42, 0.5), lPole: v(0.6, 0.3, 0), rPole: v(-0.6, 0.3, 0) };
 const with_ = (a, b) => ({ ...a, ...b });
+const GUARD = with_(BOTTOM, { la: v(0.05, 0.4, 0.56), ra: v(-0.05, 0.37, 0.58), lkPole: v(0.7, 1, 0), rkPole: v(-0.7, 1, 0), lToe: v(-1, 0, 0.3), rToe: v(1, 0, 0.3), lw: v(0.12, 0.6, -0.4), rw: v(-0.12, 0.6, -0.44) });
+const FLAT = with_(BOTTOM, { la: v(0.2, 0.07, 0.74), ra: v(-0.2, 0.07, 0.7), lkPole: v(0.2, 1, 0.2), rkPole: v(-0.2, 1, 0.2), lToe: v(0.2, 1, 0.3), rToe: v(-0.2, 1, 0.3) });
+const HALF = with_(BOTTOM, { la: v(0.1, 0.34, 0.6), lkPole: v(1, 0.6, 0.2), lToe: v(-0.6, 0, 0.6), ra: v(-0.24, 0.07, 0.42) });
+const SIDE = with_(TOP, { lean: 0.9, crouch: 0.5, headPitch: 0.6, lw: v(0.18, 0.48, 0.48), rw: v(-0.18, 0.5, 0.44) });
+const MOUNT = with_(TOP, { lean: 0.22, crouch: 0.52, headPitch: 0.2, la: v(0.36, 0.08, -0.28), ra: v(-0.36, 0.08, -0.32), lkPole: v(1, 0, 0.7), rkPole: v(-1, 0, 0.7), lw: v(0.14, 0.98, 0.3), rw: v(-0.12, 1.0, 0.22) });
 Object.assign(MOVES, {
   takedown: { impact: 0.25, limb: 'hand_l', keys: [[0, {}], [0.12, { crouch: 0.3, lean: 0.45, lw: v(0.18, 1.0, 0.5), rw: v(-0.15, 1.0, 0.45), headPitch: 0 }], [0.25, SHOOT], [0.42, with_(SHOOT, { pz: 0.36, lw: v(0.2, 0.6, 0.95), rw: v(-0.2, 0.58, 0.9) })], [0.75, {}]] },
   sprawl: { hold: 0.12, keys: [[0, {}], [0.12, SPRAWL], [0.6, with_(SPRAWL, { crouch: 0.58 })], [0.9, {}]] },
@@ -152,6 +157,22 @@ Object.assign(MOVES, {
   groundHit: { keys: [[0, BOTTOM], [0.06, with_(BOTTOM, { headPitch: -1.45, headYaw: 0.4, lw: v(0.16, 0.48, -0.5), rw: v(-0.04, 0.5, -0.58) })], [0.3, BOTTOM]] },
   takedownTop: { keys: [[0, with_(SHOOT, { pz: 0.36 })], [0.2, with_(TOP, { lean: 0.8, crouch: 0.48 })], [0.45, TOP], [0.5, TOP]] },
   groundTop: { loop: true, keys: [[0, TOP], [0.5, with_(TOP, { lean: 0.6, crouch: 0.44, lw: v(0.16, 0.8, 0.44) })], [1.0, TOP]] },
+  // positions underneath: closed guard (legs wrapped round the top fighter's waist, ankles crossed
+  // behind), half guard (one knee up across), flat (side control and mount use groundBottom)
+  groundGuard: { loop: true, keys: [[0, GUARD], [0.7, with_(GUARD, { la: v(0.06, 0.43, 0.55), ra: v(-0.06, 0.39, 0.57), lw: v(0.12, 0.62, -0.42) })], [1.4, GUARD]] },
+  groundFlat: { loop: true, keys: [[0, FLAT], [0.6, with_(FLAT, { lw: v(0.14, 0.52, -0.46) })], [1.2, FLAT]] },
+  groundHalf: { loop: true, keys: [[0, HALF], [0.7, with_(HALF, { la: v(0.12, 0.38, 0.58), rw: v(-0.1, 0.6, -0.5) })], [1.4, HALF]] },
+  // on top: side control chest-to-chest and low, mount sitting up with the knees wide
+  groundSide: { loop: true, keys: [[0, SIDE], [0.6, with_(SIDE, { lean: 0.95, lw: v(0.2, 0.46, 0.5) })], [1.2, SIDE]] },
+  groundMount: { loop: true, keys: [[0, MOUNT], [0.6, with_(MOUNT, { lean: 0.25, crouch: 0.53, rw: v(-0.12, 1.02, 0.24) })], [1.2, MOUNT]] },
+  // ground moves, played by how far along they are: a pass (hand on the knee, hips over), a shrimp
+  // out (hips scoot, knee in), a sweep (hips up, a leg kicks over), a submission from the top (sinking
+  // the arms round head and arm), an armbar from guard (legs swing up over the shoulders)
+  gPass: { keys: [[0, TOP], [0.35, with_(TOP, { side: 0.25, px: 0.08, lw: v(0.24, 0.4, 0.58), rw: v(-0.1, 0.7, 0.35), hipYaw: 0.25 })], [0.75, with_(TOP, { side: -0.12, px: 0.14, pz: 0.2, lean: 0.75, hipYaw: -0.3, lw: v(0.2, 0.42, 0.6) })], [1.0, with_(TOP, { pz: 0.16 })]] },
+  gEscape: { keys: [[0, BOTTOM], [0.3, with_(BOTTOM, { px: 0.12, side: 0.35, la: v(0.3, 0.07, 0.18), ra: v(-0.12, 0.3, 0.52), lw: v(0.32, 0.45, -0.05), rw: v(0.05, 0.55, -0.2) })], [0.65, with_(BOTTOM, { px: -0.06, pz: -0.12, side: 0.2, crouch: 0.74, la: v(0.24, 0.07, 0.3), ra: v(-0.2, 0.2, 0.45) })], [1.0, BOTTOM]] },
+  gSweep: { keys: [[0, GUARD], [0.35, with_(GUARD, { crouch: 0.62, side: 0.35, la: v(0.15, 0.75, 0.5), ra: v(-0.25, 0.07, 0.3), rkPole: v(-0.3, 1, 0.3) })], [0.7, with_(GUARD, { crouch: 0.55, side: 0.7, la: v(-0.1, 0.9, 0.35), ra: v(-0.3, 0.07, 0.2), lw: v(0.3, 0.5, -0.1) })], [1.0, with_(BOTTOM, { side: 0.5 })]] },
+  gSub: { keys: [[0, TOP], [0.4, with_(TOP, { lean: 1.0, crouch: 0.55, headPitch: 0.7, lw: v(0.16, 0.38, 0.58), rw: v(-0.16, 0.42, 0.6), lPole: v(0.8, 0.3, 0), rPole: v(-0.8, 0.3, 0) })], [1.0, with_(TOP, { lean: 1.15, crouch: 0.6, headPitch: 0.9, lw: v(0.1, 0.28, 0.6), rw: v(-0.12, 0.3, 0.62), lPole: v(0.8, 0.4, 0), rPole: v(-0.8, 0.4, 0) })]] },
+  gArmbar: { keys: [[0, GUARD], [0.4, with_(GUARD, { side: 0.25, la: v(0.22, 0.75, 0.45), ra: v(-0.25, 0.55, 0.55), lw: v(0.08, 0.5, -0.2), rw: v(-0.06, 0.52, -0.22) })], [1.0, with_(GUARD, { side: 0.3, crouch: 0.82, la: v(0.18, 0.88, 0.3), ra: v(-0.2, 0.84, 0.36), lkPole: v(0.3, 1, -0.2), rkPole: v(-0.3, 1, -0.2), lw: v(0.06, 0.48, -0.28), rw: v(-0.04, 0.5, -0.3) })]] },
   groundPunch: { impact: 0.2, limb: 'hand_r', keys: [[0, TOP], [0.1, with_(TOP, { rw: v(-0.18, 1.12, 0.05), shYaw: -0.45, lean: 0.4, rPole: v(-0.6, 0.4, -0.4) })], [0.2, with_(TOP, { rw: v(-0.02, 0.3, 0.8), shYaw: 0.35, hipYaw: 0.1, lean: 0.85, crouch: 0.46, rPole: v(-0.5, 0.6, 0), headYaw: -0.1 })], [0.27, with_(TOP, { rw: v(-0.02, 0.32, 0.78), shYaw: 0.35, lean: 0.85, crouch: 0.46, rPole: v(-0.5, 0.6, 0) })], [0.5, TOP]] },
 });
 
