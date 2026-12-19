@@ -3,7 +3,7 @@
 // blocks or ducks what it sees coming, punishes whiffs, follows up with combos, and learns your
 // habits during the match (lots of ducking gets you uppercuts, lots of blocking gets you leg kicks
 // and guard pressure, lots of jabs gets you blocked and countered).
-import { MOVES, COMBOS } from './sim.js';
+import { MOVES, COMBOS, groundMoves } from './sim.js';
 
 // how each style likes to fight (the CPU leans into it): range it wants, how often it kicks,
 // shoots for takedowns, slips high shots and digs uppercuts/hooks
@@ -32,6 +32,44 @@ export function makeCPU(level = 'normal', seed = 1) {
 
   const dirTo = (me, sign) => (sign * me.face > 0 ? { r: true } : { l: true });
 
+  // On the ground it plays by the same buttons: it reacts to a move it sees coming (after its
+  // reaction time) by pressing the same button, and picks its own moves by position and health.
+  let actSeen = null, actDefend = false;
+  const GDEF = { easy: 0.3, normal: 0.55, hard: 0.72, pro: 0.82 }[level] ?? 0.55;
+  function groundThink(fight, me, o) {
+    const g = fight.ground, inp = {};
+    if (!g || g.t < 27) return inp;
+    const top = me.st === 'top', M = groundMoves(top ? 'top' : 'bot', g.pos);
+    const FL = FLAVOR[me.style] || FLAVOR.balanced;
+    const A = g.act;
+    if (A && A.who !== me.i) {
+      const id = A.who + ':' + A.kind + ':' + (fight.tick - A.t);
+      if (actSeen !== id) { actSeen = id; actDefend = rnd() < GDEF; }
+      // it presses the matching button once it has "seen" the move (its reaction time), if it caught it
+      if (actDefend && A.t >= Math.min(A.len - 4, Math.round(L.react * 1.1))) { inp[A.key] = true; actDefend = false; return inp; }
+    }
+    if (top) {
+      if (A || me.gp >= 0 || me.glock > 0) return inp;
+      const r = rnd();
+      if (r > 0.035 + 0.06 * L.aggro) return inp;
+      const hurt = o.hp, finishAt = g.pos === 3 ? 33 : 24;
+      if (M.grab && hurt <= finishAt + 4 && rnd() < 0.5 + 0.4 * L.read) { inp.grab = true; return inp; }
+      if (M.kick && rnd() < (0.18 + 0.12 * L.read) * (me.style === 'wrestler' ? 1.6 : 1) * (o.covering ? 1.8 : 1)) { inp.kick = true; return inp; }
+      // strikers would rather be standing
+      if (FL.shoot < 0.6 && g.pos < 2 && rnd() < 0.05) { inp[me.face > 0 ? 'l' : 'r'] = true; return inp; }
+      inp.punch = true; return inp;
+    }
+    // underneath: cover when a strike is coming, then work to get back up
+    if (o.gp >= 0 && o.gp < 10 && rnd() < 0.3 + 0.5 * L.read) inp.block = true;
+    if (A || me.glock > 0) return inp;
+    if (rnd() > 0.025 + 0.04 * L.aggro) return inp;
+    if (M.punch && o.hp <= 26 && rnd() < 0.5 + 0.4 * L.read) { inp.punch = true; return inp; }
+    const r = rnd();
+    if (M.grab && r < 0.25 * (me.style === 'wrestler' ? 1.5 : 1)) { inp.grab = true; return inp; }
+    if (M.punch && r < 0.32) { inp.punch = true; return inp; }
+    inp.kick = true; return inp;
+  }
+
   return function think(fight, me) {
     const o = fight.f[1 - me.i];
     seen.push({ st: o.st, sf: o.sf, move: o.move, x: o.x });
@@ -49,13 +87,10 @@ export function makeCPU(level = 'normal', seed = 1) {
       habits.total++;
       lastOppSt = v.st;
     }
-    // the ground: on top, rain down punches; underneath, cover up and fight to get back up
-    if (me.st === 'top') { if ((me.gp ?? -1) < 0 && rnd() < 0.05 + 0.12 * L.aggro) inp.punch = true; return inp; }
-    if (me.st === 'bottom') {
-      if (o.gp >= 0 && o.gp < 8 && rnd() < 0.5 * L.read) inp.block = true;
-      if (rnd() < 0.05 + 0.1 * L.read) inp.punch = true;
-      return inp;
-    }
+    // the ground: see groundThink
+    if (me.st === 'top' || me.st === 'bottom') return groundThink(fight, me, o);
+    // a knocked-down fighter: follow them to the mat sometimes
+    if (o.st === 'knockdown' && o.sf > 8 && o.sf < 45 && dist < 1.6 && rnd() < 0.04 * L.aggro * (FLAVOR[me.style] || FLAVOR.balanced).shoot) { inp.grab = true; return inp; }
     const busy = !['idle', 'walk', 'block', 'duck'].includes(me.st);
     const FL = { ...(FLAVOR[me.style] || FLAVOR.balanced) }; const hb = HABITS[me.moves]; if (hb) for (const k in hb) FL[k] *= hb[k];
 

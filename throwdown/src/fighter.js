@@ -309,7 +309,8 @@ export class FighterView {
   update(f, dt, fightPhase) {
     if (!this.ready) return;
     // on top, kneel a hand's width further back so the bottom fighter's raised knee doesn't pass through the hips (view only)
-    const gWant = f.st === 'top' && f.sf >= 27 ? -0.15 : 0; this.gOff = this.gOff || 0;
+    // and slide up the body as the position improves: guard (between the legs), half guard, side control, mount (astride the chest)
+    const gWant = f.st === 'top' && f.sf >= 27 ? [-0.15, -0.06, 0.06, 0.2][f.gpos | 0] : 0; this.gOff = this.gOff || 0;
     this.gOff += (gWant - this.gOff) * Math.min(1, dt * 6);
     this.root.position.set(f.x + f.face * this.gOff, 0, 0);
     // turn to face the opponent (+X world when face = 1); models face +Z
@@ -339,8 +340,10 @@ export class FighterView {
       case 'bottom': name = f.sf < 27 ? 'takenDown' : f.gh > 0 ? 'groundHit' : 'groundBottom'; break;
       default: name = fightPhase === 'intro' && f.sf < 70 ? 'intro' : 'idle';
     }
-    const fresh = key !== this.curKey, wasDown = /^(knockdown|getup|bottom|top)/.test(this.curKey || ''); this.curKey = key;
-    const a = fresh || this.curName !== name ? this.setAction(name, st === 'attack' ? 0.06 : st === 'hitstun' || st === 'blockstun' ? 0.05 : 0.14) : this.cur;
+    const fresh = key !== this.curKey, wasDown = /^(knockdown|getup|bottom|top)/.test(this.curKey || ''); this.prevKey = this.curKey; this.curKey = key;
+    // rising from a kneel on top: blend up slowly instead of popping to standing
+    const fromTop = fresh && /^top/.test(this.prevKey || '') && st !== 'top' && st !== 'bottom';
+    const a = fresh || this.curName !== name ? this.setAction(name, st === 'attack' ? 0.06 : st === 'hitstun' || st === 'blockstun' ? 0.05 : fromTop ? 0.4 : 0.14) : this.cur;
     // knocked out while already down (or getting up): don't stand back up just to fall again
     if (fresh && st === 'ko' && wasDown) a.time = a.getClip().duration * 0.55;
     if (fresh && (st === 'hitstun' || st === 'blockstun' || st === 'attack' || gsub.startsWith('gp') || gsub.startsWith('hit'))) { a.reset(); a.setEffectiveWeight(1); }
