@@ -356,7 +356,7 @@ function topicCard(v, e) {
   $('#card').innerHTML = `<div class="swap" style="--tc:${col}"><div class="rays"></div>
     <div class="ban">${e.n === 1 ? 'First prompt!' : 'New prompt!'}</div>
     <div class="tc"><div class="em">${t.emoji}</div><h2>${esc(t.prompt)}</h2>
-    <div class="sub">${st ? `<b>${esc(st.name)}</b> starts` : ''} · <b>${e.secs}s</b> per turn</div>
+    <div class="sub">${st ? (st.name === 'You' ? '<b>You</b> start' : `<b>${esc(st.name)}</b> starts`) : ''} · <b>${e.secs}s</b> per turn</div>
     <div class="bar"><i style="animation-duration:${ms}ms"></i></div></div></div>`;
   app.classList.remove('jolt'); void app.offsetWidth; app.classList.add('jolt');
   fx.burst(innerWidth / 2, innerHeight * 0.45, col, 40);
