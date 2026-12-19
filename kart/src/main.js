@@ -18,6 +18,7 @@ import { initAudio, sfx, startMusic, stopMusic, toggleMute, setEngine } from './
 import { Host, Client } from './net.js';
 import { ControlsPanel } from '../../shared/controls.js';
 import { continueKey } from '../../shared/continuekey.js';
+import { makeSpectator, runFor } from '../../shared/spectate.js';
 
 // ---------------------------------------------------------------- rendering
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -140,6 +141,7 @@ const settings = saved || { humans: 2, cpus: 4, length: 'normal', bots: 'normal'
 if (!settings.classes) settings.classes = ['allround', 'racer', 'bruiser', 'techie'];
 // phones: one touch screen drives one kart, so start with a single human (more players need gamepads)
 const PHONE = matchMedia('(hover: none) and (pointer: coarse)').matches;
+settings.watch = settings.watch ? 1 : 0;
 if (PHONE && !settings.phone1) { settings.phone1 = true; settings.humans = 1; }
 if (settings.v !== 2) { settings.v = 2; if (settings.humans + settings.cpus < 6) settings.cpus = Math.max(settings.cpus, 6 - settings.humans); }
 
@@ -215,8 +217,19 @@ const KART_CTL = [
 ];
 const KART_PAD = [['RT / ↑', 'go'], ['LT / B', 'brake'], ['Stick ← →', 'change lane'], ['A', 'jump'], ['A in air', '🤸 flip (boost)'], ['X / Y', '⚡ zap / dash'], ['Start', 'pause']];
 let ctlKey = '';
+// "Watch CPUs": a whole match of CPU karts, with a sweeping camera (or a chase cam on any kart)
+const spec = makeSpectator({
+  game: 'kart',
+  targets: () => (game.watch ? game.karts.filter((k) => !k.out).map((k) => ({ id: k.idx, name: k.name, color: k.css })) : []),
+  autoName: () => 'Sweeping camera',
+});
+const WATCH_CTL = [['← / →', 'follow a kart'], ['A', 'sweeping camera'], ['1 2 3 4', 'speed'], ['K', 'skip to the winner'], ['Esc', 'pause']];
 function updateControlsPanel(on) {
   if (PHONE) return;
+  if (game.watch) {
+    if (ctlKey !== 'watch') { ctlKey = 'watch'; ctlPanel.set([{ label: 'Watching', rows: WATCH_CTL }]); }
+    ctlPanel.show(on); return;
+  }
   const views = on ? viewKarts() : [];
   const n = views.length, cols = n === 1 ? 1 : 2, rows = n <= 2 ? 1 : 2;
   const pads = navigator.getGamepads ? [...navigator.getGamepads()] : [];
@@ -235,6 +248,7 @@ function updateControlsPanel(on) {
 
 function viewKarts() {
   if (game.attract) return [];
+  if (game.watch) { const id = spec.focusId(); const k = id == null ? null : game.karts.find((q) => q.idx === id); return k && !k.out ? [k] : []; }
   if (game.role === 'client') return game.myKart ? [game.myKart] : [];
   return game.karts.filter((k) => !k.isBot && !k.remote);
 }
@@ -353,8 +367,12 @@ function startMatch() {
   game.practice = false;
   try { localStorage.setItem('bbp-settings', JSON.stringify(settings)); } catch (e) { /* storage may be off */ }
   clearKarts();
+  game.watch = !!settings.watch && game.role === 'local';
+  if (game.watch) spec.start(); else spec.stop();
+  document.body.classList.toggle('kart-watch', game.watch);
+  ctlKey = '';
   let idx = 0;
-  for (let i = 0; i < settings.humans; i++) { const k = new Kart(scene, idx++, settings.names[i] || `Player ${i + 1}`, false, settings.classes[i]); k.slot = i; game.karts.push(k); }
+  for (let i = 0; i < (game.watch ? 0 : settings.humans); i++) { const k = new Kart(scene, idx++, settings.names[i] || `Player ${i + 1}`, false, settings.classes[i]); k.slot = i; game.karts.push(k); }
   if (game.role === 'host') {
     game.net.locked = true;
     for (const c of game.net.players().slice(0, MAX_KARTS - game.karts.length)) {
@@ -363,7 +381,7 @@ function startMatch() {
     }
   }
   const names = [...CPU_NAMES].sort(() => Math.random() - 0.5);
-  for (let i = 0; i < settings.cpus && game.karts.length < MAX_KARTS; i++) game.karts.push(new Kart(scene, idx++, names[i], true, CLASS_IDS[Math.floor(Math.random() * CLASS_IDS.length)]));
+  for (let i = 0; i < (game.watch ? Math.max(2, settings.cpus) : settings.cpus) && game.karts.length < MAX_KARTS; i++) game.karts.push(new Kart(scene, idx++, names[i], true, CLASS_IDS[Math.floor(Math.random() * CLASS_IDS.length)]));
   const n = game.karts.length;
   if (game.role === 'host') {
     const roster = game.karts.map((k) => ({ name: k.name, isBot: k.isBot, idx: k.idx, cls: k.cls }));
@@ -503,6 +521,7 @@ function controlCards(count) {
 
 function showMenu() {
   game.state = 'menu';
+  game.watch = false; spec.stop(); document.body.classList.remove('kart-watch');
   hudEl.classList.add('hidden');
   screenEl.className = 'clear';
   const B = window.BRAND;
@@ -571,21 +590,23 @@ function bindOpts(rerender) {
 function showSetup() {
   game.state = 'menu';
   screenEl.className = '';
-  const maxCpu = MAX_KARTS - settings.humans;
+  const watch = !!settings.watch;
+  const maxCpu = MAX_KARTS - (watch ? 0 : settings.humans);
   if (settings.cpus > maxCpu) settings.cpus = maxCpu;
-  const total = settings.humans + settings.cpus;
+  const total = (watch ? 0 : settings.humans) + settings.cpus;
   screenEl.innerHTML = `
     <div class="panel">
       <h2>Match setup</h2>
-      <div class="row"><span class="label">Players</span>${optButtons('humans', [1, 2, 3, 4], ['1', '2', '3', '4'])}</div>
-      <div class="row"><span class="label">CPU karts</span>${optButtons('cpus', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter((n) => n <= maxCpu), ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'])}</div>
+      <div class="row"><span class="label">Who plays</span>${optButtons('watch', [0, 1], ['You + CPUs', '👀 Watch CPUs'])}</div>
+      ${watch ? '<div class="tip">CPU karts only: watch them play a whole match, then see who wins. Speed it up or skip to the winner.</div>' : `<div class="row"><span class="label">Players</span>${optButtons('humans', [1, 2, 3, 4], ['1', '2', '3', '4'])}</div>`}
+      <div class="row"><span class="label">CPU karts</span>${optButtons('cpus', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter((n) => n <= maxCpu), ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'])}</div>
       <div class="row"><span class="label">CPU skill</span>${optButtons('bots', ['easy', 'normal', 'hard'], ['Chill', 'Normal', 'Spicy'])}</div>
       <div class="row"><span class="label">Match length</span>${optButtons('length', ['quick', 'normal', 'long'], ['Quick', 'Normal', 'Marathon'])}</div>
-      <div class="row">${Array.from({ length: settings.humans }, (_, i) => `<input data-name="${i}" value="${esc(settings.names[i])}" maxlength="12" class="namebox" style="border-color:${['#ff3d6e', '#3d9bff', '#ffc61a', '#3ddc84'][i]}">`).join('')}</div>
-      ${controlCards(settings.humans)}
-      ${PHONE && settings.humans > 1 ? '<div class="tip">On a phone the touch controls drive Player 1. Players 2 to 4 need a gamepad each.</div>' : ''}
+      ${watch ? '' : `<div class="row">${Array.from({ length: settings.humans }, (_, i) => `<input data-name="${i}" value="${esc(settings.names[i])}" maxlength="12" class="namebox" style="border-color:${['#ff3d6e', '#3d9bff', '#ffc61a', '#3ddc84'][i]}">`).join('')}</div>
+      ${controlCards(settings.humans)}`}
+      ${!watch && PHONE && settings.humans > 1 ? '<div class="tip">On a phone the touch controls drive Player 1. Players 2 to 4 need a gamepad each.</div>' : ''}
       <div class="tip">${total < 2 ? 'Add a CPU kart or another player to start.' : total === 2 ? 'Just the two of you? It works as a tense 1v1 chase. Add CPU karts for more chaos.' : 'CPU karts turn every round into a real free-for-all.'}</div>
-      <button id="b-go" ${total < 2 ? 'disabled' : ''}>Start match!</button>
+      <button id="b-go" ${total < 2 ? 'disabled' : ''}>${watch ? 'Watch match 👀' : 'Start match!'}</button>
       <button class="alt" id="b-back">Back</button>
     </div>`;
   bindOpts(showSetup);
@@ -668,6 +689,7 @@ function showIntro(M) {
       <button id="b-ready">Ready!</button>
     </div>`;
   $('b-ready').onclick = beginCountdown;
+  if (game.watch) { const r = game.round; setTimeout(() => { if (game.watch && game.round === r && game.state === 'intro') beginCountdown(); }, 3000 / spec.speed); }
 }
 
 function beginCountdown() {
@@ -699,12 +721,14 @@ function showResults(res) {
     </div>`;
   celebrate(res.rows[0].k);
   $('b-next').onclick = () => { if (game.state === 'results') nextRound(); };
+  if (game.watch) { const r = game.round; setTimeout(() => { if (game.watch && game.round === r && game.state === 'results') nextRound(); }, 5000 / spec.speed); }
   $('b-quit').onclick = () => { startMusic('menu'); showMenu(); };
 }
 
 function showWinner(k) {
   game.state = 'winner';
   sfx.win();
+  if (game.watch) { spec.record(k.name); spec.hideBar(true); }
   screenEl.className = 'clear';
   screenEl.innerHTML = `
     <div class="panel">
@@ -713,8 +737,9 @@ function showWinner(k) {
       <div class="sub">after ${game.round} rounds of chaos</div>
       <div id="podium" class="podium"></div>
       ${standingsHTML()}
-      <button id="b-again">Rematch</button>
+      <button id="b-again">${game.watch ? 'Watch another' : 'Rematch'}</button>
       <button class="alt" id="b-menu">Main menu</button>
+      ${game.watch ? spec.tallyHTML() : ''}
     </div>`;
   celebrate(k);
   $('b-again').onclick = () => startMatch();
@@ -1190,8 +1215,32 @@ function loop(now) {
   tick(dt);
 }
 
+// skipping a watched match: play every remaining round out as fast as this device allows
+function skipWatch() {
+  runFor(30, () => {
+    if (!game.watch) return true;
+    const st = game.state;
+    if (st === 'intro') { screenEl.innerHTML = ''; game.state = 'play'; center('', false); return false; }
+    if (st === 'countdown') { game.state = 'play'; center('', false); return false; }
+    if (st === 'play') { simulate(1 / 30, true); return false; }
+    if (st === 'finish') {
+      center('', false);
+      const res = scoreRound();
+      if (res.winner) { hudEl.classList.add('hidden'); showResults(res); return true; }
+      nextRound(); return false;
+    }
+    if (st === 'results') { nextRound(); return false; }
+    return true; // winner screen, paused or menu
+  });
+  if (game.state === 'winner' || !game.watch) spec.skipping = false;
+}
+
 function tick(dt) {
   if (keyPressed('KeyM')) toast(toggleMute() ? '🔇 Muted' : '🔊 Sound on');
+  if (game.watch && game.state !== 'paused') {
+    if (spec.skipping) { skipWatch(); if (game.mode && !window.__noRender) render(dt); endFrame(); return; }
+    dt *= spec.speed;
+  }
   const ek = game.mode ? viewKarts()[0] : null;
   setEngine(ek ? ek.speed : 0, !!ek && ['play', 'countdown', 'finish'].includes(game.state));
   if (game.role === 'client' && game.clientLive) { clientTick(dt); endFrame(); return; }
