@@ -170,7 +170,8 @@ function updateGround(F) {
 }
 let callT = 0, call2T = 0;
 function callout(text, cls = '', t = 1.1) { const c = H('call'); if (!c) return; c.textContent = text; c.className = 'callout show ' + cls; void c.offsetWidth; callT = t; }
-function callout2(text, side, t = 0.9) { const c = H('call2'); if (!c) return; c.textContent = text; c.className = 'sub-call show side' + side; callT; call2T = t; }
+// small callouts: the common ones (counter, slip, stopped) don't talk over one that's still showing
+function callout2(text, side, t = 0.9, low = false) { const c = H('call2'); if (!c) return; if (low && call2T > 0.15) return; c.textContent = text; c.className = 'sub-call show side' + side; callT; call2T = t; }
 
 // ---------------------------------------------------------------- events from the fight -> effects
 const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
@@ -197,13 +198,13 @@ function handleEvents(events) {
         R.shake = Math.max(R.shake, (e.heavy ? 1 : 0.55) * shakeScale()); R.zoom = Math.max(R.zoom, e.heavy ? 0.4 : 0.15);
         if (app.fight) R.punch(app.fight.f[e.by].face, (e.heavy || e.counter ? 0.11 : 0.05) * shakeScale());
         rumble(e.heavy ? 0.8 : 0.4, e.heavy ? 160 : 90, app.kind === 'local' ? (e.who === 0 ? app.p1pad : app.p2pad) : 'all');
-        if (e.counter) { callout2('COUNTER!', e.by); sfx('counter'); }
+        if (e.counter) { if (e.heavy || e.dmg >= 1.2) callout2('COUNTER!', e.by, 0.9, true); sfx('counter'); }
         else if (e.comboName) { callout2(e.comboName.toUpperCase() + '!', e.by, 0.9); crowd(0.7, 0.2); }
         if (e.combo >= 3) crowd(0.8, 0.2);
         break;
       }
       case 'block': { if (app.train && e.by === 0) trainMark(e.move); const v = V[e.who]; if (!v.ready) break; R.fx.burst(v.headPos(tmp).add(new THREE.Vector3(0, -0.15, 0)), 'block', 0.6); sfx('block'); break; }
-      case 'dodge': { const v = V[e.who]; if (!v.ready) break; R.fx.burst(v.headPos(tmp), 'dodge', 0.5); sfx('dodge'); callout2('SLIP!', e.who, 0.6); break; }
+      case 'dodge': { const v = V[e.who]; if (!v.ready) break; R.fx.burst(v.headPos(tmp), 'dodge', 0.5); sfx('dodge'); callout2('SLIP!', e.who, 0.6, true); break; }
       case 'takedown': {
         if (app.train && e.by === 0) trainMark('takedown');
         const v = V[e.who]; if (v.ready) R.fx.burst(v.headPos(tmp).setY(0.25), 'hit', 1.8);
@@ -214,7 +215,7 @@ function handleEvents(events) {
       case 'pounce': callout2('FOLLOWS THEM DOWN!', e.by, 1); sfx('thud'); crowd(0.9, 0.15); if (app.train && e.by === 0) trainMark('g:pounce'); break;
       case 'gStart': sfx('swing', 0.5); break;
       case 'gMiss': if (isHumanAt(e.who)) callout2(e.early ? 'TOO EARLY!' : 'WRONG BUTTON!', e.who, 0.7); break;
-      case 'gDefend': callout2('STOPPED!', e.who, 0.8); sfx('block'); crowd(0.5, 0.2); if (app.train && e.who === 0) trainMark('g:defend'); break;
+      case 'gDefend': callout2('STOPPED!', e.who, 0.8, true); sfx('block'); crowd(0.5, 0.2); if (app.train && e.who === 0) trainMark('g:defend'); break;
       case 'gPos':
         callout2(e.kind === 'pass' ? POSITIONS[e.pos].name.toUpperCase() + '!' : 'RECOVERS ' + POSITIONS[e.pos].name.toUpperCase(), e.who, 0.9); sfx('thud', 0.6); crowd(e.pos === 3 ? 0.9 : 0.6, 0.2);
         if (app.train && e.who === 0 && e.kind === 'pass') trainMark('g:pass');

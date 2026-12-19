@@ -103,7 +103,7 @@ kbd { font: 700 12px/1 system-ui, -apple-system, sans-serif; background: rgba(25
 .callout.go { color: #ffd23f; }
 .callout.ko { color: #ff2e4d; text-shadow: 0 0 60px #ff2e4d, 0 8px 0 #000; font-size: clamp(70px, 16vw, 200px); }
 .callout.small { font-size: clamp(26px, 5vw, 48px); top: 60%; }
-.sub-call { position: absolute; top: 31%; font-size: clamp(26px, 4.5vw, 44px); font-weight: 700; font-style: italic; color: #ffd23f; text-shadow: 0 3px 0 #000, 0 0 20px rgba(255,210,63,.6); opacity: 0; transition: opacity .1s; }
+.sub-call { position: absolute; top: max(31%, 140px); font-size: clamp(26px, 4.5vw, 44px); font-weight: 700; font-style: italic; color: #ffd23f; text-shadow: 0 3px 0 #000, 0 0 20px rgba(255,210,63,.6); opacity: 0; transition: opacity .1s; }
 .sub-call.show { opacity: 1; }
 .sub-call.side0 { left: 8%; }
 .sub-call.side1 { right: 8%; }
