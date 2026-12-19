@@ -10,7 +10,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GLTFLoader } from '../lib/loaders/GLTFLoader.js';
 import { clone as skClone } from '../lib/utils/SkeletonUtils.js';
-import { HEROES, THEMES, RULES, BALL } from './data.js';
+import { HEROES, THEMES, RULES, BALL, skinColors } from './data.js';
 import { SHARED, markShared, disposeDeep } from './gpu.js';
 
 export const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -140,8 +140,8 @@ class Particles {
 function stdMat(color, opts = {}) { return new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.05, ...opts }); }
 function glowMat(color, k = 2.2) { const c = new THREE.Color(color); return new THREE.MeshBasicMaterial({ color: c.multiplyScalar(k), toneMapped: false }); }
 
-function buildAccessory(id) {
-  const H = HEROES[id], g = new THREE.Group(), main = stdMat(H.color), trim = stdMat(H.trim), glow = glowMat(H.glow, 2.5);
+function buildAccessory(id, skin) {
+  const H = HEROES[id], K = skinColors(id, skin), g = new THREE.Group(), main = stdMat(K.main), trim = stdMat(K.trim), glow = glowMat(H.glow, 2.5);
   const head = new THREE.Group(), hand = new THREE.Group(), handL = new THREE.Group(); g.userData = { head, hand, handL };
   const add = (par, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0, s = 1) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.scale.setScalar(s); par.add(m); return m; };
   switch (id) {
@@ -269,13 +269,13 @@ function moveValue(move, stance, bone, ax, t) {
 }
 
 export class HeroModel {
-  constructor(heroId) {
-    const H = HEROES[heroId];
+  constructor(heroId, skin) {
+    const H = HEROES[heroId], K = skinColors(heroId, skin);
     this.root = new THREE.Group();
     const model = skClone(assets.robot.scene);
-    // recolor
-    const main = new THREE.MeshStandardMaterial({ color: H.color, roughness: 0.38, metalness: 0.1 });
-    const trim = new THREE.MeshStandardMaterial({ color: H.trim, roughness: 0.5, metalness: 0.2 });
+    // recolor (skins only change colours and shine)
+    const main = new THREE.MeshStandardMaterial({ color: K.main, roughness: K.rough, metalness: K.metal });
+    const trim = new THREE.MeshStandardMaterial({ color: K.trim, roughness: 0.5, metalness: Math.max(0.2, K.metal * 0.8) });
     const black = new THREE.MeshStandardMaterial({ color: '#15151c', roughness: 0.35, metalness: 0.1 });
     this.mats = [main, trim, black];
     model.traverse((o) => {
@@ -296,7 +296,7 @@ export class HeroModel {
     for (const n of ['Punch', 'Jump', 'Death', 'Wave', 'ThumbsUp', 'Yes', 'No', 'Sitting']) { const a = this.actions[n]; if (a) { a.setLoop(THREE.LoopOnce); a.clampWhenFinished = true; } }
     this.base = null; this.play('Idle');
     // accessories on bones
-    const acc = buildAccessory(heroId); this.acc = acc;
+    const acc = buildAccessory(heroId, skin); this.acc = acc;
     this.root.updateMatrixWorld(true);
     const attach = (boneName, grp) => {
       let bone = null; model.traverse((o) => { if (o.isBone && o.name === boneName && !bone) bone = o; });
@@ -408,6 +408,31 @@ export function heroPortraits(size = 256) {
   }
   r.dispose();
   return out;
+}
+
+// One portrait of a hero in a skin, for the skin picker. One small renderer is kept for these.
+let skinR = null;
+const skinCache = new Map();
+export function skinPortrait(id, skin, size = 200) {
+  const key = id + '/' + skin;
+  if (skinCache.has(key)) return skinCache.get(key);
+  if (!skinR) {
+    const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    r.setSize(size, size); r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping;
+    const scene = new THREE.Scene();
+    const pm = new THREE.PMREMGenerator(r); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.35;
+    scene.add(new THREE.HemisphereLight('#fff', '#557', 0.8));
+    const sun = new THREE.DirectionalLight('#fff', 1.8); sun.position.set(2, 4, 3); scene.add(sun);
+    const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 50); cam.position.set(0.5, 1.25, 3.8); cam.lookAt(0, 0.8, 0);
+    skinR = { r, scene, cam };
+  }
+  const m = new HeroModel(id, skin); m.root.rotation.y = 0.3; m.play('Idle', 0); m.mixer.update(0.4);
+  skinR.scene.add(m.root); skinR.r.render(skinR.scene, skinR.cam);
+  const url = skinR.r.domElement.toDataURL('image/png');
+  skinR.scene.remove(m.root);
+  m.mats.forEach((x) => x.dispose());
+  skinCache.set(key, url);
+  return url;
 }
 
 // ---------------- the arena renderer ----------------
@@ -977,7 +1002,7 @@ export class Renderer {
 
   makeHeroView(p, view) {
     const g = new THREE.Group();
-    const model = new HeroModel(p.hero);
+    const model = new HeroModel(p.hero, p.skin);
     g.add(model.root);
     const col = this.heroColor(p, view);
     const ring = new THREE.Mesh(new THREE.RingGeometry(0.36, 0.48, 40), new THREE.MeshBasicMaterial({ color: col.clone().multiplyScalar(1.6), transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false }));

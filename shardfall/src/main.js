@@ -1,8 +1,8 @@
 // Bolt Brawl (folder shardfall/, its old name): menus, match loop, HUD and online sync.
-import { HEROES, HERO_IDS, MODES, MODE_IDS, MAPS, mapsForMode, RULES, THEMES, heroNumbers } from './data.js';
+import { HEROES, HERO_IDS, MODES, MODE_IDS, MAPS, mapsForMode, RULES, THEMES, heroNumbers, SKINS, SKIN_IDS, featured } from './data.js';
 import { Game } from './sim.js';
 import { BotBrain } from './bots.js';
-import { Renderer, loadAssets, heroPortraits, isTouch } from './render.js';
+import { Renderer, loadAssets, heroPortraits, skinPortrait, isTouch } from './render.js';
 import { initInput, readScheme, endFrame, buildTouch, setTouchSuper, SCHEMES, CONTROL_ROWS, keyPressed, padCount, padIndexFor } from './input.js';
 import { ControlsPanel } from '../../shared/controls.js';
 import { comfortControls, rumble, HitStop, onLeave, applyHudScale } from '../../shared/feel.js';
@@ -36,7 +36,7 @@ const S = {
   settings: store.get('settings', { mode: 'shards', map: 'meadow', bots: 4, level: 'normal', humans: 'together' }),
   quality: store.get('quality', isTouch ? 'low' : 'high'),
   autoAim: store.get('autoAim', false),
-  role: 'local', net: null, guests: new Map(), myGuestHero: store.get('guestHero', 'tusk'),
+  role: 'local', net: null, guests: new Map(), myGuestHero: store.get('guestHero', 'tusk'), myGuestSkin: store.get('guestSkin', 'classic'),
   series: new Map(), lastResult: null,
 };
 if (!MAPS[S.settings.map]) S.settings.map = mapsForMode(S.settings.mode)[0];
@@ -45,6 +45,8 @@ const saveLocals = () => { setSharedName(S.locals[0].name); store.set('locals', 
 const saveSettings = () => store.set('settings', S.settings);
 
 let R = null, portraits = {};
+const skinOk = (k) => (SKIN_IDS.includes(k) ? k : 'classic');
+const pic = (hero, skin) => (skin && skin !== 'classic' && portraits[hero] ? skinPortrait(hero, skin) : portraits[hero]);
 let match = null;      // current match
 const ctlPanel = new ControlsPanel();
 // "Watch bots": a match with only bots in it, a free camera and speed controls
@@ -82,13 +84,23 @@ async function boot() {
 }
 
 // ======================= setup building =======================
+// Showdown in pairs: the Duos switch, or (before it was ever touched) two humans on the same side
+const DUO_DESC = 'Team up with your partner. Break boxes for power cubes, stay out of the closing storm. If your partner goes down early they come back next to you, as long as you are standing. Last duo standing wins.';
+function modeName(g) { return g.isDuos() ? 'Duo Showdown' : MODES[g.mode].name; }
+function modeDesc(g) { return g.isDuos() ? DUO_DESC : MODES[g.mode].desc; }
+function duoCountText(st, hc) {
+  let tot = Math.max(4, Math.min(10, hc + (st.watch && S.role === 'local' ? Math.max(2, st.bots) : st.bots)));
+  if (tot % 2) tot = tot < 10 ? tot + 1 : tot - 1;
+  return `${tot / 2} duos (${tot} robots).`;
+}
+function duosOn(st, humanCount) { return st.mode === 'showdown' && (st.duos ?? (st.humans === 'together' && humanCount === 2)); }
 function buildSetup() {
   const st = S.settings, mode = st.mode, def = MODES[mode];
   const humans = [];
   const watch = st.watch && S.role === 'local';
   if (!watch) {
-    S.locals.forEach((l, i) => humans.push({ name: l.name || 'Player ' + (i + 1), hero: l.hero, local: i }));
-    for (const g of S.guests.values()) humans.push({ name: g.name, hero: g.hero || 'tusk', guest: g.peer });
+    S.locals.forEach((l, i) => humans.push({ name: l.name || 'Player ' + (i + 1), hero: l.hero, skin: skinOk(l.skin), local: i }));
+    for (const g of S.guests.values()) humans.push({ name: g.name, hero: g.hero || 'tusk', skin: skinOk(g.skin), guest: g.peer });
   }
   const total = Math.min(10, humans.length + (watch ? Math.max(2, st.bots) : st.bots));
   const players = [];
@@ -101,7 +113,7 @@ function buildSetup() {
       let team = st.humans === 'rivals' ? i % 2 : 0;
       if (size[team] >= cap) team = 1 - team;
       size[team]++;
-      players.push({ id: id++, name: h.name, hero: h.hero, team, human: true, local: h.local, guest: h.guest });
+      players.push({ id: id++, name: h.name, hero: h.hero, skin: h.skin, team, human: true, local: h.local, guest: h.guest });
     });
     for (let b = 0; b < total - humans.length; b++) {
       const team = size[0] <= size[1] ? 0 : 1; size[team]++;
@@ -109,13 +121,25 @@ function buildSetup() {
       const pool = HERO_IDS.filter((h) => !taken.has(h));
       players.push({ id: id++, name: botNames[b % botNames.length], hero: pool[Math.floor(Math.random() * pool.length)] || 'nova', team, botLevel: st.level });
     }
+  } else if (duosOn(st, humans.length)) {
+    // Duo Showdown: everyone plays in pairs. Humans who picked "together" pair up; otherwise each
+    // human gets a bot partner. The count is evened out (at least two duos) so nobody plays alone.
+    const together = st.humans === 'together' || humans.length * 2 > 10;
+    let tot = Math.max(4, total);
+    if (tot % 2) tot = tot < 10 ? tot + 1 : tot - 1;
+    tot = Math.max(tot, humans.length + (humans.length % 2));
+    humans.forEach((h, i) => players.push({ id: id++, name: h.name, hero: h.hero, skin: h.skin, team: together ? Math.floor(i / 2) : i, human: true, local: h.local, guest: h.guest }));
+    let b = 0;
+    const bot = (team) => players.push({ id: id++, name: botNames[b++ % botNames.length], hero: HERO_IDS[Math.floor(Math.random() * HERO_IDS.length)], team, botLevel: st.level });
+    const teams = [...new Set(players.map((p) => p.team))];
+    for (const t of teams) if (players.filter((p) => p.team === t).length < 2 && players.length < tot) bot(t);
+    let next = teams.length ? Math.max(...teams) + 1 : 0;
+    while (players.length < tot) { const t = next++; bot(t); if (players.length < tot) bot(t); }
   } else {
-    const duos = st.humans === 'together' && humans.length === 2;
-    humans.forEach((h, i) => players.push({ id: id++, name: h.name, hero: h.hero, team: duos ? 0 : i, human: true, local: h.local, guest: h.guest }));
-    let nextTeam = duos ? 1 : humans.length;
+    humans.forEach((h, i) => players.push({ id: id++, name: h.name, hero: h.hero, skin: h.skin, team: i, human: true, local: h.local, guest: h.guest }));
+    let nextTeam = humans.length;
     for (let b = 0; b < total - humans.length; b++) {
-      const team = duos ? 1 + Math.floor(b / 2) : nextTeam++;
-      players.push({ id: id++, name: botNames[b % botNames.length], hero: HERO_IDS[Math.floor(Math.random() * HERO_IDS.length)], team, botLevel: st.level });
+      players.push({ id: id++, name: botNames[b % botNames.length], hero: HERO_IDS[Math.floor(Math.random() * HERO_IDS.length)], team: nextTeam++, botLevel: st.level });
     }
   }
   // catch-up between matches: whoever lost last time starts with some super charge
@@ -163,7 +187,7 @@ function startMatch(setup, opts = {}) {
   document.body.classList.add('playing');
   hideScreens();
   buildHud();
-  announce(`${MODES[setup.mode].icon} ${MODES[setup.mode].name}`, MODES[setup.mode].desc, 3.2);
+  announce(`${MODES[setup.mode].icon} ${modeName(match.g)}`, modeDesc(match.g), 3.2);
   sfx('spawn');
 }
 
@@ -544,22 +568,22 @@ function buildHud() {
   $('#feed').innerHTML = '';
   const top = $('#hud-top');
   if (g.def.teams) {
-    top.innerHTML = `<div class="sc sc0"><span class="scn">0</span></div><div class="mid"><div class="mtitle">${MODES[g.mode].icon} ${MODES[g.mode].name}</div><div class="timer"></div><div class="sub"></div></div><div class="sc sc1"><span class="scn">0</span></div>`;
+    top.innerHTML = `<div class="sc sc0"><span class="scn">0</span></div><div class="mid"><div class="mtitle">${MODES[g.mode].icon} ${modeName(g)}</div><div class="timer"></div><div class="sub"></div></div><div class="sc sc1"><span class="scn">0</span></div>`;
   } else {
     top.innerHTML = `<div class="mid solo"><div class="mtitle">☠️ Showdown</div><div class="timer"></div><div class="sub"></div></div>`;
   }
   const cards = $('#hud-me'); cards.innerHTML = '';
   for (const l of match.locals) {
     const p = g.byId(l.id);
-    const c = el('div', 'mecard', `<img src="${portraits[p.hero]}"><div class="mebody"><div class="mename">${esc(p.name)} · ${HEROES[p.hero].name}</div>
+    const c = el('div', 'mecard', `<img src="${pic(p.hero, p.skin)}"><div class="mebody"><div class="mename">${esc(p.name)} · ${HEROES[p.hero].name}</div>
       <div class="supbar"><i></i><span>SUPER</span></div><div class="dodgebar"><i></i><span>DODGE</span></div></div>`);
     c.dataset.id = l.id; cards.appendChild(c);
   }
   // start-of-match briefing: the goal, your hero's moves, your controls
   const keyChips = (help) => help.split(' · ').map((part) => { const m = part.match(/^(.+?) (move|aim|attack|super|dodge)\b(.*)$/); return m ? `<span><kbd>${esc(m[1])}</kbd>${esc(m[2] + m[3])}</span>` : `<span>${esc(part)}</span>`; }).join('');
   const brief = $('#brief');
-  brief.innerHTML = `<div class="bmode">${MODES[g.mode].icon} ${MODES[g.mode].name}</div><div class="bgoal">${esc(MODES[g.mode].desc)}</div>
-    ${match.locals.map((l) => { const p = g.byId(l.id); const H = HEROES[p.hero]; return `<div class="bhero"><img src="${portraits[p.hero]}"><div><b>${esc(p.name)} · ${H.name}</b><div class="bmoves"><span class="tag">Attack</span>${H.attack.name} <span class="tag sup">★ Super</span>${H.super.name}: ${esc(H.super.desc)}</div><div class="bkeys">${keyChips(SCHEMES[l.scheme].help)}</div></div></div>`; }).join('')}
+  brief.innerHTML = `<div class="bmode">${MODES[g.mode].icon} ${modeName(g)}</div><div class="bgoal">${esc(modeDesc(g))}</div>
+    ${match.locals.map((l) => { const p = g.byId(l.id); const H = HEROES[p.hero]; return `<div class="bhero"><img src="${pic(p.hero, p.skin)}"><div><b>${esc(p.name)} · ${H.name}</b><div class="bmoves"><span class="tag">Attack</span>${H.attack.name} <span class="tag sup">★ Super</span>${H.super.name}: ${esc(H.super.desc)}</div><div class="bkeys">${keyChips(SCHEMES[l.scheme].help)}</div></div></div>`; }).join('')}
     ${match.watch ? `<div class="btip">👀 Bots only. Follow a player with ← / →, change the speed with 1 to 4, or press K to skip to the result.</div>` : ''}
     <div class="btip">${g.mode === 'core' ? 'Every hit on the enemy core counts. Lobs fly over walls onto it. If yours is under attack, go back and defend.' : g.mode === 'ball' ? 'With the ball: Attack kicks it, ★ Super is a power kick that smashes walls. Knock the carrier out (or hit them with a Super) to win it back.' : 'Hits charge your ★ Super. Hide in bushes. Stand still out of a fight to heal.'}</div>`;
   brief.classList.remove('show', 'out'); void brief.offsetWidth; brief.classList.add('show');
@@ -610,7 +634,7 @@ function updateHud(dt) {
     sub.innerHTML = st;
   } else {
     const teams = new Set(g.players.filter((p) => p.alive || p.respawnT > 0).map((p) => p.team));
-    timer.textContent = `${teams.size} left`;
+    timer.textContent = g.isDuos() ? `${teams.size} duo${teams.size === 1 ? '' : 's'} left` : `${teams.size} left`;
     sub.textContent = g.storm && g.storm.r < (g.storm.r0 || 99) - 0.5 ? 'Storm closing' : 'Break boxes for power cubes';
   }
   // countdown beeps
@@ -651,8 +675,8 @@ function killFeed(k, v) {
   const g = match.g;
   const col = (p) => g.def.teams ? TEAM_HEX[p.team] : (match.localIds.has(p.id) ? '#3ddc84' : '#ff8a8a');
   const row = el('div', 'kf', k && k !== v
-    ? `<span style="color:${col(k)}">${esc(k.name)}</span> <img src="${portraits[k.hero]}"> 💥 <img src="${portraits[v.hero]}"> <span style="color:${col(v)}">${esc(v.name)}</span>`
-    : `<img src="${portraits[v.hero]}"> <span style="color:${col(v)}">${esc(v.name)}</span> was knocked out`);
+    ? `<span style="color:${col(k)}">${esc(k.name)}</span> <img src="${pic(k.hero, k.skin)}"> 💥 <img src="${pic(v.hero, v.skin)}"> <span style="color:${col(v)}">${esc(v.name)}</span>`
+    : `<img src="${pic(v.hero, v.skin)}"> <span style="color:${col(v)}">${esc(v.name)}</span> was knocked out`);
   const f = $('#feed'); f.prepend(row); while (f.children.length > 5) f.lastChild.remove();
   setTimeout(() => row.classList.add('fade'), 4000); setTimeout(() => row.remove(), 4600);
 }
@@ -740,9 +764,9 @@ function showResults(title, color) {
   scr.innerHTML = `
     <div class="panel res">
       <div class="restitle" style="--c:${color}">${esc(title)}</div>
-      <div class="mvp"><img src="${portraits[mvp.hero]}"><div><div class="mvptag">★ MVP</div><div class="mvpname">${esc(mvp.name)}</div><div class="mvphero">${HEROES[mvp.hero].name} · ${mvp.kills} KOs · ${Math.round(mvp.damage).toLocaleString()} damage</div></div></div>
+      <div class="mvp"><img src="${pic(mvp.hero, mvp.skin)}"><div><div class="mvptag">★ MVP</div><div class="mvpname">${esc(mvp.name)}</div><div class="mvphero">${HEROES[mvp.hero].name} · ${mvp.kills} KOs · ${Math.round(mvp.damage).toLocaleString()} damage</div></div></div>
       <table class="board"><tr><th></th><th>Player</th><th>KOs</th><th>Downs</th><th>Damage</th><th>Healing</th></tr>
-      ${rows.map((p) => `<tr class="${match.localIds.has(p.id) ? 'me' : ''}"><td><img src="${portraits[p.hero]}"></td><td><span class="dot" style="background:${g.def.teams ? TEAM_HEX[p.team] : '#888'}"></span>${esc(p.name)}${p.human ? '' : ' <small>bot</small>'}</td><td>${p.kills}</td><td>${p.deaths}</td><td>${Math.round(p.damage).toLocaleString()}</td><td>${Math.round(p.healing || 0).toLocaleString()}</td></tr>`).join('')}
+      ${rows.map((p) => `<tr class="${match.localIds.has(p.id) ? 'me' : ''}"><td><img src="${pic(p.hero, p.skin)}"></td><td><span class="dot" style="background:${g.def.teams ? TEAM_HEX[p.team] : '#888'}"></span>${esc(p.name)}${p.human ? '' : ' <small>bot</small>'}</td><td>${p.kills}</td><td>${p.deaths}</td><td>${Math.round(p.damage).toLocaleString()}</td><td>${Math.round(p.healing || 0).toLocaleString()}</td></tr>`).join('')}
       </table>
       ${ladderCardHTML()}
       ${series.length > 1 ? `<div class="series">Series: ${series.map(([n, w]) => `<b>${esc(n)}</b> ${w}`).join(' · ')}${S.lastResult && S.lastResult.losers.length ? ' · <span class="udtag">Underdog bonus next match: ' + S.lastResult.losers.map(esc).join(', ') + '</span>' : ''}</div>` : ''}
@@ -775,6 +799,7 @@ function showResults(title, color) {
 }
 function hideScreens() { $('#screen').className = ''; $('#screen').innerHTML = ''; $('#pause').classList.add('hidden'); }
 
+function featTag() { const f = featured(); return `${MODES[f.mode].icon} ${f.duos ? 'Duo ' : ''}${MODES[f.mode].name} on ${MAPS[f.map].name}`; }
 function showHome() {
   const scr = $('#screen'); scr.className = 'show home';
   const B = window.BRAND;
@@ -787,6 +812,7 @@ function showHome() {
         <div class="fe-menu">
           <button class="fe-item primary" id="h-play">Play<small>1–10 PLAYERS</small></button>
           <button class="fe-item" id="h-ladder">🏆 Ranked ladder<small>${ladderTag()}</small></button>
+          <button class="fe-item" id="h-feat">⭐ Featured<small>${featTag()}</small></button>
           <button class="fe-item" id="h-surprise">🎲 Surprise me<small>RANDOM MODE + MAP</small></button>
           <div class="fe-pair"><button class="fe-item" id="h-host">Host online</button><button class="fe-item" id="h-join">Join with code</button></div>
           <button class="fe-item" id="h-heroes">Heroes<small>8 ROBOTS</small></button>
@@ -800,6 +826,7 @@ function showHome() {
     <div class="homebtns">
       <button class="btn big go" id="h-play">▶ Play</button>
       <button class="btn big" id="h-ladder">🏆 Ranked ladder</button>
+      <button class="btn big" id="h-feat">⭐ Featured: ${featTag()}</button>
       <button class="btn big" id="h-surprise">🎲 Surprise me</button>
       <button class="btn big" id="h-host">🌐 Host online</button>
       <button class="btn big" id="h-join">🔗 Join with code</button>
@@ -820,6 +847,15 @@ function showHome() {
     saveSettings();
     toast(`${MODES[st.mode].icon} ${MODES[st.mode].name} on ${MAPS[st.map].name}`);
     launch();
+  };
+  $('#h-feat').onclick = () => {
+    // the featured mode + map (new every two weeks): set it up and open the lobby to pick bots
+    sfx('click'); leaveOnline(); S.role = 'local';
+    const f = featured(), st = S.settings;
+    st.mode = f.mode; st.map = f.map; if (f.mode === 'showdown') st.duos = f.duos;
+    if (S.locals.length + st.bots < 2) st.bots = 3;
+    saveSettings(); showLobby();
+    toast(`⭐ Featured until ${new Date(f.ends).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}`);
   };
   $('#h-host').onclick = () => { sfx('click'); hostOnline(); };
   $('#h-join').onclick = () => { sfx('click'); showJoin(); };
@@ -878,22 +914,26 @@ function heroTable() {
   ov.querySelector('#ht-x').onclick = () => ov.remove();
 }
 
-function heroPicker(current, onPick, title = 'Pick your hero') {
+// Hero + skin picker. Skins only change colours and shine; every one is free to pick.
+function heroPicker(current, onPick, title = 'Pick your hero', curSkin = 'classic') {
   const ov = el('div', 'overlay');
   ov.innerHTML = `<div class="panel picker"><div class="ptitle">${esc(title)}</div><div class="hgrid">${HERO_IDS.map((id) => {
     const h = HEROES[id];
     return `<button class="hcard ${id === current ? 'sel' : ''}" data-id="${id}" style="--hc:${h.color}"><img src="${portraits[id]}"><div class="hname">${h.name}</div><div class="hrole">${h.role}</div></button>`;
-  }).join('')}</div><div class="hdetail"></div><div class="row"><button class="btn go big" id="hp-ok">Choose</button><button class="btn" id="hp-all">Compare all</button><button class="btn ghost" id="hp-x">Cancel</button></div></div>`;
+  }).join('')}</div><div class="skinrow"><span class="sklabel">Skin</span><div class="skins"></div></div><div class="hdetail"></div><div class="row"><button class="btn go big" id="hp-ok">Choose</button><button class="btn" id="hp-all">Compare all</button><button class="btn ghost" id="hp-x">Cancel</button></div></div>`;
   document.body.appendChild(ov);
-  let sel = current;
+  let sel = current, skin = skinOk(curSkin);
   const detail = () => {
     const h = HEROES[sel];
-    ov.querySelector('.hdetail').innerHTML = `<img src="${portraits[sel]}"><div><div class="dname" style="color:${h.color}">${h.name} <small>${h.role}</small></div><div class="dblurb">${h.blurb}</div>
+    ov.querySelector('.skins').innerHTML = SKINS.map((k) => { const main = k.main || h.color, trim = k.trim || (k.main ? h.color : h.trim);
+      return `<button class="skin ${k.id === skin ? 'sel' : ''}" data-k="${k.id}" title="${k.name}"><i style="background:linear-gradient(135deg, ${main} 55%, ${trim} 55%)"></i><span>${k.name}</span></button>`; }).join('');
+    ov.querySelectorAll('.skin').forEach((b) => { b.onclick = () => { sfx('click'); skin = b.dataset.k; detail(); }; });
+    ov.querySelector('.hdetail').innerHTML = `<img src="${pic(sel, skin)}"><div><div class="dname" style="color:${h.color}">${h.name} <small>${h.role}</small></div><div class="dblurb">${h.blurb}</div>
       <div class="dab"><b>Attack · ${h.attack.name}</b></div><div class="dab sup"><b>★ Super · ${h.super.name}:</b> ${h.super.desc}</div>${heroStats(h)}${heroNumbersHTML(sel)}</div>`;
     ov.querySelectorAll('.hcard').forEach((c) => c.classList.toggle('sel', c.dataset.id === sel));
   };
-  ov.querySelectorAll('.hcard').forEach((c) => { c.onclick = () => { sfx('click'); sel = c.dataset.id; detail(); }; c.ondblclick = () => { onPick(sel); ov.remove(); }; });
-  ov.querySelector('#hp-ok').onclick = () => { sfx('click'); onPick(sel); ov.remove(); };
+  ov.querySelectorAll('.hcard').forEach((c) => { c.onclick = () => { sfx('click'); sel = c.dataset.id; detail(); }; c.ondblclick = () => { onPick(sel, skin); ov.remove(); }; });
+  ov.querySelector('#hp-ok').onclick = () => { sfx('click'); onPick(sel, skin); ov.remove(); };
   ov.querySelector('#hp-x').onclick = () => ov.remove();
   ov.querySelector('#hp-all').onclick = () => { sfx('click'); heroTable(); };
   detail();
@@ -926,7 +966,7 @@ function showLobby() {
         <div class="plist">
           ${S.locals.map((l, i) => `
             <div class="pcard" style="--hc:${HEROES[l.hero].color}">
-              <img src="${portraits[l.hero]}" class="pick" data-i="${i}">
+              <img src="${pic(l.hero, l.skin)}" class="pick" data-i="${i}">
               <div class="pinfo">
                 <input class="pname-in" data-i="${i}" value="${esc(l.name)}" maxlength="14">
                 <div class="phero">${HEROES[l.hero].name} · <small>${HEROES[l.hero].role}</small></div>
@@ -935,7 +975,7 @@ function showLobby() {
               <button class="btn small pick" data-i="${i}">Hero</button>
               ${i > 0 ? `<button class="x" data-i="${i}">✕</button>` : ''}
             </div>`).join('')}
-          ${guestList.map((g) => `<div class="pcard guest" style="--hc:${HEROES[g.hero || 'tusk'].color}"><img src="${portraits[g.hero || 'tusk']}"><div class="pinfo"><div class="pname-st">${esc(g.name)}</div><div class="phero">${HEROES[g.hero || 'tusk'].name} · online</div></div></div>`).join('')}
+          ${guestList.map((g) => `<div class="pcard guest" style="--hc:${HEROES[g.hero || 'tusk'].color}"><img src="${pic(g.hero || 'tusk', g.skin)}"><div class="pinfo"><div class="pname-st">${esc(g.name)}</div><div class="phero">${HEROES[g.hero || 'tusk'].name} · online</div></div></div>`).join('')}
         </div>
         ${S.locals.length < 2 && humanCount < 10 ? `<button class="btn" id="addp">＋ Add a second player on this device</button>` : ''}
         <div class="hint small">${S.locals.length > 1 ? 'Two players on one screen: one uses mouse + WASD (or left keys), the other uses the arrow keys or a gamepad.' : 'Gamepads work too. Plug one in and pick it under the controls menu.'}</div>
@@ -951,13 +991,15 @@ function showLobby() {
           ${watch ? '<div class="hint small">Bots only: sit back and watch them play it out, then see the results. Speed it up or skip to the end.</div>' : ''}
           <div class="opt"><span>Bots</span><div class="stepper"><button id="bminus">−</button><b>${st.bots}</b><button id="bplus">＋</button></div></div>
           <div class="opt"><span>Bot skill</span><div class="seg">${['chill', 'normal', 'sharp'].map((l) => `<button class="lv ${l === st.level ? 'sel' : ''}" data-l="${l}">${l[0].toUpperCase() + l.slice(1)}</button>`).join('')}</div></div>
-          ${humanCount > 1 ? `<div class="opt"><span>Humans</span><div class="seg">${[['together', MODES[st.mode].teams ? 'Same team' : 'Duos'], ['rivals', 'Rivals']].map(([k, n]) => `<button class="hm ${k === st.humans ? 'sel' : ''}" data-h="${k}">${n}</button>`).join('')}</div></div>` : ''}
+          ${st.mode === 'showdown' ? `<div class="opt"><span>Format</span><div class="seg">${[[false, 'Solo'], [true, 'Duos']].map(([k, n]) => `<button class="duo ${k === duosOn(st, humanCount) ? 'sel' : ''}" data-d="${k ? 1 : 0}">${n}</button>`).join('')}</div></div>` : ''}
+          ${st.mode === 'showdown' && duosOn(st, humanCount) ? `<div class="hint small">Duos: robots play in pairs. If your partner is knocked out early they come back next to you after 8 seconds, as long as you're still standing. ${duoCountText(st, humanCount)}</div>` : ''}
+          ${humanCount > 1 && (MODES[st.mode].teams || duosOn(st, humanCount)) ? `<div class="opt"><span>Humans</span><div class="seg">${[['together', MODES[st.mode].teams ? 'Same team' : 'Same duo'], ['rivals', 'Rivals']].map(([k, n]) => `<button class="hm ${k === st.humans ? 'sel' : ''}" data-h="${k}">${n}</button>`).join('')}</div></div>` : ''}
         </div>
         <div class="row end"><button class="btn ghost" id="lb-back">Back</button><button class="btn big go" id="lb-start" ${humanCount + st.bots < 2 ? 'disabled' : ''}>${watch ? 'Watch match 👀' : 'Start match ▶'}</button></div>
       </div>
     </div>`;
   const rerender = () => { saveSettings(); saveLocals(); if (S.role === 'host') sendLobby(); showLobby(); };
-  scr.querySelectorAll('.pick').forEach((b) => b.onclick = () => { sfx('click'); const i = +b.dataset.i; heroPicker(S.locals[i].hero, (h) => { S.locals[i].hero = h; rerender(); }, `${S.locals[i].name}: pick your hero`); });
+  scr.querySelectorAll('.pick').forEach((b) => b.onclick = () => { sfx('click'); const i = +b.dataset.i; heroPicker(S.locals[i].hero, (h, k) => { S.locals[i].hero = h; S.locals[i].skin = k; rerender(); }, `${S.locals[i].name}: pick your hero`, S.locals[i].skin); });
   scr.querySelectorAll('.pname-in').forEach((inp) => inp.onchange = () => { S.locals[+inp.dataset.i].name = inp.value.trim().slice(0, 14) || 'Player'; saveLocals(); if (S.role === 'host') sendLobby(); });
   scr.querySelectorAll('.scheme').forEach((s) => s.onchange = () => { S.locals[+s.dataset.i].scheme = s.value; saveLocals(); });
   scr.querySelectorAll('.x').forEach((b) => b.onclick = () => { S.locals.splice(+b.dataset.i, 1); rerender(); });
@@ -974,6 +1016,7 @@ function showLobby() {
   scr.querySelectorAll('.lv').forEach((b) => b.onclick = () => { sfx('click'); st.level = b.dataset.l; rerender(); });
   scr.querySelectorAll('.wt').forEach((b) => b.onclick = () => { sfx('click'); st.watch = b.dataset.w === '1'; if (st.watch && st.bots < 2) st.bots = 5; rerender(); });
   scr.querySelectorAll('.hm').forEach((b) => b.onclick = () => { sfx('click'); st.humans = b.dataset.h; rerender(); });
+  scr.querySelectorAll('.duo').forEach((b) => b.onclick = () => { sfx('click'); st.duos = b.dataset.d === '1'; rerender(); });
   $("#bminus").onclick = () => { st.bots = Math.max(0, st.bots - 1); rerender(); };
   $("#bplus").onclick = () => { st.bots = Math.min(maxBots, st.bots + 1); rerender(); };
   $('#lb-back').onclick = () => { sfx('click'); leaveOnline(); showHome(); };
@@ -1015,7 +1058,7 @@ function showLadder() {
       <div class="ltiers">${TIERS.map((t, i) => `<span class="${rankOf(L.pts).tier >= i ? 'on' : ''}" style="--rc:${t.color}" title="${t.name}">${t.icon}</span>`).join('')}</div>
       <div class="lstats"><span><b>${L.played}</b> played</span><span><b>${L.wins}</b> wins</span><span><b>${L.streak}</b> win streak</span><span>Best <b>${rankOf(L.best).full}</b></span></div>
       <div class="lnext">
-        <div class="lnhero"><img src="${portraits[me.hero]}" id="ld-hero"><div><div class="phero">${HEROES[me.hero].name}</div><button class="btn small" id="ld-pick">Change hero</button></div></div>
+        <div class="lnhero"><img src="${pic(me.hero, me.skin)}" id="ld-hero"><div><div class="phero">${HEROES[me.hero].name}</div><button class="btn small" id="ld-pick">Change hero</button></div></div>
         <div class="lnmode"><div class="lnm">${MODES[pick.mode].icon} ${MODES[pick.mode].name}</div><div class="lnmap">on ${MAPS[pick.map].name} · ${MODES[pick.mode].teams ? '3 vs 3' : '6 robots'} · ${botWord} bots</div></div>
       </div>
       <div class="hint small">Win to climb: +30, more on a win streak, +5 for MVP. A loss costs 20, but you never drop out of a tier once you reach it. Bots get sharper as you rise. Each match is a different mode.</div>
@@ -1024,7 +1067,7 @@ function showLadder() {
   $('#ld-go').onclick = () => { sfx('click'); startLadderMatch(); };
   $('#ld-skip').onclick = () => { sfx('click'); S.ladderPick = nextLadderMatch({ ...L, lastMode: pick.mode }); showLadder(); };
   $('#ld-back').onclick = () => { sfx('click'); showHome(); };
-  const pickHero = () => heroPicker(me.hero, (h) => { me.hero = h; saveLocals(); showLadder(); });
+  const pickHero = () => heroPicker(me.hero, (h, k) => { me.hero = h; me.skin = k; saveLocals(); showLadder(); }, 'Pick your hero', me.skin);
   $('#ld-pick').onclick = () => { sfx('click'); pickHero(); };
   $('#ld-hero').onclick = pickHero;
 }
@@ -1036,7 +1079,7 @@ function startLadderMatch(again) {
   ladderBotLevel(L.pts);
   const def = MODES[pick.mode], me = S.locals[0];
   const names = [...BOT_NAMES].sort(() => Math.random() - 0.5);
-  const players = [{ id: 1, name: me.name || 'Player 1', hero: me.hero, team: 0, human: true, local: 0 }];
+  const players = [{ id: 1, name: me.name || 'Player 1', hero: me.hero, skin: skinOk(me.skin), team: 0, human: true, local: 0 }];
   let id = 2;
   if (def.teams) {
     for (let t = 0; t < 2; t++) {
@@ -1061,7 +1104,7 @@ function ladderCardHTML() {
 }
 
 function showHeroes() {
-  heroPicker(S.locals[0].hero, (h) => { S.locals[0].hero = h; saveLocals(); }, 'Heroes');
+  heroPicker(S.locals[0].hero, (h, k) => { S.locals[0].hero = h; S.locals[0].skin = k; saveLocals(); }, 'Heroes', S.locals[0].skin);
 }
 
 function showHow() {
@@ -1136,7 +1179,7 @@ const hostHandlers = {
       sendLobby();
     },
     onData: (c, d) => {
-      if (d.t === 'pick' && HEROES[d.hero]) { const g = S.guests.get(c.conn.peer); if (g) { g.hero = d.hero; if (!match) showLobby(); sendLobby(); } }
+      if (d.t === 'pick' && HEROES[d.hero]) { const g = S.guests.get(c.conn.peer); if (g) { g.hero = d.hero; g.skin = skinOk(d.skin); if (!match) showLobby(); sendLobby(); } }
       if (d.t === 'in' && match) {
         const p = match.g.players.find((q) => q.guestPeer === c.conn.peer);
         if (!p) return;
@@ -1148,7 +1191,7 @@ const hostHandlers = {
 
 function sendLobby() {
   if (S.role !== 'host' || !S.net) return;
-  const players = [...S.locals.map((l) => ({ name: l.name, hero: l.hero, host: true })), ...[...S.guests.values()].map((g) => ({ name: g.name, hero: g.hero }))];
+  const players = [...S.locals.map((l) => ({ name: l.name, hero: l.hero, skin: skinOk(l.skin), host: true })), ...[...S.guests.values()].map((g) => ({ name: g.name, hero: g.hero, skin: skinOk(g.skin) }))];
   S.net.send({ t: 'lobby', players, settings: S.settings, code: S.net.code });
 }
 
@@ -1171,7 +1214,7 @@ function showJoin(prefill = '') {
       onMessage: (d) => onGuestMessage(d),
       onClose: () => { toast('Disconnected from the host'); leaveOnline(); clearMatch(); startAttract(); showHome(); },
     });
-    try { await cl.join(code, name, S.myGuestHero); S.net = cl; S.role = 'guest'; showGuestLobby(); }
+    try { await cl.join(code, name, S.myGuestHero); S.net = cl; S.role = 'guest'; if (S.myGuestSkin !== 'classic') cl.send({ t: 'pick', hero: S.myGuestHero, skin: S.myGuestSkin }); showGuestLobby(); }
     catch (e) { $('#j-msg').textContent = e.message; }
   };
 }
@@ -1188,12 +1231,12 @@ function showGuestLobby() {
   const L = guestLobby;
   scr.innerHTML = `<div class="panel joinp wide"><div class="ptitle">Connected${L ? ` · room ${esc(L.code)}` : ''}</div>
     ${L ? `<div class="mdesc"><b>${MODES[L.settings.mode].icon} ${MODES[L.settings.mode].name}</b> on ${MAPS[L.settings.map].name} · ${L.settings.bots} bots (${L.settings.level})</div>
-    <div class="plist">${L.players.map((p) => `<div class="pcard" style="--hc:${HEROES[p.hero].color}"><img src="${portraits[p.hero]}"><div class="pinfo"><div class="pname-st">${esc(p.name)}${p.host ? ' <small>host</small>' : ''}</div><div class="phero">${HEROES[p.hero].name}</div></div></div>`).join('')}</div>` : '<div class="hint">Waiting for the host…</div>'}
+    <div class="plist">${L.players.map((p) => `<div class="pcard" style="--hc:${HEROES[p.hero].color}"><img src="${pic(p.hero, skinOk(p.skin))}"><div class="pinfo"><div class="pname-st">${esc(p.name)}${p.host ? ' <small>host</small>' : ''}</div><div class="phero">${HEROES[p.hero].name}</div></div></div>`).join('')}</div>` : '<div class="hint">Waiting for the host…</div>'}
     <div class="row"><button class="btn big" id="g-hero">Pick hero (${HEROES[S.myGuestHero].name})</button></div>
     ${isTouch ? '' : `<div class="opt"><span>Controls</span><select id="g-scheme">${['mouse', 'keysL', 'keysR', 'pad0'].map((k) => `<option value="${k}" ${k === (S.guestScheme || 'mouse') ? 'selected' : ''}>${SCHEMES[k].label}</option>`).join('')}</select></div>`}
     <div class="hint small">The host starts the match.</div>
     <div class="row end"><button class="btn ghost" id="g-leave">Leave</button></div></div>`;
-  $('#g-hero').onclick = () => heroPicker(S.myGuestHero, (h) => { S.myGuestHero = h; store.set('guestHero', h); if (S.net) S.net.send({ t: 'pick', hero: h }); showGuestLobby(); });
+  $('#g-hero').onclick = () => heroPicker(S.myGuestHero, (h, k) => { S.myGuestHero = h; S.myGuestSkin = k; store.set('guestHero', h); store.set('guestSkin', k); if (S.net) S.net.send({ t: 'pick', hero: h, skin: k }); showGuestLobby(); }, 'Pick your hero', S.myGuestSkin);
   const gs = $('#g-scheme'); if (gs) gs.onchange = () => { S.guestScheme = gs.value; };
   $('#g-leave').onclick = () => { leaveOnline(); showHome(); };
 }

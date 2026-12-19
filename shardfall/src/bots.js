@@ -320,14 +320,19 @@ export class BotBrain {
       return { x: g.center.x, y: g.center.y, hold: true };
     }
     if (m === 'showdown') {
+      // duos: stay within reach of your partner (a duo that splits up gets picked off one by one)
+      const mate = g.players.find((q) => q !== p && q.alive && q.team === p.team);
+      const near = (x, y) => !mate || hypot(x - mate.x, y - mate.y) < 9;
+      if (mate && hypot(mate.x - p.x, mate.y - p.y) > 8) { this.crate = null; this.objectiveUrgent = false; return { x: mate.x, y: mate.y }; }
       // power cubes on the ground first, then boxes
       let bp = null, bd = 9;
-      for (const pk of g.pickups) if (pk.kind === 'cube') { const d = hypot(pk.tx - p.x, pk.ty - p.y); if (d < bd && this.inSafe(pk.tx, pk.ty)) { bd = d; bp = pk; } }
+      for (const pk of g.pickups) if (pk.kind === 'cube') { const d = hypot(pk.tx - p.x, pk.ty - p.y); if (d < bd && this.inSafe(pk.tx, pk.ty) && near(pk.tx, pk.ty)) { bd = d; bp = pk; } }
       if (bp) { this.objectiveUrgent = bd < 3; return { x: bp.tx, y: bp.ty }; }
       let bc = null; bd = 16;
-      for (const [i] of g.grid.crateHp) { if (this.badCrates && this.badCrates.get(i) > g.time) continue; const cx = i % g.grid.w + 0.5, cy = ((i / g.grid.w) | 0) + 0.5; const d = hypot(cx - p.x, cy - p.y); if (d < bd && this.inSafe(cx, cy)) { bd = d; bc = { x: cx, y: cy }; } }
+      for (const [i] of g.grid.crateHp) { if (this.badCrates && this.badCrates.get(i) > g.time) continue; const cx = i % g.grid.w + 0.5, cy = ((i / g.grid.w) | 0) + 0.5; const d = hypot(cx - p.x, cy - p.y); if (d < bd && this.inSafe(cx, cy) && near(cx, cy)) { bd = d; bc = { x: cx, y: cy }; } }
       if (bc) { this.crate = bc; const ax = p.x - bc.x, ay = p.y - bc.y, l = hypot(ax, ay) || 1; const r = Math.min(this.h.attack.range * 0.6, 2.2); return { x: bc.x + ax / l * r, y: bc.y + ay / l * r, hold: true }; }
       this.crate = null;
+      if (mate) return { x: (mate.x + g.center.x) / 2 + Math.sin(p.id) * 1.5, y: (mate.y + g.center.y) / 2 + Math.cos(p.id) * 1.5, hold: true };
       return { x: g.center.x + Math.sin(p.id) * 3, y: g.center.y + Math.cos(p.id) * 3, hold: true };
     }
     return null;

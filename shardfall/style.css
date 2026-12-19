@@ -119,6 +119,13 @@ input[type=range] { width: 200px; accent-color: var(--gold); }
 .hcard .hrole { font-size: 11px; opacity: .9; }
 .hcard:hover { transform: translateY(-3px); }
 .hcard.sel { box-shadow: 0 0 0 4px var(--gold), 0 6px 0 #0d0922; transform: translateY(-3px); }
+.skinrow { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.sklabel { font-size: 15px; opacity: .85; }
+.skins { display: flex; flex-wrap: wrap; gap: 6px; }
+.skin { display: flex; align-items: center; gap: 6px; font-family: var(--font); font-size: 13px; color: #fff; background: rgba(0,0,0,.25); border: 2px solid rgba(255,255,255,.15); border-radius: 999px; padding: 3px 10px 3px 4px; cursor: pointer; }
+.skin i { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #0d0922; display: block; }
+.skin.sel { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold); }
+@media (max-width: 600px) { .skin span { display: none; } .skin { padding: 3px; } .skin i { width: 26px; height: 26px; } }
 .hdetail { display: flex; gap: 16px; align-items: center; margin-top: 14px; background: rgba(0,0,0,.25); border-radius: 16px; padding: 10px 14px; }
 .hdetail > img { width: 150px; height: 150px; }
 .dname { font-size: 30px; }
