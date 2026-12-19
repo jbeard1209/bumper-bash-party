@@ -7,6 +7,8 @@ and every point lifts your rocket 10 km. A perfect 7-prompt launch reaches 7,000
 ## Modes
 - **Today's launch**: 7 prompts seeded by the local date, the same for everyone all day (#1 = 1 Jan 2026). The first finished run each day is saved; replays don't change it.
 - **Sunday special** (from 20 Dec 2026): Sunday's launch takes all 7 prompts from one topic; the topics take turns in `TOPICS` order (keep that order fixed, or past Sundays change). Saturday's card teases it; the calendar marks Sundays; badge "Sunday best".
+- **Compare with a friend**: the daily share text now ends its first line with your name. Paste a friend's shared result (button on the daily results and on Stats) to see both climbs side by side, prompt by prompt, with who won each and by how many km. Share texts only carry squares and points, so nothing is spoiled; if you haven't played that launch yet the prompts stay hidden and a button starts it.
+- **Calendar of past launches**: Stats shows one month at a time with ◀ ▶ back to launch #1 (January 2026). Tap a day you missed to play it (it doesn't touch your streak).
 - **Quick launch**: pick a topic (src/topics.js, every prompt in exactly one) or Mixed, then 7 prompts from it. Pass & play and online rooms have the same topic picker.
 - **Endless climb**: 3 fuel cells. A miss, pass or timeout costs one; a Moonshot gives one back.
 - **Pass & play**: 2-8 players on one device take turns on the same prompts. Whoever is last gets +5 s on their turn.
