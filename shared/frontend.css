@@ -265,6 +265,20 @@
   .fe-tr + .fe-bl, .fe-tr ~ .fe-bl { top: auto; bottom: 8px; }
   .fe-tl { top: 50%; }
 }
+/* very short screens (phones held sideways, small laptop windows): the menu must never run off
+   the screen. Tighten it, and if it still doesn't fit it scrolls inside its own column. */
+@media (max-height: 400px) and (orientation: landscape) {
+  .fe-tl { width: min(380px, 56vw); }
+  .fe-tl .fe-logo { font-size: clamp(30px, 11vh, 52px); }
+  .fe-menu { margin-top: 6px; gap: 4px; }
+  .fe-item { height: 34px; font-size: 16px; } .fe-item.primary { height: 44px; font-size: 22px; }
+  .fe-pair > .fe-item, .fe-join .fe-item, .fe-join input { height: 32px; font-size: 14px; }
+}
+@media (max-height: 520px) and (orientation: landscape), (max-width: 760px) and (orientation: portrait) {
+  .fe-tl { max-height: calc(100% - 16px); overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: none; padding-right: 14px; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+  .fe-tl::-webkit-scrollbar { display: none; }
+}
+@media (max-width: 760px) and (orientation: portrait) { .fe-tl { max-height: calc(100% - 140px); } }
 @media (hover: none) { .fe-bl .fe-keys { display: none; } }
 @media (prefers-reduced-motion: reduce) { .fe-title.enter *, .fe-item.primary::after { animation: none !important; } }
 .fe-credit { font-weight: 700; font-size: 11px; opacity: .6; }
