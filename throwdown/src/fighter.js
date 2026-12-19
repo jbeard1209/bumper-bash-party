@@ -170,19 +170,18 @@ function hairGeometry(style, body = 'male') {
     const t = new THREE.CapsuleGeometry(0.03, 0.2, 6, 12); t.scale(1, 1, 0.8); t.rotateX(0.32); t.translate(cx, cy - 0.08, cz - 0.16); parts.push(t);
   }
   if (style === 'long') {
-    // a short inner layer, then separate locks that fan out and end at different lengths, so it reads as hair from behind
-    const p = new THREE.CylinderGeometry(rx * 1.04, rx * 1.16, 0.2, 28, 1, true, Math.PI * 0.6, Math.PI * 0.8); p.translate(cx, cy - 0.07, cz - 0.015); parts.push(p);
-    const N = 17;
-    for (let i = 0; i < N; i++) {
-      const u = i / (N - 1), a = Math.PI * (0.56 + 0.88 * u);
-      const len = 0.2 + 0.09 * Math.sin(u * Math.PI) + ((i * 7) % 5) * 0.008;
-      const lock = new THREE.CapsuleGeometry(0.025, len, 4, 8);
-      lock.scale(1.25, 1, 0.55); lock.translate(0, -len / 2, 0);
-      lock.rotateX(-0.12); lock.rotateY(a);
-      const out = 1.08 + 0.05 * Math.sin(u * Math.PI);
-      lock.translate(cx + Math.sin(a) * rx * out, cy + 0.02, cz - 0.015 + Math.cos(a) * rz * out);
-      parts.push(lock);
+    // one smooth sheet of hair from the crown down past the shoulders: it flares a little toward the ends,
+    // has faint vertical strands in its surface and an uneven hem, the way straight long hair hangs
+    const len = 0.3, g = new THREE.CylinderGeometry(rx * 1.06, rx * 1.18, len, 48, 10, true, Math.PI * 0.52, Math.PI * 0.96);
+    const P = g.attributes.position, v = new THREE.Vector3();
+    for (let k = 0; k < P.count; k++) {
+      v.fromBufferAttribute(P, k);
+      const t = (len / 2 - v.y) / len, th = Math.atan2(v.x, v.z);
+      const hem = t > 0.99 ? 0.014 * Math.sin(th * 23.0) + 0.008 * Math.sin(th * 41.0 + 1.3) + 0.03 * Math.abs(Math.cos(th)) : 0;
+      const r = Math.hypot(v.x, v.z) * (1 + 0.16 * t * t) + 0.0035 * Math.sin(th * 64.0) * t;
+      P.setXYZ(k, Math.sin(th) * r, v.y - hem * t, Math.cos(th) * r);
     }
+    g.computeVertexNormals(); g.translate(cx, cy - 0.1, cz - 0.012); parts.push(g);
   }
   return mergeGeoms(parts);
 }
