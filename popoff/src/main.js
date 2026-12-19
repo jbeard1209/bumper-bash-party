@@ -190,7 +190,8 @@ function render() {
   if (U.pc !== curColor) { U.pc = curColor; app.style.setProperty('--pc', curColor); }
 
   // every human is out of a local game: let them skip the CPUs finishing it off
-  const canSkip = S.role === 'local' && v.phase !== 'over' && v.players.some((p) => !p.cpu) && v.players.every((p) => p.cpu || p.out);
+  // (also a CPUs-only game you're just watching)
+  const canSkip = S.role === 'local' && v.phase !== 'over' && v.players.every((p) => p.cpu || p.out);
   if (U.skip !== canSkip) {
     U.skip = canSkip;
     let sk = $('#skip');
@@ -320,7 +321,7 @@ function render() {
   }
   let ph = '';
   if (open && cur) ph = humansHere(v).length > 1 ? `${cur.name}: type your answer…` : 'Type your answer…';
-  else if (canSkip) ph = 'You’re out';
+  else if (canSkip) ph = v.players.some((p) => !p.cpu) ? 'You’re out' : '👀 Watching the CPUs';
   else if (v.phase === 'turn' && cur) ph = `Wait for ${cur.name}…`;
   else if (v.phase === 'intro') ph = 'Get ready…';
   else ph = '';
@@ -328,7 +329,7 @@ function render() {
 
   // status line above the box (errors win for a moment)
   if (performance.now() > (S.noteHold || 0)) {
-    if (canSkip) setNote('Everyone here is out. Watch the CPUs finish, or skip.', '');
+    if (canSkip) setNote(v.players.some((p) => !p.cpu) ? 'Everyone here is out. Watch the CPUs finish, or skip.' : '👀 CPUs only. Watch them play it out, or skip to the results.', '');
     else if (v.phase === 'intro') {
       const st = v.players.find((p) => p.id === v.round.starter);
       setNote(st && mine(st.id, v) ? (humansHere(v).length > 1 ? `${esc(st.name)} goes first. Get ready!` : 'You go first. Get ready!') : `${esc(pName(v, v.round.starter))} goes first`, 'warn');
@@ -806,9 +807,9 @@ function showSetup() {
       ${S.setup.length > 2 ? `<button class="x" data-del="${i}" aria-label="Remove">✕</button>` : ''}</div>`).join('');
   const humans = S.setup.filter((p) => !p.cpu).length;
   screen(`<div class="panel"><h2>Players</h2>
-    <p class="sub">${humans > 1 ? 'Pass-and-play: everyone shares this screen and types on their turn. The box shows whose turn it is.' : 'Add friends to pass this device around, or CPUs to play against.'}</p>
+    <p class="sub">${humans === 0 ? '👀 CPUs only: watch them play it out, or skip to the results at any time.' : humans > 1 ? 'Pass-and-play: everyone shares this screen and types on their turn. The box shows whose turn it is.' : 'Add friends to pass this device around, or CPUs to play against.'}</p>
     <div class="plist">${rows}</div>
-    <div class="row" style="margin-top:10px">${S.setup.length < 10 ? '<button class="btn sm" data-act="addh">+ Person</button><button class="btn sm" data-act="addc">+ CPU</button>' : ''}</div>
+    <div class="row" style="margin-top:10px">${S.setup.length < 10 ? '<button class="btn sm" data-act="addh">+ Person</button><button class="btn sm" data-act="addc">+ CPU</button>' : ''}${humans ? '<button class="btn sm" data-act="allc" title="Make every player a CPU and watch them play">👀 Watch CPUs only</button>' : ''}</div>
     ${settingsHTML(true)}
     <div class="row end" style="margin-top:18px"><button class="btn ghost" data-act="back">Back</button><button class="btn go big primary" data-act="start">Start</button></div></div>`, 'dim');
   const sc = $('#screen');
@@ -828,6 +829,7 @@ function showSetup() {
     const used = S.setup.map((p) => p.face), cols = S.setup.map((p) => p.color);
     if (a === 'addh') { S.setup.push({ name: `Player ${S.setup.length + 1}`, face: nextFace(used), color: nextColor(cols), cpu: null }); saveSetup(); showSetup(); }
     if (a === 'addc') { S.setup.push({ name: CPU_NAMES.find((n) => !S.setup.some((x) => x.name === n)) || 'CPU', face: nextFace(used), color: nextColor(cols), cpu: 'normal' }); saveSetup(); showSetup(); }
+    if (a === 'allc') { S.setup.forEach((p, i) => { if (!p.cpu) { p.cpu = 'normal'; p.name = CPU_NAMES.find((n) => !S.setup.some((x) => x.name === n)) || 'CPU ' + (i + 1); } }); saveSetup(); showSetup(); }
     if (a === 'back') showTitle();
     if (a === 'start') { saveSetup(); startLocal(); }
   }));
