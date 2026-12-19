@@ -72,6 +72,19 @@ so your own throne is always nearest you.
 - `tests/balance.mjs` headless CPU-vs-CPU matches (ladder, seat fairness, card denial, teams)
 - `tests/genpuzzles.mjs` puzzle generator
 
+## v5 checks (headless bot matches, Dec 19)
+- Ladder (2 players): Sharp beats Normal 22-8 and 11-5, Normal beats Chill 16-0. Average match 2-2.5 min
+  at Normal and Sharp; most end by a king falling, about 1 in 6 at the bell.
+- Card denial (full hand vs a hand missing one card, Normal): no card is a must-have or a dud after
+  the buffs (Pikeman was 13-3, now 12-4 after its nerf; Champion went from 5-11 to 8-8).
+- CPUs save up for a big card (Ram, Catapult, Champion, Lancer, Keg) about half the time; saving
+  beat never saving 14-6, so the big cards pay off.
+- Seat fairness, Chill, 100-240 games per seat count: 2 players 77-73; 3 players 65/64/71 of 200;
+  4 players 17/16/11/16 of 60; 5 players 33/42/55/37/33 of 200; 6 players 21/20/15/17/28/19 of 120;
+  2 vs 2 28-32. Three tie-breaks that leaned one way (target king order, left-before-right steps,
+  clockwise target pick) and the 5-seat throne spacing were fixed to get there.
+- Puzzles: `tests/checkpuzzles.mjs` re-solves all 120 stored puzzles after any rules change.
+
 ## Earlier versions (v3-v4, crown meter) tuning notes
 - Objective: land share as the score snowballed (0 % comebacks). Fixed shrines gave few lead
   changes. A moving crown gave the most lead changes and 50-80 % comebacks, so it won.
