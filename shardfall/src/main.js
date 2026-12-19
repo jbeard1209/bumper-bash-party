@@ -560,7 +560,12 @@ function buildHud() {
     ${match.locals.map((l) => { const p = g.byId(l.id); const H = HEROES[p.hero]; return `<div class="bhero"><img src="${portraits[p.hero]}"><div><b>${esc(p.name)} · ${H.name}</b><div class="bmoves"><span class="tag">Attack</span>${H.attack.name} <span class="tag sup">★ Super</span>${H.super.name}: ${esc(H.super.desc)}</div><div class="bkeys">${keyChips(SCHEMES[l.scheme].help)}</div></div></div>`; }).join('')}
     ${match.watch ? `<div class="btip">👀 Bots only. Follow a player with ← / →, change the speed with 1 to 4, or press K to skip to the result.</div>` : ''}
     <div class="btip">${g.mode === 'core' ? 'Every hit on the enemy core counts. Lobs fly over walls onto it. If yours is under attack, go back and defend.' : g.mode === 'ball' ? 'With the ball: Attack kicks it, ★ Super is a power kick that smashes walls. Knock the carrier out (or hit them with a Super) to win it back.' : 'Hits charge your ★ Super. Hide in bushes. Stand still out of a fight to heal.'}</div>`;
-  brief.classList.remove('show'); void brief.offsetWidth; brief.classList.add('show');
+  brief.classList.remove('show', 'out'); void brief.offsetWidth; brief.classList.add('show');
+  // the card sits over the arena, so it gets out of the way as soon as you start playing
+  const shownAt = performance.now();
+  const dismiss = () => { if (performance.now() - shownAt < 1800) return; brief.classList.add('out'); removeEventListener('keydown', dismiss); removeEventListener('pointerdown', dismiss); };
+  addEventListener('keydown', dismiss); addEventListener('pointerdown', dismiss);
+  setTimeout(() => { removeEventListener('keydown', dismiss); removeEventListener('pointerdown', dismiss); }, 9500);
   $('#hud-help').textContent = '';
   // always-visible controls card, one block per player on this device
   const two = match.locals.length > 1;

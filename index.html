@@ -270,6 +270,20 @@
     const B = window.BRAND;
     const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // keep the hero (title, blurb, Play) clear of the game rail on any window shape: shrink it to fit
+    function fitHero() {
+      const hero = $('#hero'), rail = $('#rail');
+      if (!hero || !rail) return;
+      hero.style.zoom = '';
+      if (matchMedia('(max-width: 760px) and (orientation: portrait)').matches) return; // that layout scrolls
+      const room = rail.getBoundingClientRect().top - 26 - hero.getBoundingClientRect().top;
+      const h = hero.offsetHeight;
+      if (h > room && room > 80) hero.style.zoom = String(Math.max(0.55, room / h));
+    }
+    addEventListener('resize', fitHero);
+    if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(fitHero)).observe(document.body);
+    requestAnimationFrame(fitHero);
+    if (document.fonts) document.fonts.ready.then(fitHero);
 
     // ---------------------------------------------------------------- data
     let games = [];
@@ -429,6 +443,7 @@
       hero.classList.remove('swap'); logo.classList.remove('swap'); void hero.offsetWidth;
       if (!opts.first) { hero.classList.add('swap'); logo.classList.add('swap'); }
       showArt(g.id, opts.first);
+      fitHero();
       // scroll only the card strip (scrollIntoView would also nudge the whole page sideways)
       const strip = $('#cards'), c = cards[i];
       if (strip.scrollWidth > strip.clientWidth + 2) strip.scrollTo({ left: c.offsetLeft - (strip.clientWidth - c.offsetWidth) / 2, behavior: opts.first ? 'auto' : 'smooth' });
