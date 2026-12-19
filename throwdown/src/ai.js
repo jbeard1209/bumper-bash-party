@@ -3,7 +3,7 @@
 // blocks or ducks what it sees coming, punishes whiffs, follows up with combos, and learns your
 // habits during the match (lots of ducking gets you uppercuts, lots of blocking gets you leg kicks
 // and guard pressure, lots of jabs gets you blocked and countered).
-import { MOVES, COMBOS } from './sim.js';
+import { MOVES, COMBOS, groundMoves } from './sim.js';
 
 // how each style likes to fight (the CPU leans into it): range it wants, how often it kicks,
 // shoots for takedowns, slips high shots and digs uppercuts/hooks
@@ -27,10 +27,49 @@ export function makeCPU(level = 'normal', seed = 1) {
   let s = seed >>> 0 || 1;
   const rnd = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 100000) / 100000; };
   const seen = []; // delayed view of the opponent
-  const habits = { duck: 1, block: 1, attack: 1, jab: 1, kick: 1, total: 3 };
+  const habits = { duck: 1, block: 1, attack: 1, jab: 1, kick: 1, grab: 0, total: 3 };
+  let sprawlT = 0;
   let plan = null, planT = 0, holdT = 0, lastOppSt = 'idle', want = 1.05;
 
   const dirTo = (me, sign) => (sign * me.face > 0 ? { r: true } : { l: true });
+
+  // On the ground it plays by the same buttons: it reacts to a move it sees coming (after its
+  // reaction time) by pressing the same button, and picks its own moves by position and health.
+  let actSeen = null, actDefend = false;
+  const GDEF = { easy: 0.3, normal: 0.55, hard: 0.72, pro: 0.82 }[level] ?? 0.55;
+  function groundThink(fight, me, o) {
+    const g = fight.ground, inp = {};
+    if (!g || g.t < 27) return inp;
+    const top = me.st === 'top', M = groundMoves(top ? 'top' : 'bot', g.pos);
+    const FL = FLAVOR[me.style] || FLAVOR.balanced;
+    const A = g.act;
+    if (A && A.who !== me.i) {
+      const id = A.who + ':' + A.kind + ':' + (fight.tick - A.t);
+      if (actSeen !== id) { actSeen = id; actDefend = rnd() < GDEF; }
+      // it presses the matching button once it has "seen" the move (its reaction time), if it caught it
+      if (actDefend && A.t >= Math.min(A.len - 4, Math.round(L.react * 1.1))) { inp[A.key] = true; actDefend = false; return inp; }
+    }
+    if (top) {
+      if (A || me.gp >= 0 || me.glock > 0) return inp;
+      const r = rnd();
+      if (r > 0.035 + 0.06 * L.aggro) return inp;
+      const hurt = o.hp, finishAt = g.pos === 3 ? 33 : 24;
+      if (M.grab && hurt <= finishAt + 4 && rnd() < 0.5 + 0.4 * L.read) { inp.grab = true; return inp; }
+      if (M.kick && rnd() < (0.18 + 0.12 * L.read) * (me.style === 'wrestler' ? 1.6 : 1) * (o.covering ? 1.8 : 1)) { inp.kick = true; return inp; }
+      // strikers would rather be standing
+      if (FL.shoot < 0.6 && g.pos < 2 && rnd() < 0.05) { inp[me.face > 0 ? 'l' : 'r'] = true; return inp; }
+      inp.punch = true; return inp;
+    }
+    // underneath: cover when a strike is coming, then work to get back up
+    if (o.gp >= 0 && o.gp < 10 && rnd() < 0.3 + 0.5 * L.read) inp.block = true;
+    if (A || me.glock > 0) return inp;
+    if (rnd() > 0.025 + 0.04 * L.aggro) return inp;
+    if (M.punch && o.hp <= 26 && rnd() < 0.5 + 0.4 * L.read) { inp.punch = true; return inp; }
+    const r = rnd();
+    if (M.grab && r < 0.25 * (me.style === 'wrestler' ? 1.5 : 1)) { inp.grab = true; return inp; }
+    if (M.punch && r < 0.32) { inp.punch = true; return inp; }
+    inp.kick = true; return inp;
+  }
 
   return function think(fight, me) {
     const o = fight.f[1 - me.i];
@@ -45,17 +84,14 @@ export function makeCPU(level = 'normal', seed = 1) {
     if (v.st !== lastOppSt) {
       if (v.st === 'duck') habits.duck++;
       if (v.st === 'block') habits.block++;
-      if (v.st === 'attack') { habits.attack++; if (v.move === 'jab') habits.jab++; if (o.mv[v.move]?.limb.startsWith('foot')) habits.kick++; }
+      if (v.st === 'attack') { habits.attack++; if (v.move === 'jab') habits.jab++; if (v.move === 'takedown') habits.grab++; if (o.mv[v.move]?.limb.startsWith('foot')) habits.kick++; }
       habits.total++;
       lastOppSt = v.st;
     }
-    // the ground: on top, rain down punches; underneath, cover up and fight to get back up
-    if (me.st === 'top') { if ((me.gp ?? -1) < 0 && rnd() < 0.05 + 0.12 * L.aggro) inp.punch = true; return inp; }
-    if (me.st === 'bottom') {
-      if (o.gp >= 0 && o.gp < 8 && rnd() < 0.5 * L.read) inp.block = true;
-      if (rnd() < 0.05 + 0.1 * L.read) inp.punch = true;
-      return inp;
-    }
+    // the ground: see groundThink
+    if (me.st === 'top' || me.st === 'bottom') return groundThink(fight, me, o);
+    // a knocked-down fighter: follow them to the mat sometimes
+    if (o.st === 'knockdown' && o.sf > 8 && o.sf < 45 && dist < 1.6 && rnd() < 0.04 * L.aggro * (FLAVOR[me.style] || FLAVOR.balanced).shoot) { inp.grab = true; return inp; }
     const busy = !['idle', 'walk', 'block', 'duck'].includes(me.st);
     const FL = { ...(FLAVOR[me.style] || FLAVOR.balanced) }; const hb = HABITS[me.moves]; if (hb) for (const k in hb) FL[k] *= hb[k];
 
@@ -88,12 +124,17 @@ export function makeCPU(level = 'normal', seed = 1) {
       } else if (inRange && left > 0) {
         if (holdT > 0 || rnd() < Math.min(0.97, L.guard * FL.guard)) {
           holdT = Math.max(holdT, 8);
-          if (m.height === 'high' && rnd() < Math.min(0.9, 0.35 * L.read * FL.slip)) { inp.duck = true; return inp; }
+          // slip high shots; a head kick it has seen a lot gets read and ducked, which leaves the kicker open
+          const kickRead = v.move === 'roundhouse' ? habits.kick / habits.total * L.read * 1.6 : 0;
+          if (m.height === 'high' && rnd() < Math.min(0.9, 0.35 * L.read * FL.slip + kickRead)) { inp.duck = true; return inp; }
           inp.block = true; return inp;
         }
       }
     }
     if (holdT > 0) { holdT--; inp.block = true; return inp; }
+    // a takedown is too quick to react to: against someone who shoots a lot, it sits down on its hips ahead of time
+    if (sprawlT > 0) { sprawlT--; inp.duck = true; return inp; }
+    if (dist < 1.2 && habits.grab >= 2 && rnd() < 0.09 * L.read * Math.min(1, habits.grab * 4 / habits.total)) { sprawlT = 12 + rnd() * 12; inp.duck = true; return inp; }
     // shoot for a takedown, more often against someone who likes to block
     if (dist < 1.05 && rnd() < 0.016 * L.aggro * FL.shoot * (1 + 4 * habits.block / habits.total)) { inp.grab = true; return inp; }
     // guess: when the other fighter is in striking range, sometimes keep the guard up ahead of time
@@ -105,7 +146,7 @@ export function makeCPU(level = 'normal', seed = 1) {
         if (dist <= MOVES.jab.reach) { inp.punch = true; if (rnd() < 0.4) Object.assign(inp, dirTo(me, 1)); return inp; }
         if (dist <= MOVES.lowKick.reach && rnd() < Math.min(0.9, 0.5 * FL.kick)) { inp.kick = true; inp.duck = true; return inp; }
         if (dist <= MOVES.frontKick.reach && rnd() < Math.min(1, FL.kick)) { inp.kick = true; return inp; }
-        if (FL.kick < 1) { Object.assign(inp, dirTo(me, 1)); return inp; } // a puncher closes in instead
+        if (FL.kick < 1 || o.mv[v.move]?.limb.startsWith('foot')) { Object.assign(inp, dirTo(me, 1)); return inp; } // close in (inside a kicker's range)
       }
     }
 

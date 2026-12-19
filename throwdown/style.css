@@ -103,7 +103,7 @@ kbd { font: 700 12px/1 system-ui, -apple-system, sans-serif; background: rgba(25
 .callout.go { color: #ffd23f; }
 .callout.ko { color: #ff2e4d; text-shadow: 0 0 60px #ff2e4d, 0 8px 0 #000; font-size: clamp(70px, 16vw, 200px); }
 .callout.small { font-size: clamp(26px, 5vw, 48px); top: 60%; }
-.sub-call { position: absolute; top: 31%; font-size: clamp(26px, 4.5vw, 44px); font-weight: 700; font-style: italic; color: #ffd23f; text-shadow: 0 3px 0 #000, 0 0 20px rgba(255,210,63,.6); opacity: 0; transition: opacity .1s; }
+.sub-call { position: absolute; top: max(31%, 140px); font-size: clamp(26px, 4.5vw, 44px); font-weight: 700; font-style: italic; color: #ffd23f; text-shadow: 0 3px 0 #000, 0 0 20px rgba(255,210,63,.6); opacity: 0; transition: opacity .1s; }
 .sub-call.show { opacity: 1; }
 .sub-call.side0 { left: 8%; }
 .sub-call.side1 { right: 8%; }
@@ -117,6 +117,7 @@ kbd { font: 700 12px/1 system-ui, -apple-system, sans-serif; background: rgba(25
 #touch .tr { display: grid; grid-template-columns: 74px 74px; gap: 10px; }
 #touch button { width: 74px; height: 74px; border-radius: 50%; border: 0; background: rgba(255,255,255,.14); color: #fff; font: 700 15px 'Oswald', sans-serif; touch-action: none; box-shadow: inset 0 0 0 2px rgba(255,255,255,.3); }
 #touch button.on { background: rgba(255,255,255,.4); }
+#touch button.dim { opacity: .35; }
 #touch .punch { background: rgba(255,46,77,.45); }
 #touch .kick { background: rgba(47,184,255,.45); }
 #touch .grab { background: rgba(255,170,40,.45); }
@@ -192,3 +193,35 @@ body.td-replaying #hud, body.td-replaying #touch, body.td-replaying #ctl-panel, 
   .career .cgrid { display: grid; grid-template-columns: 1fr 1.15fr; gap: 18px; align-items: start; }
   .career .cal { margin-top: 0; }
 }
+/* results: how the fight ended */
+.results .method { font: 700 22px 'Oswald', sans-serif; letter-spacing: .02em; opacity: .9; }
+.results .method small { display: block; font: 600 14px 'Nunito', sans-serif; opacity: .7; margin-top: 2px; }
+.results .winner.draw { text-shadow: 0 0 30px #aaa; }
+/* the ground panel: position, what each button does, and when to stop the other fighter */
+.gpanels { position: absolute; left: 0; right: 0; top: 96px; display: flex; justify-content: space-between; padding: 0 18px; pointer-events: none; }
+.gpanel.g1, .gpanels.tr .gpanel.g0 { margin-left: auto; }
+.gpanel { display: none; width: 280px; background: rgba(8,9,14,.82); border-radius: 14px; padding: 10px 12px 8px; box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 10px 30px rgba(0,0,0,.5); font-size: 14px; }
+.gpanel.on { display: block; animation: gpIn .18s ease-out; }
+@keyframes gpIn { from { transform: translateY(8px); opacity: 0; } }
+.gpanel .gh { display: flex; justify-content: space-between; align-items: baseline; font: 700 16px 'Oswald', sans-serif; text-transform: uppercase; letter-spacing: .04em; }
+.gpanel .gh span { color: #ffd23f; font-size: 14px; }
+.gpanel .gl { display: flex; gap: 4px; margin: 6px 0 8px; }
+.gpanel .gl i { flex: 1; height: 5px; border-radius: 3px; background: rgba(255,255,255,.16); }
+.gpanel .gl i.on { background: #ffd23f; box-shadow: 0 0 8px #ffd23f; }
+.gpanel ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.gpanel li { display: flex; align-items: center; gap: 8px; }
+.gpanel li.main { font-weight: 800; }
+.gpanel li.off { opacity: .38; }
+.gpanel kbd { min-width: 22px; padding: 2px 6px; border-radius: 6px; background: rgba(255,255,255,.16); box-shadow: inset 0 -2px 0 rgba(0,0,0,.35); font: 700 13px 'Oswald', sans-serif; text-align: center; }
+.gpanel small { display: block; margin-top: 6px; opacity: .6; font-size: 11.5px; }
+.gpanel .gstop, .gpanel .gwork { position: relative; overflow: hidden; margin: 0 0 8px; padding: 7px 10px; border-radius: 9px; font: 700 17px 'Oswald', sans-serif; letter-spacing: .03em; display: flex; align-items: center; gap: 8px; }
+.gpanel .gstop { background: rgba(255,46,77,.25); box-shadow: 0 0 0 2px #ff2e4d; animation: pulse .35s infinite alternate; }
+.gpanel .gstop kbd { background: #ff2e4d; font-size: 16px; }
+.gpanel .gstop span { font: 600 12px 'Nunito', sans-serif; opacity: .85; margin-left: auto; }
+.gpanel .gwork { background: rgba(255,210,63,.14); font-size: 15px; }
+.gpanel .gwork.miss { background: rgba(255,255,255,.08); color: #ff9aa8; }
+.gpanel .gstop b, .gpanel .gwork b { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: #fff; }
+.gpanel.alert { box-shadow: 0 0 0 2px #ff2e4d, 0 10px 30px rgba(0,0,0,.5); }
+@media (pointer: coarse), (max-width: 760px) { .gpanels { top: 104px; padding: 0 10px; } .gpanel { width: min(260px, 70vw); font-size: 13px; } }
+@media (max-height: 460px) { .gpanels { top: 64px; } .gpanel ul { grid-template-columns: 1fr 1fr; } .gpanel small { display: none; } }
+@media (pointer: coarse) and (max-height: 500px) { #ctl-panel { display: none !important; } } /* phone landscape: the labelled touch buttons are the controls; the card would cover them */

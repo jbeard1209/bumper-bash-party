@@ -294,6 +294,7 @@ export class FighterView {
   }
 
   setAction(name, fade = 0.12) {
+    if (!this.actions[name]) name = { groundGuard: 'groundBottom', groundHalf: 'groundBottom', groundFlat: 'groundBottom', groundSide: 'groundTop', groundMount: 'groundTop', gPass: 'groundTop', gSub: 'groundTop', gEscape: 'groundBottom', gSweep: 'groundBottom', gArmbar: 'groundBottom' }[name] || 'idle';
     if (!this.actions[name]) name = 'idle';
     const a = this.actions[name];
     if (this.cur === a) return a;
@@ -306,18 +307,37 @@ export class FighterView {
   }
 
   // drive the pose from the simulation state
-  update(f, dt, fightPhase) {
+  update(f, dt, fightPhase, g = null) {
     if (!this.ready) return;
     // on top, kneel a hand's width further back so the bottom fighter's raised knee doesn't pass through the hips (view only)
-    const gWant = f.st === 'top' && f.sf >= 27 ? -0.15 : 0; this.gOff = this.gOff || 0;
+    // and slide up the body as the position improves: guard (between the legs), half guard, side control, mount (astride the chest)
+    const GO = [-0.15, -0.06, 0.12, 0.36];
+    let gWant = f.st === 'top' && f.sf >= 27 ? GO[f.gpos | 0] : 0, gY = 0;
+    // a ground move on its way shows in the bodies (view only): a pass slides the top fighter toward the
+    // next position, an escape is a hip-scoot away, a sweep rocks them both, a submission sinks the top fighter in
+    const A = g && g.act, p = A ? Math.min(1, A.t / A.len) : 0, mine = A && A.who === f.i, wob = Math.sin(performance.now() / 70) * 0.012 * p;
+    if (A && (f.st === 'top' || f.st === 'bottom') && f.sf >= 27) {
+      if (A.kind === 'pass' && mine) gWant = GO[f.gpos | 0] + (GO[Math.min(3, (f.gpos | 0) + 1)] - GO[f.gpos | 0]) * p + wob;
+      else if (A.kind === 'escape' && mine) gWant = -0.16 * p + wob;
+      else if (A.kind === 'escape') gWant += -0.06 * p;
+      else if (A.kind === 'sweep') gWant += (mine ? 0.05 : -0.05) * p + wob * 2;
+      else if (A.kind === 'sub' && mine) { gWant += 0.1 * p; gY = -0.07 * p + wob; }
+      else if (A.kind === 'armbar') { gWant += (mine ? 0.06 : 0.04) * p + wob; if (!mine) gY = -0.05 * p; }
+      else if (A.kind === 'sub') gWant += wob;
+    }
+    this.gOff = this.gOff || 0; this.gY = this.gY || 0;
     this.gOff += (gWant - this.gOff) * Math.min(1, dt * 6);
-    this.root.position.set(f.x + f.face * this.gOff, 0, 0);
+    this.gY += (gY - this.gY) * Math.min(1, dt * 6);
+    this.root.position.set(f.x + f.face * this.gOff, this.gY, 0);
     // turn to face the opponent (+X world when face = 1); models face +Z
     const want = f.face > 0 ? Math.PI / 2 : -Math.PI / 2;
     let d = want - this.root.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
     this.root.rotation.y += d * Math.min(1, dt * 14);
     const st = f.st;
-    const gsub = st === 'top' ? (f.sf < 27 ? 'in' : f.gp >= 0 ? 'gp' + f.gpN : 'idle') : st === 'bottom' ? (f.sf < 27 ? 'in' : f.gh > 0 ? 'hit' : 'idle') : '';
+    // on the ground: the clip follows the position, and a move on its way plays its own clip by progress
+    const gAct = A && A.who === f.i && f.sf >= 27 && { pass: 'gPass', sub: 'gSub', escape: 'gEscape', sweep: 'gSweep', armbar: 'gArmbar' }[A.kind];
+    const gIdle = st === 'top' ? ['groundTop', 'groundTop', 'groundSide', 'groundMount'][f.gpos | 0] : ['groundGuard', 'groundHalf', 'groundFlat', 'groundFlat'][f.gpos | 0];
+    const gsub = st === 'top' ? (f.sf < 27 ? 'in' : f.gp >= 0 ? 'gp' + f.gpN : gAct || gIdle) : st === 'bottom' ? (f.sf < 27 ? 'in' : f.gh > 0 && !gAct ? 'hit' : gAct || gIdle) : '';
     const key = st + ':' + (f.move || '') + ':' + (st === 'walk' ? f.walk : '') + gsub;
     let name = 'idle', driven = null;
     switch (st) {
@@ -335,12 +355,14 @@ export class FighterView {
       case 'surgeStart': name = 'taunt'; driven = 'surge'; break;
       case 'sprawl': name = 'sprawl'; break;
       case 'stuffed': name = 'hitBody'; break;
-      case 'top': name = f.sf < 27 ? 'takedownTop' : f.gp >= 0 ? 'groundPunch' : 'groundTop'; driven = f.gp >= 0 && f.sf >= 27 ? 'gp' : null; break;
-      case 'bottom': name = f.sf < 27 ? 'takenDown' : f.gh > 0 ? 'groundHit' : 'groundBottom'; break;
+      case 'top': name = f.sf < 27 ? 'takedownTop' : f.gp >= 0 ? 'groundPunch' : gAct || gIdle; driven = f.gp >= 0 && f.sf >= 27 ? 'gp' : gAct ? 'gact' : null; break;
+      case 'bottom': name = f.sf < 27 ? 'takenDown' : gAct || (f.gh > 0 ? 'groundHit' : gIdle); driven = gAct ? 'gact' : null; break;
       default: name = fightPhase === 'intro' && f.sf < 70 ? 'intro' : 'idle';
     }
-    const fresh = key !== this.curKey, wasDown = /^(knockdown|getup|bottom|top)/.test(this.curKey || ''); this.curKey = key;
-    const a = fresh || this.curName !== name ? this.setAction(name, st === 'attack' ? 0.06 : st === 'hitstun' || st === 'blockstun' ? 0.05 : 0.14) : this.cur;
+    const fresh = key !== this.curKey, wasDown = /^(knockdown|getup|bottom|top)/.test(this.curKey || ''); this.prevKey = this.curKey; this.curKey = key;
+    // rising from a kneel on top: blend up slowly instead of popping to standing
+    const fromTop = fresh && /^top/.test(this.prevKey || '') && st !== 'top' && st !== 'bottom';
+    const a = fresh || this.curName !== name ? this.setAction(name, st === 'attack' ? 0.06 : st === 'hitstun' || st === 'blockstun' ? 0.05 : fromTop ? 0.4 : 0.14) : this.cur;
     // knocked out while already down (or getting up): don't stand back up just to fall again
     if (fresh && st === 'ko' && wasDown) a.time = a.getClip().duration * 0.55;
     if (fresh && (st === 'hitstun' || st === 'blockstun' || st === 'attack' || gsub.startsWith('gp') || gsub.startsWith('hit'))) { a.reset(); a.setEffectiveWeight(1); }
@@ -352,6 +374,9 @@ export class FighterView {
       // impact lands at the end of startup; the rest of the clip plays over active+recovery
       const t = f.sf <= su ? (f.sf / su) * imp : imp + ((f.sf - su) / (tot - su)) * (dur - imp);
       a.paused = true; a.time = Math.min(dur - 1e-3, Math.max(0, t));
+    } else if (driven === 'gact') {
+      // a ground move: the clip runs as far as the move has got
+      const clip = a.getClip(); a.paused = true; a.time = Math.min(clip.duration - 1e-3, (A.t / A.len) * clip.duration);
     } else if (driven === 'gp') {
       // the punch lands on the sim's impact tick (12 of 24)
       const clip = a.getClip(), imp = (clip.userData.meta || {}).impact ?? 0.2, dur = clip.duration;

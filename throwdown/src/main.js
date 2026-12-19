@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Renderer, ARENAS, isTouch } from './render.js';
 import { FighterView, SKIN_TONES, HAIR_COLORS, GEAR_COLORS, HAIR_STYLES, OUTFITS, loadBody, loadClipSet } from './fighter.js';
 const CLOTH_COLORS = ['#b4b6b8', '#2b2d31', '#f2f0ea', '#dedbd2', '#e6dfcc', '#f8b4cd', '#2f4a7a', '#b23a3a'];
-import { Fight, TICK, ROUND_TIME, ROUNDS_TO_WIN, MOVES, STYLES, TRAITS } from './sim.js';
+import { Fight, TICK, ROUND_TIME, ROUNDS, POSITIONS, groundMoves, MOVES, STYLES, TRAITS } from './sim.js';
 import { makeCPU, LEVELS } from './ai.js';
 import { readPlayer, endFrame, keyPressed, touch, KEY_HELP, MOVE_HELP, PAD_HELP, padCount } from './input.js';
 import { initAudio, sfx, playMusic, stopMusic, crowd as crowdSound, setVolumes, vol } from './audio.js';
@@ -78,8 +78,9 @@ function buildHUD() {
         <div class="hp"><i class="trail" data-h="trail${i}"></i><i class="fill" data-h="hp${i}"></i></div>
         <div class="sub"><div class="surge"><i data-h="m${i}"></i><span>SURGE</span></div><div class="guard"><i data-h="g${i}"></i></div></div>
         <div class="combo" data-h="combo${i}"></div>
-      </div>`).join('<div class="clock"><b data-h="time">60</b><small data-h="round">ROUND 1</small></div>')}
+      </div>`).join('<div class="clock"><b data-h="time">1:30</b><small data-h="round">ROUND 1</small></div>')}
     </div>
+    <div class="gpanels${app.kind === 'training' ? ' tr' : ''}">${[0, 1].map((i) => `<div class="gpanel g${i}" data-h="gp${i}"></div>`).join('')}</div>
     <div class="callout" data-h="call"></div>
     <div class="sub-call" data-h="call2"></div>
     <button class="pausebtn" data-h="pausebtn" aria-label="Pause">II</button>
@@ -102,18 +103,75 @@ function updateHUD(F, dt) {
     const m = H('m' + i); m.style.width = f.meter + '%'; m.parentNode.classList.toggle('full', f.meter >= 100); m.parentNode.classList.toggle('on', f.surge > 0);
     if (f.surge > 0) m.style.width = (f.surge / 360) * 100 + '%';
     H('g' + i).style.width = f.guard + '%'; H('g' + i).parentNode.classList.toggle('low', f.guard < 35);
-    H('pips' + i).innerHTML = Array.from({ length: ROUNDS_TO_WIN }, (_, k) => `<i class="${k < f.wins ? 'on' : ''}"></i>`).join('');
+    // rounds banked on the judges' cards so far
+    H('pips' + i).innerHTML = Array.from({ length: f.wins }, () => '<i class="on"></i>').join('');
     const c = H('combo' + i);
     if (f.combo >= 2 && f.st === 'attack') { c.textContent = `${f.combo} HIT COMBO`; c.classList.add('show'); } else if (f.st !== 'attack') c.classList.remove('show');
     hud.querySelector('.s' + i).classList.toggle('danger', f.hp < 25);
   }
-  H('time').textContent = Math.ceil(F.time);
+  const sec = Math.ceil(F.time);
+  H('time').textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
   H('time').parentNode.classList.toggle('low', F.time < 10 && F.phase === 'fight');
-  H('round').textContent = F.round >= 3 && F.f[0].wins === F.f[1].wins ? 'FINAL ROUND' : `ROUND ${F.round}`;
+  H('round').textContent = app.train ? 'TRAINING' : F.round >= F.rounds ? `FINAL ROUND` : `ROUND ${F.round} OF ${F.rounds}`;
+  updateGround(F);
+}
+
+// ---------------------------------------------------------------- the ground: what each button does right now, and when to stop the other fighter
+// the key (or button) that does a ground move for fighter i on this device
+function gKey(i, k, f) {
+  const away = f.face > 0 ? 'l' : 'r';
+  if (isTouch && (app.kind !== 'local' || i === 0)) return { punch: 'PUNCH', kick: 'KICK', grab: 'SHOOT', block: 'BLOCK', back: away === 'l' ? '◀' : '▶' }[k];
+  const pad = app.kind === 'local' && (i === 0 ? app.p1pad : app.p2pad) >= 0;
+  if (pad) return { punch: 'A', kick: 'B', grab: 'X', block: 'RB', back: away === 'l' ? '◀' : '▶' }[k];
+  const set = app.kind === 'local' ? i : 0;
+  const K = set === 0 ? { punch: 'F', kick: 'G', grab: 'E', block: 'W', l: 'A', r: 'D' } : { punch: 'K', kick: 'L', grab: 'I', block: '↑', l: '←', r: '→' };
+  return k === 'back' ? K[away] : K[k];
+}
+const gSig = ['', ''];
+// phones: on the ground the touch buttons say what they do right now
+const TOUCH_NAMES = { punch: 'PUNCH', kick: 'KICK', grab: 'SHOOT', block: 'BLOCK' };
+let touchSig = '';
+function relabelTouch(F) {
+  if (!touchEl) return;
+  const g = F.ground, me = app.kind === 'online' && app.role === 'guest' ? 1 : 0;
+  const on = g && g.t >= 20 && isHumanAt(me);
+  const M = on ? groundMoves(g.top === me ? 'top' : 'bot', g.pos) : null;
+  const short = (m) => !m ? '' : { gp: 'STRIKE', pass: 'PASS', sub: 'SUBMIT', leave: 'STAND', escape: g.pos === 0 ? 'GET UP' : 'ESCAPE', sweep: 'SWEEP', armbar: 'ARMBAR', cover: 'COVER' }[m.kind];
+  const sig = on ? g.top + ':' + g.pos : '';
+  if (sig === touchSig) return; touchSig = sig;
+  for (const k of Object.keys(TOUCH_NAMES)) {
+    const b = touchEl.querySelector(`[data-t="${k}"]`); if (!b) continue;
+    b.textContent = on ? short(M[k]) || '–' : TOUCH_NAMES[k];
+    b.classList.toggle('dim', !!on && !M[k]);
+  }
+}
+function updateGround(F) {
+  const g = F.ground;
+  relabelTouch(F);
+  for (const i of [0, 1]) {
+    const el = H('gp' + i); if (!el) continue;
+    const mine = g && isHumanAt(i) && app.kind !== 'watch' && !(app.train && i === 1) && g.t >= 20;
+    if (!mine) { if (gSig[i]) { el.className = 'gpanel g' + i; el.innerHTML = ''; gSig[i] = ''; } continue; }
+    const f = F.f[i], top = g.top === i, A = g.act, M = groundMoves(top ? 'top' : 'bot', g.pos);
+    const theirs = A && A.who !== i && A.key !== 'back', ours = A && A.who === i;
+    const sig = `${g.pos}|${top}|${A ? A.who + A.kind + A.len + (A.miss ? 'm' : '') : ''}|${f.face}|${f.glock > 0}`;
+    if (sig !== gSig[i]) {
+      gSig[i] = sig;
+      const order = top ? ['punch', 'kick', 'grab', 'back'] : ['kick', 'grab', 'punch', 'block'];
+      const rows = order.filter((k) => M[k]).map((k) => `<li class="${(A && !(M[k].kind === 'gp' || M[k].kind === 'cover')) || f.glock > 0 && M[k].kind !== 'gp' && M[k].kind !== 'cover' ? 'off' : ''}${k === 'kick' ? ' main' : ''}"><kbd>${esc(gKey(i, k, f))}</kbd>${esc(M[k].name)}${M[k].kind === 'cover' ? ' (hold)' : ''}</li>`).join('');
+      el.className = `gpanel g${i} on${theirs ? ' alert' : ''}`;
+      el.innerHTML = `<div class="gh"><b>${top ? 'On top' : 'On your back'}</b><span>${esc(POSITIONS[g.pos].name)}</span></div>
+        <div class="gl">${POSITIONS.map((p, k) => `<i class="${k === g.pos ? 'on' : ''}"></i>`).join('')}</div>
+        ${theirs && A.miss ? `<div class="gwork miss">Wrong guess: ${esc(A.name)} is coming<b></b></div>` : theirs ? `<div class="gstop">STOP IT: <kbd>${esc(gKey(i, A.key, f))}</kbd><span>${esc(A.name)}</span><b></b></div>` : ours ? `<div class="gwork">${esc(A.name)}…<b></b></div>` : ''}
+        <ul>${rows}</ul><small>${theirs && !A.miss ? 'Press the button shown, once, before the bar fills. A wrong button lets it through.' : 'They can stop any move with the same button. Mix it up.'}</small>`;
+    }
+    const bar = el.querySelector('.gstop b, .gwork b'); if (bar && A) bar.style.width = Math.min(100, (100 * A.t) / A.len) + '%';
+  }
 }
 let callT = 0, call2T = 0;
 function callout(text, cls = '', t = 1.1) { const c = H('call'); if (!c) return; c.textContent = text; c.className = 'callout show ' + cls; void c.offsetWidth; callT = t; }
-function callout2(text, side, t = 0.9) { const c = H('call2'); if (!c) return; c.textContent = text; c.className = 'sub-call show side' + side; callT; call2T = t; }
+// small callouts: the common ones (counter, slip, stopped) don't talk over one that's still showing
+function callout2(text, side, t = 0.9, low = false) { const c = H('call2'); if (!c) return; if (low && call2T > 0.15) return; c.textContent = text; c.className = 'sub-call show side' + side; callT; call2T = t; }
 
 // ---------------------------------------------------------------- events from the fight -> effects
 const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
@@ -124,7 +182,7 @@ function handleEvents(events) {
     const V = app.views;
     switch (e.type) {
       case 'round':
-        if (app.mode === 'fight') { callout(app.fight && app.fight.round >= 3 && app.fight.f[0].wins === app.fight.f[1].wins ? 'FINAL ROUND' : `ROUND ${e.round}`, 'round', 1.6); sfx('bell'); R.camT = 0; }
+        if (app.mode === 'fight') { callout(app.train ? 'TRAINING' : e.last ? 'FINAL ROUND' : `ROUND ${e.round}`, 'round', 1.6); sfx('bell'); R.camT = 0; }
         break;
       case 'fight': callout('FIGHT!', 'go', 0.9); crowd(0.5); break;
       case 'swing': sfx('swing', e.heavy ? 1.3 : 0.8); break;
@@ -140,32 +198,52 @@ function handleEvents(events) {
         R.shake = Math.max(R.shake, (e.heavy ? 1 : 0.55) * shakeScale()); R.zoom = Math.max(R.zoom, e.heavy ? 0.4 : 0.15);
         if (app.fight) R.punch(app.fight.f[e.by].face, (e.heavy || e.counter ? 0.11 : 0.05) * shakeScale());
         rumble(e.heavy ? 0.8 : 0.4, e.heavy ? 160 : 90, app.kind === 'local' ? (e.who === 0 ? app.p1pad : app.p2pad) : 'all');
-        if (e.counter) { callout2('COUNTER!', e.by); sfx('counter'); }
+        if (e.counter) { if (e.heavy || e.dmg >= 1.2) callout2('COUNTER!', e.by, 0.9, true); sfx('counter'); }
         else if (e.comboName) { callout2(e.comboName.toUpperCase() + '!', e.by, 0.9); crowd(0.7, 0.2); }
         if (e.combo >= 3) crowd(0.8, 0.2);
         break;
       }
       case 'block': { if (app.train && e.by === 0) trainMark(e.move); const v = V[e.who]; if (!v.ready) break; R.fx.burst(v.headPos(tmp).add(new THREE.Vector3(0, -0.15, 0)), 'block', 0.6); sfx('block'); break; }
-      case 'dodge': { const v = V[e.who]; if (!v.ready) break; R.fx.burst(v.headPos(tmp), 'dodge', 0.5); sfx('dodge'); callout2('SLIP!', e.who, 0.6); break; }
+      case 'dodge': { const v = V[e.who]; if (!v.ready) break; R.fx.burst(v.headPos(tmp), 'dodge', 0.5); sfx('dodge'); callout2('SLIP!', e.who, 0.6, true); break; }
       case 'takedown': {
         if (app.train && e.by === 0) trainMark('takedown');
         const v = V[e.who]; if (v.ready) R.fx.burst(v.headPos(tmp).setY(0.25), 'hit', 1.8);
-        callout2('TAKEDOWN!', e.by, 1.1); sfx('thud'); sfx('heavy', 0.9); crowd(1, 0.15);
+        callout2(e.pos === 2 ? 'TAKEDOWN! SIDE CONTROL' : e.pos === 1 ? 'TAKEDOWN! HALF GUARD' : 'TAKEDOWN!', e.by, 1.1); sfx('thud'); sfx('heavy', 0.9); crowd(1, 0.15);
         R.shake = Math.max(R.shake, 1.0 * shakeScale()); R.zoom = Math.max(R.zoom, 0.35);
-        if (isHumanAt(e.who)) setTimeout(() => { if (app.fight && app.fight.f[e.who].st === 'bottom') callout2('MASH TO GET UP!', e.who, 1.4); }, 500);
         break;
       }
+      case 'pounce': callout2('FOLLOWS THEM DOWN!', e.by, 1); sfx('thud'); crowd(0.9, 0.15); if (app.train && e.by === 0) trainMark('g:pounce'); break;
+      case 'gStart': sfx('swing', 0.5); break;
+      case 'gMiss': if (isHumanAt(e.who)) callout2(e.early ? 'TOO EARLY!' : 'WRONG BUTTON!', e.who, 0.7); break;
+      case 'gDefend': callout2('STOPPED!', e.who, 0.8, true); sfx('block'); crowd(0.5, 0.2); if (app.train && e.who === 0) trainMark('g:defend'); break;
+      case 'gPos':
+        callout2(e.kind === 'pass' ? POSITIONS[e.pos].name.toUpperCase() + '!' : 'RECOVERS ' + POSITIONS[e.pos].name.toUpperCase(), e.who, 0.9); sfx('thud', 0.6); crowd(e.pos === 3 ? 0.9 : 0.6, 0.2);
+        if (app.train && e.who === 0 && e.kind === 'pass') trainMark('g:pass');
+        break;
+      case 'sweep': callout2('SWEEP!', e.by, 1); sfx('thud'); crowd(1, 0.15); R.shake = Math.max(R.shake, 0.6 * shakeScale()); if (app.train && e.by === 0) trainMark('g:sweep'); break;
+      case 'gSurvive': callout2('FIGHTS OUT OF THE ' + e.name.toUpperCase(), e.who, 1.1); crowd(0.8, 0.2); break;
+      case 'tap': callout('TAP OUT!', 'ko', 2.4); sfx('heavy'); crowd(1.3, 0.1); R.camT = 0; break;
       case 'sprawl': callout2('SPRAWL!', e.who, 0.9); sfx('block'); crowd(0.7, 0.2); break;
-      case 'standUp': callout2(e.escaped ? 'BACK UP!' : 'STAND UP!', e.who, 0.9); sfx('swing', 0.6); break;
+      case 'standUp':
+        callout2(e.why === 'ref' ? 'REF STANDS THEM UP' : e.why === 'escape' ? 'BACK ON THE FEET!' : e.why === 'scramble' ? 'SCRAMBLE!' : 'BACK UP', e.who, 1); sfx('swing', 0.6);
+        if (app.train && e.why === 'escape' && e.who === 0) trainMark('g:escape');
+        break;
       case 'guardBreak': callout2('GUARD BROKEN!', e.who, 1.1); sfx('heavy'); R.shake = 0.8 * shakeScale(); break;
       case 'knockdown': callout('KNOCKDOWN!', 'kd', 1.3); sfx('thud'); crowd(1, 0.15); R.shake = 1.2 * shakeScale(); app.slow = 0.35; app.slowT = 0.45; break;
-      case 'ko': callout('K.O.!', 'ko', 2.2); sfx('heavy'); setTimeout(() => sfx('thud'), 450); crowd(1.3, 0.1); R.shake = 1.4 * shakeScale(); app.slow = 0.22; app.slowT = 1.3; R.camT = 0; app.camMode = 'ko'; if (app.fight && replayOn() && app.kind !== 'online' && !(app.kind === 'watch' && spec.skipping)) { app.replayAt = 1; app.replayKo = app.fight.tick; } break;
+      case 'ko': callout(e.how === 'tko' ? 'REFEREE STOPS IT!' : 'K.O.!', 'ko', 2.2); sfx('heavy'); setTimeout(() => sfx('thud'), 450); crowd(1.3, 0.1); R.shake = 1.4 * shakeScale(); app.slow = 0.22; app.slowT = 1.3; R.camT = 0; app.camMode = 'ko'; if (app.fight && replayOn() && app.kind !== 'online' && !(app.kind === 'watch' && spec.skipping)) { app.replayAt = 1; app.replayKo = app.fight.tick; } break;
       case 'surge': callout2('SURGE!', e.who, 1.2); sfx('surge'); { const v = V[e.who]; if (v.ready) R.fx.burst(v.headPos(tmp), 'surge', 2); } crowd(0.9, 0.2); break;
       case 'armor': callout2('TOUGHED IT OUT', e.who, 0.8); sfx('block'); break;
       case 'roundEnd':
         sfx('bell', 2);
-        if (e.how === 'time') callout(e.winner < 0 ? 'DRAW' : 'TIME!', 'round', 1.6);
-        setTimeout(() => { if (app.fight && app.fight.phase === 'end') callout(e.winner < 0 ? 'DRAW ROUND' : `${app.looks[e.winner].name} wins round ${e.round}`, 'small', 1.8); }, 1300);
+        if (e.how !== 'time') break;
+        callout('TIME!', 'round', 1.4);
+        if (e.result) { setTimeout(() => { if (app.fight && app.fight.phase === 'end') callout("THE JUDGES' DECISION…", 'small', 1.8); }, 1300); break; }
+        // the round's three scorecards, like the broadcast shows them
+        setTimeout(() => {
+          if (!app.fight || app.fight.phase !== 'end' || !e.cards) return;
+          const who = e.winner < 0 ? 'Even round' : `${app.looks[e.winner].name} takes round ${e.round}`;
+          callout(`${who}  ·  ${e.cards.map((c) => c[0] + '-' + c[1]).join('  ')}`, 'small', 2);
+        }, 1300);
         break;
       case 'match': setTimeout(() => showResults(e.winner), 900); break;
     }
@@ -177,6 +255,7 @@ const DRILLS = [
   ['jab', 'Jab', 'F'], ['cross', 'Cross', 'toward + F'], ['hook', 'Hook', 'away + F'], ['uppercut', 'Uppercut', 'S + F'],
   ['frontKick', 'Front kick', 'G'], ['roundhouse', 'Roundhouse', 'toward + G'], ['lowKick', 'Low kick', 'S + G'], ['takedown', 'Takedown', 'E'],
   ['combo:One-Two', 'One-Two', 'F, F'], ['combo:Jab-Hook', 'Jab-Hook', 'F, away + F'], ['combo:Jab-Kick', 'Jab-Kick', 'F, G'], ['combo:One-Two-Kick', 'One-Two-Kick', 'F, F, G'],
+  ['g:pass', 'Pass guard', 'on top: G'], ['g:pounce', 'Follow a knockdown', 'E'], ['g:sweep', 'Sweep', 'underneath: E'], ['g:escape', 'Get up', 'underneath: G'], ['g:defend', 'Stop a ground move', 'same button'],
 ];
 const DUMMY = { stand: 'Stands still', block: 'Blocks', duck: 'Ducks', fight: 'Fights back (easy)' };
 function trainDummy(F, f) {
@@ -187,7 +266,7 @@ function trainDummy(F, f) {
 // after every step: nobody runs out of health or time, so practice never stops
 function trainTick(F) {
   if (!app.train) return;
-  F.time = ROUND_TIME;
+  F.time = F.roundTime;
   for (const f of F.f) if (f.hp < 45 && !['knockdown', 'getup', 'ko'].includes(f.st)) { f.hp = 100; f.guard = 100; }
 }
 function trainMark(id) {
@@ -212,7 +291,7 @@ const CAREER = [
   { week: 8, title: 'Co-Main Event', opp: 'Viktor Hale', level: 'hard' },
   { week: 10, title: 'Grudge Match', opp: 'rival', level: 'hard' },
   { week: 13, title: 'Title Eliminator', opp: 'Kanya Roj', level: 'pro' },
-  { week: 16, title: 'Championship', opp: 'Viktor Hale', level: 'pro' },
+  { week: 16, title: 'Championship', opp: 'Viktor Hale', level: 'pro', rounds: 5 },
 ];
 const CAREER_STATS = { power: ['Power', 'hits 5% harder per point'], chin: ['Chin', 'takes 4% less damage per point'], guard: ['Guard', 'blocking wears the guard 6% slower per point'], speed: ['Speed', 'strikes start a frame sooner every 2 points'] };
 function careerLoad(name) {
@@ -231,13 +310,13 @@ function careerOpp(C, k) {
 function careerCard(C) { const k = Math.min(C.stage, CAREER.length - 1); return { ...CAREER[k], oppIdx: careerOpp(C, k) }; }
 function careerFight() {
   const C = app.career, all = allFighters(), card = careerCard(C); C.awarded = false;
-  setLooks(all[C.me], all[card.oppIdx]).then(() => startFight({ kind: 'cpu', cpu: [false, true], level: card.level }));
+  setLooks(all[C.me], all[card.oppIdx]).then(() => startFight({ kind: 'cpu', cpu: [false, true], level: card.level, rounds: card.rounds }));
 }
 function careerHTML(w) {
   const C = app.career; if (!C) return '';
   if (!C.awarded) {
     C.awarded = true;
-    if (w === 0) { C.w++; C.pts += 2; C.stage = Math.min(CAREER.length, C.stage + 1); } else { C.l++; C.pts += 1; }
+    if (w === 0) { C.w++; C.pts += 2; C.stage = Math.min(CAREER.length, C.stage + 1); } else { if (w > 0) C.l++; else C.d = (C.d || 0) + 1; C.pts += 1; }
     careerSave(C);
   }
   if (C.stage >= CAREER.length) return `<div class="ladres champ">CHAMPION! ${esc(C.name)} finished the calendar ${C.w}-${C.l}.</div>`;
@@ -253,7 +332,9 @@ function ladderFight() {
 }
 
 // ---------------------------------------------------------------- fight loop
-function startFight({ kind, cpu = [false, true], net = null, role = null, level = null }) {
+// round length (Settings); a title fight in Career goes five rounds
+const roundTime = () => +localStorage.getItem('td-roundtime') || ROUND_TIME;
+function startFight({ kind, cpu = [false, true], net = null, role = null, level = null, rounds = ROUNDS }) {
   app.kind = kind; app.net = net; app.role = role; app.cpuLevel = level || app.level;
   if (kind === 'watch') cpu = [true, true];
   const lv = (i) => (kind === 'watch' ? (i ? app.level2 || app.level : app.level) : app.cpuLevel);
@@ -261,7 +342,7 @@ function startFight({ kind, cpu = [false, true], net = null, role = null, level 
   if (kind === 'watch') spec.start(); else spec.stop();
   document.body.classList.toggle('td-watch', kind === 'watch');
   app.train = kind === 'training' ? { done: new Set(), dummy: app.train ? app.train.dummy : 'stand', cpu: makeCPU('easy', 99), last: '' } : null;
-  app.fight = new Fight({ p1: { name: app.looks[0].name, cpu: cpu[0], style: app.looks[0].style, moves: app.looks[0].moves, boost: app.career ? app.career.boost : undefined }, p2: { name: app.looks[1].name, cpu: cpu[1], style: app.looks[1].style, moves: app.looks[1].moves } });
+  app.fight = new Fight({ p1: { name: app.looks[0].name, cpu: cpu[0], style: app.looks[0].style, moves: app.looks[0].moves, boost: app.career ? app.career.boost : undefined }, p2: { name: app.looks[1].name, cpu: cpu[1], style: app.looks[1].style, moves: app.looks[1].moves }, rounds, roundTime: roundTime() });
   replayBuf.length = 0; app.replayAt = 0; if (app.replay) endReplay();
   app.mode = 'fight'; app.paused = false; app.camMode = 'intro'; R.camT = 0; app.acc = 0; trails[0] = trails[1] = 100;
   screen.innerHTML = ''; screen.classList.add('hidden');
@@ -338,7 +419,7 @@ function frame(now) {
       const frozen = F.hitstop > 0;
       for (let i = 0; i < 2; i++) {
         const f = F.f[i];
-        app.views[i].update(f, frozen ? 0 : sdt, F.phase);
+        app.views[i].update(f, frozen ? 0 : sdt, F.phase, F.ground);
         // a short white flash on whoever just got hit, then the Surge glow (or none)
         const v = app.views[i]; v.flash = Math.max(0, (v.flash || 0) - dt * 2.2);
         if (v.flash > 0) v.setGlow('#ffffff', v.flash);
@@ -383,7 +464,7 @@ function replayFrame(dt) {
   Rp.i += dt * 60 * speed;
   if (Rp.skip || Rp.i >= Rp.buf.length - 1) { endReplay(); return; }
   const s = Rp.buf[Math.floor(Rp.i)], S = Rp.scratch; S.applySnapshot(s);
-  for (let k = 0; k < 2; k++) { app.views[k].update(S.f[k], s.hs > 0 ? 0 : dt * speed, s.ph); app.views[k].setGlow('#000000', 0); }
+  for (let k = 0; k < 2; k++) { app.views[k].update(S.f[k], s.hs > 0 ? 0 : dt * speed, s.ph, S.ground); app.views[k].setGlow('#000000', 0); }
   // TV angle: low ringside camera, slowly tracking around the two of them
   const mid = (S.f[0].x + S.f[1].x) / 2, a = -0.42 + Rp.t * 0.07, d = 3.4 + Math.abs(S.f[0].x - S.f[1].x) * 0.5;
   R.cam.position.set(mid + Math.sin(a) * d, 0.8 + 0.06 * Math.sin(Rp.t * 0.6), Math.cos(a) * d);
@@ -394,7 +475,7 @@ function endReplay() {
   Rp.off(); Rp.el.remove(); document.body.classList.remove('td-replaying');
   app.replay = null; app.last = performance.now(); app.acc = 0;
   // put the live bodies back where the fight left them
-  if (app.fight) for (let k = 0; k < 2; k++) app.views[k].update(app.fight.f[k], 0.016, app.fight.phase);
+  if (app.fight) for (let k = 0; k < 2; k++) app.views[k].update(app.fight.f[k], 0.016, app.fight.phase, app.fight.ground);
 }
 
 function togglePause(on) {
@@ -415,21 +496,32 @@ function ladderHTML(w) {
   if (w === 0) L.stage++;
   localStorage.setItem(key, Math.max(+(localStorage.getItem(key) || 0), L.stage));
   if (L.stage >= L.opps.length) return `<div class="ladres champ">LADDER CHAMPION! ${esc(all[L.me].name)} beat all ${L.opps.length}.</div>`;
-  return `<div class="ladres">${w === 0 ? `Up next: <b>${esc(all[L.opps[L.stage]].name)}</b> · CPU ${LEVELS[LADDER_LEVELS[Math.min(L.stage, LADDER_LEVELS.length - 1)]].label}` : `Beaten at fight ${L.stage + 1} of ${L.opps.length}. Go again?`}</div>`;
+  return `<div class="ladres">${w === 0 ? `Up next: <b>${esc(all[L.opps[L.stage]].name)}</b> · CPU ${LEVELS[LADDER_LEVELS[Math.min(L.stage, LADDER_LEVELS.length - 1)]].label}` : `${w < 0 ? 'A draw' : 'Beaten'} at fight ${L.stage + 1} of ${L.opps.length}. Go again?`}</div>`;
+}
+const ctlTime = (t) => { const s = Math.round(t / 60); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+// how it ended, the way the ring announcer says it
+function methodHTML(F) {
+  const r = F.result; if (!r) return '';
+  const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+  if (r.how === 'dec' || r.how === 'draw') {
+    const order = r.winner === 1 ? [1, 0] : [0, 1];
+    return `${esc(r.detail)} <small>${r.totals.map((t) => `${t[order[0]]}-${t[order[1]]}`).join(', ')} · after ${F.rounds} rounds</small>`;
+  }
+  return `by ${esc(r.detail)} <small>Round ${r.round}, ${clock(r.time)}</small>`;
 }
 function showResults(w) {
   const F = app.fight; if (!F) return;
   app.mode = 'results'; ctl.show(false); touchUI(false);
   const humans = F.f.filter((f) => !app.cpu[f.i]).map((f) => ({ name: app.looks[f.i].name, won: f.i === w }));
   const watching = app.kind === 'watch';
-  if (watching) { spec.skipping = false; spec.hideBar(true); spec.record(app.looks[w].name); }
+  if (watching) { spec.skipping = false; spec.hideBar(true); spec.record(w < 0 ? 'Draw' : app.looks[w].name); }
   if (app.kind !== 'online' || app.role === 'host') recordResult('throwdown', humans);
   const row = (k, l) => `<tr><td>${F.f[0].stats[k]}</td><th>${l}</th><td>${F.f[1].stats[k]}</td></tr>`;
   show(`<div class="panel results">
-    <div class="winner" style="--c:${app.looks[w].gloves}">${esc(app.looks[w].name)} wins!</div>
-    <div class="score">${F.f[0].wins} – ${F.f[1].wins}</div>
+    ${w < 0 ? '<div class="winner draw">Draw</div>' : `<div class="winner" style="--c:${app.looks[w].gloves}">${esc(app.looks[w].name)} wins!</div>`}
+    <div class="method">${methodHTML(F)}</div>
     <table class="stats"><tr><td>${esc(app.looks[0].name)}</td><th></th><td>${esc(app.looks[1].name)}</td></tr>
-      ${row('landed', 'Strikes landed')}${row('blocked', 'Blocked')}${row('dodged', 'Slipped')}${row('kd', 'Knockdowns scored')}${row('maxCombo', 'Best combo')}</table>
+      ${row('landed', 'Strikes landed')}${row('blocked', 'Blocked')}${row('dodged', 'Slipped')}${row('kd', 'Knockdowns scored')}${row('td', 'Takedowns')}<tr><td>${ctlTime(F.f[0].stats.ctl)}</td><th>Control time</th><td>${ctlTime(F.f[1].stats.ctl)}</td></tr>${row('sub', 'Submission attempts')}${row('maxCombo', 'Best combo')}</table>
     ${watching ? spec.tallyHTML('CPU fights watched this session') : rivalryHTML('throwdown', humans.map((h) => h.name))}
     ${ladderHTML(w)}${careerHTML(w)}
     <div class="row">${app.career ? `<button class="btn primary" data-go="career">Back to career</button>` : app.ladder ? (app.ladder.stage < app.ladder.opps.length ? `<button class="btn primary" data-a="ladnext">${w === 0 ? 'Next fight' : 'Try again'}</button>` : '') : app.kind === 'online' && app.role === 'guest' ? '<button class="btn primary" data-a="ask-rematch">Ask for a rematch</button>' : `<button class="btn primary" data-a="rematch">${watching ? 'Watch another' : 'Rematch'}</button>`}
@@ -556,7 +648,7 @@ const GO = {
 
   howto() {
     show(`<div class="panel howto"><h2>How to play</h2>
-      <p>Knock your opponent's health to zero, or have more left when the clock runs out. First to win ${ROUNDS_TO_WIN} rounds wins the fight.</p>
+      <p><b>MMA rules.</b> ${ROUNDS} rounds against the clock (5 for a title fight). A knockout, a referee stoppage or a tap-out ends the fight on the spot. If it goes the distance, three judges score every round 10-9 to the fighter who did more: damage, clean strikes, knockdowns, takedowns and time in control on top. Damage carries over between rounds, and your corner patches up a third of it.</p>
       <div class="cols">
         <div><h3>Strikes</h3><table>${MOVE_HELP.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</table>
           <p class="note">→ means toward your opponent, ← away from them.</p></div>
@@ -565,7 +657,14 @@ const GO = {
           <tr><th>Duck (hold)</th><td>slips under punches and head kicks. Uppercuts and leg kicks still land.</td></tr>
           <tr><th>Counter</th><td>hit them while they wind up for 40% extra damage.</td></tr>
           <tr><th>Dash</th><td>tap a direction twice.</td></tr></table>
-          <h3>Comeback: Surge</h3><p>Your pink Surge bar fills as you take hits, and faster while you're behind. When it's full, press Surge: you heal a little, hit 30% harder, move faster and shrug off the next hit. Losing a round starts you with half a bar.</p></div>
+          <h3>On the ground</h3><table>
+          <tr><th>Positions</th><td>Full guard → half guard → side control → mount. The better the position, the harder strikes from the top land.</td></tr>
+          <tr><th>On top</th><td><kbd>F</kbd> strike · <kbd>G</kbd> pass one position toward mount · <kbd>E</kbd> submission (side control or mount) · away from them: stand up</td></tr>
+          <tr><th>On your back</th><td><kbd>G</kbd> one step back toward your feet (from guard: <b>get up</b>) · <kbd>E</kbd> sweep (guard or half guard) · <kbd>F</kbd> armbar (guard) · <kbd>W</kbd> cover up</td></tr>
+          <tr><th>Stop it</th><td>Every move takes a moment. Press the <b>same button</b> before its bar fills to stop it. The panel on screen shows what each button does and flashes when you can stop something.</td></tr>
+          <tr><th>Submissions</th><td>finish a fighter who's hurt (low health). A healthy one fights out of it, but it costs them.</td></tr>
+          <tr><th>Knockdown</th><td>press takedown while they're down to follow them to the mat, straight into side control.</td></tr></table>
+          <h3>Comeback: Surge</h3><p>Your pink Surge bar fills as you take hits, and faster while you're behind. When it's full, press Surge: you heal a little, hit 30% harder, move faster and shrug off the next hit. Losing a round on the cards starts you with half a bar.</p></div>
       </div>
       <p class="note"><b>New to it?</b> Try <b>Training</b>: your partner never goes down, and a checklist walks you through every strike and combo. <b>Arcade ladder</b>: beat all five other fighters in a row, with the computer getting tougher each fight. Each fighter fights in their own style.</p>
       <div class="cols keys"><div><h3>Player 1 keys</h3><table>${KEY_HELP[0].map(([k, v]) => `<tr><th><kbd>${k}</kbd></th><td>${v}</td></tr>`).join('')}</table></div>
@@ -579,6 +678,7 @@ const GO = {
     show(`<div class="panel settings"><h2>Settings</h2>
       <label class="opt"><span>Sound effects</span><input type="range" min="0" max="1" step="0.05" value="${vol.sfx}" data-v="sfx"></label>
       <label class="opt"><span>Music</span><input type="range" min="0" max="1" step="0.05" value="${vol.music}" data-v="music"></label>
+      <div class="opt"><span>Round length</span><div class="seg">${[60, 90, 120, 180].map((t) => `<button class="${roundTime() === t ? 'on' : ''}" data-a="roundset" data-v="${t}">${t / 60 | 0}:${String(t % 60).padStart(2, '0')}</button>`).join('')}</div></div>
       <div class="opt"><span>Knockout replays</span><div class="seg"><button class="${replayOn() ? 'on' : ''}" data-a="replayset" data-v="1">On</button><button class="${replayOn() ? '' : 'on'}" data-a="replayset" data-v="0">Off</button></div></div>
       <div id="comfort"></div>
       <div class="row"><button class="btn primary" data-go="title">Done</button></div></div>`);
@@ -601,6 +701,7 @@ const GO = {
 const ACT = {
   resume() { togglePause(false); },
   restart() { if (app.career) { careerFight(); return; } if (app.ladder) { ladderFight(); return; } const k = app.kind; startFight({ kind: k, cpu: app.cpu.map(Boolean) }); },
+  roundset(el) { localStorage.setItem('td-roundtime', el.dataset.v); GO.settings(); },
   quit() { GO.title(); },
   howto() { GO.howto(); },
   swap() { app.picks = [app.picks[1], app.picks[0]]; GO.setup(); },
@@ -698,7 +799,7 @@ function setControls() {
   const solo = app.kind !== 'local';
   const keys = (i) => KEY_HELP[i].slice(0, 6);
   const rows = solo
-    ? [{ label: app.looks[app.kind === 'online' && app.role === 'guest' ? 1 : 0].name, color: '#ff2e4d', rows: { keys: keys(0), pad: PAD_HELP, touch: [['Left buttons', 'move / duck'], ['Right buttons', 'punch, kick, shoot (takedown), block']] } }]
+    ? [{ label: app.looks[app.kind === 'online' && app.role === 'guest' ? 1 : 0].name, color: '#ff2e4d', rows: { keys: keys(0), pad: PAD_HELP, touch: [['Left buttons', 'move / duck'], ['Right buttons', 'punch, kick, shoot, block'], ['Ground', 'buttons relabel']] } }]
     : [0, 1].map((i) => ({ label: app.looks[i].name, color: i ? '#2fb8ff' : '#ff2e4d', rows: { keys: keys(i), pad: PAD_HELP }, device: (i === 0 ? app.p1pad : app.p2pad) >= 0 ? 'pad' : 'keys' }));
   ctl.set(rows);
 }
