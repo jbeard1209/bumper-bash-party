@@ -128,15 +128,33 @@ function gKey(i, k, f) {
   return k === 'back' ? K[away] : K[k];
 }
 const gSig = ['', ''];
+// phones: on the ground the touch buttons say what they do right now
+const TOUCH_NAMES = { punch: 'PUNCH', kick: 'KICK', grab: 'SHOOT', block: 'BLOCK' };
+let touchSig = '';
+function relabelTouch(F) {
+  if (!touchEl) return;
+  const g = F.ground, me = app.kind === 'online' && app.role === 'guest' ? 1 : 0;
+  const on = g && g.t >= 20 && isHumanAt(me);
+  const M = on ? groundMoves(g.top === me ? 'top' : 'bot', g.pos) : null;
+  const short = (m) => !m ? '' : { gp: 'STRIKE', pass: 'PASS', sub: 'SUBMIT', leave: 'STAND', escape: g.pos === 0 ? 'GET UP' : 'ESCAPE', sweep: 'SWEEP', armbar: 'ARMBAR', cover: 'COVER' }[m.kind];
+  const sig = on ? g.top + ':' + g.pos : '';
+  if (sig === touchSig) return; touchSig = sig;
+  for (const k of Object.keys(TOUCH_NAMES)) {
+    const b = touchEl.querySelector(`[data-t="${k}"]`); if (!b) continue;
+    b.textContent = on ? short(M[k]) || '–' : TOUCH_NAMES[k];
+    b.classList.toggle('dim', !!on && !M[k]);
+  }
+}
 function updateGround(F) {
   const g = F.ground;
+  relabelTouch(F);
   for (const i of [0, 1]) {
     const el = H('gp' + i); if (!el) continue;
     const mine = g && isHumanAt(i) && app.kind !== 'watch' && !(app.train && i === 1) && g.t >= 20;
     if (!mine) { if (gSig[i]) { el.className = 'gpanel g' + i; el.innerHTML = ''; gSig[i] = ''; } continue; }
     const f = F.f[i], top = g.top === i, A = g.act, M = groundMoves(top ? 'top' : 'bot', g.pos);
     const theirs = A && A.who !== i && A.key !== 'back', ours = A && A.who === i;
-    const sig = `${g.pos}|${top}|${A ? A.who + A.kind + A.len : ''}|${f.face}|${f.glock > 0}`;
+    const sig = `${g.pos}|${top}|${A ? A.who + A.kind + A.len + (A.miss ? 'm' : '') : ''}|${f.face}|${f.glock > 0}`;
     if (sig !== gSig[i]) {
       gSig[i] = sig;
       const order = top ? ['punch', 'kick', 'grab', 'back'] : ['kick', 'grab', 'punch', 'block'];
@@ -144,8 +162,8 @@ function updateGround(F) {
       el.className = `gpanel g${i} on${theirs ? ' alert' : ''}`;
       el.innerHTML = `<div class="gh"><b>${top ? 'On top' : 'On your back'}</b><span>${esc(POSITIONS[g.pos].name)}</span></div>
         <div class="gl">${POSITIONS.map((p, k) => `<i class="${k === g.pos ? 'on' : ''}"></i>`).join('')}</div>
-        ${theirs ? `<div class="gstop">STOP IT: <kbd>${esc(gKey(i, A.key, f))}</kbd><span>${esc(A.name)}</span><b></b></div>` : ours ? `<div class="gwork">${esc(A.name)}…<b></b></div>` : ''}
-        <ul>${rows}</ul><small>${theirs ? 'Press the same button they did, before the bar fills.' : 'They can stop any move with the same button. Mix it up.'}</small>`;
+        ${theirs && A.miss ? `<div class="gwork miss">Wrong guess: ${esc(A.name)} is coming<b></b></div>` : theirs ? `<div class="gstop">STOP IT: <kbd>${esc(gKey(i, A.key, f))}</kbd><span>${esc(A.name)}</span><b></b></div>` : ours ? `<div class="gwork">${esc(A.name)}…<b></b></div>` : ''}
+        <ul>${rows}</ul><small>${theirs && !A.miss ? 'Press the button shown, once, before the bar fills. A wrong button lets it through.' : 'They can stop any move with the same button. Mix it up.'}</small>`;
     }
     const bar = el.querySelector('.gstop b, .gwork b'); if (bar && A) bar.style.width = Math.min(100, (100 * A.t) / A.len) + '%';
   }
@@ -195,6 +213,7 @@ function handleEvents(events) {
       }
       case 'pounce': callout2('FOLLOWS THEM DOWN!', e.by, 1); sfx('thud'); crowd(0.9, 0.15); if (app.train && e.by === 0) trainMark('g:pounce'); break;
       case 'gStart': sfx('swing', 0.5); break;
+      case 'gMiss': if (isHumanAt(e.who)) callout2(e.early ? 'TOO EARLY!' : 'WRONG BUTTON!', e.who, 0.7); break;
       case 'gDefend': callout2('STOPPED!', e.who, 0.8); sfx('block'); crowd(0.5, 0.2); if (app.train && e.who === 0) trainMark('g:defend'); break;
       case 'gPos':
         callout2(e.kind === 'pass' ? POSITIONS[e.pos].name.toUpperCase() + '!' : 'RECOVERS ' + POSITIONS[e.pos].name.toUpperCase(), e.who, 0.9); sfx('thud', 0.6); crowd(e.pos === 3 ? 0.9 : 0.6, 0.2);
@@ -399,7 +418,7 @@ function frame(now) {
       const frozen = F.hitstop > 0;
       for (let i = 0; i < 2; i++) {
         const f = F.f[i];
-        app.views[i].update(f, frozen ? 0 : sdt, F.phase);
+        app.views[i].update(f, frozen ? 0 : sdt, F.phase, F.ground);
         // a short white flash on whoever just got hit, then the Surge glow (or none)
         const v = app.views[i]; v.flash = Math.max(0, (v.flash || 0) - dt * 2.2);
         if (v.flash > 0) v.setGlow('#ffffff', v.flash);
@@ -444,7 +463,7 @@ function replayFrame(dt) {
   Rp.i += dt * 60 * speed;
   if (Rp.skip || Rp.i >= Rp.buf.length - 1) { endReplay(); return; }
   const s = Rp.buf[Math.floor(Rp.i)], S = Rp.scratch; S.applySnapshot(s);
-  for (let k = 0; k < 2; k++) { app.views[k].update(S.f[k], s.hs > 0 ? 0 : dt * speed, s.ph); app.views[k].setGlow('#000000', 0); }
+  for (let k = 0; k < 2; k++) { app.views[k].update(S.f[k], s.hs > 0 ? 0 : dt * speed, s.ph, S.ground); app.views[k].setGlow('#000000', 0); }
   // TV angle: low ringside camera, slowly tracking around the two of them
   const mid = (S.f[0].x + S.f[1].x) / 2, a = -0.42 + Rp.t * 0.07, d = 3.4 + Math.abs(S.f[0].x - S.f[1].x) * 0.5;
   R.cam.position.set(mid + Math.sin(a) * d, 0.8 + 0.06 * Math.sin(Rp.t * 0.6), Math.cos(a) * d);
@@ -455,7 +474,7 @@ function endReplay() {
   Rp.off(); Rp.el.remove(); document.body.classList.remove('td-replaying');
   app.replay = null; app.last = performance.now(); app.acc = 0;
   // put the live bodies back where the fight left them
-  if (app.fight) for (let k = 0; k < 2; k++) app.views[k].update(app.fight.f[k], 0.016, app.fight.phase);
+  if (app.fight) for (let k = 0; k < 2; k++) app.views[k].update(app.fight.f[k], 0.016, app.fight.phase, app.fight.ground);
 }
 
 function togglePause(on) {
@@ -779,7 +798,7 @@ function setControls() {
   const solo = app.kind !== 'local';
   const keys = (i) => KEY_HELP[i].slice(0, 6);
   const rows = solo
-    ? [{ label: app.looks[app.kind === 'online' && app.role === 'guest' ? 1 : 0].name, color: '#ff2e4d', rows: { keys: keys(0), pad: PAD_HELP, touch: [['Left buttons', 'move / duck'], ['Right buttons', 'punch, kick, shoot (takedown), block'], ['On the ground', 'the panel shows each button']] } }]
+    ? [{ label: app.looks[app.kind === 'online' && app.role === 'guest' ? 1 : 0].name, color: '#ff2e4d', rows: { keys: keys(0), pad: PAD_HELP, touch: [['Left buttons', 'move / duck'], ['Right buttons', 'punch, kick, shoot, block'], ['Ground', 'buttons relabel']] } }]
     : [0, 1].map((i) => ({ label: app.looks[i].name, color: i ? '#2fb8ff' : '#ff2e4d', rows: { keys: keys(i), pad: PAD_HELP }, device: (i === 0 ? app.p1pad : app.p2pad) >= 0 ? 'pad' : 'keys' }));
   ctl.set(rows);
 }

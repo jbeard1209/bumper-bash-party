@@ -117,6 +117,7 @@ kbd { font: 700 12px/1 system-ui, -apple-system, sans-serif; background: rgba(25
 #touch .tr { display: grid; grid-template-columns: 74px 74px; gap: 10px; }
 #touch button { width: 74px; height: 74px; border-radius: 50%; border: 0; background: rgba(255,255,255,.14); color: #fff; font: 700 15px 'Oswald', sans-serif; touch-action: none; box-shadow: inset 0 0 0 2px rgba(255,255,255,.3); }
 #touch button.on { background: rgba(255,255,255,.4); }
+#touch button.dim { opacity: .35; }
 #touch .punch { background: rgba(255,46,77,.45); }
 #touch .kick { background: rgba(47,184,255,.45); }
 #touch .grab { background: rgba(255,170,40,.45); }
@@ -218,7 +219,9 @@ body.td-replaying #hud, body.td-replaying #touch, body.td-replaying #ctl-panel, 
 .gpanel .gstop kbd { background: #ff2e4d; font-size: 16px; }
 .gpanel .gstop span { font: 600 12px 'Nunito', sans-serif; opacity: .85; margin-left: auto; }
 .gpanel .gwork { background: rgba(255,210,63,.14); font-size: 15px; }
+.gpanel .gwork.miss { background: rgba(255,255,255,.08); color: #ff9aa8; }
 .gpanel .gstop b, .gpanel .gwork b { position: absolute; left: 0; bottom: 0; height: 3px; width: 0; background: #fff; }
 .gpanel.alert { box-shadow: 0 0 0 2px #ff2e4d, 0 10px 30px rgba(0,0,0,.5); }
 @media (pointer: coarse), (max-width: 760px) { .gpanels { top: 104px; padding: 0 10px; } .gpanel { width: min(260px, 70vw); font-size: 13px; } }
 @media (max-height: 460px) { .gpanels { top: 64px; } .gpanel ul { grid-template-columns: 1fr 1fr; } .gpanel small { display: none; } }
+@media (pointer: coarse) and (max-height: 500px) { #ctl-panel { display: none !important; } } /* phone landscape: the labelled touch buttons are the controls; the card would cover them */
