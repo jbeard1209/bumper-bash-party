@@ -452,3 +452,26 @@ button.statrow { border: 0; background: none; padding: 0; cursor: pointer; text-
   .prompt .pq { font-size: 54px; }
 }
 @media (min-width: 561px) { .stakes { flex-wrap: nowrap; gap: 5px; } .stk { font-size: 12px; padding: 3px 9px 3px 5px; white-space: nowrap; } }
+
+/* Compare with a friend + month calendar */
+.calnav { display: flex; align-items: center; gap: 10px; max-width: 380px; margin: 4px 0 6px; }
+.calnav b { flex: 1; text-align: center; font-size: 15px; }
+.calnav small { color: var(--muted); font-weight: 800; font-size: 11px; }
+.calnav .chip[disabled] { opacity: .3; cursor: default; }
+.vsp textarea { width: 100%; box-sizing: border-box; border-radius: 12px; border: 2px solid var(--line, rgba(255,255,255,.15)); background: var(--card2); color: inherit; font: inherit; font-size: 15px; padding: 10px 12px; resize: vertical; }
+.vsbox { margin-top: 14px; padding: 14px; border-radius: 16px; background: var(--card2); }
+.vsbox h3 { margin: 0 0 8px; }
+.vtot { display: flex; align-items: center; justify-content: center; gap: 18px; text-align: center; }
+.vtot b { display: block; font-size: 30px; line-height: 1; }
+.vtot span { font-size: 12px; font-weight: 800; color: var(--muted); }
+.vvs { font-weight: 900; color: var(--muted); }
+.verdict { text-align: center; font-weight: 900; font-size: 17px; margin: 10px 0 2px; }
+.vhead, .vr { display: grid; grid-template-columns: 1fr 108px 108px; gap: 6px; align-items: center; }
+.vhead { font-size: 11px; font-weight: 900; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin-top: 10px; }
+.vhead span:not(:first-child) { text-align: center; }
+.vr { padding: 6px 0; border-top: 1px solid rgba(255,255,255,.07); }
+.vq { font-size: 13px; font-weight: 700; display: flex; gap: 6px; align-items: baseline; }
+.vq .n { color: var(--muted); font-weight: 900; font-size: 11px; }
+.vc { display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 12px; font-weight: 800; border-radius: 9px; padding: 5px 4px; background: rgba(255,255,255,.04); }
+.vc.win { background: color-mix(in srgb, var(--tc) 30%, transparent); box-shadow: inset 0 0 0 2px var(--tc); }
+@media (max-width: 480px) { .vhead, .vr { grid-template-columns: 1fr 82px 82px; } .vc { font-size: 10.5px; } }

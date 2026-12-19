@@ -777,7 +777,8 @@ function shareText(p) {
   const rows = p.rounds.map(sqFor).join('');
   const km = p.pts * KM_PER_PT;
   const head = S.mode === 'daily' ? `Long Shot launch #${S.no}${S.sunday ? ` ☀️ Sunday special: ${S.sunday.icon} ${S.sunday.name}` : ''}${S.archive ? ' (played later)' : ''} 🚀` : S.mode === 'endless' ? `Long Shot endless climb 🚀 (${p.rounds.length} prompts)` : 'Long Shot quick launch 🚀';
-  return `${head}${S.hard ? ' 🔥 Hard' : ''}\n${rows}\n${fmt(p.pts)} points${p.bonus ? ` (incl. +${p.bonus} appeals)` : ''}, ${fmt(km)} km up\n${URL_SHARE}`;
+  const who = (sharedName() || '').trim();
+  return `${head}${S.hard ? ' 🔥 Hard' : ''}${who && S.mode === 'daily' ? ` · ${who}` : ''}\n${rows}\n${fmt(p.pts)} points${p.bonus ? ` (incl. +${p.bonus} appeals)` : ''}, ${fmt(km)} km up\n${URL_SHARE}`;
 }
 async function share(text) {
   try {
@@ -846,7 +847,7 @@ function summary() {
     ${statLine(saveMode, p.pts)}
     ${S.mode === 'daily' && !S.archive ? `<div class="sub nextin">Next launch in <b>${nextLaunchIn()}</b></div>` : ''}
     ${cands.length ? `<div class="appeals" id="appeals"><h4>⚖️ Appeals <small>answers that weren’t on our list get checked on Wikipedia. A real one wins <b>+${APPEAL_PTS}</b> (one per prompt)</small></h4>${cands.map((c, k) => `<div class="ap" data-k="${k}"><span class="st">⏳</span> <b>${esc(cap1(c.text))}</b> <span class="aq">${esc(c.P.q)}</span> <span class="why">Checking…</span></div>`).join('')}</div>` : ''}
-    <div class="row"><button class="btn go" id="share">Share result</button><button class="btn" id="again">${S.mode === 'daily' ? 'Quick launch' : 'Play again'}</button><button class="btn" id="stats">📊 Stats</button><button class="btn ghost" id="home">Home</button></div>
+    <div class="row"><button class="btn go" id="share">Share result</button>${S.mode === 'daily' ? '<button class="btn" id="vs">🆚 Compare with a friend</button>' : ''}<button class="btn" id="again">${S.mode === 'daily' ? 'Quick launch' : 'Play again'}</button><button class="btn" id="stats">📊 Stats</button><button class="btn ghost" id="home">Home</button></div>
     ${roundsHTML(p)}
   </div>`, 'scr-panel');
   wireReveal();
@@ -854,6 +855,7 @@ function summary() {
   $('#again').onclick = () => (S.mode === 'quick' ? begin({ mode: 'quick', prompts: pickFresh(PROMPTS, S.topic), players: [{ name: 'You' }], opts: { hard: S.hard, topic: S.topic } }) : S.mode === 'endless' ? begin({ mode: 'endless', prompts: pickFresh(BANK.length), players: [{ name: 'You' }], opts: { hard: S.hard } }) : startMode(S.mode === 'daily' ? 'quick' : S.mode));
   $('#stats').onclick = statsScreen;
   $('#home').onclick = title;
+  if ($('#vs')) { const no = S.no, todays = !S.archive && stats.daily && stats.daily.date === dkey(); $('#vs').onclick = () => compareScreen(no, todays ? replayDaily : statsScreen); }
   $('#share').focus({ preventScroll: true });
   if (cands.length) runAppeals(cands, p);
 }
@@ -918,6 +920,73 @@ async function runAppeals(cands, p) {
     }
   }
 }
+// ================================================================= COMPARE
+// Paste a friend's shared result: both climbs side by side, prompt by prompt. Shared results carry
+// only squares and points (no answers), so nothing gets spoiled.
+let calOff = 0; // stats calendar: months back from this one
+const calMax = () => { const t = new Date(); return (t.getFullYear() - 2026) * 12 + t.getMonth(); };
+const SQ_TIER = Object.fromEntries([[MISS_SQ, 0], ...TIERS.map((T) => [T.sq, T.n])]);
+function parseShare(text) {
+  const lines = String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const head = lines.find((l) => /launch #\d+/i.test(l));
+  if (!head) return null;
+  const no = +head.match(/launch #(\d+)/i)[1];
+  const sqLine = lines.find((l) => { const ch = Array.from(l.replace(/\s+/g, '')); return ch.length >= 3 && ch.every((c) => c in SQ_TIER); });
+  if (!sqLine) return null;
+  const tiers = Array.from(sqLine.replace(/\s+/g, '')).map((c) => SQ_TIER[c]);
+  const pm = lines.join(' ').match(/([\d,]+) points/);
+  const nm = head.match(/🚀(?: 🔥 Hard)? · (.{1,20})$/);
+  return { no, tiers, pts: pm ? +pm[1].replace(/,/g, '') : tiers.reduce((n, x) => n + (x ? TIERS[x - 1].pts : 0), 0), name: nm ? nm[1].trim() : '', hard: /🔥 Hard/.test(head), late: /played later/.test(head) };
+}
+const launchDate = (no) => dkey(new Date(2026, 0, no));
+function myLaunch(no) {
+  const list = stats.history.filter((e) => e.no === no && (e.mode === 'daily' || e.mode === 'archive'));
+  return list.find((e) => e.mode === 'daily') || list[0] || null;
+}
+function compareScreen(no, back, pasted = '') {
+  const f = pasted ? parseShare(pasted) : null;
+  let body = '';
+  if (pasted && !f) body = '<p class="err">That doesn’t look like a Long Shot launch result. Paste the whole message your friend shared (it starts with “Long Shot launch #”).</p>';
+  else if (f) {
+    const date = launchDate(f.no), mine = myLaunch(f.no), them = esc(f.name || 'Friend');
+    const prompts = dailyFor(date);
+    if (f.no < 1 || date > dkey()) body = '<p class="err">That launch hasn’t happened yet.</p>';
+    else if (!mine) {
+      body = `<div class="vsbox"><h3>Launch #${f.no}: ${them} scored ${fmt(f.pts)}</h3><div class="squares">${f.tiers.map((x) => (x ? TIERS[x - 1].sq : MISS_SQ)).join('')}</div>
+        <p class="sub">You haven’t played launch #${f.no} yet. Play it first, then paste again to see who climbed higher. The prompts stay hidden until you play.</p>
+        <div class="row"><button class="btn go" id="vsplay">Play launch #${f.no}</button></div></div>`;
+    } else {
+      const mt = mine.tiers || [];
+      let w = 0, l = 0;
+      const rows = prompts.map((P, i) => {
+        const a = mt[i] || 0, b = f.tiers[i] || 0; if (a > b) w++; else if (b > a) l++;
+        const cell = (x, win) => `<span class="vc ${win ? 'win' : ''}" style="--tc:${x ? TIERS[x - 1].color : '#555'}"><span class="sq">${x ? TIERS[x - 1].sq : MISS_SQ}</span>${x ? TIERS[x - 1].name : 'Miss'}</span>`;
+        return `<div class="vr"><span class="vq"><span class="n">${i + 1}</span>${esc(P.q)}</span>${cell(a, a > b)}${cell(b, b > a)}</div>`;
+      }).join('');
+      const diff = mine.pts - f.pts;
+      const verdict = diff > 0 ? `🏆 You climbed ${fmt(diff * KM_PER_PT)} km higher` : diff < 0 ? `${them} climbed ${fmt(-diff * KM_PER_PT)} km higher` : 'Dead heat: same height';
+      body = `<div class="vsbox"><h3>Launch #${f.no}${f.hard ? ' · their run was Hard mode' : ''}</h3>
+        <div class="vtot"><div><b>${fmt(mine.pts)}</b><span>You</span></div><div class="vvs">vs</div><div><b>${fmt(f.pts)}</b><span>${them}</span></div></div>
+        <div class="verdict">${verdict}</div><p class="sub">Prompts won: you ${w}, ${them} ${l}${prompts.length - w - l ? `, tied ${prompts.length - w - l}` : ''}</p>
+        <div class="vhead"><span></span><span>You</span><span>${them}</span></div>${rows}</div>`;
+    }
+  }
+  render(`<div class="panel statsp vsp">
+    <div class="tophead"><button class="chip back" id="back">← Back</button></div>
+    <h2>🆚 Compare with a friend</h2>
+    <p class="sub">Paste the result a friend shared from a daily launch${no ? ` (yours is launch #${no})` : ''}. It only has squares and points, so it won’t spoil any answers.</p>
+    <textarea id="vstext" rows="4" placeholder="Long Shot launch #${no || dailyNo()} 🚀 …&#10;🟦🟩⬛🟪🟨🟦🟧&#10;270 points, 2,700 km up">${esc(pasted)}</textarea>
+    <div class="row"><button class="btn go" id="vsgo">Compare</button>${navigator.clipboard && navigator.clipboard.readText ? '<button class="btn" id="vspaste">Paste</button>' : ''}</div>
+    ${body}
+  </div>`, 'scr-panel');
+  $('#back').onclick = back;
+  const go = () => compareScreen(no, back, $('#vstext').value);
+  $('#vsgo').onclick = go;
+  if ($('#vspaste')) $('#vspaste').onclick = async () => { try { const t = await navigator.clipboard.readText(); if (t) { $('#vstext').value = t; go(); } } catch { toast('Paste it into the box instead.'); } };
+  if ($('#vsplay')) $('#vsplay').onclick = () => { const d = launchDate(f.no); if (d === dkey()) startMode('daily'); else begin({ mode: 'daily', archive: d, prompts: dailyFor(d), players: [{ name: 'You' }] }); };
+  if (f && body.includes('vtot')) $('.vsbox').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 // today's launch already played: show it again, with the option of an unsaved replay
 function replayDaily() {
   const d = stats.daily;
@@ -930,11 +999,12 @@ function replayDaily() {
     <div class="big"><b>${fmt(km)}</b> km up <span>· ${fmt(p.pts)} points</span></div>
     <div class="squares">${p.rounds.map(sqFor).join('')}</div>
     <p class="sub">A new launch arrives at midnight. You can replay today’s for fun; it won’t change your saved score.</p>
-    <div class="row"><button class="btn go" id="share">Share result</button><button class="btn" id="replay">Replay for fun</button><button class="btn ghost" id="home">Home</button></div>
+    <div class="row"><button class="btn go" id="share">Share result</button><button class="btn" id="vs">🆚 Compare with a friend</button><button class="btn" id="replay">Replay for fun</button><button class="btn ghost" id="home">Home</button></div>
     ${roundsHTML(p)}
   </div>`, 'scr-panel');
   wireReveal();
   $('#share').onclick = () => share(shareText(p));
+  $('#vs').onclick = () => compareScreen(d.no, replayDaily);
   $('#replay').onclick = () => begin({ mode: 'daily', prompts: dailyFor(dkey()), players: [{ name: 'You' }], rerun: true });
   $('#home').onclick = title;
 }
@@ -978,12 +1048,16 @@ function statsScreen() {
   const streak = stats.lastDaily === dkey() || stats.lastDaily === yesterday() ? stats.streak : 0;
   // calendar: the last five weeks of daily launches
   const byDate = {}; for (const e of stats.history) if (e.mode === 'daily' || e.mode === 'archive') if (!byDate[e.date] || e.mode === 'daily') byDate[e.date] = e;
+  // one month at a time, back to launch #1 (January 2026); future days are greyed out
   const days = []; const t = new Date();
-  for (let k = 34; k >= 0; k--) { const d = new Date(t.getFullYear(), t.getMonth(), t.getDate() - k); days.push(d); }
+  const m0 = new Date(t.getFullYear(), t.getMonth() - calOff, 1);
+  for (let d = new Date(m0); d.getMonth() === m0.getMonth(); d.setDate(d.getDate() + 1)) days.push(new Date(d));
   const lead = (days[0].getDay() + 6) % 7;
+  const monthName = m0.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  const playedIn = days.filter((d) => byDate[dkey(d)]).length;
   const shade = (pts) => (pts >= 400 ? 6 : pts >= 300 ? 5 : pts >= 200 ? 4 : pts >= 120 ? 3 : pts >= 60 ? 2 : 1);
-  const cal = `<div class="cal">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d) => `<span class="dow">${d}</span>`).join('')}${'<span></span>'.repeat(lead)}${days.map((d) => {
-    const k = dkey(d), e = byDate[k], no = dailyNo(d), pre = no < 1, today = k === dkey();
+  const cal = `<div class="calnav"><button class="chip" data-cal="1" ${calOff >= calMax() ? 'disabled' : ''} aria-label="Earlier month">◀</button><b>${esc(monthName)}</b><small>${playedIn} played</small><button class="chip" data-cal="-1" ${calOff <= 0 ? 'disabled' : ''} aria-label="Later month">▶</button></div><div class="cal">${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d) => `<span class="dow">${d}</span>`).join('')}${'<span></span>'.repeat(lead)}${days.map((d) => {
+    const k = dkey(d), e = byDate[k], no = dailyNo(d), today = k === dkey(), pre = no < 1 || k > dkey();
     const T = e ? TIERS[shade(e.pts) - 1] : null;
     const sun = sundayTopic(k);
     return `<button class="day ${e ? 'played' : ''} ${today ? 'today' : ''} ${sun ? 'sun' : ''} ${e && e.mode === 'archive' ? 'late' : ''}" ${pre ? 'disabled' : ''} data-date="${k}" style="${T ? `--tc:${T.color}` : ''}" title="${pre ? '' : `Launch #${no}${sun ? ` (Sunday special: ${sun.name})` : ''}${e ? `: ${e.pts} pts${e.mode === 'archive' ? ' (played later)' : ''}` : today ? ': today' : ': tap to play it'}`}">${d.getDate()}${e ? `<small>${e.pts}</small>` : ''}</button>`;
@@ -1003,6 +1077,7 @@ function statsScreen() {
     <h3>Daily launches</h3>
     <p class="sub">Tap a day you missed to play that launch. It goes in your history as a past launch and doesn’t touch your streak.</p>
     ${cal}
+    <div class="row"><button class="btn" id="vs">🆚 Compare a friend’s result</button></div>
     <h3>How rare your answers are</h3>
     ${dist}
     <h3>Recent games</h3>
@@ -1012,6 +1087,8 @@ function statsScreen() {
     <div class="row"><button class="btn" id="copyLog">Copy answer log (${stats.log.length})</button></div>
   </div>`, 'scr-panel');
   $('#back').onclick = title;
+  $('#vs').onclick = () => compareScreen(null, statsScreen);
+  screen.querySelectorAll('[data-cal]').forEach((b) => b.onclick = () => { calOff = Math.max(0, Math.min(calMax(), calOff + +b.dataset.cal)); statsScreen(); });
   $('#copyLog').onclick = () => share(answerLog());
   screen.querySelectorAll('.day[data-date]:not([disabled])').forEach((b) => b.onclick = () => {
     const k = b.dataset.date;
