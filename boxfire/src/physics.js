@@ -9,6 +9,7 @@ export const EYE = 1.6, CROUCH_EYE = 1.0;
 // jump-spam strafing doesn't work. Taller ledges (up to ~1.25 m, the highest the maps use) are
 // climbed with a vault: jump into the ledge and you pull yourself up onto it.
 const GRAV = 21, JUMP_V = 4.3, STEP = 0.55, JUMP_CD = 0.65, LAND_SLOW = 0.55;
+const JUMP_BUF = 0.15, COYOTE = 0.1;
 const VAULT_REACH = 1.0; // how far above your feet a ledge can be and still be vaulted mid-jump
 const MAX_GROUND = 4.8, CROUCH_SPEED = 2.3, ACCEL = 10, FRICTION = 8;
 const AIR_ACCEL = 10, AIR_WISH = 0.6, MAX_SPEED = 11;
@@ -49,10 +50,15 @@ export function stepBody(map, b, inp, dt, speedMul = 1) {
   if (b.slide > 0) b.slide -= dt;
 
   // jump needs a fresh press each time: holding it does not bunny-hop
+  // A press is remembered for a moment (JUMP_BUF), so pressing just before you land or just before
+  // the landing pause ends still jumps instead of being silently eaten, and you can still jump for a
+  // moment after running off an edge (COYOTE). Holding the key still never repeats.
   const jumpPress = inp.jump && !b.jumpHeld;
   b.jumpHeld = !!inp.jump;
-  if (jumpPress && b.grounded && !b.crouch && !(b.jumpCd > 0)) {
-    b.vy = JUMP_V; b.grounded = false; b.slide = 0; b.jumped = true; b.vaulted = false; ev.push('jump');
+  b.jumpBuf = jumpPress ? JUMP_BUF : Math.max(0, (b.jumpBuf || 0) - dt);
+  const onGround = b.grounded || (!b.jumped && b.vy <= 0 && (b.airT || 0) < COYOTE);
+  if (b.jumpBuf > 0 && onGround && !b.crouch && !(b.jumpCd > 0)) {
+    b.vy = JUMP_V; b.grounded = false; b.slide = 0; b.jumped = true; b.vaulted = false; b.jumpBuf = 0; ev.push('jump');
   }
 
   if (b.grounded) {

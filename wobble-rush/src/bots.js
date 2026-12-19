@@ -111,7 +111,7 @@ function pathTarget(R, p, b) {
   else if (k < P.length - 1) {
     const a = pos(P[k]), n = pos(P[k + 1]);
     // a node the round steers sideways (botLane: door halves, gaps) counts as reached at its lane
-    const lx = P[k].door ? R.botLane(p, P[k], b) : null;
+    const lx = (P[k].door || P[k].doorRow !== undefined) && R.botLane ? R.botLane(p, P[k], b) : null;
     if ((p.x - a.x) * (n.x - a.x) + (p.z - a.z) * (n.z - a.z) > -0.5 || Math.hypot(p.x - a.x, p.z - a.z) < 1.8 || (lx !== null && Math.hypot(p.x - lx, p.z - a.z) < 1.2)) k++;
   }
   const n = P[k], tp = pos(n);
