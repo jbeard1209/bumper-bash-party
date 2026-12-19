@@ -12,6 +12,7 @@ import { comfortControls, rumble, HitStop, onLeave, applyHudScale } from '../../
 import { makeResGovernor } from '../../shared/perf.js';
 import { continueKey } from '../../shared/continuekey.js';
 import { awardsHTML, best, recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
+import { rollTwist } from '../../shared/twist.js';
 import { makeSpectator, runFor } from '../../shared/spectate.js';
 import * as audio from './audio.js';
 import { makeTension } from '../../shared/tension.js';
@@ -103,11 +104,20 @@ function setupViews(n) {
 }
 
 // ------------------------------------------------------------------ start a match
+// this month's featured twist (shared/twist.js) on about 1 normal match in 5: endless boost for everyone
+function monthTwistFor(mode) {
+  if (!['classic', 'twin', 'seeker', 'gadget'].includes(mode)) return null;
+  const T = rollTwist('turbo-goal');
+  return T && T.id === 'tg-boost' ? T : null;
+}
+
 async function startLocal(watch = false) {
   stopAttract();
   watch = !!watch && cfg.mode !== 'practice';
   const players = buildPlayers([], watch);
-  const game = new Game({ arena: cfg.arena, mode: cfg.mode, minutes: cfg.minutes, demos: cfg.demos, players }); game.replays = !!cfg.replays;
+  const twist = watch ? null : monthTwistFor(cfg.mode);
+  const game = new Game({ arena: cfg.arena, mode: cfg.mode, minutes: cfg.minutes, demos: cfg.demos, players, infBoost: !!twist }); game.replays = !!cfg.replays;
+  game.twist = twist;
   S = makeSession('local', game, { watch });
   if (watch) spec.start(); else spec.stop();
   document.body.classList.toggle('tg-watch', watch);
@@ -253,7 +263,7 @@ async function prepMatch(game, players) {
   buildScoreboard();
   startIntro(game.arena, game.mode);
   S.tips = makeTips();
-  if (S.host) S.host.send({ t: 'start', roster: rosterOf(game), arena: game.arena.id, mode: game.mode, balls: game.balls.length });
+  if (S.host) S.host.send({ t: 'start', roster: rosterOf(game), arena: game.arena.id, mode: game.mode, balls: game.balls.length, twist: game.twist ? { icon: game.twist.icon, name: game.twist.name, monthName: game.twist.monthName, blurb: game.twist.blurb } : null });
 }
 
 function rosterOf(game) { return game.cars.map((c) => ({ name: c.name, team: c.team, body: c.body, paint: c.paint, bot: !!c.bot })); }
@@ -861,7 +871,7 @@ function endMatch(src) {
   if (S && !S.recorded && !S.watch && src.mode !== 'practice') {
     S.recorded = true;
     const mineSet = new Set(S.kind === 'client' ? (cars[S.myId] ? [cars[S.myId].name] : []) : localNames);
-    recordResult('turbo-goal', humanCars.map((c) => ({ name: c.name, won: c.team === win, local: mineSet.has(c.name), s: { goals: c.stats.goals || 0, saves: c.stats.saves || 0 } })), { mode: src.mode });
+    recordResult('turbo-goal', humanCars.map((c) => ({ name: c.name, won: c.team === win, local: mineSet.has(c.name), s: { goals: c.stats.goals || 0, saves: c.stats.saves || 0 } })), { mode: src.mode, twist: twistNow() ? 'tg-boost' : undefined });
   }
   const rivalry = S && !S.watch ? rivalryHTML('turbo-goal', humanCars.map((c) => c.name)) : '';
   const ranked = S && S.ranked ? ladderCardHTML(rankedResult(S, cars, win)) : '';
@@ -1194,7 +1204,9 @@ async function hostStart() {
   const players = buildPlayers(guests.map((g) => ({ name: g.name, body: g.body, paint: g.paint, team: g.team, ref: g })));
   cfg.locals = savedLocals;
   players[0].want = undefined;
-  const game = new Game({ arena: cfg.arena, mode: cfg.mode, minutes: cfg.minutes, demos: cfg.demos, players }); game.replays = !!cfg.replays;
+  const twist = monthTwistFor(cfg.mode);
+  const game = new Game({ arena: cfg.arena, mode: cfg.mode, minutes: cfg.minutes, demos: cfg.demos, players, infBoost: !!twist }); game.replays = !!cfg.replays;
+  game.twist = twist;
   game.cars.forEach((c, i) => { const r = players[i].remote; if (r) { r.ref.car = c; c.remote = true; } });
   S = makeSession('host', game, { host });
   host.onLeave = (c) => { feed(`👋 ${esc(c.name)} left (a bot takes over)`); if (c.car) S.brains[c.car.id] = new BotBrain(c.car, game); };
@@ -1243,6 +1255,7 @@ async function clientMsg(d) {
     await view.setArena(S.arena);
     showHud(true); showTouch(true); closeScreen(); buildScoreboard();
     view.hidePodium(); hud.classList.remove('ended');
+    S.twist = d.twist || null;
     startIntro(S.arena, d.mode);
     S.tips = makeTips();
     audio.initAudio(); audio.setCrowd(0.6); audio.music('match');
@@ -1303,6 +1316,7 @@ function clientMenu() {
 
 // ------------------------------------------------------------------ intro flyover
 const INTRO_T = 3; // short: players want to get to kickoff (jump skips it)
+const twistNow = () => (S && (S.twist || (S.game && S.game.twist))) || null;
 function startIntro(arena, mode) {
   if (!S) return;
   if (S.pack) { // training: no team flyover, the first shot banner is the intro
@@ -1318,6 +1332,7 @@ function startIntro(arena, mode) {
     <div class="ib"><span class="t0">BLUE</span><i>VS</i><span class="t1">ORANGE</span></div>
     <div class="ia">${esc(arena.name)}</div>
     <div class="im">${S.ranked ? `🏆 Ranked · ${S.ranked.pick.size} vs ${S.ranked.pick.size} · ` : ''}${esc((MODES[mode] || MODES.classic).name)} · ${esc((MODES[mode] || MODES.classic).blurb)}</div>
+    ${twistNow() ? `<div class="itw">${twistNow().icon} ${esc(twistNow().monthName)} twist: <b>${esc(twistNow().name)}</b> · ${esc(twistNow().blurb)}</div>` : ''}
     <div class="is">${S && S.watch ? 'Press Space to skip · K skips to the result' : 'Press jump to skip'}</div>`);
   pv.appendChild(d);
   hud.classList.add('introing');

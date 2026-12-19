@@ -11,6 +11,7 @@ An original rocket-car soccer game that runs in the browser. Boost, jump, flip a
 - Drive up the curved walls, powerslide, demolish opponents at top speed, watch goal replays.
 - Catch-up: the team that is behind gets extra kickoff boost, boost that refills and harder hits (not in Ranked).
 - Training packs: Striker, Air Time, Wall Play and Keeper, set shots on the Sunset Coliseum with your best score kept. R (or Back) retries a shot.
+- Monthly twist: in its featured month (December 2026: 🚀 Endless Boost, every car has endless boost), about 1 local or online match in 5 plays with the twist; the intro says so. The schedule lives in `shared/twist.js`; the hub shows this month's twist.
 - Ranked: you plus bot teammates against bots, 3-minute matches in a new format each time (1v1, 2v2, 3v3, sometimes a twist mode). Rank points and tiers from Bronze to Champion are shared code with Bolt Brawl (`shared/ladder.js`); the bots get sharper as you climb.
 
 ## Controls

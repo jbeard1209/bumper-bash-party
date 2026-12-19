@@ -92,6 +92,8 @@ export class Game {
   constructor(setup) {
     this.setup = setup;
     this.mode = setup.mode;
+    // monthly featured twist (shared/twist.js) "Overcharge": supers charge twice as fast, everyone starts half charged
+    this.superMul = setup.twist === 'bb-overcharge' ? 2 : 1;
     this.def = MODES[setup.mode];
     this.map = MAPS[setup.map];
     this.grid = new Grid(this.map);
@@ -135,7 +137,7 @@ export class Game {
       id: ps.id, name: ps.name, hero: ps.hero, team: ps.team, human: !!ps.human, botLevel: ps.botLevel || 'normal',
       skin: typeof ps.skin === 'string' && /^[a-z]{2,10}$/.test(ps.skin) ? ps.skin : 'classic',
       x: 0, y: 0, vx: 0, vy: 0, face: 0, aimA: 0, moving: false,
-      maxHp: h.hp, hp: h.hp, ammo: h.attack.ammo, reloadT: 0, cdT: 0, superCharge: clamp(ps.startSuper || 0, 0, 1),
+      maxHp: h.hp, hp: h.hp, ammo: h.attack.ammo, reloadT: 0, cdT: 0, superCharge: clamp(Math.max(ps.startSuper || 0, this.superMul > 1 ? 0.5 : 0), 0, 1),
       alive: true, respawnT: 0, dodgeCd: 0, dodgeT: 0, ddx: 0, ddy: 0, invulnT: 0, slowT: 0, revealT: 0, combatT: 9,
       kx: 0, ky: 0, dash: null, leap: null, cubes: 0, shards: 0, bounty: 2, shield: 0,
       kills: 0, deaths: 0, damage: 0, healing: 0, posSeq: 0, burst: [], attackT: 0, superT: 0, hitT: 0, inBush: false,
@@ -632,7 +634,7 @@ export class Game {
     src.combatT = 0; src.damage += amount;
     if (!opts.sup && !opts.turret) {
       const h = this.hero(src);
-      src.superCharge = Math.min(1, src.superCharge + amount / h.superCost * (this.mode === 'ball' ? 1 + this.ballBoost(src.team) : this.underdog.has(src.team) ? 1 + RULES.underdogCharge : 1));
+      src.superCharge = Math.min(1, src.superCharge + this.superMul * amount / h.superCost * (this.mode === 'ball' ? 1 + this.ballBoost(src.team) : this.underdog.has(src.team) ? 1 + RULES.underdogCharge : 1));
     }
     const fr = opts.from || src; // where the hit came from, so the victim's screen can point at it
     this.emit({ e: 'dmg', id: q.id, x: q.x, y: q.y, n: amount, by: src.id, sup: !!opts.sup, sx: Math.round(fr.x * 100) / 100, sy: Math.round(fr.y * 100) / 100, area: opts.area || undefined });
@@ -645,7 +647,7 @@ export class Game {
     const before = q.hp; q.hp = Math.min(q.maxHp, q.hp + amount); const got = Math.round(q.hp - before);
     if (got > 0) {
       src.healing += got;
-      if (src !== q) { const h = this.hero(src); src.superCharge = Math.min(1, src.superCharge + got / h.superCost * 0.6); }
+      if (src !== q) { const h = this.hero(src); src.superCharge = Math.min(1, src.superCharge + this.superMul * got / h.superCost * 0.6); }
       this.emit({ e: 'heal', id: q.id, x: q.x, y: q.y, n: got });
     }
   }
@@ -653,7 +655,7 @@ export class Game {
   damageTurret(src, t, amount) {
     if (t.core && (this.over || this.coreShield > 0)) return;
     t.hp -= amount; this.emit({ e: 'dmg', tid: t.id, x: t.x, y: t.y, n: Math.round(amount), by: src.id, core: t.core ? 1 : undefined });
-    const h = this.hero(src); src.superCharge = Math.min(1, src.superCharge + amount / h.superCost * (t.core ? 0.25 : 0.5));
+    const h = this.hero(src); src.superCharge = Math.min(1, src.superCharge + this.superMul * amount / h.superCost * (t.core ? 0.25 : 0.5));
     if (t.core) { src.coreDmg = (src.coreDmg || 0) + amount; t.hitT = this.time; if (t.hp <= 0) { t.hp = 0; this.emit({ e: 'coreBreak', team: t.team, x: t.x, y: t.y }); this.finish(1 - t.team, 'broke the enemy core'); } return; }
     if (t.hp <= 0) { this.turrets = this.turrets.filter((u) => u !== t); this.emit({ e: 'tdie', id: t.id, x: t.x, y: t.y }); }
   }
@@ -672,7 +674,7 @@ export class Game {
     if (!this.grid.crateHp.has(idx)) return;
     const hp = this.grid.crateHp.get(idx) - dmg;
     this.emit({ e: 'crateHit', i, j });
-    if (src) { const h = this.hero(src); src.superCharge = Math.min(1, src.superCharge + Math.min(dmg, 1500) / h.superCost * 0.35); }
+    if (src) { const h = this.hero(src); src.superCharge = Math.min(1, src.superCharge + this.superMul * Math.min(dmg, 1500) / h.superCost * 0.35); }
     if (hp <= 0) {
       this.grid.crateHp.delete(idx); this.grid.set(i, j, '.');
       this.emit({ e: 'crate', i, j });

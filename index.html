@@ -81,6 +81,14 @@
     #hero.swap #tagline { animation-delay: .06s; } #hero.swap #tags { animation-delay: .1s; } #hero.swap #blurb { animation-delay: .14s; }
     @keyframes rise { from { opacity: 0; transform: translateY(14px); } }
     #actions { display: flex; align-items: center; gap: 14px; margin: 30px 0 0 8px; }
+    /* this month's featured twist (shared/twist.js) */
+    #twistln { display: inline-flex; align-items: center; gap: 10px; margin: 16px 0 0 8px; padding: 7px 16px 7px 8px; border: 0; border-radius: 999px; cursor: pointer; text-align: left;
+      background: rgba(10,8,30,.55); box-shadow: inset 0 0 0 2px rgba(255,224,102,.55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font-weight: 800; font-size: 14px; color: #fff; }
+    #twistln[hidden] { display: none; }
+    #twistln .ic { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 16px; background: linear-gradient(160deg, #ffe066, #ffb703); }
+    #twistln b { color: #ffe066; }
+    #twistln small { display: block; font-weight: 700; font-size: 12px; opacity: .72; }
+    #twistln:hover, #twistln:focus-visible { background: rgba(255,255,255,.14); outline: none; }
     #play.locked { filter: grayscale(.85); opacity: .8; cursor: not-allowed; white-space: nowrap; }
     #play.shake { animation: lockshake .35s; }
     @keyframes lockshake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
@@ -177,6 +185,7 @@
       #play { height: 62px; font-size: 32px; flex: 1; justify-content: center; }
       #play kbd { display: none; }
       #rail { position: relative; bottom: 0; padding: 26px 0 84px 16px; }
+      #cards { margin-right: 0; } /* the -10px bleed made the whole page 10px wider than the phone, so it wobbled sideways */
       .card { width: 150px; height: 92px; } .card.sel { width: 186px; height: 112px; }
       .card .nm { font-size: 16px; } .card.sel .nm { font-size: 19px; }
       #bar .k, #bar .credit { display: none; }
@@ -227,8 +236,10 @@
     <div id="blurb"></div>
     <div id="actions">
       <a id="play" href="#">PLAY<kbd>ENTER</kbd></a>
+      <a class="ghost" id="nightbtn" href="#" title="Play a few games in a row with a running score">🎉 Game Night</a>
       <a class="ghost" id="tunes" href="music/">♪ Soundtrack</a>
     </div>
+    <button id="twistln" type="button" hidden></button>
   </section>
 
   <nav id="rail" aria-label="Games">
@@ -253,6 +264,8 @@
     import { SOUNDTRACKS } from './shared/soundtracks.js';
     import { sharedName } from './shared/profile.js';
     import { mountPlayers } from './shared/players-ui.js';
+    import { mountNight } from './shared/night-ui.js';
+    import { monthTwist } from './shared/twist.js';
 
     const $ = (s) => document.querySelector(s);
     const B = window.BRAND;
@@ -267,15 +280,16 @@
       // measure, shrink, measure again: zoom also scales the hero's own offset from the top
       let z = 1;
       for (let i = 0; i < 4; i++) {
-        const r = hero.getBoundingClientRect(), limit = rail.getBoundingClientRect().top - 26;
+        const r = hero.getBoundingClientRect(), limit = rail.offsetTop - 26; // offsetTop ignores the rail's rise-in animation
         if (r.bottom <= limit + 1) break;
         const room = limit - r.top; if (room < 80) break;
         z = Math.max(0.55, z * room / r.height); hero.style.zoom = String(z);
       }
     }
     addEventListener('resize', fitHero);
-    if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(fitHero)).observe(document.body);
+    if (window.ResizeObserver) { const ro = new ResizeObserver(() => requestAnimationFrame(fitHero)); ro.observe(document.body); if ($('#twistln')) ro.observe($('#twistln')); }
     requestAnimationFrame(fitHero);
+    $('#rail').addEventListener('animationend', fitHero);
     if (document.fonts) document.fonts.ready.then(fitHero);
 
     // ---------------------------------------------------------------- data
@@ -348,6 +362,23 @@
     showName();
     const players = mountPlayers({ onChange: showName, sound: () => sfx.move() });
     $('#me').onclick = () => { players.open(); sfx.toggle(); };
+    // Game Night playlist: a few games in a row with a running score (shared/night-ui.js)
+    const night = mountNight({ games, sound: () => sfx.move(), onChange: () => { $('#nightbtn').textContent = night.label(); },
+      launch: (g) => { sfx.go(); if (music) music.stop(); try { sessionStorage.setItem('fe.launch', g.id); } catch { /* storage off */ } if (window.FEBoot) FEBoot.show(g.id, { enter: true }); setTimeout(() => { location.href = g.path; }, reduced ? 120 : 720); } });
+    $('#nightbtn').textContent = night.label();
+    // this month's featured twist: tap to pick that game
+    {
+      const T = monthTwist(), gi = T ? games.findIndex((g) => g.id === T.game && !g.locked) : -1;
+      if (T && gi >= 0) {
+        const tl = $('#twistln');
+        tl.hidden = false;
+        tl.innerHTML = `<span class="ic">${T.icon}</span><span>${esc(T.monthName)} twist: <b>${esc(T.name)}</b> in ${esc(games[gi].title)}<small>${esc(T.blurb)} About 1 match in 5.</small></span>`;
+        tl.title = `Pick ${games[gi].title}`;
+        tl.onclick = () => { sfx.move(); select(gi); };
+        requestAnimationFrame(fitHero);
+      }
+    }
+    $('#nightbtn').onclick = (e) => { e.preventDefault(); night.open(); sfx.toggle(); };
 
     // ---------------------------------------------------------------- backdrop
     const par = $('#par');
@@ -462,7 +493,7 @@
 
     // ---------------------------------------------------------------- keyboard + gamepad
     addEventListener('keydown', (e) => {
-      if (players.isOpen()) return;
+      if (players.isOpen() || night.isOpen()) return;
       if (e.target && e.target.tagName === 'INPUT') return;
       const k = e.key.toLowerCase();
       if (k === 'arrowright' || k === 'd') { e.preventDefault(); sfx.move(); select(sel + 1); }
@@ -482,9 +513,10 @@
         now.a = now.a || p.buttons[0]?.pressed || p.buttons[9]?.pressed;
         now.y = now.y || p.buttons[3]?.pressed;
       }
-      const dir = now.l ? -1 : now.r ? 1 : 0;
+      const busy = players.isOpen() || night.isOpen(); // a panel is open: the pad doesn't browse or launch behind it
+      const dir = busy ? 0 : now.l ? -1 : now.r ? 1 : 0;
       if (dir && (!(padPrev.l || padPrev.r) || t > padRepeat)) { sfx.move(); select(sel + dir); padRepeat = t + ((padPrev.l || padPrev.r) ? 140 : 380); }
-      if (now.a && !padPrev.a) launch();
+      if (now.a && !padPrev.a && !busy) launch();
       if (now.y && !padPrev.y) setSound(!soundOn);
       if ((now.l || now.r || now.a || now.y) && !padUsed) {
         padUsed = true; document.body.classList.add('pad');
