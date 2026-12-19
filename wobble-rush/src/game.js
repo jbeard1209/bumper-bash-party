@@ -84,7 +84,7 @@ export class Show {
     if (!pool.length) pool = types.flatMap(inPool);
     const id = pool[Math.floor(this.r() * pool.length)]; this.used.push(id); return id;
   }
-  get totalRounds() { return this.plan ? this.plan.length : null; }
+  get totalRounds() { return this.plan ? this.plan.length : this.total || null; }
 
   // ---- host: set up the next round ----
   startRound() {
@@ -108,6 +108,17 @@ export class Show {
     // just shuffled: catch-up comes from the speed boost above, never from a head start
     const order = [...parts];
     for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(this.r() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+    // Egg Heist: people are spread over both teams (a couple playing Team up stays together),
+    // then CPUs even the numbers
+    const sides = {};
+    if (ROUNDS[id].type === 'team') {
+      const cnt = [0, 0], put = (r, k) => { sides[r.id] = k; cnt[k]++; };
+      for (const r of order.filter((x) => x.human)) {
+        const mate = this.mates(r.id).find((m) => m !== r.id && sides[m] !== undefined);
+        put(r, mate !== undefined ? sides[mate] : cnt[0] <= cnt[1] ? 0 : 1);
+      }
+      for (const r of order.filter((x) => !x.human)) put(r, cnt[0] <= cnt[1] ? 0 : 1);
+    }
     let tails = [];
     if (ROUNDS[id].type === 'tag') {
       const k = this.mode === 'knockout' ? Q : Math.ceil(n / 2);
@@ -115,8 +126,8 @@ export class Show {
       tails = byNeed.slice(0, k).map((r) => r.id);
     }
     const last = this.plan ? this.roundNo >= this.plan.length - 1 : id === 'summit';
-    const msg = { t: 'round', id, seed, no: this.roundNo, Q, mode: this.mode, last, cut: this.cutCount(),
-      players: order.map((r, i) => ({ id: r.id, name: r.name, human: r.human, bot: r.bot, color: r.color, hat: r.hat, owner: r.owner, slot: r.slot, spawn: i, mul: +mul[r.id].toFixed(3), tail: tails.includes(r.id), crown: r.crown })),
+    const msg = { t: 'round', id, seed, no: this.roundNo, Q, mode: this.mode, last, cut: this.cutCount(), total: this.plan ? this.plan.length : 0,
+      players: order.map((r, i) => ({ id: r.id, name: r.name, human: r.human, bot: r.bot, color: r.color, hat: r.hat, owner: r.owner, slot: r.slot, spawn: i, mul: +mul[r.id].toFixed(3), tail: tails.includes(r.id), crown: r.crown, side: sides[r.id] ?? -1 })),
       scores: this.roster.map((r) => [r.id, r.score, r.alive ? 1 : 0, r.wins]) };
     this.applyRound(msg);
     return msg;
@@ -124,7 +135,7 @@ export class Show {
 
   // ---- everyone: build the round from a setup message ----
   applyRound(msg) {
-    this.roundNo = msg.no; this.Q = msg.Q; this.mode = msg.mode; this.lastRound = !!msg.last; this.cutNext = msg.cut || 0;
+    this.roundNo = msg.no; this.Q = msg.Q; this.mode = msg.mode; this.lastRound = !!msg.last; this.cutNext = msg.cut || 0; this.total = msg.total || 0;
     if (msg.scores) for (const [id, s, a, w] of msg.scores) { const r = this.roster.find((x) => x.id === id); if (r) { r.score = s; r.alive = !!a; r.wins = w; } }
     const W = this.world = new World();
     const R = this.R = buildRound(msg.id, msg.seed, W);
@@ -135,10 +146,11 @@ export class Show {
     R.respawnFalls = this.mode === 'party' && R.type === 'survival' && !!R.respawnAt && !this.lastRound;
     if (R.respawnFalls) R.timeLimit = Math.min(R.timeLimit, 75);
     const spawns = R.spawnsFor ? R.spawnsFor(msg.players.length) : R.spawns;
+    const sideN = [0, 1].map((k) => msg.players.filter((d) => d.side === k).length), sideK = [0, 0];
     W.players = msg.players.map((d) => {
-      const s = spawns[d.spawn % spawns.length];
+      const s = R.teamSpawn && d.side >= 0 ? R.teamSpawn(d.side, sideK[d.side]++, sideN[d.side]) : spawns[d.spawn % spawns.length];
       const p = mkPlayer({ id: d.id, name: d.name, human: d.human, color: d.color, hat: d.hat, owner: d.owner, slot: d.slot,
-        local: d.owner === this.me, x: s.x, y: s.y, z: s.z, yaw: s.yaw, speedMul: d.mul, tail: d.tail, crown: d.crown });
+        local: d.owner === this.me, x: s.x, y: s.y, z: s.z, yaw: s.yaw, speedMul: d.mul, tail: d.tail, crown: d.crown, side: d.side ?? -1, egg: 0, eggs: 0 });
       p.tx = p.x; p.ty = p.y; p.tz = p.z; p.tyaw = p.yaw;
       if (d.bot && d.owner === this.me) p.brain = makeBot(p, d.bot, msg.seed);
       return p;
@@ -269,12 +281,18 @@ export class Show {
       const alive = P.filter((p) => !p.out).sort((a, b) => this.scoreOf(b) - this.scoreOf(a));
       const outs = [...this.outOrder].reverse().map((id) => P.find((p) => p.id === id));
       order = [...alive, ...outs];
+    } else if (R.type === 'team') {
+      // the winning team first (best egg-getters first within each team); a tie goes by eggs alone
+      const ts = R.teamScores(), win = ts[0] === ts[1] ? -1 : ts[0] > ts[1] ? 0 : 1;
+      this.teamWin = win; this.teamScores = ts;
+      order = [...P].sort((a, b) => ((b.side === win) - (a.side === win)) || ((b.eggs || 0) - (a.eggs || 0)));
     } else order = [...P].sort((a, b) => (b.tail - a.tail) || ((b.tailTime || 0) - (a.tailTime || 0)));
     const res = order.map((p, i) => {
       let q;
       if (R.type === 'race') q = p.done;
       else if (R.type === 'survival') q = R.respawnFalls ? !p.falls : !p.out;
       else if (R.type === 'tag') q = p.tail;
+      else if (R.type === 'team') q = this.mode === 'knockout' ? i < this.Q : this.teamWin < 0 ? (p.eggs || 0) > 0 : p.side === this.teamWin;
       else q = p.id === this.winner;
       if (this.mode === 'party') q = R.type === 'final' || this.lastRound ? i === 0 : q || i < Math.ceil(n / 2);
       const mult = R.type === 'final' ? 2 : 1;
@@ -316,7 +334,7 @@ export class Show {
       else champ = res[0].id; // Party Points: the final's last one standing
     }
     const champTeam = champ !== null && this.mates(champ).length > 1 ? this.mates(champ) : null;
-    this.results = { round: R.id, res, champ, champTeam, last, cut, scores: this.roster.map((r) => [r.id, r.score, r.alive ? 1 : 0, r.wins]) };
+    this.results = { round: R.id, res, champ, champTeam, last, cut, teams: R.type === 'team' ? { win: this.teamWin, s: this.teamScores } : undefined, scores: this.roster.map((r) => [r.id, r.score, r.alive ? 1 : 0, r.wins]) };
     for (const p of P) { const x = res.find((y) => y.id === p.id); p.qualified = x.q; }
     W.ev('roundover', null);
     this.setPhase('over');
@@ -333,7 +351,7 @@ export class Show {
     const W = this.world;
     return { t: 's', ph: this.phase, pt: +this.phaseT.toFixed(2), rt: +W.t.toFixed(3), et: this.endTimer,
       P: W.players.map((p) => [p.id, +p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), +p.yaw.toFixed(2), STATES.indexOf(p.state),
-        (p.out ? 1 : 0) | (p.done ? 2 : 0) | (p.tail ? 4 : 0) | (p.hidden ? 8 : 0) | (p.ground ? 16 : 0), +p.vx.toFixed(1), +p.vz.toFixed(1), p.rank, p.tailCd > 0 ? 1 : 0, p.emoteT > 0 ? p.emote : 0]),
+        (p.out ? 1 : 0) | (p.done ? 2 : 0) | (p.tail ? 4 : 0) | (p.hidden ? 8 : 0) | (p.ground ? 16 : 0) | (p.egg ? 32 : 0), +p.vx.toFixed(1), +p.vz.toFixed(1), p.rank, p.tailCd > 0 ? 1 : 0, p.emoteT > 0 ? p.emote : 0]),
       D: this.R && this.R.getDyn ? this.R.getDyn() : null,
       E: this.netEvents.splice(0) };
   }
@@ -346,7 +364,7 @@ export class Show {
     for (const a of s.P) {
       const p = W.players.find((q) => q.id === a[0]); if (!p) continue;
       const f = a[6];
-      p.out = !!(f & 1); p.done = !!(f & 2); p.tail = !!(f & 4); p.rank = a[9]; p.tailCd = a[10] ? 1 : 0;
+      p.out = !!(f & 1); p.done = !!(f & 2); p.tail = !!(f & 4); p.rank = a[9]; p.tailCd = a[10] ? 1 : 0; p.egg = f & 32 ? (p.egg || 1) : 0;
       if (p.local) continue;
       p.tx = a[1]; p.ty = a[2]; p.tz = a[3]; p.tyaw = a[4]; p.state = STATES[a[5]] || 'run'; p.hidden = !!(f & 8);
       p.rvx = a[7]; p.rvz = a[8]; p.vx = a[7]; p.vz = a[8]; p.remoteGround = !!(f & 16);

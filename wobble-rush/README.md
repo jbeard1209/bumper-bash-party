@@ -6,8 +6,8 @@ A colorful 3D obstacle-course party game for 1 to 10 players: squishy gumdrop "W
 
 ## Rounds
 - **Races:** Spinner Sprint (spinning bars, bumpers, rolling balls), Door Dash (fake vs solid doors), Tilt Trek (seesaws, sliding platforms, belts), Hammer Hall (swinging hammers, punching walls), Gate Crash (sliding gaps in the walls, sweepers, a backwards belt)
-- **Survival:** Hex Drop (three floors of vanishing tiles), Spin Cycle (jump the low bar, dive under the high bar), Boulder Bowl (giant balls roll across the bowl, more and faster)
-- **Hunt:** Tail Tag (hold a tail when time runs out)
+- **Survival:** Hex Drop (three floors of vanishing tiles), Spin Cycle (jump the low bar, dive under the high bar), Boulder Bowl (giant balls roll across the bowl, more and faster), Beat Bounce (tiles light up orange, count 1, 2, 3 with the music and drop on 4; the tempo keeps rising)
+- **Hunt:** Tail Grab (hold a tail when time runs out), Egg Heist (two teams carry eggs to their nest, dive on carriers to steal, raid the other nest; golden eggs count 3)
 - **Final:** Summit Scramble (climb the spiral tower, grab the crown)
 
 ## Shows

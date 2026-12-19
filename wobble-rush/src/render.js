@@ -12,6 +12,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as TX from './textures.js';
+import { SIDES } from './rounds.js';
 import { makeWobbler, animateWobbler, makeCrown, COLORS } from './character.js';
 
 export const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -49,11 +50,11 @@ export class Renderer {
     this.hdriBase = hdriBase; this.envs = {};
 
     // sky dome
-    this.skyU = { top: { value: new THREE.Color(0x4fa8ff) }, bot: { value: new THREE.Color(0xffd6ec) }, sun: { value: new THREE.Vector3(0.4, 0.5, 0.6).normalize() }, sunCol: { value: new THREE.Color(0xfff1d6) }, time: { value: 0 } };
+    this.skyU = { top: { value: new THREE.Color(0x4fa8ff) }, bot: { value: new THREE.Color(0xffd6ec) }, sun: { value: new THREE.Vector3(0.4, 0.5, 0.6).normalize() }, sunCol: { value: new THREE.Color(0xfff1d6) }, cloud: { value: new THREE.Color(0xffffff) }, time: { value: 0 } };
     const sky = new THREE.Mesh(new THREE.SphereGeometry(900, 48, 24), new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false, uniforms: this.skyU,
       vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position.z = gl_Position.w; }`,
-      fragmentShader: `uniform vec3 top; uniform vec3 bot; uniform vec3 sun; uniform vec3 sunCol; uniform float time; varying vec3 vDir;
+      fragmentShader: `uniform vec3 top; uniform vec3 bot; uniform vec3 sun; uniform vec3 sunCol; uniform vec3 cloud; uniform float time; varying vec3 vDir;
         float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
         float n(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
         float fbm(vec2 p){ float v=0.0, a=0.5; for(int i=0;i<5;i++){ v+=a*n(p); p*=2.03; a*=0.5; } return v; }
@@ -66,7 +67,7 @@ export class Renderer {
           vec2 uv = d.xz / (y + 0.18) * 1.4 + vec2(time*0.004, 0.0);
           float c = fbm(uv*1.3);
           c = smoothstep(0.52, 0.78, c) * smoothstep(0.02, 0.22, y);
-          vec3 cc = mix(vec3(1.0), bot, 0.18) + sunCol*0.08;
+          vec3 cc = mix(cloud, bot, 0.18) + sunCol*0.08;
           col = mix(col, cc, c*0.85);
           gl_FragColor = vec4(col, 1.0);
           #include <tonemapping_fragment>
@@ -98,7 +99,7 @@ export class Renderer {
 
     this.round = new THREE.Group(); S.add(this.round);
     this.decor = new THREE.Group(); S.add(this.decor);
-    this.chars = new Map();
+    this.chars = new Map(); this.eggMeshes = []; this.teamRings = new Map(); this.ringTpl = null;
     this.fx = new Particles(S);
     this.cam = [new THREE.PerspectiveCamera(60, 1, 0.1, 2000), new THREE.PerspectiveCamera(60, 1, 0.1, 2000)];
     this.views = [mkView(), mkView()];
@@ -136,8 +137,10 @@ export class Renderer {
   }
 
   applyTheme(th) {
-    this.skyU.top.value.set(th.skyTop); this.skyU.bot.value.set(th.skyBot); this.skyU.sunCol.value.set(th.sun);
+    this.skyU.top.value.set(th.skyTop); this.skyU.bot.value.set(th.skyBot); this.skyU.sunCol.value.set(th.sun); this.skyU.cloud.value.set(th.cloud ?? 0xffffff);
     this.goo.material.color.set(th.goo);
+    // a matte goo for dark stages: the glossy goo mirrors the bright sky at low angles and washes the view out
+    this.goo.material.clearcoat = th.matteGoo ? 0.05 : 0.5; this.goo.material.roughness = th.matteGoo ? 0.6 : 0.28;
     this.scene.fog.color.set(th.fog);
     this.hemi.color.set(th.skyTop).lerp(new THREE.Color(0xffffff), 0.55); this.hemi.groundColor.set(th.goo).lerp(new THREE.Color(0xffffff), 0.4);
     this.sun.color.set(th.sun);
@@ -158,7 +161,7 @@ export class Renderer {
     for (const { c, m } of this.colMeshes || []) if (c.glow) m.material.dispose();
     if (this.mats && this.mats.conv && this.mats.conv.map) this.mats.conv.map.dispose();
     this.round.clear(); this.decor.clear();
-    this.colMeshes = []; this.hexMeshes = []; this.anim = [];
+    this.colMeshes = []; this.hexMeshes = []; this.anim = []; this.eggMeshes = []; this.teamRings = new Map(); this.ringTpl = null;
   }
 
   buildRound(R, W) {
@@ -175,13 +178,14 @@ export class Renderer {
       this.colMeshes.push({ c, m });
       // warning glow (blinking tiles): an own copy of the material so only this one lights up;
       // same material type, so no new shader program is compiled
-      if (c.glow) { m.material = m.material.clone(); m.userData.glowC = new THREE.Color(th.hazard); }
+      if (c.glow) { m.material = m.material.clone(); m.userData.glowC = new THREE.Color(c.glowCol ?? th.hazard); m.userData.baseC = m.material.color.clone(); }
       if (c.look === 'hammer' || c.pivot) {
         const arm = new THREE.Mesh(sharedGeo('cyl'), mats.metal); arm.castShadow = true; this.round.add(arm);
         this.anim.push({ type: 'arm', c, arm });
       }
     }
     if (R.tiles) this.buildHex(R, th);
+    if (R.eggs) this.buildEggs(R);
     for (const d of R.decor) this.buildDecor(d, R, th, mats);
     if (R.crown) {
       const cr = makeCrown(0.75); cr.position.set(R.crown.x, R.crown.y, R.crown.z); this.decor.add(cr); this.crownMesh = cr;
@@ -191,6 +195,48 @@ export class Renderer {
     } else { this.crownMesh = null; this.crownLight.intensity = 0; }
     this.buildScenery(R, th);
     this.warmUp();
+  }
+
+  // Egg Heist: the eggs, a flag behind each nest, and team-coloured rings for under each player
+  buildEggs(R) {
+    const geo = new THREE.SphereGeometry(1, 20, 14);
+    const plain = new THREE.MeshPhysicalMaterial({ color: 0xfff1d6, roughness: 0.42, clearcoat: 0.4, sheen: 0.3 });
+    const gold = new THREE.MeshPhysicalMaterial({ color: 0xffc23a, roughness: 0.22, metalness: 0.55, emissive: 0x5a3600, clearcoat: 1 });
+    for (const e of R.eggs) {
+      const m = new THREE.Mesh(geo, e.gold ? gold : plain);
+      m.scale.set(0.3, 0.4, 0.3); m.castShadow = true; m.userData.ownMat = true;
+      if (e.gold) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: TX.dotTex(), color: 0xffd36b, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending })); sp.scale.setScalar(5); m.add(sp); }
+      this.round.add(m); this.eggMeshes.push({ e, m });
+    }
+    R.nests.forEach((n, k) => {
+      const tint = new THREE.Color(SIDES[k].tint);
+      const rim = new THREE.Mesh(colorAll(new THREE.TorusGeometry(n.r, 0.2, 10, 48), tint), this.mats.glossy);
+      rim.rotation.x = Math.PI / 2; rim.position.set(n.x, 0.16, n.z); rim.castShadow = true; this.round.add(rim);
+      const sx = Math.sign(n.x);
+      const pole = new THREE.Mesh(colorAll(new THREE.CylinderGeometry(0.09, 0.09, 4.2, 10), new THREE.Color(0xffffff)), this.mats.glossy);
+      pole.position.set(n.x + sx * (n.r + 0.4), 2.1, n.z); this.round.add(pole);
+      const flag = new THREE.Mesh(colorAll(new THREE.BoxGeometry(0.06, 1.1, 1.7), tint), this.mats.glossy);
+      flag.position.set(pole.position.x, 3.55, n.z + 0.9); this.round.add(flag); this.anim.push({ type: 'flag', o: flag, ph: k * 2 });
+    });
+    const ringGeo = new THREE.RingGeometry(0.62, 0.86, 32); ringGeo.rotateX(-Math.PI / 2);
+    this.ringTpl = SIDES.map((sd) => { const m = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: sd.tint, transparent: true, opacity: 0.9, depthWrite: false })); m.renderOrder = 3; m.visible = false; m.userData.ownMat = true; this.round.add(m); return m; });
+  }
+  updateEggs(W, t) {
+    const nestIdx = [0, 0];
+    for (const { e, m } of this.eggMeshes) {
+      if (e.st === 1) {
+        const p = W.players.find((q) => q.id === e.by);
+        if (p) { m.position.set(p.x, p.y + 1.95 + Math.sin(t * 8) * 0.05, p.z); m.rotation.set(0, t * 2, Math.sin(t * 6) * 0.2); m.visible = !p.hidden; continue; }
+      }
+      m.visible = true;
+      if (e.st === 2 && e.side >= 0) {
+        // a little pile in the nest, spiralling out
+        const n = (this.R.nests || [])[e.side], i = nestIdx[e.side]++;
+        if (n) { const a = i * 2.4, rr = 0.45 + 0.42 * Math.sqrt(i); m.position.set(n.x + Math.cos(a) * Math.min(rr, n.r - 0.5), 0.42 + (i > 12 ? 0.5 : 0), n.z + Math.sin(a) * Math.min(rr, n.r - 0.5)); m.rotation.set(0.25, a, 0); }
+        continue;
+      }
+      m.position.set(e.x, 0.42 + Math.abs(Math.sin(t * 3 + e.i)) * 0.12, e.z); m.rotation.set(0, t * 1.2 + e.i, Math.sin(t * 2 + e.i) * 0.15);
+    }
   }
 
   // Compile every shader the round can need while it is being set up, objects that start hidden
@@ -312,7 +358,12 @@ export class Renderer {
       for (const { c, m } of this.colMeshes) {
         if (c.look === 'door') { animDoor(c, m, W.t, this.mats); continue; }
         if (c.moving || c.motion || c.look === 'seesaw') { m.position.set(c.x, c.y, c.z); m.rotation.set(c.rx, c.ry, c.rz, 'YXZ'); }
-        if (c.glow) { const k = c.glow(W.t); m.material.emissive.copy(m.userData.glowC).multiplyScalar(k * (0.55 + 0.45 * Math.sin(W.t * 30))); }
+        if (c.glow) {
+          const k = c.glow(W.t);
+          // steady glows pulse with their own glow() (Beat Bounce lights on the beat); the rest blink fast
+          m.material.emissive.copy(m.userData.glowC).multiplyScalar(c.glowSteady ? k : k * (0.55 + 0.45 * Math.sin(W.t * 30)));
+          if (c.glowTint) m.material.color.copy(m.userData.baseC).lerp(m.userData.glowC, Math.min(1, k) * c.glowTint);
+        }
         if (c.look === 'conveyor' && m.material.map) { /* scrolled globally */ }
       }
       if (this.mats.conv) this.mats.conv.map.offset.y = -(W.t * 2.6) / 2;
@@ -339,8 +390,16 @@ export class Renderer {
         }
         im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
       }
+      if (this.eggMeshes.length) this.updateEggs(W, W.t);
       for (const p of W.players) {
         const w = this.chars.get(p.id); if (!w) continue;
+        if (this.ringTpl && p.side >= 0) {
+          let ring = this.teamRings.get(p.id);
+          if (!ring) { ring = this.ringTpl[p.side].clone(); this.round.add(ring); this.teamRings.set(p.id, ring); }
+          const g = W.groundBelow(p.x, p.y + 0.3, p.z);
+          ring.visible = w.root.visible && !p.hidden && g.y > -1e8 && p.y - g.y < 6;
+          if (ring.visible) ring.position.set(p.x, g.y + 0.05, p.z);
+        }
         animateWobbler(w, p, dt, t, { celebrate: p.done || (show.phase === 'over' && p.qualified), sad: show.phase === 'over' && !p.qualified && !p.done, showTag: opts.tags !== false, fx: this.fx });
         // blob shadow on whatever is below
         const g = W.groundBelow(p.x, p.y + 0.3, p.z);
@@ -349,7 +408,10 @@ export class Renderer {
         if (vis) { const h = p.y - g.y; w.blob.position.set(p.x, g.y + 0.03, p.z); const s = 1.15 / (1 + h * 0.12); w.blob.scale.set(s, s, s); w.blob.material.opacity = Math.max(0.15, 0.9 - h * 0.08); }
       }
     }
-    for (const a of this.anim) if (a.type === 'bob') a.o.position.y = a.y + Math.sin(t * (a.sp || 0.8) + a.ph) * (a.amp || 0.6);
+    for (const a of this.anim) {
+      if (a.type === 'bob') a.o.position.y = a.y + Math.sin(t * (a.sp || 0.8) + a.ph) * (a.amp || 0.6);
+      else if (a.type === 'flag') a.o.rotation.y = Math.sin(t * 2.2 + a.ph) * 0.25;
+    }
     if (this.crownMesh) { this.crownMesh.rotation.y = t * 1.2; this.crownMesh.position.y = this.R.crown.y + Math.sin(t * 2) * 0.15; }
     this.fx.update(dt);
   }
@@ -535,6 +597,7 @@ function buildColMesh(c, mats, th) {
       mat = mats.star; break;
     }
     case 'pad': geo = new THREE.CylinderGeometry(c.r, c.r, c.hy * 2, 32); mat = mats.pad; break;
+    case 'nest': geo = colorAll(new THREE.CylinderGeometry(c.r, c.r * 1.02, c.hy * 2, 48), C(c.tint).lerp(C(0xffffff), 0.35)); mat = mats.rings; break;
     default: geo = projectUV(rbox(), 2, floorC, side); mat = mats.floor;
   }
   const m = new THREE.Mesh(geo, mat);

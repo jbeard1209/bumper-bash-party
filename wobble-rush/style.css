@@ -102,7 +102,10 @@ input[type=range] { flex: 1; accent-color: var(--pink); }
 #hud-standings { position: absolute; top: 60px; left: 12px; display: flex; flex-direction: column; gap: 3px; }
 #hud-standings .st { background: rgba(255, 255, 255, 0.8); padding: 2px 10px 2px 6px; border-radius: 99px; font-size: 13px; display: flex; align-items: center; gap: 5px; min-width: 120px; }
 #hud-standings .st b { margin-left: auto; color: var(--pink2); }
+#hud-standings .st.team { box-shadow: inset 4px 0 0 var(--tc); padding-left: 9px; }
+#hud-standings .st.team b { color: var(--tc); }
 #hud-standings .st.me { background: #fff; box-shadow: 0 0 0 2px var(--pink); }
+#hud-standings .st.team.me { box-shadow: inset 4px 0 0 var(--tc), 0 0 0 2px var(--pink); }
 .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); display: inline-block; flex: none; }
 #hud-feed { position: absolute; top: 64px; right: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 #hud-feed div { background: rgba(43, 29, 74, 0.65); color: #fff; padding: 4px 12px; border-radius: 12px; font-size: 14px; transition: opacity 0.6s; animation: slidein 0.25s; }
@@ -222,6 +225,17 @@ body.ingame #touch { display: block; }
 /* tall panels (champion + awards) scroll instead of being cut off on short screens */
 #screen > .panel { margin: auto; }
 @media (max-height: 620px) { .crownbig { font-size: 54px; } .cname { font-size: clamp(36px, 7vw, 56px); } }
+/* narrow portrait phones: the round name + timer drop below the score pill and Pause so nothing overlaps */
+@media (max-width: 560px) and (orientation: portrait) {
+  #hud-top { top: calc(max(10px, env(safe-area-inset-top)) + 42px); }
+  #hud-round { font-size: 14px; padding: 3px 10px 3px 6px; } #hud-round small { display: none; } #hud-round .ic { font-size: 16px; }
+  #hud-timer { font-size: 26px; }
+  #hud-info { font-size: 13px; padding: 5px 10px; max-width: calc(100vw - 84px); } #hud-info b { font-size: 15px; }
+  #hud-standings { top: calc(max(10px, env(safe-area-inset-top)) + 44px); } #hud-standings .st { font-size: 11px; min-width: 84px; padding: 1px 8px 1px 5px; }
+  #hud-standings .st:nth-child(n+5) { display: none; }
+  /* the buttons say JUMP / DIVE, and the intro card shows the controls: keep the play area clear */
+  body.wr-play #ctl-panel { display: none; }
+}
 /* the always-on controls card sits under Pause on touch screens: the feed goes below it */
 @media (pointer: coarse) { #hud-feed { top: 150px; } }
 /* Party Points cuts */
@@ -244,3 +258,13 @@ body.ingame #touch { display: block; }
 .vopt em { font-style: normal; font-weight: 900; font-size: 13px; color: #fff; background: var(--pink2); border-radius: 99px; padding: 2px 10px; }
 @media (max-height: 460px) { .vopt { padding: 10px 8px 8px; gap: 3px; } .vicon { font-size: 30px; } .vopt b { font-size: 16px; } .vopt small { font-size: 11px; } .panel.vote h2 { font-size: 22px; } }
 body.wr-watch #touch { display: none !important; }
+
+/* Beat Bounce: the bar as four dots, the fourth is the drop */
+.beatdots { display: inline-flex; gap: 5px; margin-left: 8px; vertical-align: middle; }
+.beatdots i { width: 12px; height: 12px; border-radius: 50%; background: rgba(255,255,255,.25); transition: transform .08s; }
+.beatdots i.on { background: var(--sun); transform: scale(1.25); }
+.beatdots i.drop { box-shadow: 0 0 0 2px #ff4f7a inset; }
+.beatdots i.drop.on { background: #ff4f7a; transform: scale(1.45); }
+/* Egg Heist: which team won the round */
+.teamres { text-align: center; font-weight: 900; font-size: 20px; margin: -4px 0 10px; }
+.teamres span { display: block; font-size: 14px; opacity: .8; font-weight: 700; }

@@ -66,6 +66,28 @@ export function sfx(name, near = 1) {
   }
 }
 
+// ---- Beat Bounce: the round is its own drum machine ----
+// One call per beat, worked out from the round clock, so the beat and the floor always agree on
+// every device. Drums and bass follow the music volume; the 1-2-3 warning pings and the drop are
+// sound effects, so they're still there with the music turned off.
+const BASS = [55, 55, 65.41, 49, 55, 55, 73.42, 61.74];
+function hit(dur, f0, f1, gain, type, bus, when = 0, q = 1) {
+  const t = ctx.currentTime + when, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+  s.buffer = noiseBuf; f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur);
+  g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  s.connect(f); f.connect(g); g.connect(bus); s.start(t); s.stop(t + dur + 0.02);
+}
+export function beatHit(n, kind, bpm = 120) {
+  if (!ctx) return;
+  const beat = 60 / bpm, k = ((n % 4) + 4) % 4, m = musicBus, root = BASS[Math.floor(n / 4) % BASS.length];
+  tone('sine', 160, 42, 0.3, 1.3, 0, m); // kick
+  if (k & 1) hit(0.16, 1800, 900, 0.9, 'bandpass', m, 0, 0.9); // clap on 2 and 4
+  hit(0.05, 9000, 7000, 0.35, 'highpass', m, beat / 2); // off-beat hat
+  tone('sawtooth', root * 2, root * 2, beat * 0.42, 0.32, 0, m); tone('sawtooth', root * 2, root * 2, beat * 0.3, 0.22, beat / 2, m); // bass
+  if (kind === 'warn') tone('triangle', [660, 784, 988][k] || 660, ([660, 784, 988][k] || 660) * 1.01, 0.12, 0.2);
+  else if (kind === 'drop') { noise(0.7, 5000, 400, 0.3, 0.6); tone('sawtooth', 300, 60, 0.4, 0.14); }
+}
+
 // ---- music: original party soundtrack (shared/music.js + soundtracks.js) ----
 let music = null;
 export function setMusicRate(r) { music?.setRate(r); }

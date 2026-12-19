@@ -207,6 +207,7 @@ export function thinkBot(p, W, R, dt, others) {
     }
   }
   else if (mode === 'tag') ({ tx, tz, speedWish } = tagTarget(W, R, p, b, others));
+  else if (mode === 'eggs') ({ tx, tz, speedWish } = eggTarget(W, R, p, b, others));
   else {
     const T = pathTarget(R, p, b);
     if (!T) return;
@@ -229,8 +230,9 @@ export function thinkBot(p, W, R, dt, others) {
     const d = haz.length ? danger(W, p, b, haz, cx, cz, v * speedWish) : { cost: 0, feetOnly: 99, headOnly: 99 };
     let cost = d.cost - Math.cos(o) * 10 * speedWish - (Math.abs(o) < 0.01 ? 0.5 : 0);
     if (Math.min(d.feetOnly, d.headOnly) < 0.35) cost -= 35; // we can jump or duck it, so it's not that bad
-    if (!groundAhead(W, p, cx, cz, 1.3) && !(node && (node.jump || node.step)) && mode !== 'tag' && b.stuck <= 0) cost += 70;
-    if (!groundAhead(W, p, cx, cz, 1.3) && mode === 'tag') cost += 90;
+    const hunt = mode === 'tag' || mode === 'eggs';
+    if (!groundAhead(W, p, cx, cz, 1.3) && !(node && (node.jump || node.step)) && !hunt && b.stuck <= 0) cost += 70;
+    if (!groundAhead(W, p, cx, cz, 1.3) && hunt) cost += 90;
     if (blockedAhead(W, p, cx, cz, 0.9, 1.1)) cost += 25;
     if (!best || cost < best.cost) best = { a, cost, d, cx, cz };
   }
@@ -240,8 +242,8 @@ export function thinkBot(p, W, R, dt, others) {
     const w = danger(W, p, b, haz, 0, 0, 0);
     if (w.cost + 2 < best.cost) { best = { a: base, cost: w.cost, d: w, cx: 0, cz: 0, wait: true }; b.waitT += b.think * 1.5; }
   }
-  // in Tail Tag a perfectly straight line is easy to read and dive on, so even sharp bots weave a little
-  const n = (b.r() - 0.5) * 2 * (mode === 'tag' ? Math.max(b.noise, 0.2) : b.noise);
+  // in Tail Grab a perfectly straight line is easy to read and dive on, so even sharp bots weave a little
+  const n = (b.r() - 0.5) * 2 * (mode === 'tag' || mode === 'eggs' ? Math.max(b.noise, 0.2) : b.noise);
   const ha = best.a + n;
   if (best.wait) { inp.mx = 0; inp.mz = 0; } else { inp.mx = Math.sin(ha) * speedWish; inp.mz = Math.cos(ha) * speedWish; }
   const hx = best.wait ? Math.sin(base) : best.cx, hz = best.wait ? Math.cos(base) : best.cz;
@@ -308,4 +310,48 @@ function tagTarget(W, R, p, b, others) {
   if (close < 2.2 && p.ground && b.r() < 0.35) b.jumpT = 0.12;
   const l = Math.hypot(fx, fz) || 1;
   return { tx: p.x + (fx / l) * 4, tz: p.z + (fz / l) * 4, speedWish: 1 };
+}
+
+// Egg Heist: carry home; otherwise hunt a nearby enemy carrier, the best free egg (fewer
+// teammates already going for it, the golden one is worth a detour) or raid their nest
+function eggTarget(W, R, p, b, others) {
+  const k = p.side >= 0 ? p.side : 0, home = R.nests[k], foe = R.nests[1 - k];
+  if (p.egg) {
+    // home, but sharp bots swerve away from an enemy right in their path
+    let tx = home.x, tz = home.z;
+    if (b.sight >= 8) for (const o of others) {
+      if (o === p || o.side === k || o.out || o.egg) continue;
+      const d = Math.hypot(o.x - p.x, o.z - p.z);
+      if (d < 3.2 && Math.sign(o.x - p.x) === Math.sign(home.x - p.x)) { tz += (p.z >= o.z ? 1 : -1) * 4; break; }
+    }
+    if (b.sight >= 8 && p.ground && Math.hypot(home.x - p.x, home.z - p.z) < 3.4 && b.r() < 0.2) b.diveT = 0.1; // dive in over the line
+    return { tx, tz, speedWish: 1 };
+  }
+  let carrier = null, cd = 1e9;
+  // carriers that are already deep in their own half are let go (no chasing them all the way home:
+  // that turned every carry into a pile-up of steals and steal-backs)
+  for (const o of others) if (o !== p && o.egg && o.side !== k && !o.out && !o.hidden) {
+    const deep = (R.nests[o.side].x < 0 ? o.x < -6 : o.x > 6);
+    const d = Math.hypot(o.x - p.x, o.z - p.z) + (o.eggCd > 0 ? 5 : 0);
+    if (deep && d > 1.6) continue;
+    if (d < cd) { cd = d; carrier = o; }
+  }
+  let egg = null, es = 1e9;
+  for (const e of R.eggs) {
+    if (e.st !== 0) continue;
+    let sc = Math.hypot(e.x - p.x, e.z - p.z) - (e.gold ? 5 : 0);
+    // don't all run for the same one: count teammates closer to it
+    for (const o of others) if (o !== p && o.side === k && !o.egg && Math.hypot(e.x - o.x, e.z - o.z) < Math.hypot(e.x - p.x, e.z - p.z)) sc += 3 + b.sight * 0.2;
+    sc += b.r() * b.noise * 20;
+    if (sc < es) { es = sc; egg = e; }
+  }
+  const chase = carrier && (cd < 3 + b.sight * 0.3 || !egg);
+  if (chase) {
+    const lead = Math.min(0.6, cd / 10);
+    if (cd < 2.2 && p.ground && Math.abs(carrier.y - p.y) < 1 && b.r() < 0.2 + b.sight * 0.015 && !(carrier.eggCd > 0)) b.diveT = 0.1;
+    return { tx: carrier.x + carrier.vx * lead, tz: carrier.z + carrier.vz * lead, speedWish: 1 };
+  }
+  if (egg) return { tx: egg.x, tz: egg.z, speedWish: 1 };
+  if (R.nestCount(1 - k) > 0) return { tx: foe.x + (b.r() - 0.5), tz: foe.z + (b.r() - 0.5), speedWish: 1 };
+  return { tx: home.x * 0.6, tz: home.z + (b.r() - 0.5) * 6, speedWish: 0.6 }; // stand guard
 }

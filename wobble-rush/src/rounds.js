@@ -8,6 +8,8 @@ export const THEMES = {
   lagoon: { skyTop: 0x2f86ff, skyBot: 0xbff0ff, goo: 0x18c9b5, floor: 0xa8e8ff, floor2: 0xfff0a6, accent: 0xff8a3d, hazard: 0xff4d6d, env: 'park', fog: 0xc8f2ff, sun: 0xffffff, door: [0xff7ab8, 0xffc53d, 0x9b7bff] },
   sunset: { skyTop: 0x5546d6, skyBot: 0xffa877, goo: 0xff6a2e, floor: 0xffd3ad, floor2: 0xffe680, accent: 0x9b5cff, hazard: 0xff3d6e, env: 'sunset', fog: 0xffbe99, sun: 0xffcf9e, door: [0x6cc6ff, 0xff7ab8, 0x8be04e] },
   mint: { skyTop: 0x3aa8ff, skyBot: 0xd8ffe6, goo: 0x7c4dff, floor: 0xb4f2c6, floor2: 0xffd3ef, accent: 0x3a6bff, hazard: 0xff5a36, env: 'park', fog: 0xd8fbe6, sun: 0xffffff, door: [0xff7ab8, 0xffd23f, 0x6cc6ff] },
+  // Beat Bounce: a dark stage so the orange count-down tiles stand out
+  disco: { skyTop: 0x150c3d, skyBot: 0x6a2aa8, goo: 0x4b2bd6, floor: 0xf1ecff, floor2: 0xc9e6ff, accent: 0xff3fb0, hazard: 0xff6a1a, env: 'dawn', fog: 0x3a1f6a, sun: 0xffd0f0, cloud: 0x7a54c4, matteGoo: true, door: [0xffd23f, 0x6cc6ff, 0xff7ab8] },
   dusk: { skyTop: 0x2a2470, skyBot: 0xff8fb8, goo: 0x22d3ff, floor: 0xd8c6ff, floor2: 0xa6efff, accent: 0xff5fa2, hazard: 0xff4f7a, env: 'dawn', fog: 0xc59ad8, sun: 0xffc6e0, door: [0xffd23f, 0x6cc6ff, 0xff7ab8] },
 };
 
@@ -18,17 +20,22 @@ export const ROUNDS = {
   hammer: { name: 'Hammer Hall', type: 'race', icon: '🔨', desc: 'Giant hammers swing across a narrow bridge. Then dodge the punching walls.', theme: 'sunset', build: buildHammer },
   hex: { name: 'Hex Drop', type: 'survival', icon: '⬢', desc: 'Tiles vanish once you step on them. Three floors. Be the last ones standing.', theme: 'dusk', build: buildHex },
   spin: { name: 'Spin Cycle', type: 'survival', icon: '🔄', desc: 'Jump the low bar, dive under the high bar. They keep getting faster.', theme: 'candy', build: buildSpin },
-  tails: { name: 'Tail Tag', type: 'tag', icon: '🦊', desc: 'Have a tail when the clock runs out. Dive into tail-holders to steal theirs.', theme: 'lagoon', build: buildTails },
+  tails: { name: 'Tail Grab', type: 'tag', icon: '🦊', desc: 'Have a tail when the clock runs out. Dive into tail-holders to steal theirs.', theme: 'lagoon', build: buildTails },
   gates: { name: 'Gate Crash', type: 'race', icon: '🚧', desc: 'Slip through the sliding gaps in the walls, hop the twirling sweepers, then fight the belt to the finish.', theme: 'mint', build: buildGates },
   wreck: { name: 'Wrecking Run', type: 'race', icon: '💥', desc: 'Hop the bobbing pistons, time the wrecking balls on the bridge, then bounce up the trampolines to the finish.', theme: 'dusk', build: buildWreck },
   flipper: { name: 'Flipper Falls', type: 'race', icon: '🕹️', desc: 'Cross the blinking bridge (shaky tiles are about to vanish), dodge the pinball flippers, then ride the revolving doors.', theme: 'lagoon', build: buildFlipper },
   twister: { name: 'Tile Twister', type: 'survival', icon: '🧩', desc: 'Tiles blink out in waves, a quarter at a time (shaky, glowing ones are about to go) and a sweeper joins at 30 s. Stay on.', theme: 'candy', build: buildTwister },
   yard: { name: 'Wrecking Yard', type: 'survival', icon: '🎳', desc: 'Wrecking balls swing across the arena and their swings turn as they go. More join in. Stay on.', theme: 'mint', build: buildYard },
   boulder: { name: 'Boulder Bowl', type: 'survival', icon: '🪨', desc: 'Giant balls roll across the bowl from every side, faster and more of them. Stay on.', theme: 'sunset', build: buildBoulder },
+  beat: { name: 'Beat Bounce', type: 'survival', icon: '🎵', desc: 'The floor dances to the beat. Tiles that light up orange count 1, 2, 3 and drop on 4. The beat keeps getting faster.', theme: 'disco', build: buildBeat },
+  eggs: { name: 'Egg Heist', type: 'team', icon: '🥚', desc: 'Two teams, one pile of eggs. Carry eggs to your nest, dive on carriers to steal them, raid the other nest. Golden eggs are worth 3.', theme: 'mint', build: buildEggs },
   lobby: { name: 'Lobby', type: 'lobby', icon: '🎈', desc: '', theme: 'candy', build: buildLobby },
   summit: { name: 'Summit Scramble', type: 'final', icon: '👑', desc: 'Climb the spiral tower past the sweepers. First to grab the crown wins it all.', theme: 'dusk', build: buildSummit },
 };
-export const POOL = { race: ['sprint', 'doors', 'tilt', 'hammer', 'gates', 'wreck', 'flipper'], survival: ['hex', 'spin', 'boulder', 'yard', 'twister'], tag: ['tails'] };
+// Egg Heist sits in the tag pool: like Tail Grab it's a hunt round, it just plays in teams
+export const POOL = { race: ['sprint', 'doors', 'tilt', 'hammer', 'gates', 'wreck', 'flipper'], survival: ['hex', 'spin', 'boulder', 'yard', 'twister', 'beat'], tag: ['tails', 'eggs'] };
+// the two Egg Heist teams
+export const SIDES = [{ name: 'Orange', tint: 0xff8a1f, css: '#ff8a1f' }, { name: 'Blue', tint: 0x2f8cff, css: '#2f8cff' }];
 
 // ---------- helpers ----------
 function kit(w) {
@@ -637,6 +644,163 @@ function buildTwister(R, w, K, r) {
   R.botMode = 'spin';
 }
 
+// ---------- Beat Bounce (survival, rhythm) ----------
+// The floor dances to the beat. Every bar (4 beats) a pattern of tiles lights up on beats 1, 2 and
+// 3, drops on beat 4 and comes back two beats later. The tempo climbs from 104 to 148 bpm and the
+// patterns grow. Everything is a pure function of the round clock, so every device agrees, and the
+// drum machine (audio.js beatHit) plays from the same clock, so the music always matches the floor.
+function buildBeat(R, w, K, r) {
+  R.timeLimit = 80; R.arena = true; R.killY = -8;
+  R.cam = { dist: 13, height: 9.5, pitch: 0.62 };
+  const S = 2.6, LEAD = 2.2, B0 = 104, B1 = 148, RAMP = 60;
+  // beats since the first one (the tempo ramps up evenly for RAMP seconds, then holds)
+  const beats = (t) => { const u = t - LEAD; if (u <= 0) return u * B0 / 60; const v = Math.min(u, RAMP); return (B0 * v + (B1 - B0) * v * v / (2 * RAMP) + B1 * Math.max(0, u - RAMP)) / 60; };
+  const bpm = (t) => B0 + (B1 - B0) * Math.max(0, Math.min(1, (t - LEAD) / RAMP));
+  const mod = (a, n) => ((a % n) + n) % n;
+  // tile patterns, from small (a third of the floor) to big (most of it)
+  const SMALL = [(i, j) => mod(i - j, 3) === 0, (i, j) => mod(i + j, 3) === 1, (i, j) => mod(i, 3) === 2, (i, j) => mod(j, 3) === 0, (i, j) => Math.max(Math.abs(i), Math.abs(j)) <= 1];
+  const MID = [(i) => (i & 1) === 0, (i) => (i & 1) !== 0, (i, j) => (j & 1) === 0, (i, j) => (j & 1) !== 0, (i, j) => ((i + j) & 1) === 0, (i, j) => ((i + j) & 1) !== 0, (i, j) => i * j > 0, (i, j) => i * j < 0];
+  const BIG = [(i, j) => Math.max(Math.abs(i), Math.abs(j)) >= 2, (i, j) => i !== 0 && j !== 0, (i, j) => Math.abs(i - j) >= 2 && Math.abs(i + j) >= 2, (i, j) => (i > 0 || j > 0) && !(i === 0 && j === 0)];
+  // the pattern for each bar: bars 0-1 are a count-in, then small, then mid, then big ones mixed in
+  const plan = [];
+  for (let b = 0; b < 80; b++) {
+    if (b < 2) { plan.push(null); continue; }
+    const pool = b < 6 ? SMALL : b < 14 ? [...SMALL, ...MID] : b < 24 ? MID : [...MID, ...BIG];
+    let f; do f = pool[Math.floor(r() * pool.length)]; while (f === plan[b - 1] && pool.length > 1);
+    plan.push(f);
+  }
+  const tiles = [];
+  const inBar = (tl, b) => b >= 0 && b < plan.length && !!plan[b] && plan[b](tl.i, tl.j);
+  // where tile tl is at time t: 'down' (dropped), or how lit its warning is (0 = not lit)
+  const state = (tl, t) => {
+    const bt = beats(t), b = Math.floor(bt / 4), u = bt - b * 4;
+    if (bt < 0) return { down: false, warn: 0, u: 0, frac: 0 };
+    if ((u >= 3 && inBar(tl, b)) || (u < 1 && inBar(tl, b - 1))) return { down: true, warn: 0 };
+    const frac = u - Math.floor(u);
+    return { down: false, warn: inBar(tl, b) && u < 3 ? (Math.floor(u) + 1) / 3 : 0, frac };
+  };
+  for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) {
+    const x = i * S, z = j * S;
+    if (Math.hypot(x, z) > 9.3) continue;
+    const tl = { i, j, x, z };
+    tiles.push(tl);
+    // warned tiles light up orange, brighter on each count (1, 2, 3), flashing on the beat
+    K.plat(x, 0, z, S - 0.1, S - 0.1, { look: (i + j) & 1 ? 'step' : 'step2', th: 0.8, glowCol: 0xff5a00, glowSteady: true, glowTint: 1,
+      glow: (t) => { const st = state(tl, t); return st.warn ? (0.5 + 0.5 * st.warn) * (0.72 + 0.28 * Math.exp(-st.frac * 6)) : 0; },
+      motion: (t) => {
+        const st = state(tl, t);
+        if (st.down) return { x, y: -60, z };
+        // every tile dips on the beat (the whole floor pumps with the music)
+        const bob = beats(t) >= 0 ? 0.1 * Math.exp(-st.frac * 9) : 0;
+        return { x, y: -0.4 - bob - (st.warn >= 1 ? 0.12 : 0), z };
+      } });
+  }
+  R.decor.push({ type: 'balloons', z0: -20, z1: 20, spread: 34, ring: true });
+  const tileAt = (x, z) => tiles.find((tl) => Math.abs(tl.x - x) < S / 2 && Math.abs(tl.z - z) < S / 2);
+  // floor under (x, z) at time t, and not about to drop (bots and respawns read this)
+  R.floorSafe = (x, z, t) => { const tl = tileAt(x, z); if (!tl) return false; const st = state(tl, t); return !st.down && !(st.warn > 0.9); };
+  R.floorTiles = tiles;
+  // the drum machine and the HUD read the beat: n = beat number, kind of beat for the sound
+  R.beatAt = (t) => { const bt = beats(t); return { n: Math.floor(bt), bt, bpm: bpm(t) }; };
+  R.beatKind = (n) => { const b = Math.floor(n / 4), k = mod(n, 4); if (n < 0 || !plan[b]) return 'beat'; return k === 3 ? 'drop' : 'warn'; };
+  R.spawns = ring(0, 0, 0, 5.2, 12);
+  R.spawnsFor = (n) => ring(0, 0, 0, 5.2, Math.max(1, n)).map((s) => { const tl = tileAt(s.x, s.z) || tiles[0]; return Object.assign(s, { x: tl.x, z: tl.z }); });
+  R.respawnAt = (p, rr) => {
+    const t = w.t, rnd = rr || Math.random;
+    const ok = tiles.filter((tl) => { for (let k = 0; k <= 12; k++) if (!R.floorSafe(tl.x, tl.z, t + k * 0.25)) return false; return true; });
+    const tl = (ok.length ? ok : tiles)[Math.floor(rnd() * (ok.length || tiles.length))];
+    return { x: tl.x, y: 1.5, z: tl.z, yaw: Math.atan2(-tl.x, -tl.z) };
+  };
+  R.botMode = 'spin';
+}
+
+// ---------- Egg Heist (team) ----------
+// Two teams. Eggs sit in the middle: walk into one to pick it up (carrying slows you a little),
+// take it to your team's nest. Dive into an enemy carrier to steal their egg, or walk into the
+// enemy nest to take one back out. Golden eggs count 3. Most eggs in the nest at the end wins.
+const EGG_N = 14;
+function buildEggs(R, w, K, r) {
+  R.timeLimit = 90; R.arena = true; R.killY = -8;
+  R.cam = { dist: 14, height: 10.5, pitch: 0.64 };
+  const HX = 18, HZ = 12.5;
+  K.plat(0, 0, 0, HX * 2, HZ * 2, { look: 'floor' });
+  for (const s of [-1, 1]) { K.box(s * (HX + 0.5), 0.8, 0, 1, 1.6, HZ * 2 + 2, { look: 'wall' }); K.box(0, 0.8, s * (HZ + 0.5), HX * 2 + 2, 1.6, 1, { look: 'wall' }); }
+  const NX = 14.2, NR = 2.9;
+  R.nests = SIDES.map((sd, k) => ({ x: (k ? 1 : -1) * NX, z: 0, r: NR }));
+  R.nests.forEach((n, k) => K.cyl(n.x, 0.06, n.z, NR, 0.12, { look: 'nest', tint: SIDES[k].tint }));
+  // a slow sweeper in the middle, bumpers and two low walls to dodge round
+  K.cyl(0, -0.46, 0, 3.2, 1, { look: 'disc', motion: (t) => ({ ry: 0.4 * t }) });
+  K.box(0, 0.45, 0, 7.6, 0.5, 0.5, { look: 'sweeper', hazard: true, push: 7, alwaysPush: true, motion: (t) => ({ ry: (t < 3 ? t * t / 6 : t - 1.5) * 1.1 }) });
+  for (const [x, z] of [[-6.5, -6], [6.5, 6], [-6.5, 6], [6.5, -6]]) K.cyl(x, 0.75, z, 0.75, 1.5, { look: 'bumper', bounce: 9 });
+  for (const s of [-1, 1]) K.box(s * 9.2, 0.55, 0, 0.8, 1.1, 5, { look: 'wall' });
+  // eggs: mirrored pairs so neither side has a closer pile, plus the golden one in the middle
+  const eggs = [];
+  const spots = [];
+  for (let k = 0; k < EGG_N / 2; k++) {
+    let x, z, tries = 0;
+    do { x = 1.6 + r() * 6.4; z = (r() - 0.5) * 2 * (HZ - 2.5); tries++; } while (tries < 20 && (Math.hypot(x, z) < 4.4 || Math.abs(x - 6.5) < 1.4 && Math.abs(Math.abs(z) - 6) < 1.4 || spots.some(([a, b]) => Math.hypot(a - x, b - z) < 1.6)));
+    spots.push([x, z]);
+  }
+  for (const [x, z] of spots) for (const s of [-1, 1]) eggs.push({ x: s * x, y: 0.35, z: s > 0 ? z : -z, hx: s * x, hz: s > 0 ? z : -z });
+  // two golden ones, one by each side wall (one alone by a single wall favoured one team: bots,
+  // like people, tend to swerve one way, so the layout is kept the same when turned half round)
+  for (const sg of [1, -1]) eggs.push({ x: 0, y: 0.35, z: sg * (HZ - 2), hx: 0, hz: sg * (HZ - 2), gold: true });
+  eggs.forEach((e, i) => Object.assign(e, { i, st: 0, by: -1, side: -1, cool: 0 }));
+  R.eggs = eggs;
+  R.eggValue = (e) => (e.gold ? 3 : 1);
+  R.teamScores = () => [0, 1].map((k) => eggs.reduce((a, e) => a + (e.st === 2 && e.side === k ? R.eggValue(e) : 0), 0));
+  R.nestCount = (k) => eggs.filter((e) => e.st === 2 && e.side === k).length;
+  const inNest = (p, k) => Math.hypot(p.x - R.nests[k].x, p.z - R.nests[k].z) < NR && p.y < 2.2 && p.y > -1;
+  const drop = (e) => { const s = spots[Math.floor(r() * spots.length)], sg = r() < 0.5 ? -1 : 1; Object.assign(e, { st: 0, by: -1, side: -1, x: e.gold ? 0 : sg * s[0], y: 0.35, z: e.gold ? (sg * (HZ - 2)) : sg * s[1], cool: 0.4 }); };
+  const give = (e, p, W, type, extra) => {
+    if (e.st === 1) { const old = W.players.find((q) => q.id === e.by); if (old) old.egg = 0; }
+    e.st = 1; e.by = p.id; e.side = -1; p.egg = R.eggValue(e);
+    W.ev(type, p, extra);
+  };
+  R.update = (t, dt, W) => {
+    if (!R.authority) return;
+    for (const p of W.players) p.eggCd = Math.max(0, (p.eggCd || 0) - dt);
+    for (const e of eggs) e.cool = Math.max(0, e.cool - dt);
+    for (const e of eggs) {
+      if (e.st !== 1) continue;
+      const p = W.players.find((q) => q.id === e.by);
+      // a carrier who falls off (or leaves) loses the egg back to the middle
+      if (!p || p.out || p.hidden || p.y < R.killY + 2 || p.respawnT > 0) { if (p) p.egg = 0; drop(e); W.ev('eggdrop', p || null); continue; }
+      e.x = p.x; e.y = p.y + 1.9; e.z = p.z;
+      if (p.side >= 0 && inNest(p, p.side)) { e.st = 2; e.side = p.side; e.by = -1; p.egg = 0; p.eggs = (p.eggs || 0) + R.eggValue(e); W.ev('eggnest', p, { side: p.side, gold: !!e.gold }); }
+    }
+    for (const p of W.players) {
+      if (p.out || p.hidden || p.egg || p.respawnT > 0 || p.side < 0) continue;
+      // dive into an enemy carrier: their egg is yours
+      if (p.state === 'dive' && p.eggCd <= 0) {
+        const v = W.players.find((o) => o.egg && o.side !== p.side && !o.out && (o.eggCd || 0) <= 0 && Math.hypot(o.x - p.x, o.z - p.z) < 1.7 && Math.abs(o.y - p.y) < 1.5);
+        // the thief can't be robbed straight back for a moment (no endless pile-up swaps)
+        if (v) { const e = eggs.find((q) => q.st === 1 && q.by === v.id); if (e) { v.eggCd = 1.3; p.eggCd = 2.5; give(e, p, W, 'eggsteal', { from: v.id }); continue; } }
+      }
+      if (p.eggCd > 0) continue;
+      // walk into a loose egg
+      const e = eggs.find((q) => q.st === 0 && q.cool <= 0 && Math.hypot(q.x - p.x, q.z - p.z) < 1.05 && Math.abs(q.y - p.y - 0.35) < 1.4);
+      if (e) { p.eggCd = Math.max(p.eggCd || 0, 2.0); give(e, p, W, 'eggpick', { gold: !!e.gold }); continue; } // a short head start after picking one up
+      // raid the other team's nest: take one egg back out (plain eggs first)
+      const foe = 1 - p.side;
+      if (inNest(p, foe)) {
+        const inside = eggs.filter((q) => q.st === 2 && q.side === foe).sort((a, b) => (a.gold ? 1 : 0) - (b.gold ? 1 : 0));
+        if (inside.length) give(inside[0], p, W, 'eggraid', { side: foe });
+      }
+    }
+  };
+  // guests: egg states from the host
+  R.getDyn = () => ({ e: eggs.map((e) => [e.st, e.by, +e.x.toFixed(2), +e.y.toFixed(2), +e.z.toFixed(2), e.side]) });
+  R.setDyn = (d) => { if (!d || !d.e) return; d.e.forEach((a, i) => { const e = eggs[i]; if (!e) return; e.st = a[0]; e.by = a[1]; e.x = a[2]; e.y = a[3]; e.z = a[4]; e.side = a[5]; }); };
+  // start in two lines, one in front of each nest, facing the middle
+  // slot k of m for team `side` (game.js places each player with their own team)
+  R.teamSpawn = (side, k, m) => ({ x: (side ? 1 : -1) * (NX - 3.6), y: 0.05, z: (k - (m - 1) / 2) * 1.7, yaw: side ? -Math.PI / 2 : Math.PI / 2 });
+  R.spawns = []; for (let i = 0; i < 12; i++) R.spawns.push(R.teamSpawn(i % 2, Math.floor(i / 2), 6));
+  R.respawnAt = (p, rr) => { const k = p.side >= 0 ? p.side : 0, rnd = rr || Math.random; return { x: (k ? 1 : -1) * (NX - 3.6), y: 0.3, z: (rnd() - 0.5) * 6, yaw: k ? -Math.PI / 2 : Math.PI / 2 }; };
+  R.botMode = 'eggs';
+  R.decor.push({ type: 'balloons', z0: -22, z1: 22, spread: 42, ring: true });
+}
+
 // ---------- Wrecking Yard ----------
 // wrecking balls hang from pivots round the middle; each swing plane slowly turns, so the
 // safe spots keep moving. A third ball joins at 25 s and everything speeds up.
@@ -664,7 +828,7 @@ function buildYard(R, w, K, r) {
   R.decor.push({ type: 'balloons', z0: -20, z1: 20, spread: 34, ring: true });
 }
 
-// ---------- Tail Tag ----------
+// ---------- Tail Grab ----------
 function buildTails(R, w, K, r) {
   R.timeLimit = 60; R.arena = true; R.killY = -8;
   R.cam = { dist: 12, height: 9, pitch: 0.6 };

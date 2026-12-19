@@ -113,7 +113,7 @@ export function makeWobbler(colorIdx = 0, hatIdx = 0, name = '') {
   // hat
   const hat = buildHat(hatIdx, base, light, dark);
   if (hat) { hat.position.y = 1.42; squash.add(hat); }
-  // tail (Tail Tag)
+  // tail (Tail Grab)
   const tail = new THREE.Group(); tail.position.set(0, 0.45, -0.52); tail.visible = false;
   const tc = new THREE.Mesh(g.tail, new THREE.MeshPhysicalMaterial({ color: 0xff8a3d, roughness: 0.6, sheen: 1, sheenColor: new THREE.Color(0xffffff) }));
   tc.rotation.x = -2.1; tc.position.set(0, 0.12, -0.25); tail.add(tc);
