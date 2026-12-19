@@ -23,6 +23,16 @@ const site = join(work, 'site');
 cpSync(repo, site, { recursive: true, filter: (p) => !/[\\/](\.git|node_modules)([\\/]|$)/.test(p.slice(repo.length - 1)) });
 execFileSync('git', ['init', '-q'], { cwd: site });
 execFileSync('git', ['add', '-A'], { cwd: site });
+// Lock one game before the download (as if a thread were mid-change when the person went
+// offline): offline, the stored list must not keep it locked.
+const LOCKED = 'crown';
+{
+  const gj = join(site, 'games.json');
+  const list = JSON.parse(readFileSync(gj, 'utf8'));
+  for (const g of list) if (g.path && g.path.replace(/\/$/, '') === LOCKED) g.locked = true;
+  writeFileSync(gj, JSON.stringify(list, null, 2) + '\n');
+  execFileSync('git', ['add', '-A'], { cwd: site });
+}
 const manifest = () => execFileSync('node', ['tools/offline-manifest.mjs'], { cwd: site, encoding: 'utf8' }).split('\n')[0];
 console.log(manifest());
 
@@ -129,6 +139,16 @@ for (const engine of process.argv.slice(2).length ? process.argv.slice(2) : ['we
     if (!hub.cards) fail('hub did not show the games offline');
     if (!hub.ready) fail('hub does not say ready after restart');
     if (errs.length || miss.length) fail('hub: ' + [...errs, ...miss].join('; '));
+    const locks = await p.evaluate(() => document.querySelectorAll('#cards .card').length && [...document.querySelectorAll('#cards .card')].filter((c) => c.textContent.includes('🔒')).length);
+    if (locks) fail(`hub shows ${locks} locked game(s) offline`);
+    await p.close();
+  }
+  {
+    // the game locked online must open offline without ?dev
+    const { p } = await visit(ctx, BASE + LOCKED + '/', 4000);
+    const lockedPage = await p.evaluate(() => !!document.getElementById('fe-lock'));
+    console.log(`  ${LOCKED} locked online, offline: ${lockedPage ? 'STILL LOCKED' : 'playable ✓'}`);
+    if (lockedPage) fail(LOCKED + ' stays locked offline');
     await p.close();
   }
   for (const [g, play] of Object.entries(GAMES)) {
