@@ -241,5 +241,12 @@ body.touchui .tboost.low::after { color: #ff6b6b; }
 .pkeys .kor { font-style: normal; font-size: 11px; opacity: .7; margin-right: 4px; }
 body.touchui .pkeys { display: none; }
 @media (max-width: 700px), (max-height: 450px) { .pkeys { display: none; } }
+/* small landscape phones (390 px tall): the whole menu fits without scrolling */
+@media (max-height: 420px) {
+  .logo .l1, .logo .l2 { font-size: 46px; }
+  .tag { margin: 4px 0 8px; }
+  .menu { gap: 5px; }
+  .menu .btn { padding: 6px 14px; }
+}
 /* Watch bots: no controls help or touch buttons, just the scoreboard and the followed car's boost */
 body.tg-watch #touch, body.tg-watch .pkeys, body.tg-watch .tboost, body.tg-watch .pcam { display: none !important; }

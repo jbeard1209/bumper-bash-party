@@ -230,6 +230,9 @@ h4 { margin: 14px 0 6px; font-size: 12px; letter-spacing: .1em; text-transform: 
   .br { grid-template-columns: 18px minmax(60px, 1fr) 1.2fr auto; }
 }
 @media (max-height: 520px) {
+  /* landscape phones: a half-size logo, so the launch buttons start on the first screen */
+  .hero > :first-child { zoom: 0.5; }
+  .hero .lede { margin: 4px 0 8px; font-size: 14px; }
   .prompt { padding: 12px 12px 8px; }
   .prompt .pq { font-size: 28px; margin: 2px 0; }
   .round { gap: 6px; }
