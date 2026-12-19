@@ -165,7 +165,7 @@ export class Fight {
     }
     if (this.phase === 'fight') {
       this.time -= TICK;
-      if (this.time <= 0) { this.time = 0; this.endRound(this.decision(), 'time'); }
+      if (this.time <= 0) { this.time = 0; this.endRound(this.f[0].hp === this.f[1].hp ? -1 : (this.f[0].hp > this.f[1].hp ? 0 : 1), 'time'); }
     }
     const live = this.phase === 'fight';
     for (const f of this.f) this.stepFighter(f, live ? inputs[f.i] || {} : {}, this.f[1 - f.i]);
@@ -444,15 +444,6 @@ export class Fight {
         if (Math.abs(f.x) > WALL) { const over = Math.abs(f.x) - WALL; f.x = Math.sign(f.x) * WALL; o.x -= dir * over; }
       }
     }
-  }
-
-  // time ran out: more health wins; level on health goes to the judges (strikes landed, then work rate)
-  decision() {
-    const [a, b] = this.f;
-    if (a.hp !== b.hp) return a.hp > b.hp ? 0 : 1;
-    if (a.stats.landed !== b.stats.landed) return a.stats.landed > b.stats.landed ? 0 : 1;
-    if (a.stats.thrown !== b.stats.thrown) return a.stats.thrown > b.stats.thrown ? 0 : 1;
-    return -1;
   }
 
   endRound(w, how) {
