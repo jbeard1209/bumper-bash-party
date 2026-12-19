@@ -977,6 +977,17 @@ export class Game {
     const k = Math.exp(-BALL.friction * dt * (B.z > 0.05 ? 0.4 : 1)); B.vx *= k; B.vy *= k;
     if (hypot(B.vx, B.vy) < 0.05) { B.vx = B.vy = 0; B.power = false; }
     else if (hypot(B.vx, B.vy) < 6) B.power = false;
+    // a ball that rolls to a stop on water (or any tile nobody can walk on) would be out of
+    // reach forever: the current carries it back to the nearest walkable tile
+    if (B.z < 0.05 && hypot(B.vx, B.vy) < 2 && MOVE_BLOCK.has(this.grid.at(B.x, B.y))) {
+      const ci = Math.floor(B.x), cj = Math.floor(B.y); let best = null, bd = Infinity;
+      for (let dj = -3; dj <= 3; dj++) for (let di = -3; di <= 3; di++) {
+        const c = this.grid.tile(ci + di, cj + dj); if (c == null || MOVE_BLOCK.has(c)) continue;
+        const d = hypot(ci + di + 0.5 - B.x, cj + dj + 0.5 - B.y); if (d < bd) { bd = d; best = { x: ci + di + 0.5, y: cj + dj + 0.5 }; }
+      }
+      if (best) { const dx = best.x - B.x, dy = best.y - B.y, l = hypot(dx, dy) || 1; B.vx = dx / l * 2.4; B.vy = dy / l * 2.4; }
+      else { B.x = this.center.x; B.y = this.center.y; B.vx = B.vy = 0; }
+    }
     if (this.over || this.goalPause > 0) return;
     // pick up
     let best = null, bd = BALL.grab;

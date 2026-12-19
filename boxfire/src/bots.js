@@ -11,7 +11,7 @@ const LEVELS = {
   rookie: { react: 0.8,  turn: 2.6, err: 0.17, settle: 0.8, resid: 0.05,  fov: 1.6, headChance: 0.02, jumpy: 0.0, retreat: 0.1 },
   chill:  { react: 0.5,  turn: 4,  err: 0.12, settle: 1.2, resid: 0.03,  fov: 1.9, headChance: 0.05, jumpy: 0.1, retreat: 0.3 },
   normal: { react: 0.34, turn: 6.5, err: 0.09, settle: 2.0, resid: 0.02, fov: 2.2, headChance: 0.12, jumpy: 0.35, retreat: 0.6 },
-  sharp:  { react: 0.15, turn: 12, err: 0.052, settle: 4, resid: 0.007, fov: 2.7, headChance: 0.4, jumpy: 0.75, retreat: 0.95 },
+  sharp:  { react: 0.22, turn: 10, err: 0.064, settle: 3.2, resid: 0.01, fov: 2.5, headChance: 0.28, jumpy: 0.75, retreat: 0.95 },
   elite:  { react: 0.06, turn: 18, err: 0.028, settle: 6.5, resid: 0.002, fov: 3.1, headChance: 0.7, jumpy: 0.85, retreat: 1.0 },
 };
 export const BOT_LEVELS = Object.keys(LEVELS);
