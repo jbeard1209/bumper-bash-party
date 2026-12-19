@@ -243,3 +243,4 @@ body.ingame #touch { display: block; }
 .vcount { color: var(--pink2); letter-spacing: 3px; min-height: 18px; font-size: 16px; }
 .vopt em { font-style: normal; font-weight: 900; font-size: 13px; color: #fff; background: var(--pink2); border-radius: 99px; padding: 2px 10px; }
 @media (max-height: 460px) { .vopt { padding: 10px 8px 8px; gap: 3px; } .vicon { font-size: 30px; } .vopt b { font-size: 16px; } .vopt small { font-size: 11px; } .panel.vote h2 { font-size: 22px; } }
+body.wr-watch #touch { display: none !important; }

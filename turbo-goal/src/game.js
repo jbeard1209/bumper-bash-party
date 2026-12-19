@@ -272,9 +272,27 @@ export class Game {
     for (let i = 0; i < this.cars.length; i++) {
       for (let j = i + 1; j < this.cars.length; j++) carCar(this.cars[i], this.cars[j], this.opts.demos !== false, ev);
     }
+    // safety net: bumps between cars can shove one into a wall. Push any car whose centre ended up
+    // inside the arena shell back out, and put a car that somehow left the arena back in play.
+    const A = this.arena;
+    for (const c of this.cars) {
+      if (!c.alive) continue;
+      const p = c.pos;
+      let d = A.field(p.x, p.y, p.z);
+      const lost = d < -3 || p.y < -2 || p.y > 2 * A.hy + 2 || Math.abs(p.x) > A.hx + 2 || Math.abs(p.z) > A.hz + A.goalD + 2 || !Number.isFinite(d);
+      if (lost) { this.respawn(c); c.vel.set(0, 0, 0); ev && ev.push(['respawn', c.id]); continue; }
+      for (let k = 0; k < 3 && d < 0.3; k++) {
+        const n = A.normal(p, _t2);
+        p.addScaledVector(n, 0.58 - d);
+        const vn = c.vel.dot(n);
+        if (vn < 0) c.vel.addScaledVector(n, -vn);
+        d = A.field(p.x, p.y, p.z);
+      }
+    }
     for (const b of this.balls) {
       if (this.mode === 'seeker' && b.homing > 0 && b.lastTouch) this.seek(b, dt);
       b.step(dt, this.arena, this.grav, ev);
+      { const bd = A.field(b.pos.x, b.pos.y, b.pos.z); if (!Number.isFinite(bd) || bd < -b.r - 2) { b.reset(0, 0, true); } }
       for (const c of this.cars) {
         const before = live ? this.predictGoal(b) : 0;
         const s = carBall(c, b, this.hitScale, ev, c.human && this.assist ? (c.team === 0 ? this.arena.hz : -this.arena.hz) : null);
@@ -425,5 +443,5 @@ export class Game {
     return best;
   }
 }
-const _t = new Vector3();
+const _t = new Vector3(), _t2 = new Vector3();
 export { Vector3 };

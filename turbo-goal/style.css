@@ -241,3 +241,5 @@ body.touchui .tboost.low::after { color: #ff6b6b; }
 .pkeys .kor { font-style: normal; font-size: 11px; opacity: .7; margin-right: 4px; }
 body.touchui .pkeys { display: none; }
 @media (max-width: 700px), (max-height: 450px) { .pkeys { display: none; } }
+/* Watch bots: no controls help or touch buttons, just the scoreboard and the followed car's boost */
+body.tg-watch #touch, body.tg-watch .pkeys, body.tg-watch .tboost, body.tg-watch .pcam { display: none !important; }

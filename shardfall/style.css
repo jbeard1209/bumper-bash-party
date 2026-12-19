@@ -254,6 +254,8 @@ body.playing #touch { display: block; }
 /* ---------------------------------------------------------------- briefing + transitions */
 #brief { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); width: min(620px, 94vw); background: var(--panel); border: 3px solid #0d0922; border-radius: 18px; padding: 12px 16px; box-shadow: 0 8px 0 rgba(13,9,34,.5); opacity: 0; pointer-events: none; font-family: system-ui, sans-serif; }
 #brief.show { animation: briefIn 9s ease forwards; }
+#brief.show.out { animation: briefOut .3s ease forwards; }
+@keyframes briefOut { 0% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -12px); } }
 @keyframes briefIn { 0% { opacity: 0; transform: translate(-50%, -20px) scale(.95); } 5% { opacity: 1; transform: translate(-50%, 0) scale(1); } 88% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -12px); } }
 #brief .bmode { font-family: var(--font); color: var(--gold); font-size: 22px; text-align: center; }
 #brief .bgoal { text-align: center; font-size: 15px; font-weight: 700; line-height: 1.4; margin: 2px 0 8px; }
@@ -328,3 +330,4 @@ body.playing #touch { display: block; }
 .lpromo.dim { font-size: 14px; color: #dfe3ff; font-family: system-ui, sans-serif; }
 .lresult.up .lrank { animation: lpop .6s ease-out 2; }
 @keyframes lpop { 50% { transform: scale(1.05); } }
+body.watching #touch, body.watching #hud-me, body.watching #hud-dead { display: none !important; }

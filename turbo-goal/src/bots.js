@@ -63,7 +63,13 @@ export class BotBrain {
       g.balls.forEach((b, i) => { const d = b.pos.distanceTo(c.pos) + (b.pos.z * -dirSign) * 0.3; if (d < best) { best = d; bi = i; } });
     }
     const ball = g.balls[bi], pred = preds[bi];
-    const role = roles.get(c) || 'attack';
+    let role = roles.get(c) || 'attack';
+    // roles follow the first ball; a loose, slow ball sitting near our net that this car is
+    // closest to gets cleared instead of watched (Twin Balls goalies used to park in front of it)
+    if ((role === 'goalie' || role === 'support') && Math.abs(ball.pos.z - ownZ) < A.hz * 0.4 && ball.vel.length() < 10) {
+      const myD = c.pos.distanceTo(ball.pos);
+      if (!g.cars.some((o) => o !== c && o.team === c.team && o.alive && o.pos.distanceTo(ball.pos) < myD)) role = 'clear';
+    }
 
     this.think -= dt;
     if (this.think <= 0 && !this.seq) {

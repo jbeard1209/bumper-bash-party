@@ -325,7 +325,7 @@ export class BotBrain {
       for (const pk of g.pickups) if (pk.kind === 'cube') { const d = hypot(pk.tx - p.x, pk.ty - p.y); if (d < bd && this.inSafe(pk.tx, pk.ty)) { bd = d; bp = pk; } }
       if (bp) { this.objectiveUrgent = bd < 3; return { x: bp.tx, y: bp.ty }; }
       let bc = null; bd = 16;
-      for (const [i] of g.grid.crateHp) { const cx = i % g.grid.w + 0.5, cy = ((i / g.grid.w) | 0) + 0.5; const d = hypot(cx - p.x, cy - p.y); if (d < bd && this.inSafe(cx, cy)) { bd = d; bc = { x: cx, y: cy }; } }
+      for (const [i] of g.grid.crateHp) { if (this.badCrates && this.badCrates.get(i) > g.time) continue; const cx = i % g.grid.w + 0.5, cy = ((i / g.grid.w) | 0) + 0.5; const d = hypot(cx - p.x, cy - p.y); if (d < bd && this.inSafe(cx, cy)) { bd = d; bc = { x: cx, y: cy }; } }
       if (bc) { this.crate = bc; const ax = p.x - bc.x, ay = p.y - bc.y, l = hypot(ax, ay) || 1; const r = Math.min(this.h.attack.range * 0.6, 2.2); return { x: bc.x + ax / l * r, y: bc.y + ay / l * r, hold: true }; }
       this.crate = null;
       return { x: g.center.x + Math.sin(p.id) * 3, y: g.center.y + Math.cos(p.id) * 3, hold: true };
@@ -430,12 +430,7 @@ export class BotBrain {
     if (!t) {
       const tur = this.turret;
       if (tur && g.turrets.includes(tur)) { o.tx = tur.x; o.ty = tur.y; o.fire = p.ammo >= 1; return; }
-      if (g.mode === 'showdown' && this.crate && g.grid.tile(Math.floor(this.crate.x), Math.floor(this.crate.y)) === 'C') {
-        const d = hypot(this.crate.x - p.x, this.crate.y - p.y);
-        if (d < A.range * 0.95 && (A.type === 'lob' || g.grid.los(p.x, p.y, this.crate.x + (p.x - this.crate.x) * 0.3 / d, this.crate.y + (p.y - this.crate.y) * 0.3 / d))) {
-          o.tx = this.crate.x; o.ty = this.crate.y; o.fire = p.ammo >= 1.5 || (p.ammo >= 1 && Math.random() < 0.1);
-        }
-      }
+      this.shootCrate();
       return;
     }
     const seen = this.seenSince.get(t.id);
@@ -456,12 +451,32 @@ export class BotBrain {
     const los = A.type === 'lob' || g.grid.los(p.x, p.y, t.x, t.y);
     // flames spread out: wait until most of the cone will land
     const inRange = A.type === 'slash' ? d < A.range + 0.2 : d < A.range * (A.type === 'lob' ? 1.0 : A.type === 'cone' ? 0.78 : 0.97);
+    // Showdown: an enemy too far to hit doesn't stop you breaking the box you're parked at
+    if (!(los && inRange) && d > A.range * 1.2 && this.shootCrate()) return;
     if (los && inRange) {
       // keep a shot in reserve unless the kill is close
       const reserve = lv.smart > 0.6 && p.ammo < 1.6 && t.hp > A.dmg * (A.count || 1) * 1.2 && d > A.range * 0.6 && this.mode !== 'retreat';
       o.fire = !reserve || Math.random() < 0.12;
     }
     this.considerSuper(t, d, los);
+  }
+
+  // Showdown: break the power-cube box this bot is parked at. True when it's aiming at one.
+  shootCrate() {
+    const g = this.g, p = this.p, o = this.out, A = this.h.attack;
+    let aimed = false;
+    if (g.mode === 'showdown' && this.crate && g.grid.tile(Math.floor(this.crate.x), Math.floor(this.crate.y)) === 'C') {
+      const d = hypot(this.crate.x - p.x, this.crate.y - p.y);
+      if (d < A.range * 0.95 && (A.type === 'lob' || g.grid.los(p.x, p.y, this.crate.x + (p.x - this.crate.x) * 0.3 / d, this.crate.y + (p.y - this.crate.y) * 0.3 / d))) {
+        o.tx = this.crate.x; o.ty = this.crate.y; o.fire = p.ammo >= 1.5 || (p.ammo >= 1 && Math.random() < 0.1);
+        this.crateStall = null; aimed = true;
+      } else if ((d < 3 || (this.goal && hypot(this.goal.x - p.x, this.goal.y - p.y) < 0.8)) && g.time - (this.crateStall ?? (this.crateStall = g.time)) > 1.5) {
+        // parked next to a box it can't hit (another box or a wall in the way): try a different box
+        (this.badCrates || (this.badCrates = new Map())).set(Math.floor(this.crate.y) * g.grid.w + Math.floor(this.crate.x), g.time + 20);
+        this.crateStall = null; this.crate = null;
+      }
+    }
+    return aimed;
   }
 
   // Strike Ball: shoot when the goal is open, pass when cornered

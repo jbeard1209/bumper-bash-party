@@ -14,6 +14,7 @@ import { syncName, setSharedName } from '../../shared/profile.js';
 import { makeEdgeMarkers } from '../../shared/markers.js';
 import { startPadMenu } from '../../shared/padmenu.js';
 import { continueKey } from '../../shared/continuekey.js';
+import { makeSpectator, runFor } from '../../shared/spectate.js';
 import { Host, Client } from './net.js';
 import { TIERS, freshLadder, rankOf, ladderBotLevel, nextLadderMatch, applyResult, skillAt } from './ladder.js';
 
@@ -46,6 +47,13 @@ const saveSettings = () => store.set('settings', S.settings);
 let R = null, portraits = {};
 let match = null;      // current match
 const ctlPanel = new ControlsPanel();
+// "Watch bots": a match with only bots in it, a free camera and speed controls
+const spec = makeSpectator({
+  game: 'bolt-brawl',
+  autoName: () => { const w = match && match.watchCam; const p = w && w.id != null ? match.g.byId(w.id) : null; return p ? `${p.name} · ${HEROES[p.hero].name}` : ''; },
+  targets: () => (match ? match.g.players.map((p) => ({ id: p.id, name: `${p.name} · ${HEROES[p.hero].name}`, color: match.g.def.teams ? TEAM_HEX[p.team] : HEROES[p.hero].color })) : []),
+});
+const SPEC_ROWS = [['← / →', 'follow a player'], ['A', 'auto camera'], ['1 2 3 4', 'speed'], ['K', 'skip to result'], ['P / Esc', 'pause']];
 let attract = null;    // background bot match behind the menus
 
 // ======================= boot =======================
@@ -77,9 +85,12 @@ async function boot() {
 function buildSetup() {
   const st = S.settings, mode = st.mode, def = MODES[mode];
   const humans = [];
-  S.locals.forEach((l, i) => humans.push({ name: l.name || 'Player ' + (i + 1), hero: l.hero, local: i }));
-  for (const g of S.guests.values()) humans.push({ name: g.name, hero: g.hero || 'tusk', guest: g.peer });
-  const total = Math.min(10, humans.length + st.bots);
+  const watch = st.watch && S.role === 'local';
+  if (!watch) {
+    S.locals.forEach((l, i) => humans.push({ name: l.name || 'Player ' + (i + 1), hero: l.hero, local: i }));
+    for (const g of S.guests.values()) humans.push({ name: g.name, hero: g.hero || 'tusk', guest: g.peer });
+  }
+  const total = Math.min(10, humans.length + (watch ? Math.max(2, st.bots) : st.bots));
   const players = [];
   let id = 1;
   const usedNames = new Set(humans.map((h) => h.name));
@@ -142,6 +153,9 @@ function startMatch(setup, opts = {}) {
     paused: false, lastSuperReady: new Map(), ladder: opts.ladder || null,
   };
   if (guest) { match.snapTime = 0; match.predict = new Map(); }
+  match.watch = !guest && !opts.ladder && g.players.every((p) => !p.human);
+  if (match.watch) spec.start(); else spec.stop();
+  document.body.classList.toggle('watching', match.watch);
   R.buildArena(g);
   R.warmUp(g);
   startMusic('match');
@@ -159,6 +173,8 @@ function clearMatch() {
   if (!match) return;
   $('#labels').innerHTML = '';
   match = null;
+  spec.stop();
+  document.body.classList.remove('watching');
   ctlPanel.show(false);
   document.body.classList.remove('playing');
   $('#hud').classList.add('hidden');
@@ -171,12 +187,37 @@ function focusPoints() {
     const win = match.g.players.filter((p) => p.alive && R.celebrate.has(p.team));
     if (win.length) return win.map((p) => ({ x: p.x, y: p.y }));
   }
+  if (match.watch) return watchFocus();
   const ps = localPlayers();
   const alive = ps.filter((p) => p.alive);
   if (alive.length) return alive.map((p) => ({ x: p.x, y: p.y }));
   // dead or spectating: watch the action
   const g = match.g; const any = g.players.find((p) => p.alive && (ps[0] ? p.team === ps[0].team : true)) || g.players.find((p) => p.alive);
   return any ? [{ x: any.x, y: any.y }] : [{ x: g.center.x, y: g.center.y }];
+}
+
+// Bots-only matches: follow the chosen player, or (auto camera) the biggest fight on the map.
+// The auto camera keeps a subject for at least 3 s so it doesn't jump around.
+function watchFocus() {
+  const g = match.g, w = match.watchCam || (match.watchCam = { id: null, hold: 0 });
+  const id = spec.focusId();
+  if (id != null) { const p = g.byId(id); if (p && p.alive) return [{ x: p.x, y: p.y }]; }
+  const alive = g.players.filter((p) => p.alive);
+  if (!alive.length) return [{ x: g.center.x, y: g.center.y }];
+  const now = performance.now();
+  let cur = w.id != null ? g.byId(w.id) : null;
+  if (!cur || !cur.alive || now > w.hold) {
+    let best = null, bs = -1;
+    for (const p of alive) {
+      let n = 0; for (const q of alive) if (q !== p && hypot(q.x - p.x, q.y - p.y) < 7) n += q.team !== p.team ? 1.5 : 0.5;
+      n += (p.shards || 0) * 0.3 + (p.bounty || 0) * 0.2 + (g.ball && g.ball.carrier === p.id ? 3 : 0);
+      if (n > bs) { bs = n; best = p; }
+    }
+    if (best !== cur) { cur = best; w.id = best.id; w.hold = now + 3000; }
+  }
+  const pts = [{ x: cur.x, y: cur.y }];
+  for (const q of alive) if (q !== cur && hypot(q.x - cur.x, q.y - cur.y) < 6) pts.push({ x: q.x, y: q.y });
+  return pts;
 }
 
 // Convert raw control intent to a sim input for player p
@@ -255,7 +296,22 @@ function updateMatch(dt) {
   }
 
   // host / local simulation with fixed steps
-  m.acc = snapAcc(m.acc + Math.min(dt, 0.1));
+  if (m.watch) {
+    spec.update();
+    if (spec.skipping) {
+      // run the rest of the match as fast as this device allows (about 30 ms of work a frame)
+      runFor(30, () => {
+        const inputs = new Map();
+        for (const b of m.brains) inputs.set(b.p.id, { ...b.update(STEP) });
+        g.update(STEP, inputs);
+        for (const e of g.events.splice(0)) if (e.e === 'over') handleEvent(e);
+        return !!g.over;
+      });
+      return;
+    }
+    dt = spec.scale(dt);
+  }
+  m.acc = m.watch ? m.acc + Math.min(dt, 0.1 * spec.speed) : snapAcc(m.acc + Math.min(dt, 0.1));
   const localInputs = new Map();
   m.locals.forEach((l, i) => { const p = g.byId(l.id); if (p) localInputs.set(l.id, toSimInput(raws[i], p)); });
   if (S.autopilot) { m.autoBrains = m.autoBrains || m.locals.map((l) => new BotBrain(g, g.byId(l.id))); }
@@ -502,13 +558,20 @@ function buildHud() {
   const brief = $('#brief');
   brief.innerHTML = `<div class="bmode">${MODES[g.mode].icon} ${MODES[g.mode].name}</div><div class="bgoal">${esc(MODES[g.mode].desc)}</div>
     ${match.locals.map((l) => { const p = g.byId(l.id); const H = HEROES[p.hero]; return `<div class="bhero"><img src="${portraits[p.hero]}"><div><b>${esc(p.name)} · ${H.name}</b><div class="bmoves"><span class="tag">Attack</span>${H.attack.name} <span class="tag sup">★ Super</span>${H.super.name}: ${esc(H.super.desc)}</div><div class="bkeys">${keyChips(SCHEMES[l.scheme].help)}</div></div></div>`; }).join('')}
+    ${match.watch ? `<div class="btip">👀 Bots only. Follow a player with ← / →, change the speed with 1 to 4, or press K to skip to the result.</div>` : ''}
     <div class="btip">${g.mode === 'core' ? 'Every hit on the enemy core counts. Lobs fly over walls onto it. If yours is under attack, go back and defend.' : g.mode === 'ball' ? 'With the ball: Attack kicks it, ★ Super is a power kick that smashes walls. Knock the carrier out (or hit them with a Super) to win it back.' : 'Hits charge your ★ Super. Hide in bushes. Stand still out of a fight to heal.'}</div>`;
-  brief.classList.remove('show'); void brief.offsetWidth; brief.classList.add('show');
+  brief.classList.remove('show', 'out'); void brief.offsetWidth; brief.classList.add('show');
+  // the card sits over the arena, so it gets out of the way as soon as you start playing
+  const shownAt = performance.now();
+  const dismiss = () => { if (performance.now() - shownAt < 1800) return; brief.classList.add('out'); removeEventListener('keydown', dismiss); removeEventListener('pointerdown', dismiss); };
+  addEventListener('keydown', dismiss); addEventListener('pointerdown', dismiss);
+  setTimeout(() => { removeEventListener('keydown', dismiss); removeEventListener('pointerdown', dismiss); }, 9500);
   $('#hud-help').textContent = '';
   // always-visible controls card, one block per player on this device
   const two = match.locals.length > 1;
   ctlPanel.setOffset(isTouch ? { top: 8, bottom: null } : { bottom: 10 });
-  ctlPanel.set(match.locals.map((l) => { const p = g.byId(l.id); return { label: two ? (p ? p.name : '') : '', color: p ? HEROES[p.hero].color : null, rows: CONTROL_ROWS[l.scheme] || CONTROL_ROWS.mouse }; }));
+  if (match.watch) ctlPanel.set([{ label: 'Watching', rows: SPEC_ROWS }]);
+  else ctlPanel.set(match.locals.map((l) => { const p = g.byId(l.id); return { label: two ? (p ? p.name : '') : '', color: p ? HEROES[p.hero].color : null, rows: CONTROL_ROWS[l.scheme] || CONTROL_ROWS.mouse }; }));
   ctlPanel.show(true);
 }
 
@@ -622,6 +685,13 @@ function onMatchOver() {
   announce(title, g.over.reason ? `${g.def.teams && w >= 0 ? TEAM_NAMES[w] + ' team ' : ''}${g.over.reason}` : '', 2.6, color);
   // winners dance
   setTimeout(() => { if (match === m) { R.celebrate = new Set([w]); R.focusCelebrate = true; } }, 600);
+  if (m.watch) {
+    const wp = g.players.find((p) => p.team === w);
+    spec.record(w < 0 ? 'Draw' : g.def.teams ? `${TEAM_NAMES[w]} team` : wp ? `${HEROES[wp.hero].name} (${wp.name})` : '?');
+    if (spec.skipping) { spec.skipping = false; showResults(title, color); return; }
+    setTimeout(() => { if (match === m) showResults(title, color); }, 2800);
+    return;
+  }
   // series bookkeeping (host/local)
   if (!m.guest) {
     const humans = g.players.filter((p) => p.human);
@@ -658,6 +728,7 @@ function showResults(title, color) {
     tough && { title: 'Unbreakable', name: tough.name, value: 'never went down', color: col(tough) },
   ]);
   const rivalry = S.role === 'guest' ? '' : rivalryHTML('shardfall', localPlayers().map((p) => p.name));
+  spec.hideBar(true);
   const scr = $('#screen'); scr.className = 'show results';
   scr.innerHTML = `
     <div class="panel res">
@@ -669,10 +740,11 @@ function showResults(title, color) {
       ${ladderCardHTML()}
       ${series.length > 1 ? `<div class="series">Series: ${series.map(([n, w]) => `<b>${esc(n)}</b> ${w}`).join(' · ')}${S.lastResult && S.lastResult.losers.length ? ' · <span class="udtag">Underdog bonus next match: ' + S.lastResult.losers.map(esc).join(', ') + '</span>' : ''}</div>` : ''}
       <div class="row">
-        ${match.ladder ? '<button class="btn big go" id="again">Next ranked match</button><button class="btn" id="tolobby">Ladder</button>' : isLocal ? '<button class="btn big go" id="again">Play again</button><button class="btn" id="tolobby">Change heroes / mode</button>' : '<div class="wait">Waiting for the host to start the next match…</div>'}
+        ${match.ladder ? '<button class="btn big go" id="again">Next ranked match</button><button class="btn" id="tolobby">Ladder</button>' : match.watch ? '<button class="btn big go" id="again">Watch another</button><button class="btn" id="tolobby">Change mode / bots</button>' : isLocal ? '<button class="btn big go" id="again">Play again</button><button class="btn" id="tolobby">Change heroes / mode</button>' : '<div class="wait">Waiting for the host to start the next match…</div>'}
         <button class="btn ghost" id="tohome">Main menu</button>
       </div>
       ${awards}${rivalry ? `<div style="text-align:center">${rivalry}</div>` : ''}
+      ${match.watch ? `<div style="text-align:center">${spec.tallyHTML()}</div>` : ''}
     </div>`;
   if (isLocal) {
     const lad = match.ladder;
@@ -835,12 +907,13 @@ function showLobby() {
   const scr = $('#screen'); scr.className = 'show lobby';
   const online = S.role === 'host';
   const guestList = [...S.guests.values()];
-  const humanCount = S.locals.length + guestList.length;
+  const watch = !!st.watch && !online;
+  const humanCount = watch ? 0 : S.locals.length + guestList.length;
   const maxBots = 10 - humanCount;
   if (st.bots > maxBots) st.bots = maxBots;
   scr.innerHTML = `
     <div class="lobbywrap">
-      <div class="panel players">
+      <div class="panel players" ${watch ? 'style="opacity:.45" title="Not playing: you are watching the bots"' : ''}>
         <div class="ptitle">${online ? `Room code <span class="code">${S.net ? S.net.code : '…'}</span>` : 'Players'}</div>
         ${online ? `<div class="hint">Friends open this game and tap <b>Join with code</b>, or send them this link:<br><input class="linkbox" readonly value="${location.origin + location.pathname}?room=${S.net ? S.net.code : ''}"></div>` : ''}
         <div class="plist">
@@ -867,11 +940,13 @@ function showLobby() {
         <div class="ptitle sm">Arena</div>
         <div class="maps">${mapsForMode(st.mode).map((id) => `<button class="map ${id === st.map ? 'sel' : ''}" data-id="${id}"><img src="${mapThumb(id)}"><span>${MAPS[id].name}</span></button>`).join('')}</div>
         <div class="opts">
+          ${online ? '' : `<div class="opt"><span>Who plays</span><div class="seg"><button class="wt ${watch ? '' : 'sel'}" data-w="0">You + bots</button><button class="wt ${watch ? 'sel' : ''}" data-w="1">👀 Watch bots</button></div></div>`}
+          ${watch ? '<div class="hint small">Bots only: sit back and watch them play it out, then see the results. Speed it up or skip to the end.</div>' : ''}
           <div class="opt"><span>Bots</span><div class="stepper"><button id="bminus">−</button><b>${st.bots}</b><button id="bplus">＋</button></div></div>
           <div class="opt"><span>Bot skill</span><div class="seg">${['chill', 'normal', 'sharp'].map((l) => `<button class="lv ${l === st.level ? 'sel' : ''}" data-l="${l}">${l[0].toUpperCase() + l.slice(1)}</button>`).join('')}</div></div>
           ${humanCount > 1 ? `<div class="opt"><span>Humans</span><div class="seg">${[['together', MODES[st.mode].teams ? 'Same team' : 'Duos'], ['rivals', 'Rivals']].map(([k, n]) => `<button class="hm ${k === st.humans ? 'sel' : ''}" data-h="${k}">${n}</button>`).join('')}</div></div>` : ''}
         </div>
-        <div class="row end"><button class="btn ghost" id="lb-back">Back</button><button class="btn big go" id="lb-start" ${humanCount + st.bots < 2 ? 'disabled' : ''}>Start match ▶</button></div>
+        <div class="row end"><button class="btn ghost" id="lb-back">Back</button><button class="btn big go" id="lb-start" ${humanCount + st.bots < 2 ? 'disabled' : ''}>${watch ? 'Watch match 👀' : 'Start match ▶'}</button></div>
       </div>
     </div>`;
   const rerender = () => { saveSettings(); saveLocals(); if (S.role === 'host') sendLobby(); showLobby(); };
@@ -890,6 +965,7 @@ function showLobby() {
   scr.querySelectorAll('.mode').forEach((b) => b.onclick = () => { sfx('click'); st.mode = b.dataset.id; st.map = mapsForMode(st.mode)[0]; rerender(); });
   scr.querySelectorAll('.map').forEach((b) => b.onclick = () => { sfx('click'); st.map = b.dataset.id; rerender(); });
   scr.querySelectorAll('.lv').forEach((b) => b.onclick = () => { sfx('click'); st.level = b.dataset.l; rerender(); });
+  scr.querySelectorAll('.wt').forEach((b) => b.onclick = () => { sfx('click'); st.watch = b.dataset.w === '1'; if (st.watch && st.bots < 2) st.bots = 5; rerender(); });
   scr.querySelectorAll('.hm').forEach((b) => b.onclick = () => { sfx('click'); st.humans = b.dataset.h; rerender(); });
   $("#bminus").onclick = () => { st.bots = Math.max(0, st.bots - 1); rerender(); };
   $("#bplus").onclick = () => { st.bots = Math.min(maxBots, st.bots + 1); rerender(); };

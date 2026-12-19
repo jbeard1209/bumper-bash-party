@@ -130,8 +130,21 @@ export class Fight {
     this.resetRound();
   }
   emit(e) { this.events.push(e); }
+  // a round that goes the distance is scored like a judge would: health left, then clean strikes landed this round,
+  // then work rate. Only a truly level round is a draw, and from round 5 on a winner is always named.
+  decision() {
+    const [a, b] = this.f, rs = this.roundStats || [{ landed: 0, thrown: 0, dmg: 0 }, { landed: 0, thrown: 0, dmg: 0 }];
+    const d = (k) => [a.stats[k] - rs[0][k], b.stats[k] - rs[1][k]];
+    if (a.hp !== b.hp) return a.hp > b.hp ? 0 : 1;
+    for (const k of ['landed', 'thrown']) { const [x, y] = d(k); if (x !== y) return x > y ? 0 : 1; }
+    if (this.round < 5) return -1;
+    if (a.stats.dmg !== b.stats.dmg) return a.stats.dmg > b.stats.dmg ? 0 : 1;
+    if (a.stats.landed !== b.stats.landed) return a.stats.landed > b.stats.landed ? 0 : 1;
+    return this.round % 2; // nothing separates them at all: alternate, so the match still ends (same on every peer)
+  }
   resetRound() {
     this.ground = null;
+    this.roundStats = this.f.map((f) => ({ landed: f.stats.landed, thrown: f.stats.thrown, dmg: f.stats.dmg }));
     for (const f of this.f) {
       const keepMeter = f.meter;
       Object.assign(f, { x: f.i === 0 ? -1.3 : 1.3, face: f.i === 0 ? 1 : -1, vx: 0, hp: 100, guard: GUARD_MAX, surge: 0, armor: 0, st: 'idle', sf: 0, move: null, combo: 0, comboDmg: 0, stun: 0, dashT: 0, kdCount: 0, gp: -1, esc: 0, gh: 0, covering: false });
@@ -165,11 +178,12 @@ export class Fight {
     }
     if (this.phase === 'fight') {
       this.time -= TICK;
-      if (this.time <= 0) { this.time = 0; this.endRound(this.f[0].hp === this.f[1].hp ? -1 : (this.f[0].hp > this.f[1].hp ? 0 : 1), 'time'); }
+      if (this.time <= 0) { this.time = 0; this.endRound(this.decision(), 'time'); }
     }
     const live = this.phase === 'fight';
     for (const f of this.f) this.stepFighter(f, live ? inputs[f.i] || {} : {}, this.f[1 - f.i]);
-    if (live) for (const f of this.f) if (f.st === 'attack') this.checkHit(f, this.f[1 - f.i]);
+    // whose hit resolves first on a frame where both connect alternates every tick, so neither corner wins every trade
+    if (live) for (const i of (this.tick & 1 ? [1, 0] : [0, 1])) { const f = this.f[i]; if (f.st === 'attack') this.checkHit(f, this.f[1 - i]); }
     if (this.ground) this.stepGround(); else this.separate();
     if (this.phase === 'end') {
       if (this.phaseT >= 200) {
@@ -360,7 +374,7 @@ export class Fight {
     const kd = d.hp > 0 && m.heavy && (counter || d.hp < 30 || d.st === 'dizzy');
     this.emit({ type: 'hit', who: d.i, by: a.i, move: a.move, dmg, counter, heavy: !!m.heavy, kd, x: d.x - a.face * 0.12, y, combo: a.combo, limb: m.limb, comboName: finished ? finished.name : undefined });
     if (d.hp <= 0) {
-      this.setState(d, 'ko'); d.vx = a.face * 2.5; this.hitstop = 14;
+      this.setState(d, 'ko'); d.vx = a.face * 2.5; this.hitstop = 14; a.stats.kd++;
       this.emit({ type: 'ko', who: d.i, by: a.i });
       this.endRound(a.i, 'ko');
       return;
@@ -410,7 +424,7 @@ export class Fight {
     this.emit({ type: d.covering ? 'block' : 'hit', who: d.i, by: a.i, move: 'groundPunch', dmg, counter: false, heavy: false, kd: false, x: d.x, y: 0.3, combo: a.combo, limb: 'hand_r', ground: true });
     if (d.hp <= 0) {
       this.ground = null;
-      this.setState(d, 'ko'); this.hitstop = 14;
+      this.setState(d, 'ko'); this.hitstop = 14; a.stats.kd++;
       this.emit({ type: 'ko', who: d.i, by: a.i });
       this.endRound(a.i, 'ko');
     }
@@ -450,6 +464,8 @@ export class Fight {
     if (this.phase !== 'fight') return;
     this.phase = 'end'; this.phaseT = 0; this.roundWinner = w;
     if (w >= 0) this.f[w].wins++;
+    // past round 4 a decision on time settles the match
+    if (how === 'time' && w >= 0 && this.round >= 5) this.f[w].wins = Math.max(this.f[w].wins, ROUNDS_TO_WIN);
     this.ground = null;
     const champ = this.f.find((f) => f.wins >= ROUNDS_TO_WIN);
     if (champ) this.winner = champ.i;
