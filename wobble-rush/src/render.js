@@ -146,7 +146,14 @@ export class Renderer {
 
   // ---------- course ----------
   clearRound() {
-    const kill = (o) => o.traverse((m) => { if (m.isMesh || m.isInstancedMesh) { if (m.geometry && !m.geometry.userData.shared) m.geometry.dispose(); } });
+    const kill = (o) => o.traverse((m) => {
+      if (m.isMesh || m.isInstancedMesh) {
+        if (m.geometry && !m.geometry.userData.shared) m.geometry.dispose();
+        // gate banners: a fresh 1024x256 label texture every round, never freed (GPU memory crept up show after show)
+        if (m.userData.ownMat) { if (m.material.map) m.material.map.dispose(); m.material.dispose(); }
+        if (m.isInstancedMesh) m.dispose(); // its instanceMatrix/instanceColor GPU buffers (Hex Drop layers) are only freed this way
+      }
+    });
     kill(this.round); kill(this.decor);
     for (const { c, m } of this.colMeshes || []) if (c.glow) m.material.dispose();
     if (this.mats && this.mats.conv && this.mats.conv.map) this.mats.conv.map.dispose();
@@ -208,7 +215,7 @@ export class Renderer {
     for (const k of Object.keys(layers)) {
       const list = layers[k];
       const mat = worldMat({ color: 0xffffff, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.12, emissive: 0x000000 });
-      const im = new THREE.InstancedMesh(geo, mat, list.length);
+      const im = new THREE.InstancedMesh(geo, mat, list.length); im.userData.ownMat = true;
       im.castShadow = true; im.receiveShadow = true;
       const [a, b] = cols[k % 3].map((x) => new THREE.Color(x));
       list.forEach((c, i) => { c._hexI = i; c._base = a.clone().lerp(b, ((Math.round(c.x * 7 + c.z * 3) % 3) + 3) % 3 / 2.5); im.setColorAt(i, c._base); });
@@ -223,6 +230,7 @@ export class Renderer {
       for (const s of [-1, 1]) { const p = new THREE.Mesh(sharedGeo('rcyl'), mats.inflate); p.scale.set(0.7, 6, 0.7); p.position.set(s * w, 3, 0); p.castShadow = true; g.add(p); }
       const top = new THREE.Mesh(new THREE.TorusGeometry(w, 0.7, 16, 48, Math.PI), mats.inflate); top.position.y = 6; top.castShadow = true; g.add(top);
       const banner = new THREE.Mesh(new THREE.PlaneGeometry(6.5, 1.6), new THREE.MeshBasicMaterial({ map: TX.textLabel(d.label, { size: 92, w: 1024, h: 256, color: '#ffffff', stroke: '#ff3d6e' }), transparent: true, side: THREE.DoubleSide }));
+      banner.userData.ownMat = true; // its label texture is made for this round: clearRound frees it
       banner.position.set(0, 6 + w - 0.2, -0.75); banner.rotation.y = Math.PI; g.add(banner);
       const b2 = banner.clone(); b2.position.z = 0.75; b2.rotation.y = 0; g.add(b2);
       this.decor.add(g);
