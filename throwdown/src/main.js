@@ -84,7 +84,7 @@ function buildHUD() {
     <div class="sub-call" data-h="call2"></div>
     <button class="pausebtn" data-h="pausebtn" aria-label="Pause">II</button>
     ${app.kind === 'training' ? '<div class="train" data-h="train"></div>' : ''}
-    ${app.ladder ? `<div class="ladtag">Arcade ladder · fight ${app.ladder.stage + 1} of ${app.ladder.opps.length}</div>` : ''}`;
+    ${app.ladder ? `<div class="ladtag">Arcade ladder · fight ${app.ladder.stage + 1} of ${app.ladder.opps.length}</div>` : ''}${app.career ? `<div class="ladtag">Career · ${esc(careerCard(app.career).title)}</div>` : ''}`;
   const tr = hud.querySelector('[data-h=train]');
   if (tr) tr.addEventListener('click', (e) => { const b = e.target.closest('[data-dm]'); if (b) { app.train.dummy = b.dataset.dm; drawTraining(); } });
   hud.querySelector('[data-h=pausebtn]').addEventListener('click', () => togglePause(true));
@@ -159,7 +159,7 @@ function handleEvents(events) {
       case 'standUp': callout2(e.escaped ? 'BACK UP!' : 'STAND UP!', e.who, 0.9); sfx('swing', 0.6); break;
       case 'guardBreak': callout2('GUARD BROKEN!', e.who, 1.1); sfx('heavy'); R.shake = 0.8 * shakeScale(); break;
       case 'knockdown': callout('KNOCKDOWN!', 'kd', 1.3); sfx('thud'); crowd(1, 0.15); R.shake = 1.2 * shakeScale(); app.slow = 0.35; app.slowT = 0.45; break;
-      case 'ko': callout('K.O.!', 'ko', 2.2); sfx('heavy'); setTimeout(() => sfx('thud'), 450); crowd(1.3, 0.1); R.shake = 1.4 * shakeScale(); app.slow = 0.22; app.slowT = 1.3; R.camT = 0; app.camMode = 'ko'; break;
+      case 'ko': callout('K.O.!', 'ko', 2.2); sfx('heavy'); setTimeout(() => sfx('thud'), 450); crowd(1.3, 0.1); R.shake = 1.4 * shakeScale(); app.slow = 0.22; app.slowT = 1.3; R.camT = 0; app.camMode = 'ko'; if (app.fight && replayOn() && app.kind !== 'online' && !(app.kind === 'watch' && spec.skipping)) { app.replayAt = 1; app.replayKo = app.fight.tick; } break;
       case 'surge': callout2('SURGE!', e.who, 1.2); sfx('surge'); { const v = V[e.who]; if (v.ready) R.fx.burst(v.headPos(tmp), 'surge', 2); } crowd(0.9, 0.2); break;
       case 'armor': callout2('TOUGHED IT OUT', e.who, 0.8); sfx('block'); break;
       case 'roundEnd':
@@ -204,6 +204,47 @@ function drawTraining() {
 }
 function cycleDummy() { const k = Object.keys(DUMMY); app.train.dummy = k[(k.indexOf(app.train.dummy) + 1) % k.length]; drawTraining(); callout2('PARTNER: ' + DUMMY[app.train.dummy].toUpperCase(), 1, 0.8); }
 
+// ---------------------------------------------------------------- career: a fight calendar against the pros; points between fights
+const CAREER = [
+  { week: 1, title: 'Club Night', opp: 'Ines Duarte', level: 'easy' },
+  { week: 3, title: 'Regional Card', opp: 'Kanya Roj', level: 'normal' },
+  { week: 5, title: 'Prelims', opp: 'Dre Calloway', level: 'normal' },
+  { week: 8, title: 'Co-Main Event', opp: 'Viktor Hale', level: 'hard' },
+  { week: 10, title: 'Grudge Match', opp: 'rival', level: 'hard' },
+  { week: 13, title: 'Title Eliminator', opp: 'Kanya Roj', level: 'pro' },
+  { week: 16, title: 'Championship', opp: 'Viktor Hale', level: 'pro' },
+];
+const CAREER_STATS = { power: ['Power', 'hits 5% harder per point'], chin: ['Chin', 'takes 4% less damage per point'], guard: ['Guard', 'blocking wears the guard 6% slower per point'], speed: ['Speed', 'strikes start a frame sooner every 2 points'] };
+function careerLoad(name) {
+  let C = null; try { C = JSON.parse(localStorage.getItem('td-career-' + name)); } catch { /* new */ }
+  return { name, stage: 0, pts: 0, w: 0, l: 0, boost: { power: 0, chin: 0, guard: 0, speed: 0 }, ...(C || {}), ...(C && C.boost ? { boost: { power: 0, chin: 0, guard: 0, speed: 0, ...C.boost } } : {}) };
+}
+function careerSave(C) { const { me, awarded, ...keep } = C; localStorage.setItem('td-career-' + C.name, JSON.stringify(keep)); }
+// the opponent for a calendar slot: the named pro, or your rival (the other of the two of you); never yourself
+function careerOpp(C, k) {
+  const all = allFighters(), meName = all[C.me ?? 0].name, slot = CAREER[Math.min(k, CAREER.length - 1)];
+  const byName = (n) => all.findIndex((f) => f.name === n);
+  let o = slot.opp === 'rival' ? (C.me === 0 ? 1 : 0) : byName(slot.opp);
+  if (o < 0 || all[o].name === meName) o = all.findIndex((f, i) => i !== C.me && f.pro && f.name !== meName && i !== byName(slot.opp));
+  return o;
+}
+function careerCard(C) { const k = Math.min(C.stage, CAREER.length - 1); return { ...CAREER[k], oppIdx: careerOpp(C, k) }; }
+function careerFight() {
+  const C = app.career, all = allFighters(), card = careerCard(C); C.awarded = false;
+  setLooks(all[C.me], all[card.oppIdx]).then(() => startFight({ kind: 'cpu', cpu: [false, true], level: card.level }));
+}
+function careerHTML(w) {
+  const C = app.career; if (!C) return '';
+  if (!C.awarded) {
+    C.awarded = true;
+    if (w === 0) { C.w++; C.pts += 2; C.stage = Math.min(CAREER.length, C.stage + 1); } else { C.l++; C.pts += 1; }
+    careerSave(C);
+  }
+  if (C.stage >= CAREER.length) return `<div class="ladres champ">CHAMPION! ${esc(C.name)} finished the calendar ${C.w}-${C.l}.</div>`;
+  const next = careerCard(C);
+  return `<div class="ladres">${w === 0 ? '+2 points to spend.' : '+1 point to spend. The fight stays on your calendar.'} Next: <b>${esc(next.title)}</b> vs ${esc(allFighters()[next.oppIdx].name)}</div>`;
+}
+
 // ---------------------------------------------------------------- arcade ladder: beat everyone in turn, the CPU gets tougher
 const LADDER_LEVELS = ['easy', 'normal', 'normal', 'hard', 'hard', 'pro'];
 function ladderFight() {
@@ -220,7 +261,8 @@ function startFight({ kind, cpu = [false, true], net = null, role = null, level 
   if (kind === 'watch') spec.start(); else spec.stop();
   document.body.classList.toggle('td-watch', kind === 'watch');
   app.train = kind === 'training' ? { done: new Set(), dummy: app.train ? app.train.dummy : 'stand', cpu: makeCPU('easy', 99), last: '' } : null;
-  app.fight = new Fight({ p1: { name: app.looks[0].name, cpu: cpu[0], style: app.looks[0].style, moves: app.looks[0].moves }, p2: { name: app.looks[1].name, cpu: cpu[1], style: app.looks[1].style, moves: app.looks[1].moves } });
+  app.fight = new Fight({ p1: { name: app.looks[0].name, cpu: cpu[0], style: app.looks[0].style, moves: app.looks[0].moves, boost: app.career ? app.career.boost : undefined }, p2: { name: app.looks[1].name, cpu: cpu[1], style: app.looks[1].style, moves: app.looks[1].moves } });
+  replayBuf.length = 0; app.replayAt = 0; if (app.replay) endReplay();
   app.mode = 'fight'; app.paused = false; app.camMode = 'intro'; R.camT = 0; app.acc = 0; trails[0] = trails[1] = 100;
   screen.innerHTML = ''; screen.classList.add('hidden');
   buildHUD(); hud.classList.remove('hidden'); document.body.classList.add('ingame');
@@ -258,7 +300,10 @@ function frame(now) {
   const dt = Math.min(0.05, (now - (app.last || now)) / 1000); app.last = now;
   gov.tick(now);
   if (app.mode === 'fight' && app.fight) {
-    if (!app.paused && !document.hidden) {
+    // the replay starts once the knocked-out fighter has hit the canvas (70 sim ticks after the KO)
+    if (app.replayAt && app.fight.tick >= app.replayKo + 70 && !app.paused) startReplay();
+    if (app.replay && !document.hidden) replayFrame(dt);
+    else if (!app.paused && !document.hidden) {
       if (keyPressed('Escape') || keyPressed('KeyP')) togglePause(true);
       if (app.train && keyPressed('KeyT')) cycleDummy();
       let sdt = dt;
@@ -278,6 +323,7 @@ function frame(now) {
         let steps = 0;
         while (app.acc >= TICK && steps < 5 * sp) {
           F.step(inputsFor(F)); trainTick(F); app.acc -= TICK; steps++;
+          if (app.kind !== 'online') { replayBuf.push(F.snapshot()); if (replayBuf.length > 320) replayBuf.shift(); }
           const ev = F.events.splice(0);
           handleEvents(ev);
           if (app.kind === 'online') app.net.pendingEvents = (app.net.pendingEvents || []).concat(ev);
@@ -311,6 +357,44 @@ function frame(now) {
   if (call2T > 0 && (call2T -= dt) <= 0) H('call2')?.classList.remove('show');
   R.render(dt);
   endFrame();
+}
+
+// ---------------------------------------------------------------- slow-motion knockout replay from a TV angle
+const replayBuf = [];
+const replayOn = () => localStorage.getItem('td-replay') !== '0';
+function startReplay() {
+  app.replayAt = 0;
+  const F = app.fight; if (!F || app.replay) return;
+  const ko = replayBuf.findIndex((s) => s.t >= app.replayKo); if (ko < 0) return;
+  const from = Math.max(0, ko - 100), buf = replayBuf.slice(from);
+  const scratch = new Fight({ p1: { style: F.f[0].style, moves: F.f[0].moves }, p2: { style: F.f[1].style, moves: F.f[1].moves } });
+  for (let i = 0; i < 2; i++) scratch.f[i].mv = F.f[i].mv;
+  const el = document.createElement('div'); el.id = 'td-replay';
+  el.innerHTML = '<i class="lb t"></i><i class="lb b"></i><div class="tag">REPLAY</div><div class="skip">Tap or press any key to skip</div>';
+  document.body.appendChild(el); document.body.classList.add('td-replaying');
+  const skip = () => { if (app.replay) app.replay.skip = true; };
+  app.replay = { buf, i: 0, ko: ko - from, scratch, t: 0, skip: false, el, off: () => { removeEventListener('keydown', skip); removeEventListener('pointerdown', skip); } };
+  setTimeout(() => { addEventListener('keydown', skip); addEventListener('pointerdown', skip); }, 250);
+  sfx('swing', 0.5);
+}
+function replayFrame(dt) {
+  const Rp = app.replay; Rp.t += dt;
+  const rel = Rp.i - Rp.ko, speed = rel < -30 ? 0.7 : rel < 14 ? 0.22 : 0.5;
+  Rp.i += dt * 60 * speed;
+  if (Rp.skip || Rp.i >= Rp.buf.length - 1) { endReplay(); return; }
+  const s = Rp.buf[Math.floor(Rp.i)], S = Rp.scratch; S.applySnapshot(s);
+  for (let k = 0; k < 2; k++) { app.views[k].update(S.f[k], s.hs > 0 ? 0 : dt * speed, s.ph); app.views[k].setGlow('#000000', 0); }
+  // TV angle: low ringside camera, slowly tracking around the two of them
+  const mid = (S.f[0].x + S.f[1].x) / 2, a = -0.42 + Rp.t * 0.07, d = 3.4 + Math.abs(S.f[0].x - S.f[1].x) * 0.5;
+  R.cam.position.set(mid + Math.sin(a) * d, 0.8 + 0.06 * Math.sin(Rp.t * 0.6), Math.cos(a) * d);
+  R.cam.lookAt(mid, 0.95, 0); R.focus.set(mid, 0.95, 0);
+}
+function endReplay() {
+  const Rp = app.replay; if (!Rp) return;
+  Rp.off(); Rp.el.remove(); document.body.classList.remove('td-replaying');
+  app.replay = null; app.last = performance.now(); app.acc = 0;
+  // put the live bodies back where the fight left them
+  if (app.fight) for (let k = 0; k < 2; k++) app.views[k].update(app.fight.f[k], 0.016, app.fight.phase);
 }
 
 function togglePause(on) {
@@ -347,8 +431,8 @@ function showResults(w) {
     <table class="stats"><tr><td>${esc(app.looks[0].name)}</td><th></th><td>${esc(app.looks[1].name)}</td></tr>
       ${row('landed', 'Strikes landed')}${row('blocked', 'Blocked')}${row('dodged', 'Slipped')}${row('kd', 'Knockdowns scored')}${row('maxCombo', 'Best combo')}</table>
     ${watching ? spec.tallyHTML('CPU fights watched this session') : rivalryHTML('throwdown', humans.map((h) => h.name))}
-    ${ladderHTML(w)}
-    <div class="row">${app.ladder ? (app.ladder.stage < app.ladder.opps.length ? `<button class="btn primary" data-a="ladnext">${w === 0 ? 'Next fight' : 'Try again'}</button>` : '') : app.kind === 'online' && app.role === 'guest' ? '<button class="btn primary" data-a="ask-rematch">Ask for a rematch</button>' : `<button class="btn primary" data-a="rematch">${watching ? 'Watch another' : 'Rematch'}</button>`}
+    ${ladderHTML(w)}${careerHTML(w)}
+    <div class="row">${app.career ? `<button class="btn primary" data-go="career">Back to career</button>` : app.ladder ? (app.ladder.stage < app.ladder.opps.length ? `<button class="btn primary" data-a="ladnext">${w === 0 ? 'Next fight' : 'Try again'}</button>` : '') : app.kind === 'online' && app.role === 'guest' ? '<button class="btn primary" data-a="ask-rematch">Ask for a rematch</button>' : `<button class="btn primary" data-a="rematch">${watching ? 'Watch another' : 'Rematch'}</button>`}
     <button class="btn ghost" data-a="quit">Menu</button></div></div>`);
   stopMusic(); crowd(0.6);
 }
@@ -356,6 +440,7 @@ function showResults(w) {
 // ---------------------------------------------------------------- menus
 function show(html) { screen.innerHTML = html; screen.classList.remove('hidden'); applyHudScale(screen); }
 function leaveFight() {
+  if (app.replay) endReplay(); app.replayAt = 0;
   if (app.net) { app.net.close(); app.net = null; }
   spec.stop(); document.body.classList.remove('td-watch');
   app.fight = null; app.mode = 'menu'; app.kind = 'cpu'; hud.classList.add('hidden'); hud.innerHTML = ''; ctl.show(false); touchUI(false);
@@ -365,7 +450,7 @@ const B = () => window.BRAND && window.BRAND.games && window.BRAND.games.throwdo
 
 const GO = {
   async title() {
-    leaveFight(); app.ladder = null; await setLooks(roster[0], roster[1]);
+    leaveFight(); app.ladder = null; app.career = null; await setLooks(roster[0], roster[1]);
     const b = B();
     show(`<div class="fe-title" style="--acc:${b ? b.accent : '#ff2e4d'}">
       <div class="fe-tl">
@@ -375,7 +460,7 @@ const GO = {
         ${welcomeHTML()}
         <div class="fe-menu">
           <button class="fe-item primary" data-go="setup" data-kind="cpu">Fight the computer<small>1 PLAYER</small></button>
-          <div class="fe-pair"><button class="fe-item" data-go="ladder">Arcade ladder</button><button class="fe-item" data-go="setup" data-kind="training">Training</button></div>
+          <div class="fe-pair three"><button class="fe-item" data-go="career">Career</button><button class="fe-item" data-go="ladder">Arcade ladder</button><button class="fe-item" data-go="setup" data-kind="training">Training</button></div>
           <button class="fe-item" data-go="setup" data-kind="local">Two players<small>SAME SCREEN</small></button>
           <button class="fe-item" data-go="online">Play online<small>ROOM CODE</small></button>
           <button class="fe-item" data-go="setup" data-kind="watch">👀 Watch CPU vs CPU<small>SEE WHO WINS</small></button>
@@ -385,6 +470,24 @@ const GO = {
       <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>A</kbd><kbd>D</kbd> move <kbd>F</kbd> punch <kbd>G</kbd> kick <kbd>W</kbd> block <kbd>S</kbd> duck</span></div>
     </div>`);
     playMusic('menu');
+  },
+
+  async career() {
+    leaveFight(); const all = allFighters();
+    app.carPick = app.carPick ?? 0;
+    const me = app.carPick % all.length, C = careerLoad(all[me].name); C.me = me; app.career = null;
+    const done = C.stage >= CAREER.length, card = careerCard(C);
+    await setLooks(all[me], all[card.oppIdx]);
+    const st = STYLES[all[me].style] || STYLES.balanced;
+    const pip = (n) => '<i class="pip on"></i>'.repeat(n) + '<i class="pip"></i>'.repeat(5 - n);
+    show(`<div class="panel setup ladder career"><h2>Career</h2><div class="cgrid"><div class="cleft">
+      <div class="vs"><div class="corner c0"><small>Your fighter</small>
+        <div class="cyc"><button class="btn ghost sm" data-a="carcycle" data-d="-1" aria-label="Previous fighter">◀</button><b>${esc(all[me].name)}</b><button class="btn ghost sm" data-a="carcycle" data-d="1" aria-label="Next fighter">▶</button></div>
+        <span>${st.name}${TRAITS[all[me].moves] ? ' · ' + TRAITS[all[me].moves].name : ''} · Record ${C.w}-${C.l}</span></div></div>
+      <div class="cstats"><div class="cpts">${C.pts ? `<b>${C.pts}</b> point${C.pts > 1 ? 's' : ''} to spend` : 'Win fights to earn points (2 a win, 1 a loss)'}</div>
+        ${Object.entries(CAREER_STATS).map(([k, [n, d]]) => `<div class="cst"><b>${n}</b><span class="pips">${pip(C.boost[k] || 0)}</span><button class="btn sm" data-a="carstat" data-k="${k}" ${C.pts > 0 && (C.boost[k] || 0) < 5 ? '' : 'disabled'} aria-label="Add a point to ${n}">+</button><small>${d}</small></div>`).join('')}</div>
+      </div><ol class="lad cal">${CAREER.map((c, k) => { const o = all[careerOpp(C, k)]; const cls = k < C.stage ? 'won' : k === C.stage ? 'next' : ''; return `<li class="${cls}"><b>${esc(c.title)}</b> <small>Week ${c.week}</small><span>${k < C.stage ? 'won · ' : ''}vs ${esc(o.name)} · CPU ${LEVELS[c.level].label}</span></li>`; }).join('')}</ol></div>
+      <div class="row">${done ? '<div class="ladres champ">Champion! Reset to run the calendar again.</div>' : `<button class="btn primary" data-a="cargo">Fight: ${esc(card.title)}</button>`}<button class="btn ghost" data-a="carreset">Reset career</button><button class="btn ghost" data-go="title">Back</button></div></div>`);
   },
 
   async ladder() {
@@ -476,6 +579,7 @@ const GO = {
     show(`<div class="panel settings"><h2>Settings</h2>
       <label class="opt"><span>Sound effects</span><input type="range" min="0" max="1" step="0.05" value="${vol.sfx}" data-v="sfx"></label>
       <label class="opt"><span>Music</span><input type="range" min="0" max="1" step="0.05" value="${vol.music}" data-v="music"></label>
+      <div class="opt"><span>Knockout replays</span><div class="seg"><button class="${replayOn() ? 'on' : ''}" data-a="replayset" data-v="1">On</button><button class="${replayOn() ? '' : 'on'}" data-a="replayset" data-v="0">Off</button></div></div>
       <div id="comfort"></div>
       <div class="row"><button class="btn primary" data-go="title">Done</button></div></div>`);
     $('#comfort').replaceWith(comfortControls({ autoPause: true }));
@@ -496,7 +600,7 @@ const GO = {
 // actions
 const ACT = {
   resume() { togglePause(false); },
-  restart() { if (app.ladder) { ladderFight(); return; } const k = app.kind; startFight({ kind: k, cpu: app.cpu.map(Boolean) }); },
+  restart() { if (app.career) { careerFight(); return; } if (app.ladder) { ladderFight(); return; } const k = app.kind; startFight({ kind: k, cpu: app.cpu.map(Boolean) }); },
   quit() { GO.title(); },
   howto() { GO.howto(); },
   swap() { app.picks = [app.picks[1], app.picks[0]]; GO.setup(); },
@@ -509,6 +613,11 @@ const ACT = {
   async ladarena(el) { app.arena = el.dataset.v; localStorage.setItem('td-arena', app.arena); R.buildArena(app.arena); GO.ladder(); },
   ladgo() { const all = allFighters(), me = (app.ladPick ?? 0) % all.length; app.ladder = { me, opps: all.map((_, k) => k).filter((k) => k !== me), stage: 0 }; ladderFight(); },
   ladnext() { ladderFight(); },
+  replayset(el) { localStorage.setItem('td-replay', el.dataset.v); GO.settings(); },
+  carcycle(el) { const n = allFighters().length; app.carPick = ((app.carPick ?? 0) + +el.dataset.d + n) % n; GO.career(); },
+  carstat(el) { const C = careerLoad(allFighters()[(app.carPick ?? 0) % allFighters().length].name); const k = el.dataset.k; if (C.pts > 0 && (C.boost[k] || 0) < 5) { C.boost[k] = (C.boost[k] || 0) + 1; C.pts--; careerSave(C); sfx('click'); } GO.career(); },
+  cargo() { const all = allFighters(), me = (app.carPick ?? 0) % all.length; app.career = careerLoad(all[me].name); app.career.me = me; careerFight(); },
+  carreset(el) { if (!el.dataset.sure) { el.dataset.sure = '1'; el.textContent = 'Sure? Click again'; return; } const all = allFighters(), me = (app.carPick ?? 0) % all.length; localStorage.removeItem('td-career-' + all[me].name); GO.career(); },
   rematch() {
     if (app.kind === 'online') { if (app.role === 'host') hostStart(); return; }
     startFight({ kind: app.kind, cpu: app.cpu.map(Boolean) });
@@ -630,6 +739,6 @@ async function boot() {
   await GO.title();
   requestAnimationFrame(frame);
   // test hook (playwright): window.__td
-  window.__td = { app, R, ACT, GO, startFight, setLooks, allFighters, step: (n = 1, inp) => { for (let k = 0; k < n; k++) { app.fight.step(inp || inputsFor(app.fight)); trainTick(app.fight); handleEvents(app.fight.events.splice(0)); } } };
+  window.__td = { app, R, ACT, GO, startReplay, replayFrame, endReplay, replayBuf, startFight, setLooks, allFighters, step: (n = 1, inp) => { for (let k = 0; k < n; k++) { app.fight.step(inp || inputsFor(app.fight)); trainTick(app.fight); replayBuf.push(app.fight.snapshot()); if (replayBuf.length > 320) replayBuf.shift(); handleEvents(app.fight.events.splice(0)); } } };
 }
 boot().catch((e) => { console.error(e); const l = document.getElementById('loading'); if (l) l.textContent = 'Could not load the game: ' + e.message; });

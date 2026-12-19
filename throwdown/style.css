@@ -148,10 +148,47 @@ body.ingame #screen:not(.hidden) { background: rgba(0,0,0,.35); }
 .ladres.champ { font: 700 22px 'Oswald', sans-serif; color: #ffd166; letter-spacing: .04em; }
 .fe-pair.three > .fe-item { padding: 0 4px 0 22px; font-size: 14px; white-space: nowrap; }
 /* narrow phones in portrait: the long main button and the three-button row must fit */
+@media (max-height: 520px) and (orientation: landscape) {
+  .fe-pair.three > .fe-item { font-size: 12.5px; padding: 0 2px 0 16px; letter-spacing: 0; }
+  .fe-pair.three > .fe-item::before { left: 7px; }
+}
 @media (max-width: 480px) {
   .fe-title .fe-item.primary { font-size: clamp(17px, 5.6vw, 24px); letter-spacing: 0; }
   .fe-title .fe-item.primary small { display: none; }
   .fe-pair.three > .fe-item { font-size: clamp(11px, 3.3vw, 14px); padding: 0 2px 0 14px; letter-spacing: 0; }
   .fe-pair.three > .fe-item::before { left: 6px; }
   .fe-pair:not(.three) > .fe-item { font-size: clamp(13px, 4.4vw, 18px); padding: 0 6px 0 20px; }
+}
+/* knockout replay: letterbox bars, a REPLAY bug, the fight HUD and touch pad out of the way */
+#td-replay { position: fixed; inset: 0; pointer-events: none; z-index: 30; }
+#td-replay .lb { position: absolute; left: 0; right: 0; height: 11vh; background: #000; animation: td-lb .35s ease-out both; }
+#td-replay .lb.t { top: 0; } #td-replay .lb.b { bottom: 0; }
+#td-replay .tag { position: absolute; top: calc(11vh + 14px); left: 22px; font: 700 22px 'Oswald', sans-serif; letter-spacing: .2em; color: #fff; padding: 4px 12px 4px 30px; background: rgba(0,0,0,.45); border-radius: 6px; }
+#td-replay .tag::before { content: ''; position: absolute; left: 11px; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%; background: #ff2e4d; animation: td-rec 1s steps(2) infinite; }
+#td-replay .skip { position: absolute; bottom: calc(11vh + 12px); right: 22px; font-size: 13px; opacity: .7; color: #fff; }
+@keyframes td-lb { from { transform: scaleY(0); } }
+@keyframes td-rec { 50% { opacity: 0; } }
+body.td-replaying #hud, body.td-replaying #touch, body.td-replaying #ctl-panel, body.td-replaying .ctl-panel { visibility: hidden; }
+/* career */
+.career .cal li.won { opacity: .6; }
+.career .cal li.won::before { content: '✓'; color: #5ee08a; }
+.career .cal li.next { background: rgba(255,46,77,.18); outline: 1px solid rgba(255,46,77,.6); }
+.career .cal small { opacity: .55; font-size: 11px; }
+.cstats { display: grid; gap: 6px; margin: 10px 0; }
+.cstats .cpts { font-size: 14px; opacity: .85; } .cstats .cpts b { color: #ffd166; font-size: 18px; }
+.cstats .cst { display: grid; grid-template-columns: 70px auto 34px 1fr; align-items: center; gap: 10px; }
+.cstats .cst b { font: 700 16px 'Oswald', sans-serif; }
+.cstats .cst small { font-size: 11px; opacity: .6; }
+.cstats .pips { display: flex; gap: 3px; }
+.cstats .pip { width: 12px; height: 12px; border-radius: 3px; background: rgba(255,255,255,.14); }
+.cstats .pip.on { background: #ffd166; }
+.cstats .btn.sm[disabled] { opacity: .3; }
+@media (max-width: 520px) { .cstats .cst { grid-template-columns: 60px auto 34px; } .cstats .cst small { grid-column: 1 / -1; margin-top: -4px; } }
+.panel.career { max-height: 94vh; overflow: auto; }
+.career .cal li { padding: 6px 12px; }
+.career .cal b { font-size: 17px; }
+@media (min-width: 860px) {
+  .panel.career { width: min(980px, 94vw); max-width: none; }
+  .career .cgrid { display: grid; grid-template-columns: 1fr 1.15fr; gap: 18px; align-items: start; }
+  .career .cal { margin-top: 0; }
 }

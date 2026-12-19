@@ -109,9 +109,15 @@ export function movesFor(style = 'balanced', moves = '') {
 export function makeFighter(i, opts = {}) {
   const style = STYLES[opts.style] ? opts.style : 'balanced', moves = opts.moves || '';
   const T = TRAITS[moves] || {};
-  const tr = { pow: opts.pow ?? BALANCE[moves + ':' + style] ?? 1, headTaken: T.headTaken || 1, guardDrain: T.guardDrain || 1 };
+  const tr = { pow: opts.pow ?? BALANCE[moves + ':' + style] ?? 1, headTaken: T.headTaken || 1, guardDrain: T.guardDrain || 1, taken: 1 };
+  // career mode: points earned between fights (0-5 each). Power hits harder, Chin takes less, Guard holds up longer, Speed starts strikes sooner.
+  const b = opts.boost || {}, lvl = (k) => Math.max(0, Math.min(5, b[k] | 0));
+  tr.pow *= 1 + 0.05 * lvl('power'); tr.taken *= 1 - 0.04 * lvl('chin'); tr.guardDrain *= 1 - 0.06 * lvl('guard');
+  let mv = movesFor(style, moves);
+  const quick = Math.floor(lvl('speed') / 2);
+  if (quick) mv = Object.fromEntries(Object.entries(mv).map(([k, m]) => [k, { ...m, startup: Math.max(4, m.startup - quick) }]));
   return {
-    i, name: opts.name || `Player ${i + 1}`, cpu: !!opts.cpu, style, moves, tr, mv: movesFor(style, moves), sty: STYLES[style],
+    i, name: opts.name || `Player ${i + 1}`, cpu: !!opts.cpu, style, moves, tr, mv, sty: STYLES[style],
     x: i === 0 ? -1.3 : 1.3, face: i === 0 ? 1 : -1, vx: 0,
     hp: 100, meter: 0, guard: GUARD_MAX, surge: 0, armor: 0,
     st: 'idle', sf: 0, move: null, moveT: 0, hit: false, connected: false, counterable: false,
@@ -358,7 +364,7 @@ export class Fight {
     // it lands
     a.connected = true;
     const counter = d.st === 'stuffed' || (d.st === 'attack' && d.sf < this.sc(d, d.mv[d.move].startup));
-    let dmg = m.dmg * DMG_SCALE * a.tr.pow * (m.height === 'high' ? d.tr.headTaken : 1) * (counter ? 1.4 : 1) * (a.surge > 0 ? 1.3 : 1);
+    let dmg = m.dmg * DMG_SCALE * a.tr.pow * d.tr.taken * (m.height === 'high' ? d.tr.headTaken : 1) * (counter ? 1.4 : 1) * (a.surge > 0 ? 1.3 : 1);
     // catch-up: big leads shrink a little, a fighter who is far behind takes a bit less
     if (this.comeback && d.hp < 30 && a.hp - d.hp > 25) dmg *= 0.85;
     if (d.st === 'dizzy') dmg *= 1.2;
@@ -400,7 +406,7 @@ export class Fight {
       return;
     }
     a.connected = true;
-    const dmg = Math.round(a.mv.takedown.dmg * DMG_SCALE * a.tr.pow * (a.surge > 0 ? 1.3 : 1) * 10) / 10;
+    const dmg = Math.round(a.mv.takedown.dmg * DMG_SCALE * a.tr.pow * d.tr.taken * (a.surge > 0 ? 1.3 : 1) * 10) / 10;
     d.hp = Math.max(1, d.hp - dmg);
     if (this.comeback) d.meter = Math.min(100, d.meter + dmg * 1.1);
     a.meter = Math.min(100, a.meter + dmg * 0.4); a.stats.landed++; a.stats.dmg += dmg;
@@ -414,7 +420,7 @@ export class Fight {
   }
 
   groundHit(a, d) {
-    let dmg = 4.5 * DMG_SCALE * a.tr.pow * (a.sty.gp || 1) * (a.surge > 0 ? 1.3 : 1) * (d.covering ? 0.35 : 1);
+    let dmg = 4.5 * DMG_SCALE * a.tr.pow * d.tr.taken * (a.sty.gp || 1) * (a.surge > 0 ? 1.3 : 1) * (d.covering ? 0.35 : 1);
     dmg = Math.round(dmg * 10) / 10;
     d.hp = Math.max(0, d.hp - dmg); d.gh = 18;
     if (this.comeback) d.meter = Math.min(100, d.meter + dmg * 1.1);
