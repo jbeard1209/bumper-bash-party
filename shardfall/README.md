@@ -29,8 +29,10 @@ Everyone also has a **dodge roll** with a split second of invulnerability, **3 a
 - **🥊 Knockout**: no respawns, best of 3 rounds, the storm closes in.
 - **⚽ Strike Ball**: grab the ball and carry or kick it into the other team's goal. Attack kicks, Super is a power kick that smashes walls. First to 2 goals; overtime if tied.
 - **🔋 Core Breach**: each team guards a power core near its base. Break the enemy core to win; at the buzzer the team with more core left wins. Cores mend slowly if left alone. Plays on its own arena, **Reactor Yard** (cores tucked behind cover with two flank lanes), or any team arena.
-- **🏆 Ranked ladder** (main menu): solo 3v3 matches against bots, a different mode each time. Win +30 (+5 per win streak, up to +15; +5 for MVP), lose -20, never drop out of a tier you reached. Bronze, Silver, Gold, Platinum, Diamond (three divisions each), Champion. Bot skill scales with rank (src/ladder.js). Progress saved in localStorage `sf_ladder`.
-- **☠️ Showdown**: free-for-all (or duos), break boxes for power cubes, last one standing as the storm shrinks.
+- **🏆 Ranked ladder** (main menu): solo 3v3 matches against bots, a different mode each time. Win +30 (+5 per win streak, up to +15; +5 for MVP), lose -20, never drop out of a tier you reached. Bronze, Silver, Gold, Platinum, Diamond (three divisions each), Champion. Bot skill scales with rank (src/ladder.js; points and tiers are shared with Turbo Goal in shared/ladder.js). Progress saved in localStorage `sf_ladder`.
+- **☠️ Showdown**: free-for-all, break boxes for power cubes, last one standing as the storm shrinks. **Duo Showdown** (lobby Format: Duos): every robot plays in a pair; humans can share a duo or each get a bot partner; a partner knocked out before 110 s comes back next to you after 8 s while you're standing; bots stay near their partner.
+- **⭐ Featured** (main menu): one mode + arena, new every two weeks, the same on every device (`featured()` in data.js).
+- **Skins**: Factory, Gold, Chrome, Midnight, Candy, Jungle, Frost, Lava for every robot, all free, picked in the hero picker. Cosmetic only; they show online too.
 
 ## Arenas
 - Team arenas: Sunny Meadow, Crystal Canyon, Lazy Lagoon, Bramble Maze, Frozen Fort, Dusk River.

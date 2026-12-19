@@ -133,6 +133,7 @@ export class Game {
     const h = HEROES[ps.hero];
     const p = {
       id: ps.id, name: ps.name, hero: ps.hero, team: ps.team, human: !!ps.human, botLevel: ps.botLevel || 'normal',
+      skin: typeof ps.skin === 'string' && /^[a-z]{2,10}$/.test(ps.skin) ? ps.skin : 'classic',
       x: 0, y: 0, vx: 0, vy: 0, face: 0, aimA: 0, moving: false,
       maxHp: h.hp, hp: h.hp, ammo: h.attack.ammo, reloadT: 0, cdT: 0, superCharge: clamp(ps.startSuper || 0, 0, 1),
       alive: true, respawnT: 0, dodgeCd: 0, dodgeT: 0, ddx: 0, ddy: 0, invulnT: 0, slowT: 0, revealT: 0, combatT: 9,

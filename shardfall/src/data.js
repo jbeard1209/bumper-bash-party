@@ -471,3 +471,37 @@ export const THEMES = {
   dusk: { grassA: '#7a9a5a', grassB: '#6f8f52', wall: '#7a4e8c', wallTop: '#c487c9', bush: '#3d7a4a', water: '#4f7fd8', sky: '#ffb08a', fog: '#f0a8a0', rim: '#5a4a6a', sun: 0.85 },
   bramble: { grassA: '#86bd4c', grassB: '#7ab243', wall: '#7a5638', wallTop: '#a87c55', bush: '#3f8f2a', water: '#4ab7d8', sky: '#d8f0b0', fog: '#e8f6cc', rim: '#6d8f3c', sun: 0.95 },
 };
+
+// ---------- Skins (cosmetic only, free to pick) ----------
+// main/trim replace the robot's body and trim colours; null keeps the hero's own.
+export const SKINS = [
+  { id: 'classic', name: 'Factory' },
+  { id: 'gold', name: 'Gold', main: '#f0b93a', trim: '#5b3a10', metal: 0.75, rough: 0.25 },
+  { id: 'chrome', name: 'Chrome', main: '#d9dee6', trim: '#262b36', metal: 0.9, rough: 0.16 },
+  { id: 'midnight', name: 'Midnight', main: '#20264a', trim: null },
+  { id: 'candy', name: 'Candy', main: '#ff9ad5', trim: '#6fd6ff' },
+  { id: 'jungle', name: 'Jungle', main: '#62803c', trim: '#2e3a1d' },
+  { id: 'frost', name: 'Frost', main: '#cdeeff', trim: '#2f6b99' },
+  { id: 'lava', name: 'Lava', main: '#2b1b1b', trim: '#ff5a1f' },
+];
+export const SKIN_IDS = SKINS.map((s) => s.id);
+export function skinColors(heroId, skinId) {
+  const H = HEROES[heroId] || HEROES.nova, S = SKINS.find((s) => s.id === skinId) || SKINS[0];
+  return { main: S.main || H.color, trim: S.trim || (S.main ? H.color : H.trim), metal: S.metal ?? 0.1, rough: S.rough ?? 0.38 };
+}
+
+// ---------- Featured (changes every two weeks, the same on every device) ----------
+const FEATURE_EPOCH = Date.UTC(2026, 0, 5); // a Monday
+const FORTNIGHT = 14 * 864e5;
+export function featured(now = Date.now()) {
+  const list = [];
+  for (const m of MODE_IDS) for (const map of mapsForMode(m)) list.push({ mode: m, map, duos: false });
+  for (const map of SOLO_MAP_IDS) list.push({ mode: 'showdown', map, duos: true });
+  // a fixed shuffle so neighbours in the list are not the same mode
+  let s = 0x9e3779b9;
+  const rnd = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; };
+  for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
+  const k = Math.floor((now - FEATURE_EPOCH) / FORTNIGHT);
+  const pick = list[((k % list.length) + list.length) % list.length];
+  return { ...pick, ends: FEATURE_EPOCH + (k + 1) * FORTNIGHT };
+}
