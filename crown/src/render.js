@@ -247,9 +247,9 @@ export class View {
     this.m.blob.alphaMap = new THREE.CanvasTexture(g);
     this.ovMat = new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, uniforms: { uT: { value: 0 } },
-      // style: 0 fill, 1 stripes (contested), 2 dotted rim (preview / zone)
-      vertexShader: 'attribute vec3 aOff; attribute vec4 aCol; attribute float aSty; varying vec2 vU; varying vec4 vC; varying float vS; void main(){ vU = uv; vC = aCol; vS = aSty; gl_Position = projectionMatrix * modelViewMatrix * vec4(position + aOff, 1.); }',
-      fragmentShader: 'uniform float uT; varying vec2 vU; varying vec4 vC; varying float vS; void main(){ if (vC.a < .01) discard; vec2 d = abs(vU - .5); float r = max(d.x, d.y); float box = smoothstep(.5, .46, r); float rim = smoothstep(.38, .47, r) * box; float a; if (vS > 1.5) { float dots = step(.5, fract((vU.x + vU.y) * 4. + uT)); a = vC.a * (rim * (.5 + .5 * dots) + box * .25); } else if (vS > .5) { float s = step(.5, fract((vU.x - vU.y) * 4. - uT * .6)); a = vC.a * (box * (.18 + s * .32) + rim * .4); } else { a = vC.a * (box * .5 + rim * .55); } gl_FragColor = vec4(vC.rgb + rim * .12, a); }',
+      // style: 0 fill (painted ground), 1 contested (stripes; aCap = capturer colour + progress), 2 dotted rim (preview / zone)
+      vertexShader: 'attribute vec3 aOff; attribute vec4 aCol; attribute vec4 aCap; attribute float aSty; varying vec2 vU; varying vec4 vC; varying vec4 vK; varying float vS; void main(){ vU = uv; vC = aCol; vK = aCap; vS = aSty; gl_Position = projectionMatrix * modelViewMatrix * vec4(position + aOff, 1.); }',
+      fragmentShader: 'uniform float uT; varying vec2 vU; varying vec4 vC; varying vec4 vK; varying float vS; void main(){ if (vC.a < .01) discard; vec2 d = abs(vU - .5); float r = max(d.x, d.y); float box = smoothstep(.5, .46, r); float rim = smoothstep(.38, .47, r) * box; float a; vec3 c = vC.rgb; if (vS > 1.5) { float dots = step(.5, fract((vU.x + vU.y) * 4. + uT)); a = vC.a * (rim * (.5 + .5 * dots) + box * .25); } else if (vS > .5) { float s = step(.5, fract((vU.x - vU.y) * 3. - uT * .8)); c = mix(vec3(1.), c, s); a = vC.a * box * .85; float k = vK.a * .46; if (k > .01 && r < k) { c = vK.rgb; a = vC.a * .95; } float kr = smoothstep(k - .05, k, r) * smoothstep(k + .02, k, r); c = mix(c, vec3(1.), kr * step(.01, k)); } else { a = vC.a * (box * .82 + rim * .18); c = mix(c * .82, c, rim); } gl_FragColor = vec4(c, a); }',
     });
   }
   buildSky() {
@@ -325,11 +325,12 @@ export class View {
     // overlay: one quad per board square
     const og = new THREE.PlaneGeometry(0.94, 0.94); og.rotateX(-Math.PI / 2);
     const ig = new THREE.InstancedBufferGeometry(); ig.index = og.index; ig.setAttribute('position', og.attributes.position); ig.setAttribute('uv', og.attributes.uv);
-    const ovCol = new Float32Array(W * H * 4), ovSty = new Float32Array(W * H), off = new Float32Array(W * H * 3);
+    const ovCol = new Float32Array(W * H * 4), ovCap = new Float32Array(W * H * 4), ovSty = new Float32Array(W * H), off = new Float32Array(W * H * 3);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; off[i * 3] = x - cx; off[i * 3 + 1] = 0.006; off[i * 3 + 2] = y - cy; }
     ig.setAttribute('aOff', new THREE.InstancedBufferAttribute(off, 3));
     ig.setAttribute('aCol', new THREE.InstancedBufferAttribute(ovCol, 4));
     ig.setAttribute('aSty', new THREE.InstancedBufferAttribute(ovSty, 1));
+    ig.setAttribute('aCap', new THREE.InstancedBufferAttribute(ovCap, 4));
     ig.instanceCount = W * H;
     const ov = new THREE.Mesh(ig, this.ovMat); ov.frustumCulled = false; ov.renderOrder = 2; G.add(ov);
     // thrones (one per seat), each facing the middle
@@ -342,7 +343,7 @@ export class View {
       g.userData = { inner, body: bd, hit: 0, dead: 0, side: s };
       G.add(g); return g;
     });
-    const B = { G, ov, ovCol, ovSty, cur: new Float32Array(W * H * 4), flash: new Float32Array(W * H), thrones, W, H, cx, cy, R };
+    const B = { G, ov, ovCol, ovCap, ovSty, cur: new Float32Array(W * H * 4), flash: new Float32Array(W * H), thrones, W, H, cx, cy, R };
     this.boards[key] = B;
     return B;
   }
@@ -541,6 +542,8 @@ export class View {
       case 'throneHit': { const t = B.thrones[e.side]; t.userData.hit = 1; this.sparks.emit(t.position.x, 1.2, t.position.z, 0xffffff, 10, 2.5, 2, 0.1, 0.4); break; }
       case 'out': { const t = B.thrones[e.side]; t.userData.dead = 0.001; t.userData.body.material = this.m.ruin; this.sparks.emit(t.position.x, 1, t.position.z, TEAM[e.side].hex, 120, 5, 5, 0.2, 1.2); this.ring(t.position.x, t.position.z, e.side, 6, 0.9); this.shake(0.6); break; }
       case 'keg': this.flashTiles(e.x, e.y, 1, 0xff8a1c); break;
+      case 'shield': { const x = this.gx(e.x), z = this.gz(e.y); this.ring(x, z, this.RING.white, 1.3, 0.3); break; }
+      case 'push': { const p = this.entPos(e.id); if (p) this.sparks.emit(p.x, 0.3, p.z, 0xffffff, 10, 2.4, 1.2, 0.08, 0.35); break; }
       case 'boom': { const x = this.gx(e.x), z = this.gz(e.y); this.ring(x, z, this.RING.orange, 5.2, 0.6); this.sparks.emit(x, 0.5, z, 0xffb020, 50, 4.5, 3.2, 0.2, 0.7); this.sparks.emit(x, 0.5, z, 0x5a4a6a, 20, 2, 2.5, 0.25, 0.9); this.flashTiles(e.x, e.y, 1, 0xffb020); this.shake(0.35); break; }
       case 'frost': { const x = this.gx(e.x), z = this.gz(e.y); this.ring(x, z, this.RING.ice, 6.5, 0.7); this.sparks.emit(x, 0.6, z, 0xbfe9ff, 40, 3.5, 1.5, 0.14, 0.8); this.flashTiles(e.x, e.y, 1, 0x9fdcff); break; }
     }
@@ -593,23 +596,30 @@ export class View {
   }
   // territory, previews and flashes on the tile overlay
   paint(m, dt, ui) {
-    const B = this.B, W = B.W, H = B.H, cur = B.cur, col = B.ovCol, sty = B.ovSty, fl = B.flash;
+    const B = this.B, W = B.W, H = B.H, cur = B.cur, col = B.ovCol, sty = B.ovSty, fl = B.flash, cap = B.ovCap;
     const k = 1 - Math.exp(-dt * 7);
     const c3 = this._c3 || (this._c3 = new THREE.Color());
     const po = B.prevOwn || (B.prevOwn = new Int8Array(W * H).fill(-1));
     for (let i = 0; i < W * H; i++) {
       const o = m.own[i]; let r = 0, g = 0, b = 0, a = 0, s = 0;
       if (o !== po[i]) { if (o >= 0 && m.t > 0.5) fl[i] = Math.max(fl[i], 0.7); po[i] = o; } // a square changing hands pops
+      cap[i * 4 + 3] = 0;
       if (m.b.kind[i] === 1) {
-        if (o >= 0) { c3.setHex(TEAM[o].hex); r = c3.r; g = c3.g; b = c3.b; a = 0.78; }
-        else if (o === -2) { r = 1; g = 1; b = 1; a = 0.75; s = 1; }
+        if (o >= 0) { c3.setHex(TEAM[o].hex); r = c3.r; g = c3.g; b = c3.b; a = 0.9; }
+        else if (o === -2) {
+          // contested: stripes of the current owner's colour (white if nobody), the attacker's colour growing from the middle
+          const pa = m.paint ? m.paint[i] : -1; if (pa >= 0) { c3.setHex(TEAM[pa].hex); r = c3.r; g = c3.g; b = c3.b; } else { r = g = b = 0.85; }
+          a = 0.9; s = 1;
+          const by = m.capBy ? m.capBy[i] : -1;
+          if (by >= 0 && m.cap[i] > 0) { c3.setHex(TEAM[by].hex); cap[i * 4] = c3.r; cap[i * 4 + 1] = c3.g; cap[i * 4 + 2] = c3.b; cap[i * 4 + 3] = Math.max(0.12, m.cap[i]); }
+        }
       }
       if (a > 0) { cur[i * 4] += (r - cur[i * 4]) * k * 1.5; cur[i * 4 + 1] += (g - cur[i * 4 + 1]) * k * 1.5; cur[i * 4 + 2] += (b - cur[i * 4 + 2]) * k * 1.5; }
       cur[i * 4 + 3] += (a - cur[i * 4 + 3]) * k;
       if (fl[i] > 0) fl[i] = Math.max(0, fl[i] - dt * 2.2);
       col[i * 4] = cur[i * 4]; col[i * 4 + 1] = cur[i * 4 + 1]; col[i * 4 + 2] = cur[i * 4 + 2]; col[i * 4 + 3] = Math.min(1, cur[i * 4 + 3] + fl[i] * 0.6); sty[i] = s;
     }
-    const over = (x, y, hex, a, s) => { if (x < 0 || y < 0 || x >= W || y >= H || m.b.kind[y * W + x] !== 1) return; const i = y * W + x; c3.setHex(hex); col[i * 4] = c3.r; col[i * 4 + 1] = c3.g; col[i * 4 + 2] = c3.b; col[i * 4 + 3] = a; sty[i] = s; };
+    const over = (x, y, hex, a, s) => { if (x < 0 || y < 0 || x >= W || y >= H || m.b.kind[y * W + x] !== 1) return; const i = y * W + x; c3.setHex(hex); col[i * 4] = c3.r; col[i * 4 + 1] = c3.g; col[i * 4 + 2] = c3.b; col[i * 4 + 3] = a; sty[i] = s; cap[i * 4 + 3] = 0; };
     // kegs about to blow
     for (const s of m.spells) { const a = 0.35 + 0.3 * Math.abs(Math.sin(this.time * (6 + (1 - s.fuse) * 14))); for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) over(s.x + dx, s.y + dy, 0xff8a1c, a, 1); }
     // the next crown shrine pulses gold
@@ -632,7 +642,8 @@ export class View {
       // where this card may go: a soft dotted rim over every legal square
       if (cu.showLegal) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
         const okk = C.kind === 'spell' ? false : m.canDropAt(cu.side, x, y);
-        if (okk) over(x, y, TEAM[cu.side].hex, 0.35, 2);
+        // your own ground is already your colour: legal squares just glow a little brighter
+        if (okk) { const i = y * W + x; const k2 = 0.25 + 0.12 * Math.sin(this.time * 4); col[i * 4] += (1 - col[i * 4]) * k2; col[i * 4 + 1] += (1 - col[i * 4 + 1]) * k2; col[i * 4 + 2] += (1 - col[i * 4 + 2]) * k2; }
       }
       const bad = cu.ok === false;
       if (C.kind === 'spell') { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) over(cu.x + dx, cu.y + dy, bad ? 0xff3355 : cu.card === 'frost' ? 0x9fdcff : 0xff8a1c, 0.6, 0); continue; }
@@ -644,7 +655,7 @@ export class View {
       }
     }
     for (const g of Object.values(this.ghosts)) if (!want.has(g)) g.visible = false;
-    B.ov.geometry.attributes.aCol.needsUpdate = true; B.ov.geometry.attributes.aSty.needsUpdate = true;
+    B.ov.geometry.attributes.aCol.needsUpdate = true; B.ov.geometry.attributes.aSty.needsUpdate = true; B.ov.geometry.attributes.aCap.needsUpdate = true;
   }
   syncMatch(m, dt) {
     const B = this.B, t = this.time, seen = new Set();

@@ -6,7 +6,9 @@
 // never owned. Pieces act on their own, by their own pattern. Crown shrines fill your crown
 // meter while you own them. Fill the meter, or be the last throne standing.
 
-export const HAND = 4, EN_MAX = 10;
+// your whole deck is always in hand; a card played rests (recharges) before it can be played again
+export const HAND = 8, EN_MAX = 6;
+export const restFor = (id) => 4 + CARDS[id].cost * 3.5;
 // 8 facings, clockwise on screen (y grows down): 0 E, 1 SE, 2 S, 3 SW, 4 W, 5 NW, 6 N, 7 NE
 export const DIRS = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
 const N8 = DIRS;
@@ -19,18 +21,21 @@ const N8 = DIRS;
 //       hop   = jumps exactly 2 along its facing, over anything      stay = never moves
 // step: seconds per move; cd: seconds between strikes; siege: damage to a throne
 export const CARDS = {
-  scout:    { name: 'Scout',    cost: 1, kind: 'unit', hp: 3, dmg: 1, cd: 1.6, step: 1.6, move: 'march', zone: 'arc',    siege: 0,
-              blurb: 'Cheap and quick. Marches ahead claiming the 3 squares in front of it. Stops to hold a shrine.' },
+  scout:    { name: 'Runner',   cost: 1, kind: 'unit', hp: 3, dmg: 0, cd: 0,   step: 1.0, move: 'march', zone: 'arc',    siege: 0, noShrine: true, runner: true, life: 22,
+              blurb: 'Fast land-grabber. Never fights: runs on, painting a 3-wide trail, and turns aside at edges and pieces. Lasts 22 s.' },
   lancer:   { name: 'Lancer',   cost: 3, kind: 'unit', hp: 6, dmg: 3, cd: 2.0, step: 2.2, move: 'march', zone: 'line:2', siege: 0,
-              blurb: 'Marches down its lane and stabs the first thing up to 2 squares ahead. Hits hard.' },
+              push: 1,
+              blurb: 'Marches down its lane and stabs the first thing up to 2 squares ahead. Hits hard and knocks it back a square.' },
   hopper:   { name: 'Hopper',   cost: 3, kind: 'unit', hp: 5, dmg: 2, cd: 1.8, step: 2.6, move: 'hop',   zone: 'x',      siege: 0,
               blurb: 'Jumps 2 squares at a time, over rocks, walls and pieces. Strikes the 4 corner squares.' },
   archer:   { name: 'Archer',   cost: 3, kind: 'unit', hp: 3, dmg: 2, cd: 1.8, step: 0,   move: 'stay',  zone: 'line:4', siege: 0,
               blurb: 'Never moves. Shoots the first enemy in its line, up to 4 squares away. Fragile.' },
   warden:   { name: 'Warden',   cost: 3, kind: 'unit', hp: 8, dmg: 1, cd: 1.5, step: 0,   move: 'stay',  zone: 'ring',   siege: 0,
-              blurb: 'Never moves. Tough. Guards all 8 squares around it, so you can drop next to it.' },
+              shield: 1,
+              blurb: 'Never moves. Tough. Guards all 8 squares around it. Shields allies next to it: they take 1 less damage per hit.' },
   banner:   { name: 'Banner',   cost: 3, kind: 'unit', hp: 5, dmg: 0, cd: 0,   step: 0,   move: 'stay',  zone: 'aura',   siege: 0,
-              blurb: 'Never fights. Claims every square within 2 of it, so you can drop far ahead.' },
+              rally: 2,
+              blurb: 'Never fights. Claims every square within 2 of it, and takes enemy ground twice as fast there.' },
   ram:      { name: 'Ram',      cost: 4, kind: 'unit', hp: 10, dmg: 1, cd: 2.0, step: 2.8, move: 'march', zone: 'line:1', siege: 5, noShrine: true,
               blurb: 'Marches straight on and never stops for shrines. Hits a throne for 5. Weak against pieces.' },
   champion: { name: 'Champion', cost: 6, kind: 'unit', hp: 11, dmg: 2, cd: 1.6, step: 2.4, move: 'march', zone: 'champ', siege: 1, turns: true, unique: true,
@@ -43,16 +48,19 @@ export const CARDS = {
               blurb: 'Lands within 2 of your ground and blows up 1.2 s later: 4 damage in a 3x3 (2 to a throne).' },
 };
 export const CARD_IDS = Object.keys(CARDS);
+const CARD_ORDER = Object.keys(CARDS);
 export const DEFAULT_DECK = ['scout', 'lancer', 'hopper', 'archer', 'warden', 'banner', 'champion', 'keg'];
 
 export const RULES = {
-  enStart: 4, enRate: 1 / 2.6, enMax: EN_MAX,
+  enStart: 3, enRate: 1 / 4.2, enMax: EN_MAX,
   catchUp: 0.05, catchUpCap: 0.3,  // +5 % energy per 10 meter points behind the leader (max +30 %)
   load: 1.0,                       // a dropped piece powers up this long before it acts or claims
   meterGoal: 100,
   // objective: 'all' = every shrine fills your meter; 'crown' = the crown sits on one shrine at a time
   // and moves on a timer (announced ahead); other shrines trickle
-  objective: 'crown', shrineRate: 0.3, crownRate: 0.5, trickle: 0.06, landRate: 1.1, crownStay: 45, crownWarn: 12, crownFirst: 20,
+  objective: 'crown', shrineRate: 0.3, crownRate: 0.4, trickle: 0.06, landRate: 1.1, crownStay: 45, crownWarn: 12, crownFirst: 20,
+  // lasting ground: squares stay painted; enemy presence contests them and flips them after `capture` s
+  capture: 3, capDecay: 0.5, paintRate: 0.08, ownSpeed: 0.85, foeSpeed: 1.35,
   throneHp: 30, throneDmg: 3, throneCd: 1.5,
   time: 600,                       // 10 min: then the fullest meter wins
   spellReach: 2,
@@ -74,12 +82,13 @@ export function makeBoard(n) {
   n = Math.max(2, Math.min(6, n | 0));
   let W, H, kind, thrones, shrines, rocks = [];
   if (n === 2) {
-    W = 15; H = 9; kind = new Uint8Array(W * H).fill(1);
-    thrones = [{ x: 1, y: 4 }, { x: 13, y: 4 }];
-    shrines = [{ x: 7, y: 4 }, { x: 7, y: 1 }, { x: 7, y: 7 }];
-    rocks = [[5, 2], [5, 6], [9, 2], [9, 6], [7, 3], [7, 5]].map(([x, y]) => ({ x, y }));
+    W = 21; H = 11; kind = new Uint8Array(W * H).fill(1);
+    thrones = [{ x: 1, y: 5 }, { x: 19, y: 5 }];
+    shrines = [{ x: 10, y: 5 }, { x: 10, y: 1 }, { x: 10, y: 9 }];
+    // point-symmetric about the centre, so both seats see the same board
+    rocks = [[7, 2], [7, 8], [13, 2], [13, 8], [10, 4], [10, 6], [4, 1], [16, 9], [4, 9], [16, 1]].map(([x, y]) => ({ x, y }));
   } else {
-    const R = { 3: 7, 4: 7, 5: 8, 6: 9 }[n];
+    const R = { 3: 9, 4: 9, 5: 10, 6: 11 }[n];
     W = H = 2 * R + 1; const c = R; kind = new Uint8Array(W * H);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const dx = x - c, dy = y - c;
@@ -90,7 +99,9 @@ export function makeBoard(n) {
     const a0 = n === 4 ? Math.PI : Math.PI / 2; // 4: W,N,E,S sides; others: first seat at the bottom
     thrones = []; shrines = [{ x: c, y: c }];
     const pts = new Set();
-    const snap = (a, r) => ({ x: Math.round(c + Math.cos(a) * r), y: Math.round(c + Math.sin(a) * r) });
+    // round halves away from the centre, so mirror-image seats get mirror-image squares
+    const rs = (v) => (Math.abs(v) < 1e-9 ? 0 : Math.sign(v) * Math.round(Math.abs(v) - 1e-9));
+    const snap = (a, r) => ({ x: c + rs(Math.cos(a) * r), y: c + rs(Math.sin(a) * r) });
     for (let i = 0; i < n; i++) {
       const a = a0 + i * 2 * Math.PI / n;
       thrones.push(snap(a, R - 1));
@@ -131,13 +142,18 @@ export class Match {
     this.units = []; this.spells = [];
     this.occ = new Int32Array(W * H);
     this.b.thrones.forEach((t, i) => { this.occ[t.y * W + t.x] = -(i + 1); });
-    this.own = new Int8Array(W * H).fill(-1); // -1 neutral, -2 contested, else seat
+    this.own = new Int8Array(W * H).fill(-1);   // what the board shows: -1 neutral, -2 contested, else seat
+    this.paint = new Int8Array(W * H).fill(-1); // lasting owner of each square
+    this.pres = new Int8Array(W * H);           // who has a piece on / covering each square this step
+    this.cap = new Float32Array(W * H);         // capture progress (0..1) by capBy on enemy ground
+    this.capBy = new Int8Array(W * H).fill(-1);
+    this.b.home.forEach((h, s) => { for (let i = 0; i < h.length; i++) if (h[i]) this.paint[i] = s; });
     this.shrineOwn = this.b.shrines.map(() => -1);
     this.p = players.slice(0, n).map((pl, i) => {
       const deck = (pl.deck && pl.deck.length >= 6 ? pl.deck : DEFAULT_DECK).filter(id => CARDS[id]).slice(0, 8);
-      for (let k = deck.length - 1; k > 0; k--) { const j = Math.floor(this.r() * (k + 1)); [deck[k], deck[j]] = [deck[j], deck[k]]; }
+      deck.sort((a, b) => CARDS[a].cost - CARDS[b].cost || CARD_ORDER.indexOf(a) - CARD_ORDER.indexOf(b)); // cheapest first, same order for everyone
       return { name: pl.name || 'P' + (i + 1), side: i, en: RULES.enStart, meter: 0, throne: RULES.throneHp, thCd: 0, out: false, place: 0,
-        hand: deck.slice(0, HAND), queue: deck.slice(HAND), played: 0, spent: 0, kills: 0 };
+        hand: deck.slice(0, HAND), queue: [], rest: new Array(HAND).fill(0), played: 0, spent: 0, kills: 0 };
     });
     this.alive = n;
     this.obj = o.objective || RULES.objective;
@@ -192,17 +208,43 @@ export class Match {
       }
     }
   }
-  territory() {
-    const own = this.own; own.fill(-1);
+  // Lasting ground. A square one player's pieces cover (and nobody else's) is painted theirs and
+  // stays theirs after they leave. Neutral ground paints at once; enemy ground is contested while
+  // you cover it and flips after RULES.capture seconds (twice as fast inside your Banner's aura).
+  // Two players covering one square fight over it: it is contested and nothing moves. Home squares
+  // never change hands.
+  territory(dt = 0) {
+    const pres = this.pres; pres.fill(-1);
     let side = 0;
-    const mark = (i) => { const o = own[i]; if (o === -1) own[i] = side; else if (o !== side) own[i] = -2; };
+    const mark = (i) => { const o = pres[i]; if (o === -1) pres[i] = side; else if (o !== side) pres[i] = -2; };
     for (const u of this.units) {
       if (u.hp <= 0 || u.load > 0 || u.frozen > 0) continue;
       side = u.side; mark(u.y * this.W + u.x); this.zoneOf(u, mark);
     }
     // a throne covers its 8 neighbours while it stands
     this.b.thrones.forEach((t, s) => { if (this.p[s].out) return; side = s; for (const d of N8) { const x = t.x + d[0], y = t.y + d[1]; if (this.floor(x, y)) mark(y * this.W + x); } });
+    const { own, paint, cap, capBy } = this; const kind = this.b.kind; const W = this.W;
+    const banners = this.units.filter((u) => CARDS[u.card].rally && u.hp > 0 && u.load <= 0 && u.frozen <= 0);
+    for (let i = 0; i < own.length; i++) {
+      if (kind[i] !== 1) { own[i] = -1; continue; }
+      const p = pres[i], o = paint[i];
+      if (o >= 0 && this.p[o].out) paint[i] = -1; // a broken throne's ground goes neutral
+      const po = paint[i];
+      if (p === -1) { own[i] = po; if (cap[i] > 0) { cap[i] = Math.max(0, cap[i] - dt * RULES.capDecay); if (!cap[i]) capBy[i] = -1; } continue; }
+      if (p === -2) { own[i] = -2; continue; }
+      if (po === -1 || po === p) { paint[i] = p; cap[i] = 0; capBy[i] = -1; own[i] = p; continue; }
+      // enemy ground under your cover
+      own[i] = -2;
+      if (this.b.home[po][i]) continue;
+      if (capBy[i] !== p) { capBy[i] = p; cap[i] = 0; }
+      const x = i % W, y = (i / W) | 0;
+      const rally = banners.some((u) => u.side === p && cheb(u.x, u.y, x, y) <= 2) ? CARDS.banner.rally : 1;
+      cap[i] += dt * rally / RULES.capture;
+      if (cap[i] >= 1) { paint[i] = p; cap[i] = 0; capBy[i] = -1; own[i] = p; if (!this.quiet) this.ev.push({ e: 'flip', i, side: p, was: po }); }
+    }
   }
+  // seconds per step on this square: quicker on your own paint, slower on an enemy's
+  groundSpeed(side, i) { const o = this.paint[i]; return o === side ? RULES.ownSpeed : o >= 0 ? RULES.foeSpeed : 1; }
   canDropAt(side, x, y) {
     if (!this.floor(x, y)) return false;
     const i = this.idx(x, y);
@@ -225,7 +267,7 @@ export class Match {
     if (this.over) return false;
     const p = this.p[side]; if (!p || p.out) return false;
     const id = p.hand[slot]; if (!id) return false;
-    const c = CARDS[id]; if (p.en < c.cost - 1e-9) return false;
+    const c = CARDS[id]; if (p.en < c.cost - 1e-9 || p.rest[slot] > 0) return false;
     if (c.unique && this.hasUnique(side, id)) return false;
     return c.kind === 'spell' ? this.canAimAt(side, x, y) : this.canDropAt(side, x, y);
   }
@@ -234,7 +276,7 @@ export class Match {
     if (!this.canPlay(side, slot, x, y)) return false;
     const p = this.p[side]; const id = p.hand[slot]; const c = CARDS[id];
     p.en -= c.cost; p.played++; p.spent += c.cost;
-    p.queue.push(id); p.hand[slot] = p.queue.shift();
+    p.rest[slot] = restFor(id);
     if (c.kind === 'spell') {
       if (id === 'keg') { this.spells.push({ id: this.nextId++, side, x, y, fuse: c.fuse }); this.ev.push({ e: 'keg', side, x, y }); }
       else if (id === 'frost') this.frost(side, x, y);
@@ -269,6 +311,8 @@ export class Match {
 
   damage(u, dmg, from) {
     if (u.hp <= 0) return;
+    // a Warden next door shields its allies: 1 less damage per hit (never below 1)
+    if (dmg > 1 && from && from.id && this.units.some((w) => w !== u && w.side === u.side && w.hp > 0 && w.load <= 0 && w.frozen <= 0 && CARDS[w.card].shield && cheb(w.x, w.y, u.x, u.y) <= 1)) { dmg -= CARDS.warden.shield; if (!this.quiet) this.ev.push({ e: 'shield', id: u.id, x: u.x, y: u.y }); }
     u.hp -= dmg;
     // a wall bites back at a piece that strikes it from next door
     const th = CARDS[u.card].thorns;
@@ -305,6 +349,17 @@ export class Match {
   }
 
   // targets in zone: enemy pieces (lowest hp first, then the closest) and enemy thrones for siege pieces
+  // the Lancer knocks a struck piece one square back along its own facing (not walls, not off the board)
+  knock(v, f) {
+    if (CARDS[v.card].life) return;
+    const d = N8[f]; const nx = v.x + d[0], ny = v.y + d[1];
+    if (!this.floor(nx, ny) || this.occ[this.idx(nx, ny)] !== 0) return;
+    if (d[0] && d[1] && this.occ[this.idx(v.x + d[0], v.y)] !== 0 && this.occ[this.idx(v.x, v.y + d[1])] !== 0) return;
+    this.occ[this.idx(v.x, v.y)] = 0; this.occ[this.idx(nx, ny)] = v.id;
+    v.px = v.x; v.py = v.y; v.x = nx; v.y = ny; v.mv = 0; v.mvDur = 0.25; v.hold = false;
+    v.mvT = Math.max(v.mvT, 0.8);
+    this.ev.push({ e: 'push', id: v.id, x: nx, y: ny });
+  }
   pickTarget(u) {
     const c = CARDS[u.card]; if (!c.dmg && !c.siege) return null;
     let best = null, bh = 1e9;
@@ -342,7 +397,7 @@ export class Match {
     if (tgt && u.cd <= 0) {
       u.cd = c.cd;
       if (tgt.throne != null) { this.ev.push({ e: 'hit', id: u.id, side: u.side, throne: tgt.throne }); this.hitThrone(tgt.throne, c.siege, u); }
-      else { this.ev.push({ e: 'hit', id: u.id, side: u.side, to: tgt.id, x: tgt.x, y: tgt.y }); this.damage(tgt, c.dmg, u); if (tgt.hp <= 0) tgt.deadStep = this.stepN; }
+      else { this.ev.push({ e: 'hit', id: u.id, side: u.side, to: tgt.id, x: tgt.x, y: tgt.y }); this.damage(tgt, c.dmg, u); if (tgt.hp <= 0) tgt.deadStep = this.stepN; else if (c.push) this.knock(tgt, u.f); }
       return;
     }
     if (tgt || c.move === 'stay' || u.mv < 1) return;
@@ -351,12 +406,24 @@ export class Match {
     if (onShrine) { u.hold = true; return; }
     u.mvT -= dt; if (u.mvT > 0) return;
     let d = N8[u.f]; const jump = c.move === 'hop' ? 2 : 1;
+    if (c.runner) { // the Runner never stops: blocked ahead, it turns aside (toward the middle first)
+      const free = (f) => { const e = N8[f]; const x = u.x + e[0], y = u.y + e[1]; return this.floor(x, y) && this.occ[this.idx(x, y)] === 0; };
+      if (!free(u.f)) {
+        // nearer the middle first; on a tie, nearer the middle column, then row (same for mirror-image seats)
+        const dc = (f) => { const e = N8[f]; const x = u.x + e[0] - this.b.cx, y = u.y + e[1] - this.b.cy; return Math.hypot(x, y) + Math.abs(x) * 1e-3 + Math.abs(y) * 1e-6; };
+        // try a 45 degree turn, then 90, then 135, then about-face; at each, the side nearer the middle first
+        for (const ks of [[1, 7], [2, 6], [3, 5], [4]]) {
+          const opts = ks.map((k) => (u.f + k) % 8).filter(free).sort((a, b) => dc(a) - dc(b));
+          if (opts.length) { u.f = opts[0]; d = N8[u.f]; break; }
+        }
+      }
+    }
     if (jump === 1 && this.inB(u.x + d[0], u.y + d[1]) && this.b.kind[this.idx(u.x + d[0], u.y + d[1])] === 2) {
       // a rock ahead: slide round it by a side step (keeps its facing)
       const a = N8[(u.f + 1) % 8], b = N8[(u.f + 7) % 8];
       const ok = (e) => this.floor(u.x + e[0], u.y + e[1]) && this.occ[this.idx(u.x + e[0], u.y + e[1])] === 0;
       // prefer the side step that ends nearer the middle of the board (the same rule for every seat)
-      const dc = (e) => Math.hypot(u.x + e[0] - this.b.cx, u.y + e[1] - this.b.cy);
+      const dc = (e) => { const x = u.x + e[0] - this.b.cx, y = u.y + e[1] - this.b.cy; return Math.hypot(x, y) + Math.abs(x) * 1e-3 + Math.abs(y) * 1e-6; };
       const first = dc(a) <= dc(b) ? [a, b] : [b, a];
       const e = ok(first[0]) ? first[0] : ok(first[1]) ? first[1] : null;
       if (e) d = e;
@@ -366,7 +433,8 @@ export class Match {
       // a diagonal step may not squeeze between two blocked squares
       if (jump === 1 && d[0] && d[1] && this.occ[this.idx(u.x + d[0], u.y)] !== 0 && this.occ[this.idx(u.x, u.y + d[1])] !== 0) { u.mvT = 0.3; return; }
       this.occ[this.idx(u.x, u.y)] = 0; this.occ[this.idx(nx, ny)] = u.id;
-      u.px = u.x; u.py = u.y; u.x = nx; u.y = ny; u.mv = 0; u.mvDur = Math.min(0.9, c.step * 0.45); u.mvT = c.step;
+      const sp = this.groundSpeed(u.side, this.idx(nx, ny));
+      u.px = u.x; u.py = u.y; u.x = nx; u.y = ny; u.mv = 0; u.mvDur = Math.min(0.9, c.step * sp * 0.45); u.mvT = c.step * sp;
       this.ev.push({ e: jump === 2 ? 'hop' : 'step', id: u.id });
     } else u.mvT = 0.4; // blocked: wait and look again
   }
@@ -379,6 +447,7 @@ export class Match {
       if (p.out) continue;
       const bonus = Math.min(RULES.catchUpCap, RULES.catchUp * (lead - p.meter) / 10);
       p.en = Math.min(EN_MAX, p.en + dt * RULES.enRate * (1 + bonus));
+      for (let k = 0; k < p.rest.length; k++) if (p.rest[k] > 0) p.rest[k] = Math.max(0, p.rest[k] - dt);
     }
     // kegs
     for (let i = this.spells.length - 1; i >= 0; i--) {
@@ -401,7 +470,12 @@ export class Match {
       if (best) { p.thCd = RULES.throneCd; this.ev.push({ e: 'thShot', side: s, to: best.id }); this.damage(best, RULES.throneDmg, { side: s }); }
     });
     if (this.units.some(u => u.hp <= 0)) this.units = this.units.filter(u => u.hp > 0);
-    this.territory();
+    this.territory(dt);
+    // painted ground pays a little into your meter: share of the board x seats
+    if (RULES.paintRate) {
+      const cnt = this.groundCount();
+      this.p.forEach((p, s) => { if (!p.out) p.meter += dt * RULES.paintRate * cnt[s] / this.floorN * this.n; });
+    }
     // the crown moves from shrine to shrine
     if (this.obj === 'crown') {
       const cr = this.crown; cr.t -= dt;
@@ -429,6 +503,11 @@ export class Match {
     }
   }
 
+  groundCount() {
+    const cnt = new Array(this.n).fill(0); let fl = 0;
+    for (let i = 0; i < this.paint.length; i++) { if (this.b.kind[i] !== 1) continue; fl++; const o = this.paint[i]; if (o >= 0) cnt[o]++; }
+    this.floorN = fl; return cnt;
+  }
   // cheap deep copy for look-ahead (CPU planning)
   clone() {
     const m = Object.create(Match.prototype);
@@ -436,8 +515,8 @@ export class Match {
     m.ev = []; m.r = rng(((this.t * 1000) | 0) + 7); m.quiet = true;
     m.units = this.units.map(u => Object.assign({}, u));
     m.spells = this.spells.map(s => Object.assign({}, s));
-    m.crown = Object.assign({}, this.crown, { order: this.crown.order.slice() }); m.occ = this.occ.slice(); m.own = this.own.slice(); m.shrineOwn = this.shrineOwn.slice();
-    m.p = this.p.map(p => Object.assign({}, p, { hand: p.hand.slice(), queue: p.queue.slice() }));
+    m.crown = Object.assign({}, this.crown, { order: this.crown.order.slice() }); m.occ = this.occ.slice(); m.own = this.own.slice(); m.paint = this.paint.slice(); m.pres = this.pres.slice(); m.cap = this.cap.slice(); m.capBy = this.capBy.slice(); m.shrineOwn = this.shrineOwn.slice();
+    m.p = this.p.map(p => Object.assign({}, p, { hand: p.hand.slice(), queue: p.queue.slice(), rest: p.rest.slice() }));
     return m;
   }
 
@@ -445,10 +524,12 @@ export class Match {
   snap() {
     return {
       t: +this.t.toFixed(2), over: this.over, w: this.winner, why: this.endReason,
-      p: this.p.map(p => [+p.en.toFixed(2), +p.meter.toFixed(2), p.throne, p.hand.join(','), p.queue[0], p.out ? 1 : 0, p.place]),
+      p: this.p.map(p => [+p.en.toFixed(2), +p.meter.toFixed(2), p.throne, p.hand.join(','), p.rest.map((r) => +r.toFixed(1)).join(','), p.out ? 1 : 0, p.place]),
       u: this.units.map(u => [u.id, u.side, u.card, u.x, u.y, u.px, u.py, +u.mv.toFixed(2), u.f, u.hp, +u.load.toFixed(2), +u.frozen.toFixed(1), +(u.life || 0).toFixed(1), u.tgt]),
       k: this.spells.map(s => [s.id, s.side, s.x, s.y, +s.fuse.toFixed(2)]),
       c: [this.crown.k, +this.crown.t.toFixed(2), this.crown.next, this.crown.live ? 1 : 0],
+      g: enc(this.paint) + '|' + enc(this.own),
+      q: (() => { const a = []; for (let i = 0; i < this.cap.length; i++) if (this.cap[i] > 0) a.push(i, Math.round(this.cap[i] * 50), this.capBy[i]); return a; })(),
     };
   }
   static fromSnap(s, players, o) {
@@ -457,7 +538,7 @@ export class Match {
   }
   applySnap(s) {
     this.t = s.t; this.over = s.over; this.winner = s.w; this.endReason = s.why;
-    s.p.forEach((a, i) => { const p = this.p[i]; p.en = a[0]; p.meter = a[1]; p.throne = a[2]; p.hand = a[3].split(','); p.queue = [a[4]]; p.place = a[6];
+    s.p.forEach((a, i) => { const p = this.p[i]; p.en = a[0]; p.meter = a[1]; p.throne = a[2]; p.hand = a[3].split(','); p.rest = String(a[4]).split(',').map(Number); p.place = a[6];
       if (a[5] && !p.out) { p.out = true; const t = this.b.thrones[i]; this.b = Object.assign({}, this.b, { kind: this.b.kind.slice() }); this.b.kind[this.idx(t.x, t.y)] = 2; } });
     const old = new Map(this.units.map(u => [u.id, u]));
     this.units = s.u.map(a => {
@@ -469,6 +550,14 @@ export class Match {
     this.occ.fill(0);
     this.b.thrones.forEach((t, i) => { if (!this.p[i].out) this.occ[this.idx(t.x, t.y)] = -(i + 1); });
     for (const u of this.units) this.occ[this.idx(u.x, u.y)] = u.id;
-    this.territory();
+    if (s.g) {
+      const [pa, ow] = s.g.split('|'); dec(pa, this.paint); dec(ow, this.own);
+      this.cap.fill(0); this.capBy.fill(-1);
+      for (let k = 0; k + 2 < s.q.length; k += 3) { this.cap[s.q[k]] = s.q[k + 1] / 50; this.capBy[s.q[k]] = s.q[k + 2]; }
+    } else this.territory();
   }
 }
+
+// ground arrays <-> short strings for snapshots ('.' neutral, '#' contested, 'a'.. seats)
+function enc(a) { let o = ''; for (let i = 0; i < a.length; i++) o += a[i] === -1 ? '.' : a[i] === -2 ? '#' : String.fromCharCode(97 + a[i]); return o; }
+function dec(str, a) { for (let i = 0; i < a.length && i < str.length; i++) { const ch = str[i]; a[i] = ch === '.' ? -1 : ch === '#' ? -2 : ch.charCodeAt(0) - 97; } }

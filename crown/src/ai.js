@@ -8,7 +8,7 @@ import { CARDS, RULES, DIRS, cheb, dirTo, rng } from './sim.js';
 export const LEVELS = {
   easy:   { name: 'Chill',  think: 2.6, react: 0.8, horizon: 0,  cands: 0,  noise: 1, search: false },
   normal: { name: 'Normal', think: 1.4, react: 0.4, horizon: 8,  cands: 12, noise: 0, search: true, opp: 'rule' },
-  hard:   { name: 'Sharp',  think: 0.7, react: 0.2, horizon: 10, cands: 22, noise: 0, search: true, opp: 'rule' },
+  hard:   { name: 'Sharp',  think: 1.4, react: 0.2, horizon: 10, cands: 22, noise: 0, search: true, opp: 'rule' },
 };
 export function makeCpu(m, side, level, opts = {}) {
   const L = LEVELS[level] || LEVELS.normal;
@@ -33,9 +33,11 @@ export function value(m, side) {
   });
   // ground and army
   let ground = 0, army = 0, foe = 0;
-  for (let i = 0; i < m.own.length; i++) if (m.own[i] === side) ground++;
+  // lasting ground pays into the meter, and squares being taken from us count half
+  let fl = 0, taking = 0;
+  for (let i = 0; i < m.paint.length; i++) { if (m.b.kind[i] !== 1) continue; fl++; if (m.paint[i] === side) { ground++; if (m.cap[i] > 0 && m.capBy[i] !== side) ground -= 0.5 * m.cap[i]; } else if (m.capBy[i] === side) taking += m.cap[i]; }
   for (const u of m.units) { const c = CARDS[u.card]; const w = c.cost * (0.4 + 0.6 * u.hp / u.max); if (u.side === side) army += w; else foe += w; }
-  v += ground * (m.obj === 'land' ? 0.12 + RULES.landRate * 20 / m.own.length * m.n / 2 : 0.12) + army * 0.55 - foe * 0.55 / Math.max(1, others.length);
+  v += (ground + taking * 0.5) * (0.12 + RULES.paintRate * 20 * m.n / fl) + army * 0.55 - foe * 0.55 / Math.max(1, others.length);
   // thrones
   v += me.throne * 0.9;
   for (const q of others) v -= (RULES.throneHp - q.throne) * -0.35 / others.length; // damage dealt to others is good
@@ -62,7 +64,12 @@ function shrineHeat(m, k) {
 // squares a seat may drop on, nearest-to-action first
 function dropSquares(m, side) {
   const out = [];
-  for (let y = 0; y < m.H; y++) for (let x = 0; x < m.W; x++) if (m.canDropAt(side, x, y)) out.push({ x, y, h: (Math.imul(x * 31 + y, 0x9e3779b1) ^ Math.imul(side + 7, 0x85ebca6b) ^ ((m.t * 10) | 0)) >>> 0 });
+  const salt = Math.imul(((m.t * 10) | 0) + 1, 0x27d4eb2d) ^ Math.imul(side + 7, 0x85ebca6b);
+  for (let y = 0; y < m.H; y++) for (let x = 0; x < m.W; x++) if (m.canDropAt(side, x, y)) {
+    // fully mixed with the clock, so no seat keeps a fixed favourite among equal squares
+    let h = (Math.imul(x * 131 + y, 0x9e3779b1) ^ salt) >>> 0; h = Math.imul(h ^ (h >>> 16), 0x85ebca6b); h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35); h ^= h >>> 16;
+    out.push({ x, y, h: h >>> 0 });
+  }
   return out.sort((a, b) => a.h - b.h); // hashed order, so ties never favour the top of the board
 }
 function shrineDist(m, x, y, side) {
