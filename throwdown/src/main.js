@@ -512,10 +512,13 @@ function methodHTML(F) {
 function showResults(w) {
   const F = app.fight; if (!F) return;
   app.mode = 'results'; ctl.show(false); touchUI(false);
-  const humans = F.f.filter((f) => !app.cpu[f.i]).map((f) => ({ name: app.looks[f.i].name, won: f.i === w }));
+  // every person in the fight, on both devices online (local: false = the one on the other device)
+  const finish = F.result && ['ko', 'tko'].includes(F.result.how), tap = F.result && F.result.how === 'sub';
+  const humans = F.f.filter((f) => !app.cpu[f.i]).map((f) => ({ name: app.looks[f.i].name, won: f.i === w, local: isHumanAt(f.i),
+    s: { kos: finish && f.i === w ? 1 : 0, subs: tap && f.i === w ? 1 : 0, takedowns: f.stats.td, landed: f.stats.landed } }));
   const watching = app.kind === 'watch';
   if (watching) { spec.skipping = false; spec.hideBar(true); spec.record(w < 0 ? 'Draw' : app.looks[w].name); }
-  if (app.kind !== 'online' || app.role === 'host') recordResult('throwdown', humans);
+  if (app.kind !== 'training') recordResult('throwdown', humans, { mode: app.career ? 'career' : app.ladder ? 'ladder' : app.kind });
   const row = (k, l) => `<tr><td>${F.f[0].stats[k]}</td><th>${l}</th><td>${F.f[1].stats[k]}</td></tr>`;
   show(`<div class="panel results">
     ${w < 0 ? '<div class="winner draw">Draw</div>' : `<div class="winner" style="--c:${app.looks[w].gloves}">${esc(app.looks[w].name)} wins!</div>`}
