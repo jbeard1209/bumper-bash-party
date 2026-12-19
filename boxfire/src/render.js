@@ -189,6 +189,10 @@ export class Renderer {
     sun.shadow.bias = -0.0003; sun.shadow.normalBias = 0.04;
     W.add(sun, sun.target);
     this.sun = sun;
+    // where a standing soldier's shadow falls, relative to their feet (for shadow culling)
+    const len = Math.min(10, 1.9 * Math.hypot(sd.x, sd.z) / Math.max(0.15, sd.y));
+    const hl = Math.hypot(sd.x, sd.z) || 1;
+    this.shadowReach = { x: -sd.x / hl * len, z: -sd.z / hl * len, len };
 
     const mats = surfaceMaterials(this.aniso);
     const geos = buildArena(map, th);
@@ -599,7 +603,7 @@ export class Renderer {
     if (this.vm) this.vm.visible = this.vm.visible && !!view.showGun;
     // shadows: the arena is still, so only refresh them every few frames for moving players
     this.frameN++;
-    if (this.frameN % SHADOW_EVERY[this.quality] === 0 || this.warm > 0) this.r.shadowMap.needsUpdate = true;
+    if (this.frameN % SHADOW_EVERY[this.quality] === 0 || this.warm > 0) { this.r.shadowMap.needsUpdate = true; this.cullShadows(cam); }
     // for the warm-up frames the stand-in soldier is drawn for real (so the shadow and ambient-occlusion
     // passes compile their versions too), shrunk to a speck sitting inside the camera's near plane: never seen
     if (this.standby) {
@@ -620,6 +624,23 @@ export class Renderer {
     if (view.showGun && this.vm) {
       this.r.clearDepth();
       this.r.render(this.vmScene, this.vmCamera);
+    }
+  }
+
+  // A soldier is the heaviest thing in the shadow pass (skinned, ~11k triangles). Only soldiers whose
+  // shadow could land on screen draw into it: no visible change, much less work with 10 players.
+  cullShadows(cam) {
+    if (!this._fr) { this._fr = new THREE.Frustum(); this._pm = new THREE.Matrix4(); this._sph = new THREE.Sphere(); }
+    cam.updateMatrixWorld();
+    this._pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    this._fr.setFromProjectionMatrix(this._pm);
+    const sr = this.shadowReach || { x: 0, z: 0, len: 4 };
+    for (const a of this.avatars.values()) {
+      if (!a.casters) { a.casters = []; a.shadowOn = undefined; a.g.traverse((o) => { if (o.isMesh && (o.castShadow || o.userData.caster)) { o.userData.caster = true; a.casters.push(o); } }); }
+      const p = a.g.position;
+      this._sph.center.set(p.x + sr.x / 2, p.y + 1, p.z + sr.z / 2); this._sph.radius = 2.4 + sr.len / 2;
+      const on = this._fr.intersectsSphere(this._sph);
+      if (a.shadowOn !== on) { a.shadowOn = on; for (const o of a.casters) o.castShadow = on; }
     }
   }
 
@@ -875,7 +896,7 @@ function makeBlockAvatar(p) {
 }
 
 function setAvatarGun(a, key) {
-  a.weapon = key;
+  a.weapon = key; a.casters = null; // the shadow-culling list is rebuilt with the new gun
   if (a.gun) { a.armPivot.remove(a.gun); disposeTree(a.gun, true); a.gun = null; }
   if (a.gunFlash) { a.gunFlash.parent && a.gunFlash.parent.remove(a.gunFlash); a.gunFlash.material.dispose(); a.gunFlash = null; }
   if (!key) return;

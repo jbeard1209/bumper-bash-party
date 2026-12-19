@@ -147,6 +147,14 @@ input[type=range] { padding: 0; accent-color: var(--yellow); }
 #topbar .time { background: rgba(255,255,255,0.08); font-variant-numeric: tabular-nums; }
 #topbar .team { background: var(--c); color: #fff; font-size: 20px; min-width: 52px; text-align: center; }
 #topbar .lead { border-left: 4px solid var(--c); }
+#topbar small { font-size: 10px; letter-spacing: 0.08em; color: rgba(255,255,255,0.55); margin: 0 3px; font-weight: 800; }
+#topbar .row > span > i { font-style: normal; font-size: 12px; color: rgba(255,255,255,0.55); margin-left: 3px; }
+#topbar .me { background: rgba(255,204,51,0.14); }
+#topbar .me .place { color: var(--yellow); font-size: 20px; }
+#topbar .kd { margin-left: 8px; font-variant-numeric: tabular-nums; }
+#topbar .row.stats > span { padding: 3px 10px; font-size: 14px; }
+#topbar .row.stats .kd { margin-left: 0; }
+#topbar em { font-style: normal; display: inline-block; max-width: 11em; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 #topbar b { font-size: 18px; margin-left: 4px; }
 #topbar .sub { background: var(--panel); border-radius: 10px; padding: 5px 12px; font-size: 13px; font-weight: 700; }
 #topbar .ladder { display: flex; gap: 4px; }
@@ -226,6 +234,7 @@ tr.th td { font-weight: 900; text-transform: uppercase; letter-spacing: 0.08em; 
 /* while dead, the loadout picker owns the bottom of the screen: get the touch buttons out of its way */
 body:has(#death:not(.hidden)) #touch { visibility: hidden; }
 #t-look { position: absolute; right: 0; top: 0; width: 60%; height: 100%; }
+#t-move { position: absolute; left: 0; top: 0; width: 40%; height: 100%; }
 #t-joy { position: absolute; left: 28px; bottom: 28px; width: 130px; height: 130px; border-radius: 50%; background: rgba(255,255,255,0.1); border: 2px solid rgba(255,255,255,0.25); }
 #t-knob { position: absolute; left: 40px; top: 40px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,0.55); }
 .tbtn { position: absolute; border: 2px solid rgba(255,255,255,0.35); background: rgba(20,23,42,0.45); border-radius: 50%; width: 64px; height: 64px; font-weight: 900; font-size: 12px; color: #fff; }

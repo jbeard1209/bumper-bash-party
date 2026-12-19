@@ -88,12 +88,22 @@ export function makeSoldier({ fp = false } = {}) {
   const k = SOLDIER_H / Math.max(0.1, box.max.y - box.min.y);
   model.scale.multiplyScalar(k);
   model.position.y -= box.min.y * k;
+  model.updateMatrixWorld(true);
   const mats = [];
   let visor = null, body = null;
   model.traverse((o) => {
     if (!o.isMesh) return;
     o.material = o.material.clone();
-    o.frustumCulled = false;
+    // Soldiers used to skip culling (a skinned mesh's own bounds follow its rest pose, not the
+    // animation), so all of them were drawn every frame even when behind you. Give each one a
+    // generous fixed sphere around the body instead: off-screen soldiers are skipped in the main
+    // view (a big saving with 10 players), while the sun's shadow pass still draws them all.
+    if (o.isSkinnedMesh && !fp) {
+      const inv = o.matrixWorld.clone().invert();
+      const c = new THREE.Vector3(0, SOLDIER_H * 0.55, 0).applyMatrix4(inv);
+      o.boundingSphere = new THREE.Sphere(c, 2.2 / Math.max(1e-6, o.matrixWorld.getMaxScaleOnAxis()));
+      o.frustumCulled = true;
+    } else o.frustumCulled = false;
     o.castShadow = !fp; o.receiveShadow = !fp;
     if (/visor/i.test(o.name)) { visor = o; o.material.emissive = new THREE.Color(0); o.material.roughness = 0.2; o.material.metalness = 0.6; }
     else { body = o; o.material.emissive = new THREE.Color(0); o.material.roughness = 0.82; }

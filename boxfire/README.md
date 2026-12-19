@@ -18,7 +18,7 @@ A fast, gritty tactical first-person arena shooter that runs in any modern brows
 - **Spawn protection:** you can't be hurt for a moment after spawning, or until you fire. You never spawn where a living enemy can see you, and for 20 s after you spawn no enemy can spawn close to you or anywhere behind you.
 - **Footsteps:** sprinting is loud (bots hear it ~26 m away), walking quieter (~12 m), crouch-walking silent.
 - **Lean:** hold Z or X to peek left or right around a corner (D-pad on a controller). Only your head and shoulders show, and that's all they can hit.
-- **Movement:** grounded and tactical: walk 4.8 m/s, sprint 6.0 m/s, a short hop with a pause after each landing (no jump-spam).
+- **Movement:** grounded and tactical: walk 4.8 m/s, sprint 6.0 m/s, a low hop (about knee high) with a pause after each landing (no jump-spam); jump into a taller ledge to vault up onto it.
 - **Graphics:** realistic look: animated soldier characters with team visors and armbands, detailed procedural guns with working sights, baked concrete/brick/metal/wood textures, city and town surroundings, photo skies and image lighting, impact sparks and bullet decals. Low / Medium / High in Settings; the game lowers resolution on its own if frames drop.
 - **Sound you can play by:** layered gunshots, footsteps for every player panned left/right by direction, bullet cracks, mechanical reloads. Music drops lower during matches.
 - **Enemy markers:** a small red diamond above every enemy you can see (walls still hide it).
