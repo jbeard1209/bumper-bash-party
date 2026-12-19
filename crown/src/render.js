@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { CARDS, DIRS, RULES } from './sim.js';
+import { CARDS, DIRS, RULES, canBreach, cheb } from './sim.js';
 
 export const TEAM = [
   { name: 'Ruby',   hex: 0xff4d6d, css: '#ff4d6d', dark: 0xa3163a },
@@ -19,9 +19,9 @@ export const TEAM = [
   { name: 'Teal',   hex: 0x22d6d6, css: '#22d6d6', dark: 0x0e7f86 },
 ];
 const GOLD = 0xffc83d;
-const KINDS = ['scout', 'lancer', 'hopper', 'archer', 'warden', 'banner', 'ram', 'champion', 'wall', 'keg'];
+const KINDS = ['scout', 'pike', 'lancer', 'hopper', 'archer', 'assassin', 'ram', 'catapult', 'champion', 'wall', 'keg'];
 // how tall each piece stands (for labels)
-export const PIECE_H = { scout: 0.75, lancer: 1.05, hopper: 0.8, archer: 0.95, warden: 0.9, banner: 1.45, ram: 0.75, champion: 1.25, wall: 0.7, keg: 0.6 };
+export const PIECE_H = { scout: 0.75, pike: 1.0, lancer: 1.05, hopper: 0.8, archer: 0.95, assassin: 0.95, ram: 0.75, catapult: 0.95, champion: 1.25, wall: 0.7, keg: 0.6 };
 
 // ---------------------------------------------------------------- geometry kit
 function lathe(pts, seg = 18) { return new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg); }
@@ -104,6 +104,28 @@ function pieceGeo(kind) {
       for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; gold.push(tr(new THREE.ConeGeometry(0.035, 0.12, 5), Math.cos(a) * 0.16, 1.15, Math.sin(a) * 0.16)); }
       gold.push(rod(1.1, 0.04, 0.62, 0.55, 0.22), tip(0.24, 0.08, 1.25, 0.55, 0.22), tr(new THREE.BoxGeometry(0.06, 0.06, 0.28), 0.1, 0.55, 0.22));
       gold.push(tr(new THREE.CylinderGeometry(0.22, 0.22, 0.05, 16), 0.05, 0.5, -0.32, Math.PI / 2));
+      break;
+    case 'pike': // a short, square fellow behind a fan of three pikes: it jabs the three squares in front
+      body.push(lathe([[0, 0.12], [0.26, 0.12], [0.22, 0.4], [0.18, 0.56], [0, 0.58]]));
+      body.push(tr(new THREE.SphereGeometry(0.15, 14, 10), 0, 0.7));
+      gold.push(BASE(0.32), tr(new THREE.CylinderGeometry(0.17, 0.19, 0.08, 12), 0, 0.82)); // kettle helm brim
+      gold.push(tr(new RoundedBoxGeometry(0.08, 0.42, 0.42, 2, 0.03), 0.24, 0.4, 0)); // shield
+      for (const a of [-0.55, 0, 0.55]) gold.push(rod(0.85, 0.022, 0.42 * Math.cos(a), 0.46, -0.42 * Math.sin(a), a), tip(0.2, 0.05, 0.88 * Math.cos(a), 0.46, -0.88 * Math.sin(a), a));
+      break;
+    case 'assassin': // a slim hooded figure with two daggers held out on the diagonals
+      body.push(lathe([[0, 0.12], [0.2, 0.12], [0.13, 0.4], [0.1, 0.62], [0, 0.64]]));
+      body.push(tr(new THREE.ConeGeometry(0.16, 0.42, 10), 0, 0.84)); // hood
+      body.push(tr(new THREE.ConeGeometry(0.24, 0.5, 10, 1, true), -0.04, 0.42, 0)); // cloak
+      gold.push(BASE(0.26), tr(new THREE.BoxGeometry(0.05, 0.03, 0.16), 0.13, 0.72, 0)); // eye slit
+      for (const sd of [-1, 1]) gold.push(rod(0.34, 0.02, 0.24, 0.46, sd * 0.24, sd * -Math.PI / 4), tip(0.22, 0.05, 0.47, 0.46, sd * 0.47, sd * -Math.PI / 4));
+      break;
+    case 'catapult': // a wooden cart with a throwing arm and a boulder: it lobs over the front line
+      body.push(tr(new RoundedBoxGeometry(0.72, 0.16, 0.5, 2, 0.04), 0, 0.24, 0));
+      body.push(tr(new THREE.BoxGeometry(0.08, 0.36, 0.08), -0.05, 0.48, 0.18), tr(new THREE.BoxGeometry(0.08, 0.36, 0.08), -0.05, 0.48, -0.18));
+      body.push(tr(new THREE.CylinderGeometry(0.035, 0.035, 0.85, 6), 0.05, 0.58, 0, 0, 0, -1.05)); // arm
+      gold.push(tr(new THREE.CylinderGeometry(0.05, 0.05, 0.44, 8), -0.05, 0.62, 0, Math.PI / 2)); // axle
+      gold.push(tr(new THREE.SphereGeometry(0.13, 12, 8), -0.34, 0.83, 0)); // boulder in the bucket
+      for (const [x, z] of [[-0.24, -0.27], [-0.24, 0.27], [0.24, -0.27], [0.24, 0.27]]) gold.push(tr(new THREE.CylinderGeometry(0.12, 0.12, 0.05, 12), x, 0.12, z, Math.PI / 2));
       break;
     case 'wall':
       body.push(tr(new RoundedBoxGeometry(0.86, 0.6, 0.86, 3, 0.1), 0, 0.3));
@@ -240,6 +262,8 @@ export class View {
       stone: std({ color: 0xf1e9ff, roughness: 0.7 }),
       plate: std({ color: 0xfff2c8, roughness: 0.35, metalness: 0.2 }),
       grass: std({ color: 0x7fd99a, roughness: 0.8, flatShading: true }),
+      flagBlack: std({ color: 0x17121f, roughness: 0.7, side: THREE.DoubleSide }),
+      flagRed: std({ color: 0xff2a3d, emissive: 0x8a0010, roughness: 0.5, side: THREE.DoubleSide }),
     };
     this.RING = { gold: 6, orange: 7, ice: 8, white: 9 };
     const g = document.createElement('canvas'); g.width = g.height = 64; const x = g.getContext('2d');
@@ -341,7 +365,12 @@ export class View {
       for (const m of [bd, gd, cu]) { m.castShadow = !this.lo; inner.add(m); }
       g.add(inner); g.position.set(t.x - cx, 0, t.y - cy);
       inner.rotation.y = Math.atan2(cx - t.x, cy - t.y); // seat's front (+z) toward the centre
-      g.userData = { inner, body: bd, hit: 0, dead: 0, side: s };
+      // the danger flag: the king runs it up when enemies close in (black), red when a breach is on
+      const flag = new THREE.Group(); flag.position.set(0.5, 0, -0.33); inner.add(flag);
+      const pole = new THREE.Mesh(this.flagPole || (this.flagPole = new THREE.CylinderGeometry(0.03, 0.03, 2.9, 6).translate(0, 1.45, 0)), this.m.gold); flag.add(pole);
+      const cloth = new THREE.Mesh(this.flagCloth || (this.flagCloth = new THREE.PlaneGeometry(0.75, 0.46, 6, 1).translate(0.375, 0, 0)), this.m.flagBlack); cloth.position.y = 0.5; flag.add(cloth);
+      flag.visible = false;
+      g.userData = { inner, body: bd, hit: 0, dead: 0, side: s, flag, cloth, up: 0 };
       G.add(g); return g;
     });
     const B = { G, ov, ovCol, ovCap, ovSty, cur: new Float32Array(W * H * 4), flash: new Float32Array(W * H), thrones, W, H, cx, cy, R };
@@ -520,7 +549,8 @@ export class View {
         if (!tp) break;
         a.userData.punch = 1; a.userData.pdx = tp.x - a.position.x; a.userData.pdz = tp.z - a.position.z;
         const card = a.userData.kind;
-        if (card === 'archer') this.bolt(new THREE.Vector3(a.position.x, 0.6, a.position.z), new THREE.Vector3(tp.x, 0.5, tp.z), a.userData.side, 0.12 + 0.05 * Math.hypot(a.userData.pdx, a.userData.pdz));
+        if (card === 'catapult') this.bolt(new THREE.Vector3(a.position.x, 0.9, a.position.z), new THREE.Vector3(tp.x, 0.4, tp.z), a.userData.side, 0.45);
+        else if (card === 'archer') this.bolt(new THREE.Vector3(a.position.x, 0.6, a.position.z), new THREE.Vector3(tp.x, 0.5, tp.z), a.userData.side, 0.12 + 0.05 * Math.hypot(a.userData.pdx, a.userData.pdz));
         else this.sparks.emit(tp.x - a.userData.pdx * 0.2, 0.5, tp.z - a.userData.pdz * 0.2, card === 'ram' ? 0xffc83d : 0xffffff, card === 'champion' || card === 'ram' ? 12 : 7, 1.6, 1.4, 0.09, 0.35);
         if (e.to) { const t = this.ents.get(e.to); if (t) t.userData.hurt = 1; }
         else { B.thrones[e.throne].userData.hit = 1; this.shake(0.12); }
@@ -543,9 +573,11 @@ export class View {
       case 'throneHit': { const t = B.thrones[e.side]; t.userData.hit = 1; this.sparks.emit(t.position.x, 1.2, t.position.z, 0xffffff, 10, 2.5, 2, 0.1, 0.4); break; }
       case 'out': { const t = B.thrones[e.side]; t.userData.dead = 0.001; t.userData.body.material = this.m.ruin; this.sparks.emit(t.position.x, 1, t.position.z, TEAM[e.side].hex, 120, 5, 5, 0.2, 1.2); this.ring(t.position.x, t.position.z, e.side, 6, 0.9); this.shake(0.6); break; }
       case 'keg': this.flashTiles(e.x, e.y, 1, 0xff8a1c); break;
+      case 'shove': { const x = this.gx(e.x), z = this.gz(e.y); this.ring(x, z, this.RING.white, 5, 0.5); this.sparks.emit(x, 0.4, z, 0xffffff, 30, 4.2, 1.2, 0.12, 0.5); this.flashTiles(e.x, e.y, 1, 0xffffff); this.shake(0.15); break; }
+      case 'breach': { const t = B.thrones[e.side]; if (t) { this.ring(t.position.x, t.position.z, this.RING.orange, 4, 0.7); this.sparks.emit(t.position.x, 2.4, t.position.z, 0xff2a3d, 20, 2, 2, 0.12, 0.6); } break; }
       case 'shield': { const x = this.gx(e.x), z = this.gz(e.y); this.ring(x, z, this.RING.white, 1.3, 0.3); break; }
       case 'push': { const p = this.entPos(e.id); if (p) this.sparks.emit(p.x, 0.3, p.z, 0xffffff, 10, 2.4, 1.2, 0.08, 0.35); break; }
-      case 'boom': { const x = this.gx(e.x), z = this.gz(e.y); this.ring(x, z, this.RING.orange, 5.2, 0.6); this.sparks.emit(x, 0.5, z, 0xffb020, 50, 4.5, 3.2, 0.2, 0.7); this.sparks.emit(x, 0.5, z, 0x5a4a6a, 20, 2, 2.5, 0.25, 0.9); this.flashTiles(e.x, e.y, 1, 0xffb020); this.shake(0.35); break; }
+      case 'boom': { const x = this.gx(e.x), z = this.gz(e.y); if (e.small) { this.ring(x, z, this.RING.orange, 3.6, 0.45); this.sparks.emit(x, 0.4, z, 0xd9b38c, 26, 3, 2.4, 0.16, 0.6); this.flashTiles(e.x, e.y, 1, 0xffb020); this.shake(0.12); break; } this.ring(x, z, this.RING.orange, 5.2, 0.6); this.sparks.emit(x, 0.5, z, 0xffb020, 50, 4.5, 3.2, 0.2, 0.7); this.sparks.emit(x, 0.5, z, 0x5a4a6a, 20, 2, 2.5, 0.25, 0.9); this.flashTiles(e.x, e.y, 1, 0xffb020); this.shake(0.35); break; }
       case 'frost': { const x = this.gx(e.x), z = this.gz(e.y); this.ring(x, z, this.RING.ice, 6.5, 0.7); this.sparks.emit(x, 0.6, z, 0xbfe9ff, 40, 3.5, 1.5, 0.14, 0.8); this.flashTiles(e.x, e.y, 1, 0x9fdcff); break; }
     }
   }
@@ -623,8 +655,6 @@ export class View {
     const over = (x, y, hex, a, s) => { if (x < 0 || y < 0 || x >= W || y >= H || m.b.kind[y * W + x] !== 1) return; const i = y * W + x; c3.setHex(hex); col[i * 4] = c3.r; col[i * 4 + 1] = c3.g; col[i * 4 + 2] = c3.b; col[i * 4 + 3] = a; sty[i] = s; cap[i * 4 + 3] = 0; };
     // kegs about to blow
     for (const s of m.spells) { const a = 0.35 + 0.3 * Math.abs(Math.sin(this.time * (6 + (1 - s.fuse) * 14))); for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) over(s.x + dx, s.y + dy, 0xff8a1c, a, 1); }
-    // the next crown shrine pulses gold
-    if (m.obj === 'crown' && m.crown.t < RULES.crownWarn) { const s = m.b.shrines[m.crown.next]; over(s.x, s.y, GOLD, 0.45 + 0.4 * Math.abs(Math.sin(this.time * 5)), 2); }
     const want = new Set();
     const zone = (u, hex, a) => m.zoneOf(u, (i, x, y) => over(x, y, hex, a, 2));
     const zoneFill = (u, hex, a) => m.zoneOf(u, (i, x, y) => over(x, y, hex, a, 0));
@@ -645,6 +675,8 @@ export class View {
         const okk = C.kind === 'spell' ? false : m.canDropAt(cu.side, x, y);
         // your own ground is already your colour: legal squares just glow a little brighter
         if (okk) { const i = y * W + x; const k2 = 0.1 + 0.08 * Math.sin(this.time * 4); col[i * 4] += (1 - col[i * 4]) * k2; col[i * 4 + 1] += (1 - col[i * 4 + 1]) * k2; col[i * 4 + 2] += (1 - col[i * 4 + 2]) * k2; }
+        // an enemy king's yard: your colour but no drops (dotted red rim)
+        else if (C.kind !== 'spell' && m.inYard && m.own[y * W + x] === (m.key ? m.key[cu.side] : cu.side) && m.inYard(cu.side, x, y)) over(x, y, 0xff3355, 0.7, 2);
       }
       const bad = cu.ok === false;
       if (C.kind === 'spell') { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) over(cu.x + dx, cu.y + dy, bad ? 0xff3355 : cu.card === 'frost' ? 0x9fdcff : 0xff8a1c, 0.6, 0); continue; }
@@ -726,24 +758,23 @@ export class View {
       d.hit = Math.max(0, d.hit - dt * 4);
       if (d.dead > 0) { d.dead = Math.min(1, d.dead + dt * 1.6); d.inner.rotation.x = -d.dead * 1.1; d.inner.position.y = -d.dead * 0.35; }
       else d.inner.position.x = Math.sin(t * 60) * 0.04 * d.hit;
+      // danger: red while a breach bar fills, black while an enemy fighting piece is in the king's yard
+      const p = m.p[i]; let lvl = 0;
+      if (!p.out) {
+        if (p.breach > 0) lvl = 2;
+        else { const tt = m.b.thrones[i]; for (const u of m.units) if (u.hp > 0 && (m.key ? m.key[u.side] !== m.key[i] : u.side !== i) && canBreach(CARDS[u.card]) && cheb(u.x, u.y, tt.x, tt.y) <= RULES.yard) { lvl = 1; break; } }
+      }
+      d.up += ((lvl ? 1 : 0) - d.up) * Math.min(1, dt * 5);
+      d.flag.visible = d.up > 0.02;
+      if (d.flag.visible) {
+        d.cloth.material = lvl === 2 ? this.m.flagRed : this.m.flagBlack;
+        d.cloth.position.y = 0.5 + d.up * 2.15;
+        const wave = lvl === 2 ? 9 : 4; const pos = d.cloth.geometry.attributes.position;
+        d.cloth.rotation.y = Math.sin(t * wave * 0.5) * 0.25;
+        d.cloth.scale.setScalar(lvl === 2 ? 1.2 + 0.1 * Math.sin(t * 12) : 1);
+      }
     });
-    // the crown sits over the live crown shrine and flies to the next one
-    const cr = m.crown, cu = this.crown.userData;
-    if (m.obj === 'crown') {
-      const k = cr.live ? cr.k : -1;
-      const s = k >= 0 ? m.b.shrines[k] : m.b.shrines[cr.next];
-      const target = new THREE.Vector3(this.gx(s.x), k >= 0 ? 2.1 + Math.sin(t * 2.5) * 0.12 : 4 + Math.sin(t * 2) * 0.2, this.gz(s.y));
-      if (cu.k !== k) { cu.from.copy(this.crown.position); cu.fly = cu.k === -9 ? 1 : 0; cu.k = k; }
-      cu.fly = Math.min(1, cu.fly + dt / 0.9);
-      if (cu.fly < 1) { const f = cu.fly, ef = f * f * (3 - 2 * f); this.crown.position.lerpVectors(cu.from, target, ef); this.crown.position.y += Math.sin(f * Math.PI) * 2.5; cu.spin.rotation.y += dt * 10; }
-      else { this.crown.position.lerp(target, Math.min(1, dt * 6)); cu.spin.rotation.y += dt * 1.6; }
-      this.crown.rotation.y = -this.world.rotation.y; this.crown.rotation.x = 0.6;
-      this.crown.visible = true;
-      this.beacon.visible = k >= 0; if (k >= 0) this.beacon.position.set(target.x, 3.5, target.z);
-      const nx = m.b.shrines[cr.next];
-      this.nextBeacon.visible = cr.t < RULES.crownWarn; this.nextBeacon.position.set(this.gx(nx.x), 2.5, this.gz(nx.y));
-      this.m.beacon.opacity = 0.1 + 0.05 * Math.sin(t * 4);
-    } else { this.crown.visible = false; this.beacon.visible = false; this.nextBeacon.visible = false; }
+    this.crown.visible = false; this.beacon.visible = false; this.nextBeacon.visible = false;
   }
   toScreen(x, y, z) {
     const v = (this._v || (this._v = new THREE.Vector3())).set(x, y, z);
@@ -768,37 +799,37 @@ export class View {
         g.lineWidth = 3.5 * sc; g.strokeStyle = TEAM[u.side].css;
         g.beginPath(); g.arc(x, y, 16 * sc, -Math.PI / 2, -Math.PI / 2 + (1 - u.load / RULES.load) * Math.PI * 2); g.stroke();
       }
-      if (u.hp < u.max || hov || C.life) {
+      {
+        // every piece shows its health as a number (and a bar), so you can see what a cheap card would finish off
         const [x, y] = this.toScreen(e.position.x, (PIECE_H[u.card] || 1) * 1.25 + 0.3, e.position.z);
-        const w = (C.hp >= 10 ? 36 : 26) * sc, h = 4.5 * sc, f = Math.max(0, u.hp / u.max);
-        g.fillStyle = 'rgba(20,10,40,.7)'; g.fillRect(x - w / 2 - 1, y - h / 2 - 1, w + 2, h + 2);
-        g.fillStyle = TEAM[u.side].css; g.fillRect(x - w / 2, y - h / 2, w * f, h);
-        if (C.life) { g.fillStyle = 'rgba(255,255,255,.6)'; g.fillRect(x - w / 2, y + h / 2 + 1, w * Math.max(0, u.life / C.life), 2 * sc); }
+        const w = (C.hp >= 10 ? 30 : 22) * sc, h = 4 * sc, f = Math.max(0, u.hp / u.max);
+        const bx = x - w / 2 + 7 * sc;
+        g.fillStyle = 'rgba(20,10,40,.72)'; g.fillRect(bx - 1, y - h / 2 - 1, w + 2, h + 2);
+        g.fillStyle = f > 0.34 ? TEAM[u.side].css : '#ff3355'; g.fillRect(bx, y - h / 2, w * f, h);
+        if (C.life) { g.fillStyle = 'rgba(255,255,255,.6)'; g.fillRect(bx, y + h / 2 + 1, w * Math.max(0, u.life / C.life), 2 * sc); }
+        g.font = `800 ${(hov ? 13 : 11) * sc}px system-ui`; g.lineWidth = 3 * sc; g.strokeStyle = 'rgba(20,10,40,.9)'; g.fillStyle = '#fff';
+        g.strokeText(u.hp, bx - 8 * sc, y + 0.5); g.fillText(u.hp, bx - 8 * sc, y + 0.5);
       }
       if (u.frozen > 0) { const [x, y] = this.toScreen(e.position.x, 1.4, e.position.z); g.font = `${13 * sc}px system-ui`; g.fillStyle = '#dff6ff'; g.fillText('❄', x, y); }
     }
-    // crown timers
-    if (m.obj === 'crown') {
-      const cr = m.crown;
-      const big = `400 ${22 * sc}px 'Lilita One', 'Arial Black', sans-serif`, small = `400 ${13 * sc}px 'Lilita One', 'Arial Black', sans-serif`;
-      const label = (s, y0, txt, col, font) => { const [x, y] = this.toScreen(this.gx(s.x), y0, this.gz(s.y)); g.font = font; g.lineWidth = 4 * sc; g.strokeStyle = 'rgba(40,20,70,.85)'; g.fillStyle = col; g.strokeText(txt, x, y); g.fillText(txt, x, y); };
-      if (cr.live) {
-        const s = m.b.shrines[cr.k]; const o = m.own[m.idx(s.x, s.y)];
-        label(s, 3.4, `${Math.ceil(cr.t)}`, o >= 0 ? TEAM[o].css : o === -2 ? '#fff' : '#ffc83d', big);
-      } else {
-        const s = m.b.shrines[cr.next]; label(s, 2.6, `${Math.ceil(cr.t)}`, '#ffc83d', big);
-      }
-      if (cr.live && cr.t < RULES.crownWarn) { const s = m.b.shrines[cr.next]; label(s, 3.2, `NEXT ${Math.ceil(cr.t)}`, '#ffc83d', small); }
+    // gold wells: who holds each one (+energy)
+    for (const sh of m.b.shrines) {
+      const o = m.paint ? m.paint[m.idx(sh.x, sh.y)] : -1;
+      const [x, y] = this.toScreen(this.gx(sh.x), 0.5, this.gz(sh.y));
+      g.font = `800 ${10 * sc}px system-ui`; g.lineWidth = 3 * sc; g.strokeStyle = 'rgba(40,20,70,.85)'; g.fillStyle = o >= 0 ? TEAM[o].css : '#ffc83d';
+      const txt = `⚡+${Math.round(RULES.wellBoost * 100)}%`; g.strokeText(txt, x, y + 14 * sc); g.fillText(txt, x, y + 14 * sc);
     }
-    // thrones
+    // kings: names (3+ seats) and the breach countdown
     m.p.forEach((p, i) => {
       const th = this.B.thrones[i]; if (!th || p.out) return;
-      const [x, y] = this.toScreen(th.position.x, 2.5, th.position.z);
-      const w = 54 * sc, h = 8 * sc, f = Math.max(0, p.throne / RULES.throneHp);
-      g.fillStyle = 'rgba(20,10,40,.75)'; g.fillRect(x - w / 2 - 2, y - h / 2 - 2, w + 4, h + 4);
-      g.fillStyle = f > 0.3 ? TEAM[i].css : '#ff3355'; g.fillRect(x - w / 2, y - h / 2, w * f, h);
-      g.font = `800 ${9 * sc}px system-ui`; g.fillStyle = '#fff'; g.fillText(Math.ceil(p.throne), x, y + 0.5);
-      if (m.n > 2) { g.font = `700 ${11 * sc}px system-ui`; g.lineWidth = 3 * sc; g.strokeStyle = 'rgba(30,15,55,.85)'; g.fillStyle = TEAM[i].css; g.strokeText(p.name, x, y - 12 * sc); g.fillText(p.name, x, y - 12 * sc); }
+      const [x, y] = this.toScreen(th.position.x, 3.3, th.position.z);
+      if (m.n > 2) { g.font = `700 ${11 * sc}px system-ui`; g.lineWidth = 3 * sc; g.strokeStyle = 'rgba(30,15,55,.85)'; g.fillStyle = TEAM[i].css; g.strokeText(p.name, x, y - 14 * sc); g.fillText(p.name, x, y - 14 * sc); }
+      if (p.breach > 0) {
+        const left = Math.max(0, RULES.breach - p.breach), r = 17 * sc;
+        g.fillStyle = 'rgba(40,0,10,.8)'; g.beginPath(); g.arc(x, y + 8 * sc, r + 3 * sc, 0, Math.PI * 2); g.fill();
+        g.lineWidth = 4 * sc; g.strokeStyle = '#ff2a3d'; g.beginPath(); g.arc(x, y + 8 * sc, r, -Math.PI / 2, -Math.PI / 2 + (p.breach / RULES.breach) * Math.PI * 2); g.stroke();
+        g.font = `400 ${17 * sc}px 'Lilita One', 'Arial Black', sans-serif`; g.fillStyle = '#fff'; g.fillText(left.toFixed(1), x, y + 9 * sc);
+      }
     });
   }
 

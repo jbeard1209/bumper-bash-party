@@ -285,3 +285,66 @@ svg.pat { width: 44px; height: 44px; flex: none; }
 }
 .sc .gr { margin-left: 8px; font-size: 11px; font-weight: 800; color: var(--tc); font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px #000; }
 .sc .mate { color: var(--mc); font-weight: 800; }
+
+/* ---------------------------------------------------------------- v5: every card in hand, open numbers */
+.hand .card.slot { width: 64px; height: 88px; border-radius: 12px; border-width: 2.5px; }
+.hand .card.slot img { width: 70px; height: 70px; top: 40%; }
+.hand .card.slot .spell { width: 38px; height: 38px; top: 38%; }
+.hand .cards { gap: 6px; }
+.card .sb { position: absolute; left: 0; right: 0; bottom: 17px; z-index: 2; display: flex; justify-content: center; gap: 3px; pointer-events: none; }
+.card .sb i { font-style: normal; font-size: 10px; font-weight: 800; line-height: 1; padding: 2px 4px; border-radius: 6px; background: rgba(16,8,34,.72); font-variant-numeric: tabular-nums; }
+.card.mini .sb { bottom: 13px; } .card.mini .sb i { font-size: 8px; padding: 1px 3px; }
+.card .rt { font-size: 10px; letter-spacing: .06em; text-align: center; line-height: 1.1; padding: 0 4px; }
+.card.resting { opacity: .7; }
+.hand { position: relative; }
+.hand.rush .enf { background: linear-gradient(90deg, #ffe07a, #ff7ad9); animation: rush .5s ease-in-out infinite alternate; }
+@keyframes rush { to { filter: brightness(1.35); } }
+.cinfo { position: absolute; right: 0; bottom: calc(100% + 10px); width: 300px; padding: 10px 12px; border-radius: 14px; background: rgba(16,10,40,.9); border: 2px solid rgba(255,255,255,.18); font-size: 12px; text-align: left; pointer-events: none; opacity: 0; transform: translateY(6px); transition: opacity .12s, transform .12s; }
+.cinfo.on { opacity: 1; transform: none; }
+.cinfo p, .cdet p { margin: 4px 0 6px; line-height: 1.35; opacity: .9; }
+.ci-h { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+.ci-h .ci-c { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff3b0, #ffc83d 55%, #d07a00); color: #3a1d00; font-family: 'Lilita One', sans-serif; font-size: 13px; }
+.ci-h .zpic { width: 34px; height: 34px; margin-left: auto; }
+.cinfo .live { font-weight: 800; color: var(--gold); margin-top: 2px; }
+.cinfo table, .cdet table { width: 100%; border-collapse: collapse; }
+.cinfo th, .cdet th { text-align: left; font-weight: 700; opacity: .65; padding: 1px 8px 1px 0; white-space: nowrap; vertical-align: top; }
+.cinfo td, .cdet td { padding: 1px 0; }
+.sc .th { margin-left: 4px; opacity: 1; font-size: 12px; }
+.sc .th.brk { color: #fff; background: #ff2a3d; padding: 0 6px; border-radius: 8px; font-weight: 800; animation: pulse2 .35s ease-in-out infinite alternate; }
+.sc .th.out { opacity: .6; }
+.sc.danger { box-shadow: 0 0 0 2px #ff2a3d, 0 0 18px rgba(255,42,61,.55); }
+@keyframes pulse2 { to { transform: scale(1.1); } }
+.ann.warn { color: #ffb3b9; }
+.panel.cards { width: min(980px, 97vw); }
+.ctab { max-height: 52vh; overflow: auto; border-radius: 12px; background: rgba(0,0,0,.18); }
+.ctab table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.ctab th { position: sticky; top: 0; background: #2a1d58; padding: 6px 6px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; opacity: .9; }
+.ctab td { padding: 3px 6px; border-top: 1px solid rgba(255,255,255,.06); text-align: center; }
+.ctab td.cn { display: flex; align-items: center; gap: 8px; text-align: left; }
+.ctab td.cn .card.mini { width: 40px; height: 52px; } .ctab td.cn .card.mini img { width: 44px; height: 44px; } .ctab td.cn .card .sb, .ctab td.cn .card .nm { display: none; }
+.ctab td.zc svg { width: 40px; height: 40px; }
+.ctab td.sp { font-size: 11px; text-align: left; opacity: .85; }
+.ctab tr[data-id] { cursor: pointer; } .ctab tr[data-id]:hover, .ctab tr.on { background: rgba(255,200,61,.14); }
+.cdet { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.06); text-align: left; font-size: 13px; min-height: 40px; }
+@media (max-width: 760px), (max-height: 520px) {
+  .hand .card.slot { width: 46px; height: 64px; border-radius: 9px; border-width: 2px; }
+  .hand .card.slot img { width: 50px; height: 50px; }
+  .hand .card.slot .spell { width: 28px; height: 28px; }
+  .hand .card.slot .cost { width: 18px; height: 18px; font-size: 11px; }
+  .hand .card.slot .nm { font-size: 8px; padding: 2px 1px; }
+  .hand .card.slot .sb { bottom: 12px; } .hand .card.slot .sb i { font-size: 8px; padding: 1px 2px; }
+  .hand .card.slot .zp { display: none; }
+  .hand .cards { gap: 4px; }
+  .cinfo { display: none; }
+}
+@media (orientation: portrait) and (max-width: 760px) {
+  .hand .cards { display: grid; grid-template-columns: repeat(7, auto); gap: 4px; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .hand .cards { grid-template-columns: repeat(3, auto); gap: 4px; padding-top: 4px; }
+  .hand .card.slot { width: 42px; height: 56px; }
+  .hand .card.slot img { width: 46px; height: 46px; }
+  .hand .card.slot .nm { display: none; } .hand .card.slot .sb { bottom: 2px; }
+}
+.cinfo { right: auto; left: 0; }
+.card .hk { left: 2px; right: auto; top: 27px; font-size: 9px; padding: 0 3px; }
