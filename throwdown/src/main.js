@@ -71,12 +71,13 @@ async function setLooks(a, b) {
 
 // ---------------------------------------------------------------- HUD
 function buildHUD() {
+  for (const k in hudCache) delete hudCache[k]; hintSeen.surge = [false, false]; hintSeen.tired = [-1, -1];
   hud.innerHTML = `
     <div class="bars">
       ${[0, 1].map((i) => `<div class="side s${i}">
         <div class="nm"><b data-h="name${i}"></b><span class="pips" data-h="pips${i}"></span></div>
         <div class="hp"><i class="trail" data-h="trail${i}"></i><i class="fill" data-h="hp${i}"></i></div>
-        <div class="sub"><div class="surge"><i data-h="m${i}"></i><span>SURGE</span></div><div class="guard"><i data-h="g${i}"></i></div></div>
+        <div class="sub"><div class="meter sta"><label data-h="gl${i}">STAMINA</label><div class="bar"><i data-h="g${i}"></i></div></div><div class="meter srg"><label data-h="ml${i}">SURGE</label><div class="bar"><i data-h="m${i}"></i></div></div></div>
         <div class="combo" data-h="combo${i}"></div>
       </div>`).join('<div class="clock"><b data-h="time">1:30</b><small data-h="round">ROUND 1</small></div>')}
     </div>
@@ -93,21 +94,36 @@ function buildHUD() {
 }
 const H = (k) => hud.querySelector(`[data-h="${k}"]`);
 const trails = [100, 100];
+const hudCache = {};
+const hintSeen = { surge: [false, false], tired: [-1, -1] };
 function updateHUD(F, dt) {
   for (const f of F.f) {
     const i = f.i;
     const tag = app.cpu[i] ? `CPU ${LEVELS[app.kind === 'watch' ? (i ? app.level2 || app.level : app.level) : app.cpuLevel || app.level].label}` : app.kind === 'training' && i === 1 ? 'SPARRING' : '';
-    H('name' + i).innerHTML = esc(app.looks[i].name) + (tag ? `<small class="tag">${tag}</small>` : '');
+    const nm = esc(app.looks[i].name) + (tag ? `<small class="tag">${tag}</small>` : '');
+    if (hudCache['n' + i] !== nm) { hudCache['n' + i] = nm; H('name' + i).innerHTML = nm; } // DOM writes only when something changed
     H('hp' + i).style.width = f.hp + '%';
     trails[i] = f.hp < trails[i] ? trails[i] - Math.min(trails[i] - f.hp, dt * 40) : f.hp;
     H('trail' + i).style.width = trails[i] + '%';
-    const m = H('m' + i); m.style.width = f.meter + '%'; m.parentNode.classList.toggle('full', f.meter >= 100); m.parentNode.classList.toggle('on', f.surge > 0);
-    if (f.surge > 0) m.style.width = (f.surge / 360) * 100 + '%';
-    H('g' + i).style.width = f.guard + '%'; H('g' + i).parentNode.classList.toggle('low', f.guard < 35);
+    // Surge: the comeback meter (fills as you take hits); full = press its key for a burst
+    const m = H('m' + i), mm = m.closest('.meter'), full = f.meter >= 100 && f.surge === 0;
+    m.style.width = (f.surge > 0 ? (f.surge / 360) * 100 : f.meter) + '%';
+    mm.classList.toggle('full', full); mm.classList.toggle('on', f.surge > 0);
+    const ml = f.surge > 0 ? 'SURGE ON' : full ? (app.cpu[i] ? 'SURGE READY' : `SURGE READY: ${surgeKey(i)}`) : 'SURGE';
+    if (H('ml' + i).textContent !== ml) H('ml' + i).textContent = ml;
+    // stamina: every strike costs some; low = slower, softer strikes
+    const g = H('g' + i), tired = f.guard < 30; g.style.width = f.guard + '%'; g.closest('.meter').classList.toggle('low', tired);
+    const gl = tired ? 'TIRED' : 'STAMINA'; if (H('gl' + i).textContent !== gl) H('gl' + i).textContent = gl;
+    // first time per fight: say what a full Surge bar means and how to use it; once a round: that you're tired
+    if (!app.cpu[i] && F.phase === 'fight' && !app.train) {
+      if (full && !hintSeen.surge[i]) { hintSeen.surge[i] = true; callout2(`SURGE READY: PRESS ${surgeKey(i).toUpperCase()}`, i, 2.2); }
+      if (f.guard < 12 && hintSeen.tired[i] !== F.round) { hintSeen.tired[i] = F.round; callout2('TIRED! EASE OFF TO RECOVER', i, 1.8); }
+    }
     // rounds banked on the judges' cards so far
-    H('pips' + i).innerHTML = Array.from({ length: f.wins }, () => '<i class="on"></i>').join('');
+    if (hudCache['p' + i] !== f.wins) { hudCache['p' + i] = f.wins; H('pips' + i).innerHTML = Array.from({ length: f.wins }, () => '<i class="on"></i>').join(''); }
     const c = H('combo' + i);
-    if (f.combo >= 2 && f.st === 'attack') { c.textContent = `${f.combo} HIT COMBO`; c.classList.add('show'); } else if (f.st !== 'attack') c.classList.remove('show');
+    if (comboHintT[i] > 0) comboHintT[i] -= dt;
+    else if (f.combo >= 2 && f.st === 'attack') { c.textContent = `${f.combo} HIT COMBO`; c.classList.add('show'); } else if (f.st !== 'attack') c.classList.remove('show');
     hud.querySelector('.s' + i).classList.toggle('danger', f.hp < 25);
   }
   const sec = Math.ceil(F.time);
@@ -119,6 +135,19 @@ function updateHUD(F, dt) {
 
 // ---------------------------------------------------------------- the ground: what each button does right now, and when to stop the other fighter
 // the key (or button) that does a ground move for fighter i on this device
+// after a combo lands, say how it was done (under the callout), so it can be done again
+const COMBO_KEYS = { 'One-Two': ['punch', 'punch'], 'Jab-Hook': ['punch', 'back+punch'], 'Jab-Kick': ['punch', 'kick'], 'One-Two-Kick': ['punch', 'punch', 'kick'] };
+function comboHint(i, name) {
+  const c = H('combo' + i); if (!c || !COMBO_KEYS[name]) return;
+  const k = (w) => w.split('+').map((p) => (p === 'back' ? 'Back' : gKey(i, p, app.fight.f[i]) || p)).join(' + ');
+  c.textContent = `${name.toUpperCase()}: ${COMBO_KEYS[name].map(k).join(', ')}`; c.classList.add('show'); comboHintT[i] = 1.6;
+}
+const comboHintT = [0, 0];
+function surgeKey(i) {
+  if (isTouch && (app.kind !== 'local' || i === 0)) return 'SURGE button';
+  if (app.kind === 'local' && (i === 0 ? app.p1pad : app.p2pad) >= 0) return 'Y';
+  return app.kind === 'local' && i === 1 ? 'J' : 'R';
+}
 function gKey(i, k, f) {
   const away = f.face > 0 ? 'l' : 'r';
   if (isTouch && (app.kind !== 'local' || i === 0)) {
@@ -205,7 +234,7 @@ function handleEvents(events) {
         if (app.fight) R.punch(app.fight.f[e.by].face, (e.heavy || e.counter ? 0.11 : 0.05) * shakeScale());
         rumble(e.heavy ? 0.8 : 0.4, e.heavy ? 160 : 90, app.kind === 'local' ? (e.who === 0 ? app.p1pad : app.p2pad) : 'all');
         if (e.counter) { if (e.heavy || e.dmg >= 1.2) callout2('COUNTER!', e.by, 0.9, true); sfx('counter'); }
-        else if (e.comboName) { callout2(e.comboName.toUpperCase() + '!', e.by, 0.9); crowd(0.7, 0.2); }
+        else if (e.comboName) { callout2(e.comboName.toUpperCase() + '!', e.by, 1.1); if (!app.cpu[e.by]) comboHint(e.by, e.comboName); crowd(0.7, 0.2); }
         if (e.combo >= 3) crowd(0.8, 0.2);
         break;
       }
@@ -234,9 +263,10 @@ function handleEvents(events) {
         callout2(e.why === 'ref' ? 'REF STANDS THEM UP' : e.why === 'escape' ? 'BACK ON THE FEET!' : e.why === 'scramble' ? 'SCRAMBLE!' : 'BACK UP', e.who, 1); sfx('swing', 0.6);
         if (app.train && e.why === 'escape' && e.who === 0) trainMark('g:escape');
         break;
-      case 'guardBreak': callout2('GUARD BROKEN!', e.who, 1.1); sfx('heavy'); R.shake = 0.8 * shakeScale(); break;
+      case 'guardBreak': callout2('TOO TIRED TO BLOCK!', e.who, 1.1, true); break;
       case 'knockdown': callout('KNOCKDOWN!', 'kd', 1.3); sfx('thud'); crowd(1, 0.15); R.shake = 1.2 * shakeScale(); app.slow = 0.35; app.slowT = 0.45; break;
       case 'ko': callout(e.how === 'tko' ? 'REFEREE STOPS IT!' : 'K.O.!', 'ko', 2.2); sfx('heavy'); setTimeout(() => sfx('thud'), 450); crowd(1.3, 0.1); R.shake = 1.4 * shakeScale(); app.slow = 0.22; app.slowT = 1.3; R.camT = 0; app.camMode = 'ko'; if (app.fight && replayOn() && app.kind !== 'online' && !(app.kind === 'watch' && spec.skipping)) { app.replayAt = 1; app.replayKo = app.fight.tick; } break;
+      case 'circle': callout2('CIRCLES OUT', e.who, 0.8, true); break;
       case 'surge': callout2('SURGE!', e.who, 1.2); sfx('surge'); { const v = V[e.who]; if (v.ready) R.fx.burst(v.headPos(tmp), 'surge', 2); } crowd(0.9, 0.2); break;
       case 'armor': callout2('TOUGHED IT OUT', e.who, 0.8); sfx('block'); break;
       case 'roundEnd':
@@ -807,10 +837,18 @@ screen.addEventListener('keydown', (e) => { if (e.target.id === 'code' && e.key 
 function setControls() {
   if (app.kind === 'watch' || app.cpu.every(Boolean)) { ctl.set([{ label: 'Watching', rows: [['1 2 3 4', 'speed'], ['K', 'skip to the result'], ['P / Esc', 'pause']] }]); return; }
   const solo = app.kind !== 'local';
-  const keys = (i) => KEY_HELP[i].slice(0, 6);
+  const keys = (i) => KEY_HELP[i];
+  // moves and combos, spelled with this player's keys (Fwd = toward the other fighter)
+  const K = solo ? { p: 'F', k: 'G', d: 'S', b: 'A A / D D' } : { p: 'Punch', k: 'Kick', d: 'Duck', b: 'Back twice' };
+  const tricks = { label: 'Moves & combos', color: '#ffd23f', rows: [
+    [`Fwd + ${K.p}`, 'cross'], [`Back + ${K.p}`, 'hook'], [`${K.d} + ${K.p}`, 'body shot: under a block'],
+    [`Fwd + ${K.k}`, 'head kick'], [`${K.d} + ${K.k}`, 'leg kick: under a block'],
+    [K.b, 'at the ropes: circle out'],
+    [`${K.p} ${K.p}`, 'One-Two'], [`${K.p} ${K.k}`, 'Jab-Kick'], [`${K.p} ${K.p} ${K.k}`, 'One-Two-Kick'], [`${K.p}, Back + ${K.p}`, 'Jab-Hook'],
+  ] };
   const rows = solo
-    ? [{ label: app.looks[app.kind === 'online' && app.role === 'guest' ? 1 : 0].name, color: '#ff2e4d', rows: { keys: keys(0), pad: PAD_HELP, touch: [['Left buttons', 'move / duck'], ['Right buttons', 'punch, kick, shoot, block'], ['Ground', 'buttons relabel']] } }]
-    : [0, 1].map((i) => ({ label: app.looks[i].name, color: i ? '#2fb8ff' : '#ff2e4d', rows: { keys: keys(i), pad: PAD_HELP }, device: (i === 0 ? app.p1pad : app.p2pad) >= 0 ? 'pad' : 'keys' }));
+    ? [{ label: app.looks[app.kind === 'online' && app.role === 'guest' ? 1 : 0].name, color: '#ff2e4d', rows: { keys: keys(0), pad: PAD_HELP, touch: [['Left buttons', 'move / duck'], ['Right buttons', 'punch, kick, shoot, block'], ['Ground', 'buttons relabel']] } }, tricks]
+    : [0, 1].map((i) => ({ label: app.looks[i].name, color: i ? '#2fb8ff' : '#ff2e4d', rows: { keys: keys(i), pad: PAD_HELP }, device: (i === 0 ? app.p1pad : app.p2pad) >= 0 ? 'pad' : 'keys' })).concat([tricks]);
   ctl.set(rows);
 }
 let touchEl = null;

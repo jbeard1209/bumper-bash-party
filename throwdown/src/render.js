@@ -25,9 +25,11 @@ function canvasTex(w, h, draw, { repeat = null, srgb = true } = {}) {
 export class Renderer {
   constructor(el) {
     const r = this.r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    r.setPixelRatio(Math.min(devicePixelRatio, 2));
+    // phones and tablets: a lighter start (the frame-time governor still adjusts from here)
+    const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+    r.setPixelRatio(Math.min(devicePixelRatio, coarse ? 1.5 : 2));
     r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
-    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+    r.shadowMap.enabled = true; r.shadowMap.type = coarse ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     el.appendChild(r.domElement);
     this.scene = new THREE.Scene();
     this.cam = new THREE.PerspectiveCamera(34, 1, 0.1, 200);

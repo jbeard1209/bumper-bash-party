@@ -328,7 +328,10 @@ export class FighterView {
     this.gOff = this.gOff || 0; this.gY = this.gY || 0;
     this.gOff += (gWant - this.gOff) * Math.min(1, dt * 6);
     this.gY += (gY - this.gY) * Math.min(1, dt * 6);
-    this.root.position.set(f.x + f.face * this.gOff, this.gY, 0);
+    // circling off the ropes: an arc out toward the camera and back (the sim only moves along x)
+    const cz = f.st === 'circle' ? Math.sin(Math.min(1, f.sf / 24) * Math.PI) * 0.6 : 0;
+    this.cz = (this.cz || 0) + (cz - (this.cz || 0)) * Math.min(1, dt * 18);
+    this.root.position.set(f.x + f.face * this.gOff, this.gY, this.cz);
     // turn to face the opponent (+X world when face = 1); models face +Z
     const want = f.face > 0 ? Math.PI / 2 : -Math.PI / 2;
     let d = want - this.root.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
@@ -342,6 +345,7 @@ export class FighterView {
     let name = 'idle', driven = null;
     switch (st) {
       case 'walk': name = f.walk > 0 ? 'walkF' : 'walkB'; break;
+      case 'circle': name = 'walkF'; break;
       case 'attack': name = f.move; driven = 'attack'; break;
       case 'block': name = 'block'; break;
       case 'duck': name = 'duck'; break;
@@ -368,7 +372,7 @@ export class FighterView {
     if (fresh && (st === 'hitstun' || st === 'blockstun' || st === 'attack' || gsub.startsWith('gp') || gsub.startsWith('hit'))) { a.reset(); a.setEffectiveWeight(1); }
     if (driven === 'attack') {
       const m = (f.mv || MOVES)[f.move], clip = a.getClip(), meta = clip.userData.meta || {};
-      const sc = f.surge > 0 ? 0.8 : 1;
+      const sc = (f.surge > 0 ? 0.8 : 1) * (f.gk || 1); // Surge is quicker, a tired fighter slower
       const su = Math.round(m.startup * sc), rec = Math.round(m.recovery * sc), tot = su + m.active + rec;
       const imp = meta.impact ?? clip.duration * 0.35, dur = clip.duration;
       // impact lands at the end of startup; the rest of the clip plays over active+recovery

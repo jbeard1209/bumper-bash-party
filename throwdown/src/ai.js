@@ -3,7 +3,7 @@
 // blocks or ducks what it sees coming, punishes whiffs, follows up with combos, and learns your
 // habits during the match (lots of ducking gets you uppercuts, lots of blocking gets you leg kicks
 // and guard pressure, lots of jabs gets you blocked and countered).
-import { MOVES, COMBOS, groundMoves } from './sim.js';
+import { WALL, STA, MOVES, COMBOS, groundMoves } from './sim.js';
 
 // how each style likes to fight (the CPU leans into it): range it wants, how often it kicks,
 // shoots for takedowns, slips high shots and digs uppercuts/hooks
@@ -28,7 +28,7 @@ export function makeCPU(level = 'normal', seed = 1) {
   const rnd = () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return ((s >>> 0) % 100000) / 100000; };
   const seen = []; // delayed view of the opponent
   const habits = { duck: 1, block: 1, attack: 1, jab: 1, kick: 1, grab: 0, total: 3 };
-  let sprawlT = 0;
+  let sprawlT = 0, lastPunish = -1, punishNow = false;
   let plan = null, planT = 0, holdT = 0, lastOppSt = 'idle', want = 1.05;
 
   const dirTo = (me, sign) => (sign * me.face > 0 ? { r: true } : { l: true });
@@ -36,7 +36,7 @@ export function makeCPU(level = 'normal', seed = 1) {
   // On the ground it plays by the same buttons: it reacts to a move it sees coming (after its
   // reaction time) by pressing the same button, and picks its own moves by position and health.
   let actSeen = null, actDefend = false;
-  const GDEF = { easy: 0.3, normal: 0.55, hard: 0.72, pro: 0.82 }[level] ?? 0.55;
+  const GDEF = { easy: 0.3, normal: 0.55, hard: 0.76, pro: 0.88 }[level] ?? 0.55;
   function groundThink(fight, me, o) {
     const g = fight.ground, inp = {};
     if (!g || g.t < 27) return inp;
@@ -96,7 +96,9 @@ export function makeCPU(level = 'normal', seed = 1) {
     const FL = { ...(FLAVOR[me.style] || FLAVOR.balanced) }; const hb = HABITS[me.moves]; if (hb) for (const k in hb) FL[k] *= hb[k];
 
     // keep a combo going when the last punch landed
-    if (me.st === 'attack' && me.connected && !me.buf && rnd() < L.combo * 0.25) {
+    // stamina: a fighter running low throws less, and better CPUs pace themselves earlier
+    const tiredAt = 32, pace = me.guard < tiredAt ? 0.3 + 0.7 * (me.guard / tiredAt) : 1;
+    if (me.st === 'attack' && me.connected && !me.buf && rnd() < L.combo * 0.25 * pace) {
       const chain = me.chain || [me.move];
       const nexts = COMBOS.filter((c) => c.seq.length > chain.length && chain.every((m, i) => c.seq[i] === m)).map((c) => c.seq[chain.length]);
       if (nexts.length) {
@@ -109,6 +111,9 @@ export function makeCPU(level = 'normal', seed = 1) {
       }
     }
     if (busy) return inp;
+    // pinned on the ropes: circle out (better fighters do it sooner)
+    const cornered = WALL - Math.abs(me.x) < 0.45 && Math.sign(me.x) === -me.face && dist < 1.5;
+    if (cornered && me.guard >= STA.circle + 6 && rnd() < 0.01 + 0.05 * L.read) { inp.circle = true; return inp; }
 
     // Surge when it's behind and close enough to use it
     if (me.meter >= 100 && dist < 1.6 && (me.hp < o.hp || rnd() < 0.02)) { inp.surge = true; return inp; }
@@ -121,6 +126,9 @@ export function makeCPU(level = 'normal', seed = 1) {
       if (inRange && left > 0 && v.move === 'takedown') {
         // sprawl on a shot it sees coming (blocking doesn't stop takedowns)
         if (rnd() < 0.25 + 0.65 * L.read) { inp.duck = true; return inp; }
+      } else if (inRange && left > 0 && m.under) {
+        // body shots and leg kicks go under the guard: step out of range instead
+        if (rnd() < L.guard * 0.8) { Object.assign(inp, dirTo(me, -1)); return inp; }
       } else if (inRange && left > 0) {
         if (holdT > 0 || rnd() < Math.min(0.97, L.guard * FL.guard)) {
           holdT = Math.max(holdT, 8);
@@ -136,13 +144,16 @@ export function makeCPU(level = 'normal', seed = 1) {
     if (sprawlT > 0) { sprawlT--; inp.duck = true; return inp; }
     if (dist < 1.2 && habits.grab >= 2 && rnd() < 0.09 * L.read * Math.min(1, habits.grab * 4 / habits.total)) { sprawlT = 12 + rnd() * 12; inp.duck = true; return inp; }
     // shoot for a takedown, more often against someone who likes to block
-    if (dist < 1.05 && rnd() < 0.016 * L.aggro * FL.shoot * (1 + 4 * habits.block / habits.total)) { inp.grab = true; return inp; }
+    if (dist < 1.05 && rnd() < 0.011 * L.aggro * FL.shoot * (1 + 4 * habits.block / habits.total)) { inp.grab = true; return inp; }
     // guess: when the other fighter is in striking range, sometimes keep the guard up ahead of time
     if (dist < 1.25 && rnd() < L.guard * 0.03) { holdT = 10 + rnd() * 18; inp.block = true; return inp; }
 
     // 2. punish a whiffed or blocked strike while it recovers
     if ((v.st === 'attack' && v.sf > o.mv[v.move].startup + o.mv[v.move].active) || o.st === 'dizzy' || o.st === 'blockstun' && v.st === 'blockstun') {
-      if (rnd() < L.punish) {
+      // one decision per opening (not one per tick), so it doesn't swing at every recovery frame
+      const id = fight.tick - v.sf;
+      if (id !== lastPunish) { lastPunish = id; punishNow = rnd() < L.punish * pace; }
+      if (punishNow) { punishNow = false;
         if (dist <= MOVES.jab.reach) { inp.punch = true; if (rnd() < 0.4) Object.assign(inp, dirTo(me, 1)); return inp; }
         if (dist <= MOVES.lowKick.reach && rnd() < Math.min(0.9, 0.5 * FL.kick)) { inp.kick = true; inp.duck = true; return inp; }
         if (dist <= MOVES.frontKick.reach && rnd() < Math.min(1, FL.kick)) { inp.kick = true; return inp; }
@@ -157,14 +168,15 @@ export function makeCPU(level = 'normal', seed = 1) {
       const dRate = habits.duck / habits.total, bRate = habits.block / habits.total, aRate = habits.attack / habits.total;
       want = r < FL.kickR ? 1.3 : r < FL.kickR + FL.punchR ? 0.92 : 1.6; // kick range, punch range, or just outside
       if (me.hp < 35 && o.hp > 60) want += 0.25;    // careful when hurt
+      if (me.guard < tiredAt) want += 0.35 * L.read;  // tired: take a breath out of range
       plan = { want, aggro: L.aggro * (me.hp > o.hp ? 0.9 : 1.15), dRate, bRate, aRate };
       planT = 30 + rnd() * 50;
     }
 
     // 4. attack when the distance is right
-    if (rnd() < plan.aggro * 0.11) {
+    if (rnd() < plan.aggro * 0.065 * pace) {
       const read = L.read;
-      if (dist <= MOVES.uppercut.reach && rnd() < (0.2 + plan.dRate * read * 2) * FL.hook) { inp.punch = true; inp.duck = true; return inp; }
+      if (dist <= MOVES.uppercut.reach && rnd() < (0.2 + plan.dRate * read * 2 + plan.bRate * read * 1.2) * FL.hook) { inp.punch = true; inp.duck = true; return inp; }
       if (dist <= MOVES.lowKick.reach && dist > 0.9 && rnd() < (0.2 + plan.bRate * read * 1.5) * FL.kick) { inp.kick = true; inp.duck = true; return inp; }
       if (dist <= MOVES.jab.reach) {
         const r2 = rnd();
