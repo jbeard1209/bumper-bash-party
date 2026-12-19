@@ -1,0 +1,42 @@
+# Keeps offline.json (the file list the hub's "Play offline" button downloads) in step with the
+# site: after every push to main it re-lists every game file and commits the list if it changed.
+name: Offline file list
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['offline.json']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: offline-manifest
+  cancel-in-progress: false
+
+jobs:
+  manifest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Write offline.json
+        run: node tools/offline-manifest.mjs
+      - name: Commit if changed
+        run: |
+          git diff --quiet -- offline.json && { echo "offline.json is current"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for i in 1 2 3 4; do
+            git add offline.json && git commit -m "Update offline file list" && git push origin HEAD:main && exit 0
+            sleep $((i * 5))
+            git fetch origin main && git reset --hard origin/main && node tools/offline-manifest.mjs
+            git diff --quiet -- offline.json && exit 0
+          done
+          exit 1
