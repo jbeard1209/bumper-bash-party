@@ -108,6 +108,21 @@ export const sfx = {
   lap: () => { tone(660, 0.12, { vol: 0.15 }); tone(880, 0.2, { vol: 0.15, delay: 0.12 }); },
   bad: () => tone(200, 0.3, { type: 'square', vol: 0.15, slide: -100 }),
 };
+// Horns: each player picks one. It sounds when they grab or steal the star and on the podium.
+export const HORNS = {
+  beep: { name: 'Beep beep', icon: '📯', play: (v) => { for (const d of [0, 0.2]) { tone(440, 0.16, { type: 'square', vol: 0.09 * v, delay: d }); tone(554, 0.16, { type: 'square', vol: 0.07 * v, delay: d }); } } },
+  air: { name: 'Air horn', icon: '📢', play: (v) => { for (const f of [233, 277, 349]) tone(f, 0.55, { type: 'sawtooth', vol: 0.06 * v }); } },
+  duck: { name: 'Duck', icon: '🦆', play: (v) => { for (const d of [0, 0.18]) { tone(700, 0.13, { type: 'square', vol: 0.08 * v, slide: -380, delay: d }); noise(0.06, 0.05 * v, d); } } },
+  bell: { name: 'Bike bell', icon: '🔔', play: (v) => { for (const d of [0, 0.14]) { tone(2093, 0.45, { type: 'sine', vol: 0.09 * v, delay: d }); tone(2637, 0.3, { type: 'sine', vol: 0.05 * v, delay: d }); } } },
+  clown: { name: 'Squeaky', icon: '🤡', play: (v) => { tone(500, 0.14, { type: 'triangle', vol: 0.12 * v, slide: 500 }); tone(1000, 0.16, { type: 'triangle', vol: 0.12 * v, slide: -550, delay: 0.15 }); } },
+  toot: { name: 'Choo choo', icon: '🚂', play: (v) => { for (const d of [0, 0.32]) { tone(392, 0.28, { type: 'triangle', vol: 0.12 * v, delay: d }); tone(494, 0.28, { type: 'triangle', vol: 0.08 * v, delay: d }); } } },
+};
+let lastHorn = 0;
+export function horn(id, vol = 1) {
+  const now = performance.now(); if (now - lastHorn < 250) return; lastHorn = now;
+  (HORNS[id] || HORNS.beep).play(vol);
+}
+
 // the same sound at most once every 60 ms: a pile-up of CPU karts used to fire a dozen identical
 // bump sounds in one frame (all audio nodes the browser has to build and clean up)
 for (const name of Object.keys(sfx)) {

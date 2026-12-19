@@ -37,7 +37,13 @@ export class Host {
     conn.on('data', (d) => {
       const c = this.clients.get(conn.peer);
       if (!c || !d || isPing(d)) return;
-      if (d.t === 'hello') { c.name = String(d.name || 'Guest').slice(0, 12); c.cls = typeof d.cls === 'string' ? d.cls.slice(0, 12) : 'allround'; this.onLobby(); }
+      if (d.t === 'hello') {
+        c.name = String(d.name || 'Guest').slice(0, 12); c.cls = typeof d.cls === 'string' ? d.cls.slice(0, 12) : 'allround';
+        const st = d.style || {};
+        c.style = { paint: Number.isInteger(st.paint) ? st.paint : undefined, trail: typeof st.trail === 'string' ? st.trail.slice(0, 12) : undefined, horn: typeof st.horn === 'string' ? st.horn.slice(0, 12) : undefined };
+        this.onLobby();
+      }
+      if (d.t === 'vote' && this.onVote) this.onVote(c, d.i | 0);
       if (d.t === 'ctl') {
         const n = d.c;
         // keep "pressed" edges until the game reads them
@@ -77,15 +83,16 @@ export class Client {
     this.ctl = blankCtl();
     this.sendT = 0;
   }
-  async join(code, name, cls = "allround") {
+  async join(code, name, cls = "allround", style = null) {
     code = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
     const { peer, conn } = await joinRoom({ prefix: PREFIX, code, peerOpts: window.BBP_PEER_OPTS, noun: 'game', reliable: false });
     this.peer = peer; this.conn = conn;
     keepAlive(conn);
     conn.on('data', (d) => { if (!isPing(d)) this.onMessage(d); });
     conn.on('close', () => this.onClose());
-    conn.send({ t: 'hello', name, cls });
+    conn.send({ t: 'hello', name, cls, style });
   }
+  vote(i) { if (this.conn && this.conn.open) this.conn.send({ t: 'vote', i }); }
   // merge this frame's controls; send at ~30 Hz
   sendControls(c, dt) {
     this.ctl = { ...c, left: this.ctl.left || c.left, right: this.ctl.right || c.right, jump: this.ctl.jump || c.jump, action: this.ctl.action || c.action };

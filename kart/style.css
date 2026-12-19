@@ -229,3 +229,36 @@ button.small { font-size: 14px; padding: 2px 10px; }
   #t-brake { width: 72px; height: 72px; font-size: 13px; bottom: 24px; }
 }
 body.kart-watch #touch { display: none !important; }
+
+/* ---------- Kart look: paint, trail, horn ---------- */
+.stylepick { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; justify-content: center; margin-top: 6px; }
+.stylepick .sl { font-size: 12px; font-weight: 800; opacity: .7; text-transform: uppercase; letter-spacing: .08em; min-width: 42px; text-align: right; margin-right: 2px; }
+.stylepick button.small { font-size: 12px; padding: 4px 8px; margin: 0; }
+.stylepick .sw { width: 24px; height: 24px; min-width: 0; padding: 0; margin: 0; border-radius: 50%; background: var(--sw); border: 3px solid rgba(255,255,255,.25); box-shadow: none; cursor: pointer; }
+.stylepick .sw.on { border-color: #fff; transform: scale(1.18); box-shadow: 0 0 0 2px var(--sw); }
+
+/* ---------- Round vote ---------- */
+.vote { margin: 14px 0 6px; }
+.vote h3 { margin: 0 0 4px; font-size: 20px; }
+.vopts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 8px; }
+.vopt { display: flex; flex-direction: column; align-items: center; gap: 2px; margin: 0; padding: 10px 8px; border-radius: 16px; background: rgba(255,255,255,.1); border: 3px solid rgba(255,255,255,.2); box-shadow: none; color: #fff; position: relative; }
+.vopt .vk { position: absolute; left: 8px; top: 6px; font-size: 12px; opacity: .7; font-weight: 800; }
+.vopt .vi { font-size: 30px; line-height: 1.1; }
+.vopt b { font-size: 16px; }
+.vopt .vc { min-height: 1.2em; letter-spacing: 2px; color: #ffd43b; }
+.vopt em { font-style: normal; font-size: 12px; font-weight: 800; color: #ffd43b; }
+.vopt.mine { border-color: #ffd43b; background: rgba(255,212,59,.16); }
+.vopt.win { border-color: #3ddc84; background: rgba(61,220,132,.2); }
+
+/* ---------- Replay ---------- */
+.reptag { position: fixed; left: 50%; top: 18px; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; padding: 8px 18px; border-radius: 999px; background: rgba(20,10,50,.78); border: 3px solid #fff; font-weight: 800; font-size: 18px; white-space: nowrap; }
+.reptag .rec { color: #ff6b6b; animation: repblink 1s steps(2) infinite; }
+.reptag button { margin: 0; padding: 4px 12px; font-size: 13px; }
+#screen.replay { background: none; pointer-events: none; }
+#screen.replay .reptag { pointer-events: auto; }
+.replaybars::before, .replaybars::after { content: ''; position: fixed; left: 0; right: 0; height: 7vh; background: #000; z-index: -1; }
+.replaybars::before { top: 0; } .replaybars::after { bottom: 0; }
+@keyframes repblink { 50% { opacity: .2; } }
+.vopt { cursor: pointer; user-select: none; }
+.vopt .vc i { display: inline-block; width: 20px; height: 20px; border-radius: 50%; margin: 0 2px; font-style: normal; font-size: 12px; line-height: 20px; font-weight: 800; color: #1e103c; letter-spacing: 0; box-shadow: 0 0 0 2px rgba(255,255,255,.6); }
+@media (max-width: 560px) { .vopts { grid-template-columns: repeat(3, 1fr); gap: 6px; } .vopt { padding: 8px 4px; } .vopt b { font-size: 13px; } .vopt .vi { font-size: 24px; } .reptag { font-size: 13px; padding: 6px 12px; gap: 8px; top: 10px; } }
