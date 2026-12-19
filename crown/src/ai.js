@@ -15,32 +15,37 @@ export function makeCpu(m, side, level, opts = {}) {
   return L.search ? new SearchCpu(m, side, L, opts) : new RuleCpu(m, side, L, opts);
 }
 
+// teams: a seat's ground and shrines are stored under its team key; allies are never targets
+const TK = (m, s) => (m.key ? m.key[s] : s);
+const isFoe = (m, a, b) => TK(m, a) !== TK(m, b);
 const zoneIgnoresFacing = c => c.zone === 'ring' || c.zone === 'aura' || (c.zone === 'none' && !c.runner);
 
 // ---------------------------------------------------------------- shared helpers
 // value of a position for one seat: meter race, shrines held, ground, army, thrones, banked energy
 export function value(m, side) {
   const me = m.p[side]; if (me.out) return -1000 + m.t;
-  if (m.over) return m.winner === side ? 1000 : -1000;
-  const others = m.p.filter(q => q.side !== side && !q.out);
+  if (m.over) return m.winner >= 0 && !isFoe(m, m.winner, side) ? 1000 : -1000;
+  const ks = TK(m, side);
+  const others = m.p.filter(q => isFoe(m, q.side, side) && !q.out);
   let v = 0;
   const best = others.reduce((a, q) => Math.max(a, q.meter), 0);
   v += (me.meter - best) * 1.0;
   // projected meter flow over the next ~20 s
   m.shrineOwn.forEach((o, k) => {
     const flow = shrineFlow(m, k, 20);
-    if (o === side) v += flow; else if (o >= 0) v -= flow / Math.max(1, others.length) * 1.3;
+    if (o === ks) v += flow; else if (o >= 0) v -= flow / Math.max(1, others.length) * 1.3;
   });
   // ground and army
   let ground = 0, army = 0, foe = 0;
   // lasting ground pays into the meter, and squares being taken from us count half
   let fl = 0, taking = 0;
-  for (let i = 0; i < m.paint.length; i++) { if (m.b.kind[i] !== 1) continue; fl++; if (m.paint[i] === side) { ground++; if (m.cap[i] > 0 && m.capBy[i] !== side) ground -= 0.5 * m.cap[i]; } else if (m.capBy[i] === side) taking += m.cap[i]; }
+  for (let i = 0; i < m.paint.length; i++) { if (m.b.kind[i] !== 1) continue; fl++; if (m.paint[i] === ks) { ground++; if (m.cap[i] > 0 && m.capBy[i] !== ks) ground -= 0.5 * m.cap[i]; } else if (m.capBy[i] === ks) taking += m.cap[i]; }
   // a piece that expires (Runner, Wall) is worth only the part of its life it has left
-  for (const u of m.units) { const c = CARDS[u.card]; const w = c.cost * (0.4 + 0.6 * u.hp / u.max) * (c.life ? Math.min(1, Math.max(0, u.life) / 40) : 1); if (u.side === side) army += w; else foe += w; }
+  for (const u of m.units) { const c = CARDS[u.card]; const w = c.cost * (0.4 + 0.6 * u.hp / u.max) * (c.life ? Math.min(1, Math.max(0, u.life) / 40) : 1); if (u.side === side) army += w; else if (isFoe(m, u.side, side)) foe += w; else army += w * 0.5; }
   v += (ground + taking * 0.5) * (0.015 + RULES.paintRate * 20 * m.n / fl) + army * 0.55 - foe * 0.55 / Math.max(1, others.length);
   // thrones
   v += me.throne * 0.9;
+  for (const q of m.p) if (q.side !== side && !isFoe(m, q.side, side) && !q.out) v += q.throne * 0.6; // a teammate's throne
   for (const q of others) v -= (RULES.throneHp - q.throne) * -0.35 / others.length; // damage dealt to others is good
   v += me.en * 0.35;
   return v;
@@ -74,23 +79,23 @@ function dropSquares(m, side) {
   return out.sort((a, b) => a.h - b.h); // hashed order, so ties never favour the top of the board
 }
 function shrineDist(m, x, y, side) {
-  let d = 99; m.b.shrines.forEach((s, k) => { if (m.shrineOwn[k] !== side) d = Math.min(d, cheb(x, y, s.x, s.y) + Math.hypot(x - s.x, y - s.y) * 0.02 + (1 - shrineHeat(m, k)) * 8); }); return d;
+  let d = 99; m.b.shrines.forEach((s, k) => { if (m.shrineOwn[k] !== TK(m, side)) d = Math.min(d, cheb(x, y, s.x, s.y) + Math.hypot(x - s.x, y - s.y) * 0.02 + (1 - shrineHeat(m, k)) * 8); }); return d;
 }
 function enemyNear(m, side, x, y, r) {
-  let n = 0; for (const u of m.units) if (u.side !== side && cheb(u.x, u.y, x, y) <= r) n++; return n;
+  let n = 0; for (const u of m.units) if (isFoe(m, u.side, side) && cheb(u.x, u.y, x, y) <= r) n++; return n;
 }
 // facings worth trying for a piece at (x,y)
 function facings(m, side, x, y, c) {
   if (zoneIgnoresFacing(c)) return [m.b.face[side]];
   const fs = new Set([m.b.face[side]]);
   // the nearest wanted shrine(s); all of them when tied, so no seat gets a different tie-break
-  const sd = m.b.shrines.map((s, k) => ((s.x !== x || s.y !== y) && m.shrineOwn[k] !== side ? cheb(x, y, s.x, s.y) + Math.hypot(x - s.x, y - s.y) * 0.02 + (1 - shrineHeat(m, k)) * 8 : 99));
+  const sd = m.b.shrines.map((s, k) => ((s.x !== x || s.y !== y) && m.shrineOwn[k] !== TK(m, side) ? cheb(x, y, s.x, s.y) + Math.hypot(x - s.x, y - s.y) * 0.02 + (1 - shrineHeat(m, k)) * 8 : 99));
   const bd = Math.min(...sd);
   if (bd < 99) m.b.shrines.forEach((s, k) => { if (sd[k] <= bd + 1e-6) fs.add(dirTo(s.x - x, s.y - y)); });
   let ud = 99, us = null;
-  for (const u of m.units) if (u.side !== side) { const d = cheb(x, y, u.x, u.y); if (d < ud) { ud = d; us = u; } }
+  for (const u of m.units) if (isFoe(m, u.side, side)) { const d = cheb(x, y, u.x, u.y); if (d < ud) { ud = d; us = u; } }
   if (us && ud <= 5) fs.add(dirTo(us.x - x, us.y - y));
-  if (c.siege >= 3) m.b.thrones.forEach((t, s) => { if (s !== side && !m.p[s].out) fs.add(dirTo(t.x - x, t.y - y)); });
+  if (c.siege >= 3) m.b.thrones.forEach((t, s) => { if (isFoe(m, s, side) && !m.p[s].out) fs.add(dirTo(t.x - x, t.y - y)); });
   return [...fs];
 }
 // cheap prefilter score for a drop square
@@ -113,11 +118,11 @@ export function candidates(m, side, K, r, flags = {}) {
     if (c.kind === 'spell') {
       // best clusters of enemies within reach
       const spots = [];
-      for (const u of m.units) if (u.side !== side && m.canAimAt(side, u.x, u.y)) {
-        let w = 0; for (const v of m.units) if (v.side !== side && cheb(u.x, u.y, v.x, v.y) <= 1) w += CARDS[v.card].cost;
-        m.b.thrones.forEach((t, s) => { if (s !== side && id === 'keg' && cheb(t.x, t.y, u.x, u.y) <= 1) w += 3; });
+      for (const u of m.units) if (isFoe(m, u.side, side) && m.canAimAt(side, u.x, u.y)) {
+        let w = 0; for (const v of m.units) if (isFoe(m, v.side, side) && cheb(u.x, u.y, v.x, v.y) <= 1) w += CARDS[v.card].cost;
+        m.b.thrones.forEach((t, s) => { if (isFoe(m, s, side) && id === 'keg' && cheb(t.x, t.y, u.x, u.y) <= 1) w += 3; });
         // breaking their hold on the crown's shrine (or the next one) is worth a lot: frozen or dead pieces claim nothing
-        m.b.shrines.forEach((sh, k) => { if (cheb(sh.x, sh.y, u.x, u.y) <= 1 && m.shrineOwn[k] !== side && m.shrineOwn[k] >= 0) w += 4 * shrineHeat(m, k); });
+        m.b.shrines.forEach((sh, k) => { if (cheb(sh.x, sh.y, u.x, u.y) <= 1 && m.shrineOwn[k] !== TK(m, side) && m.shrineOwn[k] >= 0) w += 4 * shrineHeat(m, k); });
         spots.push({ x: u.x, y: u.y, w });
       }
       spots.sort((a, b) => b.w - a.w);
@@ -135,10 +140,10 @@ export function candidates(m, side, K, r, flags = {}) {
       return;
     }
     for (const o of ranked.slice(0, 2)) pick.set(o.q, o.s + 2);
-    const front = sq.filter(q => { for (const d of DIRS) { const x = q.x + d[0], y = q.y + d[1]; if (m.floor(x, y) && m.own[m.idx(x, y)] !== side) return true; } return false; });
+    const front = sq.filter(q => { for (const d of DIRS) { const x = q.x + d[0], y = q.y + d[1]; if (m.floor(x, y) && m.own[m.idx(x, y)] !== TK(m, side)) return true; } return false; });
     for (let k = 0; k < 2 && front.length; k++) { const q = front.splice(Math.floor(rnd() * front.length), 1)[0]; if (!pick.has(q)) pick.set(q, 1); }
     let bd = null, bw = 0;
-    for (const q of sq) { let w = 0; for (const u of m.units) if (u.side === side && cheb(u.x, u.y, q.x, q.y) <= 1) w += enemyNear(m, side, u.x, u.y, 2); if (w > bw) { bw = w; bd = q; } }
+    for (const q of sq) { let w = 0; for (const u of m.units) if (!isFoe(m, u.side, side) && cheb(u.x, u.y, q.x, q.y) <= 1) w += enemyNear(m, side, u.x, u.y, 2); if (w > bw) { bw = w; bd = q; } }
     if (bd && !pick.has(bd)) pick.set(bd, 1.5);
     for (const [q, pre] of pick) for (const f of flags.noFacing ? [m.b.face[side]] : facings(m, side, q.x, q.y, c)) out.push({ slot, card: id, x: q.x, y: q.y, f, pre: pre + rnd() * 0.5 });
   });

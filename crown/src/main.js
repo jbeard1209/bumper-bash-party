@@ -45,6 +45,8 @@ const S = {
   humans: Math.max(2, Math.min(4, +ls('cs_humans', 2) || 2)),
   extra: Math.max(0, Math.min(4, +ls('cs_extra', 0) || 0)),
   seats: Math.max(2, Math.min(6, +ls('cs_seats', 2) || 2)),
+  mode: ls('cs_mode') === 'teams' ? 'teams' : 'ffa', // 'teams' = 2v2 (only with exactly 4 seats)
+  together: ls('cs_together', '1') !== '0',          // 2v2 with 2 humans: on one team (vs CPUs) or on opposite teams
   paused: false, over: false, countT: 0, speed: 1, acc: 0,
   host: null, client: null, seat: 0, sendT: 0, evq: [],
   seen: ls('cs_seen') === '3', stats: null, said: {},
@@ -166,6 +168,35 @@ function couchBindings(n) {
 }
 const BIND_NAME = { mouse: 'Trackpad / mouse', kb1: 'Keys: WASD, 1-4/Tab, Q/E aim, Space', kb2: 'Keys: arrows, 7-0, , . aim, Return' };
 const bindName2 = (b) => BIND_NAME[b] || (b.startsWith('pad') ? `Gamepad ${+b.slice(3) + 1}` : b);
+// ---------------------------------------------------------------- 2v2
+// Seats on the 4-player quad: 0 W, 1 N, 2 E, 3 S. Teams pair neighbours: W+S (warm: Ruby + Amber)
+// against N+E (cool: Cobalt + Jade). A 180 degree turn swaps the two teams, so neither side has a
+// better corner.
+const TEAMS4 = [0, 1, 1, 0];
+const TEAM_NAME = ['Team Red', 'Team Blue'];
+// which seats the humans sit in: together = one team (seats 0 and 3), apart = opposite teams (0 and 1)
+function humanSeats(n, teams, together) {
+  if (!teams) return Array.from({ length: n }, (_, i) => i);
+  if (n === 1) return [0];
+  if (n === 2) return together ? [0, 3] : [0, 1];
+  if (n === 3) return together ? [0, 3, 1] : [0, 1, 3];
+  return [0, 3, 1, 2];
+}
+// players list for a match: humans in their seats, CPUs fill the rest
+function seatPlayers(humans, total, teams, together) {
+  const hs = humanSeats(humans.length, teams, together);
+  const out = new Array(total).fill(null);
+  humans.forEach((h, i) => { out[hs[i]] = h; });
+  return { players: out, seats: hs };
+}
+const teamOf = (m, s) => (m.teams ? m.key[s] : s);
+function teamNames(m, k) { return m.p.filter((q) => m.key[q.side] === k).map((q) => q.name).join(' & '); }
+function modeSeg(total, humansN) {
+  if (total !== 4) return '';
+  return `<div class="opt"><span>Mode</span>${seg('mode', [['ffa', 'Free-for-all'], ['teams', '2v2 teams']], S.mode)}</div>
+    ${S.mode === 'teams' && humansN === 2 ? `<div class="opt"><span>You two</span>${seg('together', [[1, 'Same team'], [0, 'Rivals']], S.together ? 1 : 0)}</div>` : ''}
+    ${S.mode === 'teams' ? '<p class="sub small">2v2: teammates share ground, can drop on each other’s colour, never hit each other, and fill one meter together.</p>' : ''}`;
+}
 function showSetup(couch) {
   S.couch = couch;
   const draw = () => {
@@ -181,6 +212,7 @@ function showSetup(couch) {
         <div class="opt"><span>Add CPUs</span>${seg('extra', [0, 1, 2, 3, 4].filter((n) => n + S.humans <= 6).map((n) => [n, n]), Math.min(S.extra, 6 - S.humans))}</div>`
         : `<div class="opt"><span>${S.watch ? 'CPUs' : 'Opponents'}</span>${seg('foes', [1, 2, 3, 4, 5].map((n) => [n, S.watch ? `${n + 1}` : `${n}<small>${n + 1}P</small>`]), S.foes)}</div>`}
       ${cpus ? `<div class="opt"><span>CPU skill</span>${seg('level', Object.keys(LEVELS).map((k) => [k, LEVEL_LABEL[k]]), S.level)}</div><p class="sub small">${LEVEL_NOTE[S.level]}</p>` : ''}
+      ${modeSeg(total, couch ? humans : S.watch ? 0 : 1)}
       <div class="opt"><span>Length</span>${seg('len', Object.entries(LENGTHS).map(([k, v]) => [k, `${v.name}<small>${v.goal} pts · ${v.time / 60}m</small>`]), S.len)}</div>
       <p class="sub small">${total} players · board for ${total}${total === 4 ? ' (a quad, a throne on every side)' : total === 2 ? ' (a long field)' : ' (a round arena)'}</p>
       <div class="row"><button class="btn ghost" data-back>Back</button><button class="btn go big" id="go">${!couch && S.watch ? 'Watch 👀' : 'Start'}</button></div>
@@ -192,6 +224,8 @@ function showSetup(couch) {
       if (k === 'humans') { S.humans = +v; save('cs_humans', v); S.extra = Math.min(S.extra, 6 - S.humans); }
       if (k === 'extra') { S.extra = +v; save('cs_extra', v); }
       if (k === 'watch') S.watch = +v === 1;
+      if (k === 'mode') { S.mode = v; save('cs_mode', v); }
+      if (k === 'together') { S.together = +v === 1; save('cs_together', +v ? '1' : '0'); }
       draw();
     });
     $('[data-back]').addEventListener('click', () => { sfx('click'); showTitle(); });
@@ -318,8 +352,18 @@ function renderHUD(m) {
   if (key !== S.scoreKey) {
     S.scoreKey = key;
     const crownOwner = m.obj === 'crown' && m.crown.live ? m.own[m.idx(m.b.shrines[m.crown.k].x, m.b.shrines[m.crown.k].y)] : -1;
-    $('#scores').className = m.n > 2 ? 'many' : '';
-    $('#scores').innerHTML = m.p.map((p, i) => {
+    $('#scores').className = m.n > 2 && !m.teams ? 'many' : '';
+    // 2v2: one card per team (shared ground and meter), naming both players
+    if (m.teams) {
+      $('#scores').innerHTML = [0, 1].map((k) => {
+        const p = m.p.find((q) => m.key[q.side] === k && !q.out) || m.p[k];
+        const behind = lead - p.meter; const boost = Math.min(RULES.catchUpCap, RULES.catchUp * behind / 10);
+        const mates = m.members(k);
+        return `<div class="sc s${k} ${m.teamOut(k) ? 'out' : ''} ${crownOwner === k ? 'hold' : ''}" style="--tc:${TEAM[k].css}">
+          <div class="scn">${crownOwner === k ? '<i class="cr">♛</i>' : ''}${mates.map((q) => `<span class="mate" style="--mc:${TEAM[q.side].css}">${esc(q.name)}</span>`).join(' & ')}${boost >= 0.05 ? `<em class="boost">⚡+${Math.round(boost * 100)}%</em>` : ''}<span class="gr">▦ ${pct[k]}%</span><span class="th">${mates.map((q) => (q.out ? 'OUT' : '♜ ' + Math.ceil(q.throne))).join(' · ')}</span></div>
+          <div class="meter"><i style="width:${(p.meter / m.goal * 100).toFixed(1)}%"></i><b>${Math.floor(p.meter)}</b></div></div>`;
+      }).join('');
+    } else $('#scores').innerHTML = m.p.map((p, i) => {
       const behind = lead - p.meter; const boost = Math.min(RULES.catchUpCap, RULES.catchUp * behind / 10);
       return `<div class="sc s${i} ${p.out ? 'out' : ''} ${crownOwner === i ? 'hold' : ''}" style="--tc:${TEAM[i].css}">
         <div class="scn">${crownOwner === i ? '<i class="cr">♛</i>' : ''}${esc(p.name)}${boost >= 0.05 && !p.out ? `<em class="boost" title="Charging energy faster">⚡+${Math.round(boost * 100)}%</em>` : ''}<span class="gr" title="Share of the board you have painted: it fills your meter">▦ ${pct[i]}%</span><span class="th" title="Throne health">${p.out ? 'OUT' : '♜ ' + Math.ceil(p.throne)}</span></div>
@@ -502,14 +546,16 @@ function startLocal(opts = {}) {
   const humans = watch ? 0 : couch ? S.humans : 1, cpus = watch ? Math.min(6, S.foes + 1) : Math.min(6 - humans, couch ? S.extra : S.foes);
   const binds = couch ? couchBindings(humans) : [padIndices().length ? 'solo+pad' + padIndices()[0] : 'solo'];
   const names = CPU_NAMES.slice().sort(() => Math.random() - 0.5);
-  const players = [];
-  for (let i = 0; i < humans; i++) players.push({ name: i === 0 ? (S.name || (couch ? 'Player 1' : 'You')) : `Player ${i + 1}`, deck: S.deck });
-  for (let i = 0; i < cpus; i++) players.push({ name: names[i], cpu: true });
-  if (players.length < 2) players.push({ name: names[5], cpu: true });
+  const hum = [];
+  for (let i = 0; i < humans; i++) hum.push({ name: i === 0 ? (S.name || (couch ? 'Player 1' : 'You')) : `Player ${i + 1}`, deck: S.deck });
+  const total = Math.max(2, humans + cpus);
+  const teams = !opts.tutorial && S.mode === 'teams' && total === 4 ? TEAMS4 : null;
+  const { players, seats } = seatPlayers(hum, total, teams, S.together);
+  let ci = 0; for (let i = 0; i < total; i++) if (!players[i]) players[i] = { name: names[ci++], cpu: true };
   const L = LENGTHS[opts.len || S.len];
-  const m = new Match(players, { seed: opts.seed || ((Math.random() * 1e9) | 0), goal: L.goal, time: L.time, objective: opts.objective });
+  const m = new Match(players, { seed: opts.seed || ((Math.random() * 1e9) | 0), goal: L.goal, time: L.time, objective: opts.objective, teams, opening: !opts.tutorial });
   S.role = 'local'; S.m = m; S.players = players;
-  S.locals = watch ? [] : binds.map((b, i) => mkLocal(m, i, b));
+  S.locals = watch ? [] : binds.map((b, i) => mkLocal(m, seats[i], b));
   S.watching = watch;
   const nc = players.filter((p) => p.cpu).length;
   S.cpus = players.map((p, i) => (p.cpu ? makeCpu(m, i, opts.level || S.level, { budget: Math.max(0.7, 4 / nc) }) : null)).filter(Boolean);
@@ -539,10 +585,14 @@ async function startHost() {
     const minSeats = guests.length + 1; S.seats = Math.max(S.seats, minSeats, 2);
     screen(`<div class="panel lobby"><h2>Host online</h2>
       ${err ? `<p class="err">${esc(err)}</p>` : code ? `<p class="sub">Friends join with this code (up to ${MAX_GUESTS}):</p><div class="bigcode">${esc(code)}</div>` : '<p class="sub">Opening a room…</p>'}
-      <div class="plist">${[S.name || 'You', ...guests.map((g) => g.name)].map((nm, i) => `<div class="pl" style="--tc:${TEAM[i].css}"><span class="dot"></span>${esc(nm)}${i === 0 ? ' <small>(host)</small>' : ''}</div>`).join('')}
-      ${Array.from({ length: S.seats - minSeats }, (_, k) => `<div class="pl cpu" style="--tc:${TEAM[minSeats + k].css}"><span class="dot"></span>CPU <small>(${LEVEL_LABEL[S.level]})</small></div>`).join('')}
+      <div class="plist">${(() => {
+        const tm = S.mode === 'teams' && S.seats === 4 ? TEAMS4 : null;
+        const sp = seatPlayers([S.name || 'You', ...guests.map((g) => g.name)].map((nm, i) => ({ nm, host: i === 0 })), S.seats, tm, S.together).players;
+        return sp.map((h, i) => `<div class="pl ${h ? '' : 'cpu'}" style="--tc:${TEAM[i].css}"><span class="dot"></span>${h ? `${esc(h.nm)}${h.host ? ' <small>(host)</small>' : ''}` : `CPU <small>(${LEVEL_LABEL[S.level]})</small>`}${tm ? ` <small>· ${TEAM_NAME[tm[i]]}</small>` : ''}</div>`).join('');
+      })()}
       ${guests.length < 1 ? '<div class="pl empty">Waiting for friends…</div>' : ''}</div>
       <div class="opt"><span>Seats</span>${seg('seats', [2, 3, 4, 5, 6].filter((n) => n >= minSeats).map((n) => [n, n]), S.seats)}</div>
+      ${modeSeg(S.seats, guests.length + 1)}
       <div class="opt"><span>CPU skill</span>${seg('level', Object.keys(LEVELS).map((k) => [k, LEVEL_LABEL[k]]), S.level)}</div>
       <div class="opt"><span>Length</span>${seg('len', Object.entries(LENGTHS).map(([k, v]) => [k, v.name]), S.len)}</div>
       <p class="sub small">Empty seats are played by CPUs.</p>
@@ -551,6 +601,8 @@ async function startHost() {
       if (k === 'len') { S.len = v; save('cs_len', v); }
       if (k === 'level') { S.level = v; save('cs_level', v); }
       if (k === 'seats') { S.seats = +v; save('cs_seats', v); }
+      if (k === 'mode') { S.mode = v; save('cs_mode', v); }
+      if (k === 'together') { S.together = +v === 1; save('cs_together', +v ? '1' : '0'); }
       draw(code);
     });
     $('[data-back]').addEventListener('click', showTitle);
@@ -574,17 +626,19 @@ function hostStart() {
   const seats = Math.max(S.seats, guests.length + 1);
   const names = CPU_NAMES.slice().sort(() => Math.random() - 0.5);
   const okDeck = (d) => (Array.isArray(d) && d.length === 8 && d.every((x) => CARDS[x]) ? d : null);
-  const players = [{ name: S.name || 'Host', deck: S.deck }, ...guests.map((g) => ({ name: g.name, deck: okDeck(g.deck) }))];
-  while (players.length < seats) players.push({ name: names[players.length], cpu: true });
+  const hum = [{ name: S.name || 'Host', deck: S.deck }, ...guests.map((g) => ({ name: g.name, deck: okDeck(g.deck) }))];
+  const teams = S.mode === 'teams' && seats === 4 ? TEAMS4 : null;
+  const sp = seatPlayers(hum, seats, teams, S.together); const players = sp.players;
+  let ci = 0; for (let i = 0; i < seats; i++) if (!players[i]) players[i] = { name: names[ci++], cpu: true };
   const seen = {}; for (const p of players) { const k = p.name; seen[k] = (seen[k] || 0) + 1; if (seen[k] > 1) p.name = `${k} ${seen[k]}`; }
   const L = LENGTHS[S.len];
-  const m = new Match(players, { seed: (Math.random() * 1e9) | 0, goal: L.goal, time: L.time });
+  const m = new Match(players, { seed: (Math.random() * 1e9) | 0, goal: L.goal, time: L.time, teams });
   S.m = m; S.players = players; S.role = 'host';
-  guests.forEach((g, i) => { g.seat = i + 1; });
-  S.locals = [mkLocal(m, 0, padIndices().length ? 'solo+pad' + padIndices()[0] : 'solo')];
+  guests.forEach((g, i) => { g.seat = sp.seats[i + 1]; });
+  S.locals = [mkLocal(m, sp.seats[0], padIndices().length ? 'solo+pad' + padIndices()[0] : 'solo')];
   const nc = players.filter((p) => p.cpu).length;
   S.cpus = players.map((p, i) => (p.cpu ? makeCpu(m, i, S.level, { budget: Math.max(0.7, 4 / nc) }) : null)).filter(Boolean);
-  for (const g of guests) S.host.sendTo(g, { t: 'start', seat: g.seat, names: players.map((p) => p.name), cpu: players.map((p) => !!p.cpu), goal: L.goal, time: L.time });
+  for (const g of guests) S.host.sendTo(g, { t: 'start', seat: g.seat, names: players.map((p) => p.name), cpu: players.map((p) => !!p.cpu), goal: L.goal, time: L.time, teams });
   beginMatch();
 }
 function hostData(c, d) {
@@ -611,7 +665,7 @@ function guestData(d) {
     if (S.pendingStart) {
       const st = S.pendingStart; S.pendingStart = null;
       const players = st.names.map((n, i) => ({ name: n, cpu: st.cpu && st.cpu[i] }));
-      const m = Match.fromSnap(d.s, players, { goal: st.goal, time: st.time });
+      const m = Match.fromSnap(d.s, players, { goal: st.goal, time: st.time, teams: st.teams || null });
       S.m = m; S.players = players; S.seat = st.seat; S.role = 'guest';
       S.locals = [mkLocal(m, st.seat, padIndices().length ? 'solo+pad' + padIndices()[0] : 'solo')];
       S.cpus = [];
@@ -631,6 +685,9 @@ function handleEvent(e) {
   const mine = (s) => S.locals.some((l) => l.seat === s);
   const solo = S.locals.length === 1;
   const who = (s) => `<span style="color:${TEAM[s].css}">${solo && mine(s) ? 'You' : esc(m.p[s].name)}</span>`;
+  // ground and shrine events carry a team key in 2v2
+  const mineK = (k) => S.locals.some((l) => teamOf(m, l.seat) === k);
+  const whoK = (k) => (m.teams ? `<span style="color:${TEAM[k].css}">${mineK(k) && solo ? 'Your team' : TEAM_NAME[TEAMS4[k]]}</span>` : who(k));
   const st = S.stats;
   switch (e.e) {
     case 'spawn': if (st && st[e.side]) st[e.side].played++; break;
@@ -639,10 +696,10 @@ function handleEvent(e) {
     case 'die': sfx('break'); break;
     case 'turn': sfx('click'); break;
     case 'push': sfx('kick', { v: 0.35 }); break;
-    case 'flip': if (mine(e.was)) { sfx('tick', { v: 0.04 }); hintOnce('flip', 'Enemy pieces took some of your ground. Squares they stand on or cover go striped, then flip after 3 s. Strike them before that.'); } break;
+    case 'flip': if (mineK(e.was)) { sfx('tick', { v: 0.04 }); hintOnce('flip', 'Enemy pieces took some of your ground. Squares they stand on or cover go striped, then flip after 3 s. Strike them before that.'); } break;
     case 'shrine': {
       if (m.obj !== 'crown' || !m.crown.live || e.k !== m.crown.k) break;
-      if (e.side >= 0) { sfx(mine(e.side) || !solo ? 'pickup' : 'lost'); announce(`${who(e.side)} took the crown!`, 'gold', 1300); if (st && st[e.side]) st[e.side].crowns++; }
+      if (e.side >= 0) { sfx(mineK(e.side) || !solo ? 'pickup' : 'lost'); announce(`${whoK(e.side)} took the crown!`, 'gold', 1300); if (st && st[e.side]) st[e.side].crowns++; }
       else if (e.side === -2) announce('The crown is contested!', '', 1000);
       break;
     }
@@ -674,12 +731,12 @@ function endMatch(w, why) {
   if (S.over) return;
   S.over = true;
   const m = S.m;
-  const won = S.locals.some((l) => l.seat === w);
+  const won = w >= 0 && S.locals.some((l) => teamOf(m, l.seat) === teamOf(m, w));
   const watched = !!S.watching;
-  if (watched) spec.record(w < 0 ? 'Draw' : m.p[w].name);
+  if (watched) spec.record(w < 0 ? 'Draw' : m.teams ? teamNames(m, m.key[w]) : m.p[w].name);
   sfx(won || S.locals.length > 1 ? 'win' : 'lose');
   musicRate(1);
-  const humans = m.p.filter((p, i) => !(S.players[i] && S.players[i].cpu)).map((p) => ({ name: p.name, won: p.side === w }));
+  const humans = m.p.filter((p, i) => !(S.players[i] && S.players[i].cpu)).map((p) => ({ name: p.name, won: w >= 0 && teamOf(m, p.side) === teamOf(m, w) }));
   if (S.role !== 'guest' && w >= 0 && !watched) try { recordResult('crown', S.role === 'local' && S.locals.length === 1 ? [{ name: S.name || 'You', won }] : humans); } catch (e) { /* storage */ }
   const st = S.stats || [];
   const order = m.p.slice().sort((a, b) => (a.place || 99) - (b.place || 99) || b.meter - a.meter);
@@ -688,12 +745,13 @@ function endMatch(w, why) {
     hud(false);
     spec.hideBar(true);
     const can = S.role !== 'guest';
-    const title = w < 0 ? 'Draw!' : S.locals.length === 1 ? (won ? 'You win!' : `${esc(m.p[w].name)} wins!`) : `${esc(m.p[w].name)} wins!`;
+    const wn = w < 0 ? '' : m.teams ? `${esc(teamNames(m, m.key[w]))} win` : `${esc(m.p[w].name)} wins`;
+    const title = w < 0 ? 'Draw!' : S.locals.length === 1 || (m.teams && S.locals.every((l) => teamOf(m, l.seat) === teamOf(m, S.locals[0].seat))) ? (won ? (m.teams ? 'Your team wins!' : 'You win!') : `${wn}!`) : `${wn}!`;
     screen(`<div class="panel results">
       <div class="crownbig">♛</div>
-      <h2 style="color:${w >= 0 ? TEAM[w].css : '#fff'}">${title}</h2>
+      <h2 style="color:${w >= 0 ? TEAM[teamOf(m, w)].css : '#fff'}">${title}</h2>
       <p class="sub">${w >= 0 ? esc(WHY[why] || '') : 'Dead even.'}</p>
-      <div class="podium">${order.map((p) => { const i = p.side; return `<div class="pr ${i === w ? 'win' : ''}" style="--tc:${TEAM[i].css}"><b>${p.place || '–'}</b><span class="pn">${esc(p.name)}</span><span class="pp">${Math.floor(p.meter)}</span><span class="ps"><span>${p.out ? 'throne broken' : `throne ${Math.ceil(p.throne)}/${RULES.throneHp}`}</span><span>${st[i] ? st[i].played : 0} pieces</span><span>${p.kills} takedowns</span><span>${st[i] ? st[i].crowns : 0} crown grabs</span></span></div>`; }).join('')}</div>
+      <div class="podium">${order.map((p) => { const i = p.side; return `<div class="pr ${w >= 0 && teamOf(m, i) === teamOf(m, w) ? 'win' : ''}" style="--tc:${TEAM[i].css}"><b>${p.place || '–'}</b><span class="pn">${esc(p.name)}${m.teams ? ` <small>${TEAM_NAME[TEAMS4[i]]}</small>` : ''}</span><span class="pp">${Math.floor(p.meter)}</span><span class="ps"><span>${p.out ? 'throne broken' : `throne ${Math.ceil(p.throne)}/${RULES.throneHp}`}</span><span>${st[i] ? st[i].played : 0} pieces</span><span>${p.kills} takedowns</span><span>${st[i] ? st[i].crowns : 0} crown grabs</span></span></div>`; }).join('')}</div>
       <div class="rv-wrap">${watched ? spec.tallyHTML('CPU matches watched this session') : S.role !== 'guest' ? rivalryHTML('crown', humans.length >= 2 ? humans.map((h) => h.name) : [S.name || 'You']) : ''}</div>
       <div class="row">${can ? `<button class="btn go big" id="again">${watched ? 'Watch another' : 'Rematch'}</button>` : '<p class="sub">Waiting for the host…</p>'}<button class="btn ghost" id="menu">Menu</button></div></div>`);
     if (can) $('#again').addEventListener('click', () => { sfx('click'); if (S.role === 'host') hostStart(); else startLocal(); });
