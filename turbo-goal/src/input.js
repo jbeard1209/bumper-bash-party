@@ -14,7 +14,7 @@ export const HELP = [
   [['Drive and steer', 'W A S D'], ['Jump (again with a direction = speed dash)', 'Space'], ['Boost', 'Shift or click'], ['Fly: in the air hold boost, then S to climb or W to fly flat', 'Shift + S or Shift + W'], ['Powerslide', 'C or Option'], ['Ball cam on/off', 'F']],
   [['Drive and steer', 'Arrow keys'], ['Jump (again with a direction = speed dash)', '. (period)'], ['Boost', '/ or Right Shift'], ['Fly: in the air hold boost, then Down to climb or Up to fly flat', '/ + Down or / + Up'], ['Powerslide', ', (comma)'], ['Ball cam on/off', 'M']],
 ];
-export const PAD_HELP = [['Gas / brake', 'RT / LT'], ['Steer (in the air: stick back climbs)', 'Left stick'], ['Jump (again with a direction = dash)', 'A'], ['Boost', 'B'], ['Powerslide', 'X'], ['Ball cam', 'Y']];
+export const PAD_HELP = [['Gas / brake', 'RT / LT'], ['Steer (in the air: stick back climbs)', 'Left stick'], ['Jump (again with a direction = dash)', 'A'], ['Boost', 'B'], ['Powerslide', 'X'], ['Ball cam', 'Y'], ['Look around', 'Right stick']];
 // compact always-on control strip, one per local player: [keys, action]
 export const STRIP = {
   kb0: [['W A S D', 'drive'], ['Space', 'jump'], ['Space ×2 + dir', 'dash'], ['Shift', 'boost'], ['Shift + S', 'climb in the air'], ['Shift + W', 'fly flat in the air'], ['C / Option', 'slide'], ['F', 'ball cam']],
@@ -102,17 +102,24 @@ export function readInput(slot, nLocal) {
     if (BK && !prev.BK) c.drill = true;
     if (b(1)) c.boost = true;
     if (b(2)) c.slide = true;
+    const lx = dz(pad.axes[2] || 0);
+    if (lx) c.look = lx * Math.PI; // right stick looks around
     if (b(4)) c.roll = -1;
     if (b(5)) c.roll = 1;
     prevPad[slot] = { J, Y, BK };
   }
   if (slot === 0 && touch.enabled) {
-    if (touch.sx || touch.sy) { c.steer = c.yaw = touch.sx; c.pitch = touch.sy; c.throttle = touch.sy > 0.25 ? 1 : touch.sy < -0.55 ? -1 : 0; }
+    if (touch.sx || touch.sy) {
+      c.steer = c.yaw = touch.sx; c.pitch = touch.sy;
+      // any push except a pull back drives forward, so steering alone moves the car; pull back to reverse
+      c.throttle = touch.sy < -0.35 ? -1 : Math.hypot(touch.sx, touch.sy) > 0.2 ? 1 : 0;
+    }
     if (touch.jump) c.jump = true;
     if (touch.jumpPressed) c.jumpPressed = true;
     if (touch.boost) { c.boost = true; if (!touch.sx && !touch.sy) c.throttle = 1; }
     if (touch.slide) c.slide = true;
     if (touch.camPressed) c.cam = true;
+    if (touch.look) c.look = touch.look;
   }
   return c;
 }
@@ -123,10 +130,13 @@ export function anyMenuPress() {
   return pads.some((p) => p.buttons[0] && p.buttons[0].pressed);
 }
 
-export function endFrame() { pressed.clear(); mouse.rPressed = false; touch.jumpPressed = false; touch.camPressed = false; }
+export function endFrame() { pressed.clear(); mouse.rPressed = false; touch.jumpPressed = false; touch.camPressed = false; touch.pausePressed = false; }
 
 // ------------------------------------------------------------------ touch
-export const touch = { enabled: false, sx: 0, sy: 0, jump: false, jumpPressed: false, boost: false, slide: false, camPressed: false };
+// Left side of the screen: a floating stick that appears wherever the thumb lands. Pushing it any
+// way but back drives forward (so steering alone still moves the car); pulling back reverses.
+// Right side (away from the buttons): drag to look around, let go and the camera swings back.
+export const touch = { enabled: false, sx: 0, sy: 0, jump: false, jumpPressed: false, boost: false, slide: false, camPressed: false, pausePressed: false, look: 0, looking: false };
 export function setupTouch() {
   const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
   if (!isTouch) return false;
@@ -135,45 +145,96 @@ export function setupTouch() {
   ui.id = 'touch';
   ui.className = 'hidden';
   ui.innerHTML = `
+    <div class="tzone tzl"></div><div class="tzone tzr"></div>
     <div class="tstick"><div class="tknob"></div></div>
+    <div class="tlookhint">drag to look</div>
     <button class="tbtn tjump">JUMP</button>
     <button class="tbtn tboost">BOOST</button>
     <button class="tbtn tslide">SLIDE</button>
-    <button class="tbtn tcam">CAM</button>`;
+    <button class="tbtn tcam">CAM</button>
+    <button class="tbtn tpause" aria-label="Pause">II</button>`;
   document.body.appendChild(ui);
   const stick = ui.querySelector('.tstick'), knob = ui.querySelector('.tknob');
-  let sid = null, ox = 0, oy = 0;
-  const R = 60;
-  stick.addEventListener('touchstart', (e) => {
-    const t = e.changedTouches[0];
+  let sid = null, ox = 0, oy = 0, R = 60;
+  const startStick = (t, floating) => {
     sid = t.identifier;
+    R = stick.offsetWidth / 2 || 60;
+    if (floating) { // centre the stick under the thumb
+      stick.style.left = `${t.clientX - R}px`; stick.style.top = `${t.clientY - R}px`; stick.style.bottom = 'auto';
+    }
     const r = stick.getBoundingClientRect();
     ox = r.left + r.width / 2; oy = r.top + r.height / 2;
-    move(t); e.preventDefault();
-  }, { passive: false });
+    stick.classList.add('on');
+    move(t);
+  };
   const move = (t) => {
     let dx = t.clientX - ox, dy = t.clientY - oy;
     const l = Math.hypot(dx, dy);
     if (l > R) { dx *= R / l; dy *= R / l; }
     knob.style.transform = `translate(${dx}px, ${dy}px)`;
-    touch.sx = Math.abs(dx) < 8 ? 0 : dx / R;
-    touch.sy = Math.abs(dy) < 8 ? 0 : -dy / R;
+    const dead = R * 0.12;
+    touch.sx = Math.abs(dx) < dead ? 0 : dx / R;
+    touch.sy = Math.abs(dy) < dead ? 0 : -dy / R;
   };
-  window.addEventListener('touchmove', (e) => { for (const t of e.changedTouches) if (t.identifier === sid) { move(t); e.preventDefault(); } }, { passive: false });
-  const end = (e) => { for (const t of e.changedTouches) if (t.identifier === sid) { sid = null; touch.sx = touch.sy = 0; knob.style.transform = ''; } };
+  stick.addEventListener('touchstart', (e) => { if (sid == null) startStick(e.changedTouches[0], false); e.preventDefault(); }, { passive: false });
+  ui.querySelector('.tzl').addEventListener('touchstart', (e) => { if (sid == null) startStick(e.changedTouches[0], true); e.preventDefault(); }, { passive: false });
+  // look-around drag
+  let lid = null, lx = 0, l0 = 0;
+  ui.querySelector('.tzr').addEventListener('touchstart', (e) => {
+    const t = e.changedTouches[0];
+    if (lid == null) { lid = t.identifier; lx = t.clientX; l0 = touch.look; touch.looking = true; }
+    e.preventDefault();
+  }, { passive: false });
+  window.addEventListener('touchmove', (e) => {
+    for (const t of e.changedTouches) {
+      if (t.identifier === sid) { move(t); e.preventDefault(); }
+      else if (t.identifier === lid) {
+        const k = (Math.PI * 2.2) / Math.max(320, window.innerWidth); // a full-width swipe turns ~400 deg
+        touch.look = Math.max(-Math.PI, Math.min(Math.PI, l0 + (t.clientX - lx) * k));
+        e.preventDefault();
+      }
+    }
+  }, { passive: false });
+  const end = (e) => {
+    for (const t of e.changedTouches) {
+      if (t.identifier === sid) {
+        sid = null; touch.sx = touch.sy = 0; knob.style.transform = '';
+        stick.style.left = stick.style.top = stick.style.bottom = ''; stick.classList.remove('on');
+      }
+      if (t.identifier === lid) { lid = null; touch.look = 0; touch.looking = false; }
+    }
+  };
   window.addEventListener('touchend', end);
   window.addEventListener('touchcancel', end);
   const hold = (sel, on, off) => {
     const el = ui.querySelector(sel);
-    el.addEventListener('touchstart', (e) => { on(); el.classList.add('on'); e.preventDefault(); }, { passive: false });
-    el.addEventListener('touchend', (e) => { off(); el.classList.remove('on'); e.preventDefault(); }, { passive: false });
+    let id = null;
+    el.addEventListener('touchstart', (e) => { id = e.changedTouches[0].identifier; on(); el.classList.add('on'); e.preventDefault(); }, { passive: false });
+    const up = (e) => {
+      if (id == null || ![...e.changedTouches].some((t) => t.identifier === id)) return;
+      id = null; off(); el.classList.remove('on');
+    };
+    // listen on window too: a cancelled or slid-off touch must never leave a button held down
+    el.addEventListener('touchend', (e) => { up(e); e.preventDefault(); }, { passive: false });
+    window.addEventListener('touchend', up);
+    window.addEventListener('touchcancel', up);
   };
   hold('.tjump', () => { touch.jump = true; touch.jumpPressed = true; }, () => { touch.jump = false; });
   hold('.tboost', () => { touch.boost = true; }, () => { touch.boost = false; });
   hold('.tslide', () => { touch.slide = true; }, () => { touch.slide = false; });
   hold('.tcam', () => { touch.camPressed = true; }, () => {});
+  hold('.tpause', () => { touch.pausePressed = true; }, () => {});
+  // if the page loses focus mid-touch (call, notification), let go of everything
+  const releaseAll = () => {
+    sid = lid = null; Object.assign(touch, { sx: 0, sy: 0, jump: false, boost: false, slide: false, look: 0, looking: false });
+    knob.style.transform = ''; stick.style.left = stick.style.top = stick.style.bottom = ''; stick.classList.remove('on');
+    ui.querySelectorAll('.on').forEach((el) => el.classList.remove('on'));
+  };
+  window.addEventListener('blur', releaseAll);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAll(); });
   return true;
 }
+export function touchPausePressed() { return touch.enabled && touch.pausePressed; }
 export function showTouch(on) {
   const el = document.getElementById('touch');
   if (el) el.classList.toggle('hidden', !on);

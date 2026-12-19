@@ -200,10 +200,11 @@ export class Car {
       this.airHeading = false;
     } else {
       this.airT += dt;
-      // jump hold for a higher jump
+      // the jump's push runs its full length whether the button is tapped or held, so every
+      // jump reaches the same height (a phone tap used to give a much lower hop than a hold)
       if (this.jumpHold > 0) {
-        if (inp.jump) this.vel.addScaledVector(this._jumpN, JUMP_HOLD_ACC * dt);
-        this.jumpHold = inp.jump ? this.jumpHold - dt : 0;
+        this.vel.addScaledVector(this._jumpN, JUMP_HOLD_ACC * Math.min(dt, this.jumpHold));
+        this.jumpHold -= dt;
       }
       // In the air the car always stays wheels-down: no flips, no rolling onto the roof or a
       // side. Steer turns the heading; jumping again gives a burst of speed instead of a flip.
@@ -213,8 +214,8 @@ export class Car {
       const hf = _hf.set(Math.sin(this.heading), 0, Math.cos(this.heading));
       const hr = _hr.set(-hf.z, 0, hf.x); // car's right on the horizontal plane
       // second jump: dash (with a direction) or double jump
-      if (inp.jumpPressed && this.hasFlip && this.airT < FLIP_WINDOW && this.jumpHold <= 0) {
-        this.hasFlip = false;
+      if (inp.jumpPressed && this.hasFlip && this.airT < FLIP_WINDOW) {
+        this.hasFlip = false; this.jumpHold = 0; // a quick second press cuts the first jump's push short
         const sx = inp.steer, sy = inp.throttle;
         if (Math.hypot(sx, sy) > 0.4) {
           _v.copy(hf).multiplyScalar(sy).addScaledVector(hr, sx).normalize();
@@ -356,6 +357,29 @@ export class Car {
         }
         touching = true;
         this.normal.copy(n);
+      }
+    }
+    // Flew into a wall or the ceiling: land on it, wheels first, like driving up to it. Before,
+    // the car stayed wheels-down and air boost pinned it against the wall, floating there
+    // (high above the goal, or stuck under the ceiling). Not inside a goal: its walls are too
+    // sharp to drive on.
+    if (touching && this.normal.y < 0.75 && Math.abs(p.z) < arena.hz - 0.5) {
+      const n = this.normal, dc = arena.field(p.x, p.y, p.z);
+      if (dc < 2.2) {
+        _q.setFromUnitVectors(this.up(_up), n);
+        this.quat.premultiply(_q).normalize();
+        p.addScaledVector(n, RIDE - dc);
+        const vn = this.vel.dot(n);
+        if (vn < 0) this.vel.addScaledVector(n, -vn);
+        const vt = this.vel.length();
+        if (vt > 2) { // roll on along the wall the way the car now faces
+          _v.copy(this.forward(_fw)).addScaledVector(n, -_fw.dot(n));
+          if (_v.lengthSq() > 1e-4) { _v.normalize(); const c = this.vel.dot(_v) / vt; this.vel.copy(_v).multiplyScalar((c < -0.3 ? -1 : 1) * vt * (0.85 + 0.15 * Math.abs(c))); }
+        }
+        if (events && this.airT > 0.3) events.push(['land', this.id]);
+        this.grounded = true; this.jumped = false; this.hasFlip = false; this.flipT = 0; this.airT = 0; this.jumpHold = 0;
+        this.turtleT = 0; this.airHeading = false;
+        return;
       }
     }
     if (touching) {
