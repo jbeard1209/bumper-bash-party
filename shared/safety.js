@@ -5,7 +5,9 @@
 // 2. If the browser blocks storage (Safari with "Block all cookies", some private modes,
 //    embedded views), swaps in an in-memory localStorage so the games still start instead of
 //    stopping on a SecurityError. Settings then just last until the tab closes.
-// 3. Sound on iPhone / iPad: plays game audio even with the ring/silent switch on silent
+// 3. Sound only while you are in the game: every audio context is suspended when the app or tab
+//    goes to the background, the phone locks or the window loses focus, and resumes on return.
+//    On iPhone / iPad it also plays game audio even with the ring/silent switch on silent
 //    (Safari 16.4+ Audio Session API), and wakes every Web Audio context back up after a phone
 //    call, Siri, the screen locking or the tab going to the background.
 // 4. Offline play: links the app manifest + Home Screen icon on every page (so "Add to Home
@@ -51,21 +53,42 @@
   const wrap = (name) => {
     const Orig = window[name];
     if (!Orig || Orig.__gnWrapped) return;
-    const Wrapped = class extends Orig { constructor(...a) { super(...a); ctxs.add(this); } };
+    // resume() is refused while the page is in the background, so a game's own "wake the
+    // audio" call can't restart music behind the lock screen or another app
+    const Wrapped = class extends Orig {
+      constructor(...a) { super(...a); ctxs.add(this); if (away()) { try { super.suspend().catch(() => {}); } catch (e) { /* ignore */ } } }
+      resume() { return away() ? Promise.resolve() : super.resume(); }
+    };
     Wrapped.__gnWrapped = true;
     try { window[name] = Wrapped; } catch (e) { /* ignore */ }
   };
   wrap('AudioContext'); wrap('webkitAudioContext');
+  // Sound only plays while you are in the game: switching apps or tabs, locking the phone or
+  // clicking into another window suspends every audio context (music and effects); coming
+  // back resumes them. (audioSession "playback" alone would let iOS keep playing in the background.)
+  let blurred = false;
+  const away = () => document.hidden || blurred;
+  const hush = () => {
+    for (const c of ctxs) {
+      if (c.state === 'closed') { ctxs.delete(c); continue; }
+      if (c.state === 'running') { try { c.suspend().catch(() => {}); } catch (e) { /* ignore */ } }
+    }
+    try { document.querySelectorAll('audio, video').forEach((m) => { if (!m.paused) { m.pause(); m.dataset.gnHushed = '1'; } }); } catch (e) { /* ignore */ }
+  };
   const wake = () => {
+    if (away()) return;
+    try { document.querySelectorAll('[data-gn-hushed]').forEach((m) => { delete m.dataset.gnHushed; m.play().catch(() => {}); }); } catch (e) { /* ignore */ }
     for (const c of ctxs) {
       if (c.state === 'closed') { ctxs.delete(c); continue; }
       if (c.state !== 'running') { try { c.resume().catch(() => {}); } catch (e) { /* ignore */ } }
     }
   };
   for (const ev of ['pointerdown', 'touchend', 'keydown', 'click']) window.addEventListener(ev, wake, { capture: true, passive: true });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
-  window.addEventListener('pageshow', wake);
-  window.addEventListener('focus', wake);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) hush(); else { blurred = false; wake(); } });
+  window.addEventListener('pagehide', hush);
+  window.addEventListener('blur', () => { blurred = true; hush(); });
+  window.addEventListener('pageshow', () => { blurred = false; wake(); });
+  window.addEventListener('focus', () => { blurred = false; wake(); });
 
   // 4. install + offline note
   try {
