@@ -266,6 +266,25 @@ export class Car {
     this.collideArena(dt, arena, events);
   }
 
+  // While driving, walls too steep to drive up (the goal's back, sides and roof) stop the car
+  // instead of letting it slide inside them and out of the map. Three spheres along the car's
+  // length; only surfaces facing sideways to the car count, so ramps and curved walls still
+  // drive as before. The car keeps its speed along the wall, so it slides out of a goal freely.
+  wallPush(arena) {
+    const p = this.pos, fwd = this.forward(_fw), up = this.up(_up);
+    for (let i = -1; i <= 1; i++) {
+      _v2.copy(p).addScaledVector(fwd, i * 0.9).addScaledVector(up, 0.12);
+      const rad = i === 0 ? 0.92 : 0.7;
+      const dd = arena.field(_v2.x, _v2.y, _v2.z);
+      if (dd >= rad) continue;
+      const n = arena.normal(_v2, _n);
+      if (Math.abs(up.dot(n)) > 0.5) continue; // floor-like: the wheels handle it
+      p.addScaledVector(n, rad - dd);
+      const vn = this.vel.dot(n);
+      if (vn < 0) this.vel.addScaledVector(n, -vn);
+    }
+  }
+
   collideArena(dt, arena, events) {
     const p = this.pos;
     const d = arena.field(p.x, p.y, p.z);
@@ -309,6 +328,7 @@ export class Car {
           if (wasGrounded) _q.slerp(_qi, 1 - Math.min(1, 18 * dt));
           else _q.slerp(_qi, 0.4);
           this.quat.premultiply(_q).normalize();
+          this.wallPush(arena);
           return;
         }
       }
