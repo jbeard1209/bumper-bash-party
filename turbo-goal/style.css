@@ -305,3 +305,11 @@ body.tg-watch #touch, body.tg-watch .pkeys, body.tg-watch .tboost, body.tg-watch
 .intro .itw { margin-top: 10px; display: inline-block; padding: 6px 16px; border-radius: 999px; background: linear-gradient(160deg, #ffe066, #ffb703); color: #1a1030; font-weight: 900; font-size: 15px; box-shadow: 0 4px 0 rgba(0,0,0,.25); animation: itwIn .6s .5s cubic-bezier(.2,1.6,.4,1) both; }
 .intro .itw b { font-weight: 900; }
 @keyframes itwIn { from { opacity: 0; transform: scale(.6); } }
+
+/* phone held upright during a match: ask to turn it sideways */
+#rotate { display: none; }
+body.tg-upright #rotate { display: flex; position: fixed; inset: 0; z-index: 80; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 28px; text-align: center; background: rgba(5, 7, 13, .97); color: #fff; font-family: var(--hd); font-size: 26px; }
+#rotate b { font-size: 64px; animation: tgTurn 1.8s ease-in-out infinite; }
+#rotate small { font-family: var(--tx); font-size: 15px; font-weight: 600; opacity: .75; max-width: 280px; line-height: 1.4; }
+@keyframes tgTurn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+@media (prefers-reduced-motion: reduce) { #rotate b { animation: none; } }

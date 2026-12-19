@@ -369,6 +369,7 @@ function frame(now) {
   if (manual) return;
   try { step(dt); } catch (e) { console.error(e); }
   endFrame();
+  if (document.body.classList.contains('tg-upright') && (!S || !S.game || S.game.phase === 'ended')) checkUpright(); // match over: let the results show
 }
 
 function step(dt) {
@@ -634,7 +635,17 @@ function showCatchup(src) {
 }
 
 // ------------------------------------------------------------------ HUD
-function showHud(on) { hud.classList.toggle('hidden', !on); }
+function showHud(on) { hud.classList.toggle('hidden', !on); requestAnimationFrame(checkUpright); } // after the caller has closed its menus
+// a phone held upright shows too little of the pitch: ask to turn it (a local match pauses meanwhile)
+let uprightMQ = null;
+function checkUpright() {
+  if (!uprightMQ) { uprightMQ = matchMedia('(orientation: portrait) and (pointer: coarse) and (max-width: 600px)'); uprightMQ.addEventListener?.('change', checkUpright); }
+  const on = uprightMQ.matches && !hud.classList.contains('hidden') && !!S && S.kind !== 'attract' && !S.watch && !!S.game && S.game.phase !== 'ended';
+  document.body.classList.toggle('tg-upright', on);
+  if (!on) return;
+  $('#rotate small').textContent = S.kind === 'local' ? 'Turbo Goal plays in landscape. Your match is paused.' : 'Turbo Goal plays in landscape. The online match keeps going.';
+  if (S.kind === 'local' && !S.paused) togglePause();
+}
 function buildScoreboard() {
   hud.innerHTML = `
     <div id="sb"><div class="sbt t0"><span class="sbn">BLUE</span><span id="s0">0</span></div><div id="clock">5:00</div><div class="sbt t1"><span id="s1">0</span><span class="sbn">ORANGE</span></div></div>
