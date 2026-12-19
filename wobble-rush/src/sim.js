@@ -193,7 +193,7 @@ export class World {
 
     let mx = inp.mx, mz = inp.mz;
     const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
-    const spd = T.speed * p.speedMul;
+    const spd = T.speed * p.speedMul * (p.egg ? 0.95 : 1); // an egg (Egg Heist) is heavy
 
     if (p.state === 'run') {
       const tx = mx * spd, tz = mz * spd;

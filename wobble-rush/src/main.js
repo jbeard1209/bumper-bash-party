@@ -12,9 +12,9 @@ import { awardsHTML, best, recordResult, rivalryHTML, welcomeHTML } from '../../
 import { makeSpectator, runFor } from '../../shared/spectate.js';
 import { Show, PHASE_T } from './game.js';
 import { World, mkPlayer } from './sim.js';
-import { buildRound, ROUNDS } from './rounds.js';
+import { buildRound, ROUNDS, SIDES } from './rounds.js';
 import { COLORS, HATS } from './character.js';
-import { initAudio, sfx, playMusic, stopMusic, vol, setVolumes, setMusicRate } from './audio.js';
+import { initAudio, sfx, playMusic, stopMusic, vol, setVolumes, setMusicRate, beatHit } from './audio.js';
 import { makeTension } from '../../shared/tension.js';
 import { Host, Client } from './net.js';
 
@@ -97,7 +97,7 @@ function bindButtons() {
 const logo = `<div class="logo"><span class="w1">WOBBLE</span><span class="w2">RUSH</span></div>`;
 
 const GO = {
-  title() { app.mode = 'menu'; marks.update([]); ctlPanel.show(false); leaveNet(); document.body.classList.remove('ingame'); hud.classList.add('hidden'); if (!app.lobby) refreshLobby();
+  title() { app.mode = 'menu'; marks.update([]); ctlPanel.show(false); leaveNet(); document.body.classList.remove('ingame', 'wr-play'); hud.classList.add('hidden'); if (!app.lobby) refreshLobby();
     const B = window.BRAND;
     show(B ? `<div class="fe-title" style="--acc:${B.games['wobble-rush'].accent}">
       <div class="fe-tl">
@@ -141,7 +141,9 @@ const GO = {
         // keep everyone easy to tell apart: unique colors and names
         const others = [prof[0], ...(cfg.two ? [prof[1]] : []), ...[...host.clients.values()].filter((x) => x !== c && x.id !== null)];
         while (others.some((o) => o.color === c.color)) c.color = (c.color + 5) % 12;
-        let nm = c.name, k = 2; while (others.some((o) => o.name === nm)) nm = `${c.name} ${k++}`; c.name = nm;
+        // a default "Player N" name that clashes becomes the next free "Player N", not "Player 1 2"
+        const base = /^Player \d+$/.test(c.name) ? 'Player' : c.name;
+        let nm = c.name, k = 2; while (others.some((o) => o.name === nm)) nm = `${base} ${k++}`; c.name = nm;
         sfx('qualify'); toast(`${c.name} joined`); refreshLobby(); renderSetup(); sendLobby();
       },
       onLeave: (c) => { toast(`${c.name} left`); if (app.mode === 'menu') { refreshLobby(); renderSetup(); sendLobby(); } else { const p = app.show && app.show.world.players.find((x) => x.owner === c.conn.peer); if (p) { p.owner = 'host'; p.local = true; p.brain = makeBotFor(p); p.name += ' (bot)'; } } },
@@ -164,7 +166,7 @@ const GO = {
   howto() {
     show(`<div class="panel">${logo}<h2>How to play</h2>
       <div class="howsteps">
-        <div><b>1 · Get through</b>Every round is a short obstacle game: a race, a survival floor, tail tag or the final tower.</div>
+        <div><b>1 · Get through</b>Every round is a short obstacle game: a race, a survival floor, tail tag, a team egg hunt or the final tower.</div>
         <div><b>2 · Jump and dive</b>Jump over gaps and low bars. Dive to go faster, slide under high bars and knock people over.</div>
         <div><b>3 · Win the show</b>Place well to score points. The final tower decides the champion and is worth double.</div>
       </div>
@@ -180,7 +182,7 @@ const GO = {
         <p class="muted">Dive gives a burst of speed, slides you under high bars, and knocks people over. Tap Jump right after a dive to hop back up.</p>
       </div><div>
         <h3>The show</h3>
-        <p><b>Races</b>: reach the finish. <b>Survival</b>: don't fall. <b>Tail Tag</b>: hold a tail when time runs out. <b>The Final</b>: first to grab the crown on top of the tower.</p>
+        <p><b>Races</b>: reach the finish. <b>Survival</b>: don't fall (in <b>Beat Bounce</b> tiles that light up orange count 1, 2, 3 with the music and drop on 4). <b>Tail Grab</b>: hold a tail when time runs out. <b>Egg Heist</b>: two teams carry eggs to their nest; dive on carriers to steal, golden eggs count 3. <b>The Final</b>: first to grab the crown on top of the tower.</p>
         <p><b>Party Points</b>: 6 rounds. Place well to score points. After rounds 3, 4 and 5 the lowest totals are cut, so about half make the final, where the last one standing wins. <b>Knockout</b>: miss the cut in any round and you're out.</p>
         <p><b>Catch-up</b>: whoever is behind gets a speed boost and starts at the front. The leader wears a crown that slows them a little, and the final is worth double.</p>
       </div></div>
@@ -207,7 +209,7 @@ const GO = {
 };
 
 // One Round: any round on its own (it plays as a final: last one standing / first over the line)
-const PICKABLE = ['sprint', 'doors', 'tilt', 'hammer', 'gates', 'wreck', 'flipper', 'hex', 'spin', 'boulder', 'yard', 'twister', 'tails', 'summit'];
+const PICKABLE = ['sprint', 'doors', 'tilt', 'hammer', 'gates', 'wreck', 'flipper', 'hex', 'spin', 'boulder', 'yard', 'twister', 'beat', 'tails', 'eggs', 'summit'];
 // personal best race times, per round, on this device
 const bests = store('wr_best') || {};
 function bestLine(id) { return ROUNDS[id].type === 'race' || id === 'summit' ? (bests[id] ? `Your best: ${bests[id].toFixed(1)} s.` : 'No best time yet.') : ''; }
@@ -340,6 +342,7 @@ function enterGame() {
 function onRoundStart(msg) {
   const S = app.show;
   hideScreen(); app.paused = false;
+  $('#hud-feed').innerHTML = '';
   R.buildRound(S.R, S.world);
   R.syncPlayers(S.world.players);
   if (app.net && app.net.kind === 'host') app.net.host.send(Object.assign({}, msg, { roster: S.roster.map((r) => ({ id: r.id, name: r.name, human: r.human, color: r.color, hat: r.hat, owner: r.owner })) }));
@@ -352,11 +355,14 @@ function onRoundStart(msg) {
   app.lastPhase = null; app.spect = [0, 0];
   showIntro();
   setControlsPanel(); ctlPanel.show(true);
-  playMusic(S.R.type, S.roundNo);
+  // Beat Bounce plays its own beat (from the round clock), so the regular soundtrack stops
+  if (S.R.beatAt) stopMusic(); else playMusic(S.R.type, S.roundNo);
+  app.lastBeat = null;
   renderHudFrame();
 }
 
 // ---------------- network: guest side ----------------
+const HOST_RULED = new Set(['finish', 'out', 'crown', 'steal', 'eggpick', 'eggsteal', 'eggnest', 'eggraid']);
 function onNet(d) {
   if (d.t === 'lobby') { app.net.lobby = d.list; const el = $('#roomlist'); if (el) el.innerHTML = d.list.map((p) => `<div class="gname" style="--c:#${COLORS[p.color % 12][1].toString(16).padStart(6, '0')}">${esc(p.name)}</div>`).join(''); refreshLobby(); return; }
   if (d.t === 'round') {
@@ -368,7 +374,8 @@ function onNet(d) {
   if (!app.show) return;
   if (d.t === 's') {
     app.show.applySnapshot(d);
-    if (d.E) for (const e of d.E) if (!app.locals.some((p) => p.id === e.id)) handleEvent(e, true);
+    // a guest makes its own players' physics events (jump, land...) itself; rule events only come from the host
+    if (d.E) for (const e of d.E) if (HOST_RULED.has(e.type) || !app.locals.some((p) => p.id === e.id)) handleEvent(e, true);
     return;
   }
   if (d.t === 'res') { app.show.applyResults(d.r); return; }
@@ -449,10 +456,15 @@ function stepGame(dt) {
   });
   const before = S.phase;
   S.tick(dt);
-  for (const e of S.world.events) { handleEvent(e, false); if (S.authority && app.net && ['finish', 'out', 'smash', 'thud', 'steal', 'crown', 'splash', 'whack', 'boing', 'tile', 'jump'].includes(e.type)) S.netEvents.push({ type: e.type, id: e.id, x: +e.x.toFixed(1), y: +e.y.toFixed(1), z: +e.z.toFixed(1), rank: e.rank, from: e.from }); }
+  for (const e of S.world.events) { handleEvent(e, false); if (S.authority && app.net && ['finish', 'out', 'smash', 'thud', 'steal', 'crown', 'splash', 'whack', 'boing', 'tile', 'jump', 'eggpick', 'eggsteal', 'eggnest', 'eggraid'].includes(e.type)) S.netEvents.push({ type: e.type, id: e.id, x: +e.x.toFixed(1), y: +e.y.toFixed(1), z: +e.z.toFixed(1), rank: e.rank, from: e.from, side: e.side, gold: e.gold }); }
   S.world.events.length = 0;
   // the tile you're standing on starts to shake: rattle, so you hear it even when not looking down
-  for (const p of app.locals) { const g = p.ground; if (g && g.glow && g.glow(S.world.t) > 0 && S.world.t - (g.rattleT ?? -9) > 1.5) { g.rattleT = S.world.t; sfx('rattle'); } }
+  if (!S.R.beatAt) for (const p of app.locals) { const g = p.ground; if (g && g.glow && g.glow(S.world.t) > 0 && S.world.t - (g.rattleT ?? -9) > 1.5) { g.rattleT = S.world.t; sfx('rattle'); } }
+  // Beat Bounce: one drum-machine step per beat while the round runs
+  if (S.R.beatAt && (S.phase === 'play' || S.phase === 'over')) {
+    const b = S.R.beatAt(S.world.t);
+    if (b.bt >= 0 && b.n !== app.lastBeat) { if (app.lastBeat !== null && b.n - app.lastBeat < 3) beatHit(b.n, S.R.beatKind(b.n), b.bpm); app.lastBeat = b.n; }
+  }
   if (S.phase !== before || app.lastPhase !== S.phase) onPhase(S.phase);
   // network
   app.sendT -= dt;
@@ -582,6 +594,24 @@ function handleEvent(e, remote) {
       feed(`${p ? p.name : '?'} stole ${from ? from.name : 'a'}'s tail`);
       break;
     }
+    case 'eggpick': sfx('boing', Math.max(0.3, near)); if (mine >= 0) { viewMsg(mine, e.gold ? 'GOLDEN EGG! +3' : 'GOT AN EGG! Take it home', 'good', 1.4); buzz(mine, 0.3, 60); } break;
+    case 'eggsteal': {
+      sfx('steal', Math.max(0.3, near)); R.fx.puff(e.x, e.y + 1.5, e.z, 14, 0xfff1d6, 4, 0.5, 1.5);
+      const from = S.world.players.find((q) => q.id === e.from);
+      if (mine >= 0) { viewMsg(mine, 'STOLE AN EGG!', 'good', 1.2); buzz(mine, 0.5, 90); }
+      const vi = app.locals.findIndex((q) => q.id === e.from); if (vi >= 0) { viewMsg(vi, 'EGG STOLEN!', 'bad', 1.2); sfx('lost'); buzz(vi, 0.8, 180); }
+      feed(`${p ? p.name : '?'} stole ${from ? from.name : 'an'}'s egg`);
+      break;
+    }
+    case 'eggraid': sfx('steal', Math.max(0.3, near)); if (mine >= 0) viewMsg(mine, 'RAIDED THEIR NEST!', 'good', 1.2); feed(`${p ? p.name : '?'} raided ${SIDES[e.side] ? SIDES[e.side].name : 'the'} nest`); break;
+    case 'eggnest': {
+      const sd = SIDES[e.side] || SIDES[0];
+      if (remote && p) p.eggs = (p.eggs || 0) + (e.gold ? 3 : 1); // guests keep the per-player tally for the HUD
+      sfx('qualify', Math.max(0.35, near)); R.fx.confetti(e.x, e.y + 1.5, e.z, mine >= 0 ? 90 : 40);
+      if (mine >= 0) { viewMsg(mine, `${e.gold ? '+3' : '+1'} FOR ${sd.name.toUpperCase()}!`, 'good', 1.4); buzz(mine, 0.4, 90); }
+      feed(`${p ? p.name : '?'} scored ${e.gold ? 'a golden egg' : 'an egg'} for ${sd.name}`);
+      break;
+    }
     case 'crown': {
       sfx('crown'); R.fx.confetti(e.x, e.y + 2, e.z, 250, 1.4); feed(`${p ? p.name : '?'} grabbed the crown!`);
       if (mine >= 0) { const tm = S.world.t; if (!bests.summit || tm < bests.summit - 0.05) { bests.summit = tm; store('wr_best', bests); } }
@@ -651,7 +681,7 @@ function watchSubject(W, Rd) {
 }
 
 // ---------------- edge markers ----------------
-// Tail Tag: if you have no tail, off-screen tail holders get an arrow badge on your half of the screen.
+// Tail Grab: if you have no tail, off-screen tail holders get an arrow badge on your half of the screen.
 const marks = makeEdgeMarkers();
 function edgeMarks(S) {
   const items = [];
@@ -676,6 +706,7 @@ function renderHudFrame() {
   const S = app.show; if (!S || !S.R) return;
   edgeMarks(S);
   const Rd = S.R, W = S.world;
+  const playing = S.phase === 'play'; if (document.body.classList.contains('wr-play') !== playing) document.body.classList.toggle('wr-play', playing);
   const tl = S.timeLeft;
   const mm = Math.floor(tl / 60), ss = Math.floor(tl % 60);
   const showTimer = S.phase === 'play' && Rd.type !== 'lobby';
@@ -691,9 +722,16 @@ function renderHudFrame() {
   else if (Rd.type === 'survival') info = `💪 Still standing <b>${act.length}</b>${S.mode === 'knockout' ? ` · top ${S.Q} go through` : ''}`;
   else if (Rd.type === 'tag') info = `🦊 Tails <b>${P.filter((p) => p.tail).length}</b> / ${P.length}`;
   else if (Rd.type === 'final') info = `👑 Grab the crown!`;
+  else if (Rd.type === 'team' && Rd.teamScores) { const ts = Rd.teamScores(); info = `🥚 <b style="color:${SIDES[0].css}">${SIDES[0].name} ${ts[0]}</b> · <b style="color:${SIDES[1].css}">${SIDES[1].name} ${ts[1]}</b>`; }
+  // Beat Bounce: the bar as four dots (the fourth is the drop), and the tempo
+  if (Rd.beatAt && S.phase === 'play') { const b = Rd.beatAt(W.t), k = b.bt >= 0 ? ((b.n % 4) + 4) % 4 : -1; info += ` <span class="beatdots">${[0, 1, 2, 3].map((i) => `<i class="${i <= k ? 'on' : ''}${i === 3 ? ' drop' : ''}"></i>`).join('')}</span> ${Math.round(b.bpm)} bpm`; }
   setHTML('#hud-info', info);
   // standings (party)
-  if (S.mode === 'party') {
+  if (Rd.type === 'team' && Rd.teamScores && S.phase !== 'intro') {
+    // Egg Heist: who has scored for their team this round, with a team stripe
+    const top = [...P].sort((a, b) => (b.eggs || 0) - (a.eggs || 0)).slice(0, 8);
+    setHTML('#hud-standings', top.map((p) => `<div class="st team ${app.locals.includes(p) ? 'me' : ''}" style="--tc:${SIDES[p.side] ? SIDES[p.side].css : '#999'}"><span class="dot" style="--c:#${COLORS[(p.color || 0) % 12][1].toString(16).padStart(6, '0')}"></span>${esc(p.name)}<b>${p.egg ? '🥚 ' : ''}${p.eggs || 0}</b></div>`).join(''));
+  } else if (S.mode === 'party' && !(S.totalRounds === 1)) {
     const top = S.roster.filter((r) => r.alive).sort((a, b) => b.score - a.score).slice(0, 6);
     setHTML('#hud-standings', top.map((r, i) => `<div class="st ${app.locals.some((p) => p.id === r.id) ? 'me' : ''}"><span class="dot" style="--c:#${COLORS[r.color % 12][1].toString(16).padStart(6, '0')}"></span>${i === 0 && r.score > 0 ? '👑' : ''}${esc(r.name)}<b>${r.score}</b></div>`).join(''));
   } else setHTML('#hud-standings', '');
@@ -707,6 +745,7 @@ function renderHudFrame() {
     if (p.speedMul > 1.005) s += `<div class="boost">⚡ Underdog boost +${Math.round((p.speedMul - 1) * 100)}%</div>`;
     else if (p.speedMul < 0.995) s += `<div class="boost crown">👑 Leader's crown −${Math.round((1 - p.speedMul) * 100)}%</div>`;
     if (Rd.type === 'tag') s += `<div class="boost ${p.tail ? '' : 'bad'}">${p.tail ? '🦊 You have a tail! Run!' : '🎯 Steal a tail!'}</div>`;
+    if (Rd.type === 'team' && SIDES[p.side]) s += `<div class="boost" style="--tc:${SIDES[p.side].css}"><b style="color:${SIDES[p.side].css}">${SIDES[p.side].name} team</b> · ${p.egg ? '🥚 Take it to your nest!' : '🎯 Grab an egg, or dive on a carrier'}</div>`;
     if (Rd.respawnFalls) s += `<div class="boost ${p.falls ? 'bad' : ''}">${p.hidden ? 'Back in a sec… · ' : ''}Falls: ${p.falls || 0} · fewest falls wins</div>`;
     else if (p.out || (p.hidden && Rd.type === 'survival')) s += `<div class="boost bad">Spectating · Jump to switch</div>`;
     setHTML(`#vbadge${i}`, s);
@@ -745,6 +784,7 @@ const ROUND_TIPS = {
   race: '🏁 Run to the finish line. Dive for a burst of speed and to slide under bars.',
   survival: '🛟 Stay on the course. Fall into the goo and you are out of this round.',
   tag: '🦊 Have a tail when time runs out. Dive into someone with a tail to steal it.',
+  team: '🥚 Walk into an egg to pick it up, carry it to your team\'s nest. Dive into a carrier to steal theirs. Walk into their nest to take one back.',
   final: '👑 Climb the tower and touch the crown at the top first.',
 };
 function controlChips() {
@@ -755,15 +795,17 @@ function controlChips() {
 }
 function showIntro() {
   const S = app.show, Rd = S.R;
-  const type = { race: 'RACE', survival: 'SURVIVAL', tag: 'HUNT', final: 'THE FINAL' }[Rd.type];
+  const type = { race: 'RACE', survival: 'SURVIVAL', tag: 'HUNT', team: 'TEAMS', final: 'THE FINAL' }[Rd.type];
   const partyFinal = S.mode === 'party' && S.lastRound && Rd.type !== 'final';
-  const goal = Rd.type === 'final' ? 'First to the crown wins the show' : partyFinal ? 'Last one standing wins the show' : S.mode === 'knockout' ? `Top ${S.Q} of ${S.world.players.length} go through` : 'Everyone scores points by placing';
+  const mySide = app.locals.length && SIDES[app.locals[0].side];
+  const goal = Rd.type === 'team' && S.mode !== 'knockout' ? `The team with more eggs wins${mySide ? `. You're on <b style="color:${mySide.css}">${mySide.name}</b>` : ''}` : Rd.type === 'final' ? 'First to the crown wins the show' : partyFinal ? 'Last one standing wins the show' : S.mode === 'knockout' ? `Top ${S.Q} of ${S.world.players.length} go through` : 'Everyone scores points by placing';
   const tip = Rd.respawnFalls ? '🛟 Stay on the course. Fall in and you pop back up, but every fall costs you: fewest falls wins.'
     : partyFinal && Rd.type === 'survival' ? '🛟 Stay on the course. Fall into the goo and you are out of the show.'
     : Rd.type === 'race' && S.mode === 'party' ? '🏁 Reach the finish before the clock runs out. Not finishing scores nothing and costs you 3 points.' : ROUND_TIPS[Rd.type] || '';
+  const beatTip = Rd.beatAt ? ' Listen: orange tiles count 1, 2, 3 with the beat and drop on 4.' : '';
   const el = $('#intro');
   el.innerHTML = `<div class="card t-${Rd.type}"><div class="ricon">${Rd.icon}</div><div class="rtype">${type}</div><div class="rname">${esc(Rd.name)}</div><div class="rdesc">${esc(Rd.desc)}</div><div class="rgoal">${goal}</div>
-    <div class="rtip">${tip}</div>
+    <div class="rtip">${tip}${beatTip}</div>
     ${app.watch ? '<div class="rkeys">👀 Watching the CPUs · ← / → follow · 1–4 speed · K skip</div>' : `<div class="rkeys">${controlChips()}</div>`}
     <div class="rno">${S.totalRounds ? `Round ${S.roundNo + 1} of ${S.totalRounds}` : `Round ${S.roundNo + 1}`}</div></div>`;
   el.classList.remove('hidden'); el.classList.remove('out'); void el.offsetWidth; el.classList.add('in');
@@ -790,7 +832,9 @@ function showResults() {
     standings = `<h3>Still in the show</h3><div class="alive">${S.roster.filter((r) => r.alive).map((r) => `<span class="chip" style="--c:#${COLORS[r.color % 12][1].toString(16).padStart(6, '0')}">${esc(r.name)}</span>`).join('')}</div>`;
   }
   const nextTxt = S.results.last ? 'Crowning the champion…' : 'Next round soon…';
-  show(`<div class="panel results"><h2>${esc(S.R.name)} · results</h2><div class="cols"><div class="rlist">${rows}</div><div>${standings}</div></div>
+  const tm = S.results.teams;
+  const teamLine = tm ? `<div class="teamres">${tm.win < 0 ? 'A draw!' : `<b style="color:${SIDES[tm.win].css}">${SIDES[tm.win].name}</b> wins the eggs`} <span>${SIDES[0].name} ${tm.s[0]} · ${tm.s[1]} ${SIDES[1].name}</span></div>` : '';
+  show(`<div class="panel results"><h2>${esc(S.R.name)} · results</h2>${teamLine}<div class="cols"><div class="rlist">${rows}</div><div>${standings}</div></div>
     <div class="row">${S.authority ? `<button class="btn primary" data-go="next">${S.results.last ? 'See the champion' : 'Next round'}</button>` : `<span class="muted">${nextTxt}</span>`}</div></div>`);
   screen.classList.add('overlay');
   if (S.authority && S.results.last) setTimeout(() => { if (app.show === S && S.phase === 'results') advance(); }, PHASE_T.results * 1000);
