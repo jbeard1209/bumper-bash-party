@@ -90,6 +90,83 @@
   window.addEventListener('pageshow', () => { blurred = false; wake(); });
   window.addEventListener('focus', () => { blurred = false; wake(); });
 
+  // 5. Start buttons always on screen: on a phone a long setup screen used to push "Start" below
+  // the bottom edge. The row holding a game's main Start / Play / Fight / Ready button sticks to
+  // the bottom of its scrolling screen (safe-area aware), over a fade of the panel's own colour,
+  // so it can always be tapped without scrolling. Pages list nothing: the buttons are found here.
+  try {
+    const GO = ['[data-a="start"]', '[data-a="go"]', '[data-a="ladgo"]', '[data-go="start"]', '[data-act="go"]', '[data-act="start"]',
+      '#lb-start', '#b-go', '#go', '#hgo', '#ready'].join(',');
+    const st = document.createElement('style');
+    st.textContent = '.gn-stick{position:sticky!important;bottom:0;z-index:6;margin-bottom:0!important;padding-top:14px!important;' +
+      'padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))!important;background:linear-gradient(to bottom,transparent,var(--gn-stick,rgba(14,12,30,.94)) 14px)}';
+    const bgOf = (el) => {
+      for (let e = el; e && e !== document.documentElement; e = e.parentElement) {
+        const c = getComputedStyle(e).backgroundColor;
+        const m = /rgba?\(([^)]+)\)/.exec(c); if (!m) continue;
+        const v = m[1].split(',').map(Number); if (v.length === 4 && v[3] < 0.5) continue;
+        return `rgba(${v[0]},${v[1]},${v[2]},.96)`;
+      }
+      return null;
+    };
+    const scan = () => {
+      for (const b of document.querySelectorAll(GO)) {
+        if (b.dataset.gnStick || b.closest('#hud, .hud, #touch, #spec-bar')) continue;
+        b.dataset.gnStick = '1';
+        // the button's own row (Back + Start), or the button alone when its parent is the whole panel
+        const par = b.parentElement;
+        const row = par && par !== document.body && par.children.length <= 4 && par.getBoundingClientRect().height <= Math.max(140, b.getBoundingClientRect().height * 2.6) ? par : b;
+        row.classList.add('gn-stick');
+        const c = bgOf(row.parentElement); if (c) row.style.setProperty('--gn-stick', c);
+      }
+    };
+    // Where a sticky row can't reach the bottom edge (its box starts below the screen, e.g. a
+    // second column stacked under the first on a small phone), a pinned copy of the button
+    // appears at the bottom of the screen instead and presses the real one.
+    const proxy = document.createElement('button');
+    proxy.id = 'gn-go'; proxy.type = 'button'; proxy.hidden = true;
+    proxy.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:2147480000;' +
+      'min-width:200px;max-width:calc(100vw - 24px);padding:14px 26px;border:0;border-radius:16px;background:#ff3d6e;color:#fff;font:800 19px/1.1 system-ui,-apple-system,sans-serif;' +
+      'box-shadow:0 6px 0 #b3123f,0 10px 30px rgba(0,0,0,.45);cursor:pointer;touch-action:manipulation;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+    let target = null;
+    proxy.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); if (target && !target.disabled) target.click(); });
+    const shown = (b) => {
+      if (!b.offsetParent || b.closest('#fe-lock')) return false;
+      if (b.checkVisibility && !b.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+      const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0;
+    };
+    const place = () => {
+      target = null;
+      if (!document.getElementById('fe-lock')) {
+        for (const b of document.querySelectorAll(GO)) {
+          if (b === proxy || b.closest('#hud, .hud, #touch, #spec-bar') || !shown(b)) continue;
+          const r = b.getBoundingClientRect();
+          if (r.top >= 0 && r.bottom <= innerHeight + 1) { target = null; break; } // a Start button is already on screen
+          if (!target) target = b;
+        }
+      }
+      if (target) {
+        const t = (target.textContent || 'Start').replace(/\s+/g, ' ').trim().replace(/(Space|Enter|Return)$/, '').trim() || 'Start';
+        if (proxy.textContent !== t) proxy.textContent = t;
+        proxy.disabled = !!target.disabled; proxy.style.opacity = target.disabled ? '.5' : '1';
+      }
+      proxy.hidden = !target;
+    };
+    // throttled (layout reads at most ~8 times a second, never every frame during a match)
+    let queued = false;
+    const later = () => { if (!queued) { queued = true; setTimeout(() => { queued = false; scan(); place(); }, 120); } };
+    const start = () => {
+      (document.head || document.documentElement).appendChild(st);
+      document.body.appendChild(proxy);
+      scan(); place();
+      new MutationObserver(later).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'disabled'] });
+      addEventListener('scroll', later, { capture: true, passive: true });
+      addEventListener('resize', later);
+      setInterval(later, 700);
+    };
+    if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
+  } catch (e) { /* layout nicety only */ }
+
   // 4. install + offline note
   try {
     const head = document.head || document.documentElement;

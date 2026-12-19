@@ -1,0 +1,29 @@
+# On a phone, every game's setup screen must show its Start button without scrolling, and tapping
+# it must start the match: iPhone upright/sideways and iPhone SE, in WebKit (Safari's engine) and
+# Chromium. See tests/start-button-check.mjs.
+name: Start button check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  start-button:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright with WebKit and Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1
+          npx playwright install --with-deps webkit chromium
+      - name: Check every game's Start button on phones
+        run: node tests/start-button-check.mjs webkit chromium
