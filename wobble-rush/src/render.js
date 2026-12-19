@@ -106,6 +106,11 @@ export class Renderer {
     this.blobs = [];
     this.setupPost();
     addEventListener('resize', () => this.resize());
+    // phones: turning the phone fires 'resize' before the new size is known (iOS), which left the
+    // canvas at the old size, so the view looked zoomed into one part of the course. Check again
+    // after the rotation settles, and every frame in render().
+    addEventListener('orientationchange', () => { for (const ms of [120, 400, 900]) setTimeout(() => this.resize(), ms); });
+    if (window.visualViewport) visualViewport.addEventListener('resize', () => this.resize());
     this.resize();
     this.clock = 0;
   }
@@ -120,6 +125,7 @@ export class Renderer {
   }
   resize() {
     const w = innerWidth, h = innerHeight;
+    this.sizeW = w; this.sizeH = h;
     this.r.setSize(w, h);
     if (this.composer) this.composer.setSize(w, h);
   }
@@ -418,6 +424,7 @@ export class Renderer {
 
   // views: [{ x, y, z (focus), yaw, pitch, dist, fov, shake }]
   render(views) {
+    if (innerWidth !== this.sizeW || innerHeight !== this.sizeH) this.resize();
     const w = innerWidth, h = innerHeight, r = this.r;
     const n = views.length;
     if (n === 1) {

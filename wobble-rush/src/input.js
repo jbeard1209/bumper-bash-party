@@ -70,7 +70,8 @@ export function readPlayer(slot, n) {
     if (b(12)) y += 1; if (b(13)) y -= 1; if (b(14)) x -= 1; if (b(15)) x += 1;
   }
   if (slot === 0 && touch) {
-    x += touch.jx; y += -touch.jy; jump = jump || touch.jump; dive = dive || touch.dive;
+    x += touch.jx; y += -touch.jy; jump = jump || touch.jump || touch.jumpTap; dive = dive || touch.dive || touch.diveTap;
+    touch.jumpTap = touch.diveTap = false; // a very quick tap still counts once
     look[0].dx += touch.ldx; look[0].dy += touch.ldy; touch.ldx = touch.ldy = 0;
   }
   const l = Math.hypot(x, y); if (l > 1) { x /= l; y /= l; }
@@ -93,8 +94,8 @@ function buildTouch() {
     if (!document.body.classList.contains('ingame')) return;
     for (const t of e.changedTouches) {
       const tgt = t.target;
-      if (tgt.closest && tgt.closest('#t-jump')) { touch.jump = true; tgt.closest('#t-jump').classList.add('on'); continue; }
-      if (tgt.closest && tgt.closest('#t-dive')) { touch.dive = true; tgt.closest('#t-dive').classList.add('on'); continue; }
+      if (tgt.closest && tgt.closest('#t-jump')) { touch.jump = true; touch.jumpTap = true; tgt.closest('#t-jump').classList.add('on'); continue; }
+      if (tgt.closest && tgt.closest('#t-dive')) { touch.dive = true; touch.diveTap = true; tgt.closest('#t-dive').classList.add('on'); continue; }
       if (tgt.closest && tgt.closest('button, .panel, #hud-pause')) continue;
       if (t.clientX < innerWidth * 0.45 && sid === null) { sid = t.identifier; sx = t.clientX; sy = t.clientY; stick.style.left = sx - 70 + 'px'; stick.style.top = sy - 70 + 'px'; stick.classList.add('on'); }
       else if (lid === null) { lid = t.identifier; lpx = t.clientX; lpy = t.clientY; }

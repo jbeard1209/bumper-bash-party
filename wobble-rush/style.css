@@ -4,6 +4,7 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #ffd6ec; font-family: var(--font); color: var(--ink); user-select: none; -webkit-user-select: none; touch-action: none; }
+body { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 #game canvas { display: block; position: fixed; inset: 0; width: 100vw; height: 100vh; }
 .hidden { display: none !important; }
 button { font-family: inherit; }
@@ -272,3 +273,17 @@ body.wr-watch #touch { display: none !important; }
 /* Egg Heist: which team won the round */
 .teamres { text-align: center; font-weight: 900; font-size: 20px; margin: -4px 0 10px; }
 .teamres span { display: block; font-size: 14px; opacity: .8; font-weight: 700; }
+
+/* Phones and tablets: a compact round card at the bottom, so the flyover of the course stays in view
+   (the full card covered the whole screen on a phone). The controls card is already on screen and
+   the JUMP / DIVE buttons are labelled, so the card drops the long description and the key chips. */
+body.wr-touch #intro { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+body.wr-touch #intro .card { padding: 6px 16px 8px; max-width: min(460px, 60vw); border-radius: 20px; border-bottom-width: 5px; background: rgba(255, 255, 255, 0.9); }
+body.wr-touch .ricon, body.wr-touch #intro .rdesc, body.wr-touch #intro .rkeys, body.wr-touch #intro .rno { display: none; }
+body.wr-touch .rtype { font-size: 11px; padding: 1px 10px; letter-spacing: 2px; }
+body.wr-touch .rname { font-size: 24px; margin: 2px 0 0; }
+body.wr-touch .rgoal { font-size: 13px; margin-top: 2px; }
+body.wr-touch .rtip { font-size: 12px; margin-top: 4px; padding: 4px 10px; line-height: 1.3; }
+@media (orientation: portrait) { body.wr-touch #intro .card { max-width: 90vw; } body.wr-touch #intro { padding-bottom: calc(24px + env(safe-area-inset-bottom)); } }
+/* the controls card would sit on top of the flyover too: it comes back for the countdown */
+body.wr-touch.wr-intro #ctl-panel { display: none; }
