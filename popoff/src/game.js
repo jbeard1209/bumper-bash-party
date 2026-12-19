@@ -9,6 +9,8 @@
 // table, or every 3 answers in big groups), across topic changes, until someone pops; then the
 // pace resets. The header always says how many answers until the next step.
 // Good answers bank bonus seconds for your own next turn (+1 nice, +2 rare, +3 deep cut).
+// Hot potato (rare, only on a fresh prompt after a pop): one big prompt stays up until someone
+// pops, and the turn time halves with every answer (12, 6, 3, 2...). No bonus seconds in it.
 // Last player standing wins.
 import { makeMatcher } from '../../shared/answermatch.js';
 import { TOPICS, topicById, tierOf, GROUPS } from './data.js';
@@ -25,6 +27,10 @@ export const T_INTRO = 2800;    // topic card at the start and after a pop: nobo
 export const T_SWAP = 1700;     // quicker topic card between topics
 export const T_PASS = 450;      // balloon flies to the next player
 export const T_POP = 2400;      // after a pop
+export const HOT_CHANCE = 0.3;  // chance a fresh prompt after a pop is a hot potato...
+export const HOT_GAP = 4;       // ...once at least this many prompts have passed since the last one
+export const HOT_MIN = 2;       // hot potato turns never go below 2 seconds (+ last-heart bonus)
+export const T_HOT = 3600;      // the hot potato card stays a little longer: it changes the rules
 
 // default hearts by table size, so big groups still finish in about 15-20 minutes
 export const defaultHearts = (n) => (n <= 3 ? 3 : n <= 6 ? 2 : 1);
@@ -48,8 +54,9 @@ export function topicPool(groups) {
 
 export class Game {
   // players: [{ id, name, color, face, cpu }]  (cpu = null or a level id)
-  constructor({ players, pace = 'normal', hearts = 3, groups = null, seed = Date.now() & 0xffffffff, now = 0, avoid = [], teams = false }) {
+  constructor({ players, pace = 'normal', hearts = 3, groups = null, seed = Date.now() & 0xffffffff, now = 0, avoid = [], teams = false, hot = true }) {
     this.rand = rng(seed);
+    this.hotOn = hot !== false; this.lastHot = -99;
     this.pace = PACES[pace] ? pace : 'normal';
     this.startHearts = hearts;
     // 2v2 (or 3v3...) teams: seats alternate teams so turns go A, B, A, B; hearts are shared per team
@@ -92,13 +99,21 @@ export class Game {
   get lapLen() { return Math.max(1, Math.min(3, this.alive.length)); }
   get level() { return Math.floor(this.streak / this.lapLen); }
   lapSeconds(level = this.level) { const P = PACES[this.pace]; return Math.max(P.min, P.base - P.step * level); }
+  get hot() { return !!(this.round && this.round.hot); }
+  // hot potato: the pace's opening seconds, halved for every answer so far on this prompt
+  hotSeconds(turns = this.round ? this.round.turns : 0) { return Math.max(HOT_MIN, Math.round(PACES[this.pace].base / 2 ** turns)); }
+  // seconds for the next turn before personal extras (what the header shows)
+  paceSeconds() { return this.hot ? this.hotSeconds() : this.lapSeconds(); }
   // seconds for a turn: the current pace, plus the last-heart bonus, plus seconds this player banked
-  turnSeconds(p) { return this.lapSeconds() + (p && p.hearts === 1 ? LAST_STAND : 0) + (p ? p.bank : 0); }
+  // (banked seconds wait out a hot potato and are used on the next normal turn)
+  turnSeconds(p) { return this.paceSeconds() + (p && p.hearts === 1 ? LAST_STAND : 0) + (p && !this.hot ? p.bank : 0); }
 
   // Topics are drawn group by group (so 50 wordplay lists don't crowd out sports), never the
   // same family twice in a row, and a topic only repeats once its whole group has been used.
-  drawTopic() {
-    const pool = topicPool(this.groups).map(topicById);
+  drawTopic(minAnswers = 8) {
+    const all = topicPool(this.groups).map(topicById);
+    const big = all.filter((t) => t.answers.length >= minAnswers);
+    const pool = big.length >= 4 ? big : all;
     const groups = [...new Set(pool.map((t) => t.group))];
     if (!this.used) this.used = new Set();
     for (let tries = 0; tries < 80; tries++) {
@@ -110,7 +125,7 @@ export class Game {
       const g = this.deck.pop();
       // letter twists ("Animals starting with B") are spice: about one pick in five
       const wantLetter = this.rand() < 0.2;
-      const ok = (t) => t.group === g && !this.used.has(t.id) && t.answers.length >= 8;
+      const ok = (t) => t.group === g && !this.used.has(t.id) && t.answers.length >= Math.min(8, minAnswers);
       let opts = pool.filter((t) => ok(t) && !this.avoid.has(t.id) && !!t.letter === wantLetter);
       if (!opts.length) opts = pool.filter((t) => ok(t) && !this.avoid.has(t.id));
       if (!opts.length) opts = pool.filter(ok);
@@ -127,13 +142,24 @@ export class Game {
   // ------------------------------------------------------------------ flow
   startRound(now, starterId, quick = false) {
     this.n++;
-    if (this.round) this.history.push({ topicId: this.round.topicId, used: this.round.used.slice() });
-    const topicId = this.drawTopic();
-    this.round = { n: this.n, topicId, used: [], turns: 0, starter: starterId };
+    if (this.round) this.history.push({ topicId: this.round.topicId, used: this.round.used.slice(), hot: this.round.hot || undefined });
+    // a hot potato only follows a pop (never the first prompt, never a quick swap) and stays rare
+    const hot = this.hotOn && !quick && this.n > 1 && this.n - this.lastHot >= HOT_GAP && this.rand() < HOT_CHANCE;
+    const topicId = this.drawTopic(hot ? 30 : 8);
+    if (hot) {
+      this.lastHot = this.n;
+      // the halving clock makes the 3rd turn the dangerous one, so a hot potato starts with someone
+      // other than the player (team) who just popped, picked at random: it never lands on whoever
+      // is already losing, and nobody can count seats to dodge it
+      const sp = this.player(starterId);
+      const others = this.alive.filter((q) => q.id !== starterId && (!this.teams || !sp || q.team !== sp.team));
+      if (others.length) starterId = others[Math.floor(this.rand() * others.length)].id;
+    }
+    this.round = { n: this.n, topicId, used: [], turns: 0, starter: starterId, hot };
     this.turn = null;
-    const dur = quick ? T_SWAP : T_INTRO;
+    const dur = hot ? T_HOT : quick ? T_SWAP : T_INTRO;
     this.phase = 'intro'; this.phaseEnd = now + dur;
-    this.emit({ t: 'topic', topicId, n: this.n, starter: starterId, secs: this.lapSeconds(), quick, dur });
+    this.emit({ t: 'topic', topicId, n: this.n, starter: starterId, secs: this.paceSeconds(), quick, dur, hot });
   }
 
   beginTurn(now, pid, delay = T_PASS) {
@@ -207,7 +233,7 @@ export class Game {
   finish(now) {
     this.phase = 'over'; this.turn = null;
     const w = this.alive[0] || this.players[0];
-    if (this.round) this.history.push({ topicId: this.round.topicId, used: this.round.used.slice() });
+    if (this.round) this.history.push({ topicId: this.round.topicId, used: this.round.used.slice(), hot: this.round.hot || undefined });
     for (const q of this.alive) q.place = 1;
     w.place = 1; this.winner = w.id; this.winTeam = this.teams ? w.team : null;
     this.emit({ t: 'over', winner: w.id });
@@ -237,23 +263,26 @@ export class Game {
     const tier = tierOf(r.entry.rank);
     const ms = now - this.turn.start;
     const before = this.lapSeconds();
+    const hot = this.hot;
     this.round.used.push({ i: idx, by: pid, tier: tier.id });
-    this.round.turns++; this.streak++;
+    this.round.turns++;
+    if (!hot) this.streak++; // a hot potato has its own clock; the normal pace picks up where it was
     p.stats.answers++;
     if (r.via === 'typo') p.stats.typos++;
     if (!p.stats.rarest || r.entry.rank > p.stats.rarest.rank) p.stats.rarest = { name: r.entry.names[0], rank: r.entry.rank };
     if (!p.stats.fastest || ms < p.stats.fastest.ms) p.stats.fastest = { name: r.entry.names[0], ms };
     // better answers bank bonus seconds for this player's next turn
-    const bonus = Math.max(0, Math.min(tier.pts, BANK_MAX - p.bank));
+    const bonus = hot ? 0 : Math.max(0, Math.min(tier.pts, BANK_MAX - p.bank));
     p.bank += bonus; p.stats.bonus += bonus;
     const answer = r.entry.names[0];
-    this.emit({ t: 'ok', pid, idx, answer, typed: raw.trim(), via: r.via, tier: tier.id, bonus, bank: p.bank, ms });
+    this.emit({ t: 'ok', pid, idx, answer, typed: raw.trim(), via: r.via, tier: tier.id, bonus, bank: p.bank, ms, hot });
     const after = this.lapSeconds();
-    if (after < before) this.emit({ t: 'faster', secs: after, level: this.level });
+    if (hot) this.emit({ t: 'halve', secs: this.hotSeconds() });
+    else if (after < before) this.emit({ t: 'faster', secs: after, level: this.level });
     const next = this.nextAlive(pid).id;
-    // two answers per topic, then a fresh one (also if a topic somehow runs dry)
+    // two answers per topic, then a fresh one (also if a topic somehow runs dry); a hot potato runs until a pop
     const left = topic.answers.length - this.round.used.length;
-    if (this.round.turns >= PER_TOPIC || left < 1) { this.startRound(now, next, true); return { ok: true, answer, tier: tier.id }; }
+    if ((!hot && this.round.turns >= PER_TOPIC) || left < 1) { this.startRound(now, next, true); return { ok: true, answer, tier: tier.id }; }
     this.beginTurn(now, next);
     return { ok: true, answer, tier: tier.id };
   }
@@ -275,8 +304,8 @@ export class Game {
       phase: this.phase, pace: this.pace, n: this.n,
       teams: this.teams, winTeam: this.winTeam, history: this.phase === 'over' ? this.history : null,
       players: this.players.map((p) => ({ id: p.id, name: p.name, color: p.color, face: p.face, cpu: p.cpu, team: p.team, hearts: p.hearts, bank: p.bank, out: p.out, place: p.place, stats: p.stats })),
-      round: this.round && { n: this.round.n, topicId: this.round.topicId, used: this.round.used, turns: this.round.turns, starter: this.round.starter },
-      streak: this.streak, lapLen: this.lapLen, secs: this.lapSeconds(),
+      round: this.round && { n: this.round.n, topicId: this.round.topicId, used: this.round.used, turns: this.round.turns, starter: this.round.starter, hot: !!this.round.hot },
+      streak: this.streak, lapLen: this.lapLen, secs: this.paceSeconds(),
       turn: this.turn && { pid: this.turn.pid, startIn: this.turn.start - now, endIn: this.turn.end - now, dur: this.turn.dur, lastStand: this.turn.lastStand, bonus: this.turn.bonus, popped: !!this.turn.popped },
       phaseIn: this.phaseEnd - now, winner: this.winner,
     };

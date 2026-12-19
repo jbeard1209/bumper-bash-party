@@ -377,3 +377,21 @@ body.playing #bg .bb { display: none; }
   #app.tight #balloonwrap { max-height: 100%; height: 100%; justify-self: center; }
   #app.tight #whose { font-size: 24px; }
 }
+
+/* Hot potato rounds */
+#card .swap.hot .ban { background: linear-gradient(180deg, #ff9a1f, #ff3d2e); color: #fff; box-shadow: 0 6px 0 rgba(0,0,0,.3), 0 0 0 4px #ffe066; animation: banIn .45s cubic-bezier(.2,1.8,.4,1) both, hotPulse .5s .5s ease-in-out infinite alternate; }
+#card .swap .hotrule { margin: 10px auto 0; max-width: 520px; padding: 8px 14px; border-radius: 14px; background: #ffe4cc; color: var(--ink); font-weight: 900; font-size: 15px; line-height: 1.35; }
+#card .swap .hotrule b { color: #d9480f; white-space: nowrap; }
+@keyframes hotPulse { to { transform: rotate(-4deg) scale(1.06); } }
+#pace.hot { background: linear-gradient(180deg, #ff9a1f, #ff3d2e); color: #fff; box-shadow: 0 0 0 2px #ffe066, 0 0 18px rgba(255,90,30,.6); }
+#pace.hot small { font-size: 9px; letter-spacing: 0; }
+#topic.hot { box-shadow: inset 0 0 0 3px #ff7a1f, 0 0 20px rgba(255,100,30,.45); }
+#app.hotpot::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0; box-shadow: inset 0 0 90px rgba(255,90,20,.35); animation: hotGlow 1.2s ease-in-out infinite alternate; }
+@keyframes hotGlow { from { opacity: .55; } to { opacity: 1; } }
+#flash .fl.hot { background: linear-gradient(180deg, #ffb347, #ff6b1a); color: #fff; }
+.recap details.hot { box-shadow: inset 0 0 0 1.5px #ff7a1f; }
+.groups button small { font-size: 10px; opacity: .6; margin-left: 5px; font-weight: 800; }
+.groups button.all { background: rgba(255,255,255,.12); color: #fff; }
+.groups button.all.on { background: var(--gold); color: var(--ink); }
+.sub.gnote { margin-top: 6px; font-size: 12.5px; }
+@media (prefers-reduced-motion: reduce) { #card .swap.hot .ban, #app.hotpot::after { animation: none; } }
