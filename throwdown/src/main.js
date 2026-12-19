@@ -281,7 +281,7 @@ function handleEvents(events) {
           callout(`${who}  ·  ${e.cards.map((c) => c[0] + '-' + c[1]).join('  ')}`, 'small', 2);
         }, 1300);
         break;
-      case 'match': setTimeout(() => showResults(e.winner), 900); break;
+      case 'match': { const F0 = app.fight; setTimeout(() => { if (app.fight === F0) showResults(e.winner); }, 900); break; } // not over a fight started since
     }
   }
 }
