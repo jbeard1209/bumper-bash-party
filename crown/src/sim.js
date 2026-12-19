@@ -25,7 +25,7 @@ export const CARDS = {
   scout:    { name: 'Runner',   cost: 1, kind: 'unit', hp: 3,  dmg: 0, cd: 0,   step: 0.6, move: 'run',  zone: 'none', runner: true, life: 12,
               blurb: 'Fast land-grabber. Never fights. Runs on, painting every square it crosses; turns aside at edges and pieces. Lasts 12 s.' },
   wall:     { name: 'Wall',     cost: 2, kind: 'unit', hp: 9, dmg: 0, cd: 0,   step: 0,   move: 'stay', zone: 'none', life: 24, thorns: 2,
-              blurb: 'The one piece that stands still. Blocks its square, paths and lines of fire for 30 s. Bites anything that hits it from next door.' },
+              blurb: 'The one piece that stands still. Blocks its square, paths and lines of fire for 24 s. Bites anything that hits it from next door.' },
   pike:     { name: 'Pikeman',  cost: 2, kind: 'unit', hp: 4,  dmg: 1, cd: 1.2, step: 1.5, move: 'walk', zone: 'arc', vs: { lancer: 3, ram: 3 },
               blurb: 'Cheap line-holder. Jabs the 3 squares in front. Triple damage to chargers: Lancer and Ram.' },
   archer:   { name: 'Archer',   cost: 3, kind: 'unit', hp: 4,  dmg: 2, cd: 1.4, step: 1.3, move: 'walk', zone: 'line:4', kite: true,
@@ -64,6 +64,7 @@ export const RULES = {
   wellBoost: 0.15,                 // each gold well you own: +15 % energy
   load: 1.0,                       // a dropped piece powers up this long before it acts or claims
   breach: 5, breachDecay: 2,       // hold a king-side square this long; the bar drains twice as fast when you leave
+  flank: 1, flankBack: true,       // +1 damage when striking a piece from behind (walls and the Champion have no weak side); flankBack false = sides count too
   kingDmg: 1, kingCd: 2.0,         // the king hits back, weakly
   capture: 3, capDecay: 0.5, ownSpeed: 0.85, foeSpeed: 1.25,
   time: 300,                       // 5 min: then the most ground wins
@@ -440,13 +441,22 @@ export class Match {
     }, fd, ux, uy);
     return best;
   }
+  // struck from the side or behind: the attacker is not in front of where the target faces
+  flanked(u, tgt) {
+    if (!RULES.flank || !tgt.card) return false;
+    const tc = CARDS[tgt.card]; if (tc.move === 'stay' || tc.turns || tc.kind !== 'unit') return false;
+    const f = DIRS[tgt.f]; if (!f) return false;
+    const dot = f[0] * (u.x - tgt.x) + f[1] * (u.y - tgt.y);
+    return RULES.flankBack ? dot < 0 : dot <= 0;
+  }
   strike(u, tgt) {
     const c = CARDS[u.card];
     u.cd = c.cd;
     let d = dmgVs(c, tgt.card);
     const charged = c.charge && this.t - u.moved < 1.2;
     if (charged) d = Math.max(d, c.charge);
-    this.ev.push({ e: 'hit', id: u.id, side: u.side, to: tgt.id, x: tgt.x, y: tgt.y, dmg: d, big: charged || d > c.dmg });
+    const fl = this.flanked(u, tgt); if (fl) d += RULES.flank;
+    this.ev.push({ e: 'hit', id: u.id, side: u.side, to: tgt.id, x: tgt.x, y: tgt.y, dmg: d, big: charged || d > c.dmg, flank: fl ? 1 : 0 });
     if (c.splash) {
       const hit = this.units.filter((v) => v.hp > 0 && this.foe(v.side, u.side) && cheb(v.x, v.y, tgt.x, tgt.y) <= c.splash);
       for (const v of hit) this.damage(v, dmgVs(c, v.card), u);
