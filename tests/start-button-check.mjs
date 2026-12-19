@@ -53,9 +53,11 @@ for (const engine of process.argv.slice(2).length ? process.argv.slice(2) : ['we
           const px = document.getElementById('gn-go');
           if (px && !px.hidden) return { how: 'pinned copy', on: on(px) };
           const e = [...document.querySelectorAll(go)].find((x) => x.offsetParent);
-          return e ? { how: 'button', on: on(e) } : { how: 'missing', on: false };
+          if (!e) return { how: 'missing', on: false };
+          const r = e.getBoundingClientRect(), hit = document.elementFromPoint(Math.min(Math.max(r.x + r.width / 2, 1), innerWidth - 1), r.y + r.height / 2);
+          return { how: 'button', on: on(e), why: `top ${Math.round(r.top)} bottom ${Math.round(r.bottom)} of ${innerHeight}, under the middle: ${hit ? hit.tagName + (hit.id ? '#' + hit.id : '') + '.' + [...hit.classList].join('.') : 'nothing'}` };
         }, go);
-        msg = st.how + (st.on ? ' on screen' : ' OFF SCREEN');
+        msg = st.how + (st.on ? ' on screen' : ' OFF SCREEN (' + (st.why || '') + ')');
         // tap where it is, without scrolling
         const sel = st.how === 'pinned copy' ? '#gn-go' : go;
         const box = await p.locator(sel).filter({ visible: true }).first().boundingBox();
