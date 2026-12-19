@@ -6,6 +6,7 @@
 //     game: 'bolt-brawl',                         // key for the "bot series" tally
 //     targets: () => [{ id, name, color }],       // who the camera can follow (in order)
 //     autoName: () => 'Nova',                      // optional: who the auto camera is on right now
+//     follow: false,                               // optional: no follow buttons (one shared camera, e.g. a 1v1 fighter)
 //     onSkip: () => {},                            // optional: called when "Skip to result" is pressed
 //   });
 //   spec.start();                 // when a bots-only match begins (shows the bar)
@@ -26,7 +27,7 @@ const CSS = `
   padding:8px 12px;border-radius:14px;background:rgba(10,8,24,.78);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
   color:#fff;font:600 14px/1.2 system-ui,-apple-system,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.35);user-select:none;-webkit-user-select:none;
   border:1px solid rgba(255,255,255,.14);max-width:calc(100vw - 20px);flex-wrap:wrap;justify-content:center}
-#spec-bar.hidden{display:none}
+#spec-bar.hidden,#spec-bar [hidden]{display:none!important}
 #spec-bar .sb-tag{font-weight:800;letter-spacing:.04em;text-transform:uppercase;font-size:12px;padding:4px 8px;border-radius:8px;background:#ff3d6e}
 #spec-bar .sb-grp{display:flex;align-items:center;gap:4px}
 #spec-bar button{all:unset;cursor:pointer;padding:5px 9px;border-radius:8px;background:rgba(255,255,255,.1);font-weight:700;font-size:13px;white-space:nowrap}
@@ -47,14 +48,14 @@ const CSS = `
 const SPEEDS = [1, 2, 4, 8];
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-export function makeSpectator({ game = 'game', targets = () => [], autoName = null, onSkip = null, keys = true } = {}) {
+export function makeSpectator({ game = 'game', targets = () => [], autoName = null, onSkip = null, keys = true, follow = true } = {}) {
   if (!document.getElementById('spec-css')) {
     const st = document.createElement('style'); st.id = 'spec-css'; st.textContent = CSS; document.head.appendChild(st);
   }
   const bar = document.createElement('div');
   bar.id = 'spec-bar'; bar.className = 'hidden';
   bar.innerHTML = `<span class="sb-tag">👀 Watching bots</span>
-    <span class="sb-grp"><button data-a="prev" title="Previous player (←)">◀</button><span class="sb-who"></span><button data-a="next" title="Next player (→)">▶</button><button data-a="auto" title="Auto camera (A)">Auto<kbd>A</kbd></button></span>
+    <span class="sb-grp"${follow ? '' : ' hidden'}><button data-a="prev" title="Previous player (←)">◀</button><span class="sb-who"></span><button data-a="next" title="Next player (→)">▶</button><button data-a="auto" title="Auto camera (A)">Auto<kbd>A</kbd></button></span>
     <span class="sb-grp">${SPEEDS.map((s, i) => `<button data-s="${s}" title="Speed ${s}x (${i + 1})">${s}x</button>`).join('')}</span>
     <button class="sb-skip" data-a="skip" title="Skip to the result (K)">Skip to result ⏭<kbd>K</kbd></button>`;
   const add = () => document.body.appendChild(bar);
