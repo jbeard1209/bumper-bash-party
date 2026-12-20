@@ -6,7 +6,7 @@ import { loadMap, MAP_LIST, CELL, remixCode, remixSeed, newRemixSeed, arenaScale
 import { Game, MODES, TEAM_COLORS, TEAM_NAMES, bountyOf, pickMvp } from './game.js';
 import { WEAPONS, LOADOUTS, LADDER, NADE, DASH } from './weapons.js';
 import { knockback } from './game.js';
-import { canSee, rayMap } from './maps.js';
+import { canSee, rayMap, heightAt } from './maps.js';
 import { eyeHeight, newBody, leanOffset, LEAN_ROLL } from './physics.js';
 import { initInput, readInput, endFrame, keyPressed, locked, requestLock, releaseLock, settings, saveSettings, showTouch, pad, padActive, cancelAim } from './input.js';
 import { initAudio, sfx, setVolume, getVolume, setMusicVolume, getMusicVolume, musicFor, setMusicRate } from './audio.js';
@@ -19,6 +19,8 @@ import { awardsHTML, best, recordResult, rivalryHTML, welcomeHTML } from '../../
 import { makeTension } from '../../shared/tension.js';
 import { makeSpectator, runFor } from '../../shared/spectate.js';
 import { touchPause } from '../../shared/touchpause.js';
+import { Tutor, tutorSeen, tutorEndHTML } from '../../shared/tutor.js';
+import { TUT_YOU, TUT_BOT, lessonIds, lessonStart, lessonStep, lessonDone, botWanted, botMoves, botSpot, botInput } from './tutorial.js';
 
 const $ = (s) => document.querySelector(s);
 const screen = $('#screen');
@@ -161,6 +163,7 @@ function headCount(setup, humans) {
 const sizeFor = (setup, humans) => (setup.arena === 'full' ? 1 : arenaScale(headCount(setup, humans), setup.mode));
 
 function makeGame(setup, seed, authority) {
+  stopTutor();
   const map = loadMap(setup.map, seed, setup.scale || 1);
   const g = new Game(map, { ...setup }, { authority, onEvent: (e) => handleEvent(e, false) });
   g.nextId = 100;
@@ -228,7 +231,113 @@ function startMsg() {
   return { t: 'start', setup: g.s, seed: S.seed, roster: g.players.map((p) => ({ id: p.id, name: p.name, kind: p.kind === 'bot' ? 'bot' : 'human', loadout: p.loadout, team: p.team })) };
 }
 
+// ------------------------------------------------------------------ tutorial (a quiet 1 v 1 with a Target Bot that never shoots)
+function stopTutor() {
+  document.body.classList.remove('bf-tut');
+  const T = S.tut; S.tut = null;
+  if (T && T.t) { const t = T.t; T.t = null; t.stop('quit'); }
+}
+// how far the floor stays at the same height along a heading (the walk and the Target Bot stay on one level)
+function tutLevel(map, x, z, a, max) {
+  const h0 = heightAt(map, x, z), dx = -Math.sin(a), dz = -Math.cos(a);
+  for (let d = 0.5; d <= max; d += 0.5) if (heightAt(map, x + dx * d, z + dz * d) !== h0) return d - 0.5;
+  return max;
+}
+// stand the Target Bot in front of the player
+function tutPlaceBot(g) {
+  const me = g.byId(TUT_YOU), bot = g.byId(TUT_BOT); if (!me || !bot || !me.alive) return;
+  const open = (a) => Math.min(rayMap(g.map, me.x, me.y + 1.5, me.z, -Math.sin(a), 0, -Math.cos(a), 30).d, rayMap(g.map, me.x, me.y + 0.4, me.z, -Math.sin(a), 0, -Math.cos(a), 30).d, tutLevel(g.map, me.x, me.z, a, 30));
+  let yaw = S.cam.yaw, best = open(yaw);
+  if (best < 7) { tutPlaceMe(g); yaw = S.cam.yaw; best = open(yaw); } // boxed in: back to the open lane so the bot is never behind a wall
+  const sp = botSpot(me, yaw, best);
+  if (!bot.alive) g.respawn(bot);
+  bot.body = newBody(sp.x, me.y, sp.z); bot.x = sp.x; bot.y = me.y; bot.z = sp.z; bot.yaw = sp.yaw;
+  bot.hp = 100; bot.spawnShield = 0; bot.respawnT = 1e9;
+}
+// start the learner on the spawn spot with the longest clear walk ahead, looking down it
+// (a normal spawn can face a wall two steps away, and looking around is only lesson two)
+function tutPlaceMe(g) {
+  const me = g.byId(TUT_YOU); if (!me || !me.alive) return;
+  const open = (c, a) => Math.min(rayMap(g.map, c.x, c.y + 1.5, c.z, -Math.sin(a), 0, -Math.cos(a), 40).d, rayMap(g.map, c.x, c.y + 0.4, c.z, -Math.sin(a), 0, -Math.cos(a), 40).d, tutLevel(g.map, c.x, c.z, a, 40));
+  let best = null;
+  for (const c of g.map.spawns) for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8, o = open(c, a); if (!best || o > best.o) best = { c, a, o }; }
+  if (!best) return;
+  me.body = newBody(best.c.x, best.c.y, best.c.z); me.x = best.c.x; me.y = best.c.y; me.z = best.c.z;
+  me.yaw = best.a; me.pitch = 0; S.cam.yaw = best.a; S.cam.pitch = 0;
+}
+function startTutorial() {
+  initAudio();
+  S.role = 'solo'; S.myId = TUT_YOU; S.seed = 7;
+  const g = makeGame({ ...S.setup, mode: 'frenzy', map: 'sunbaked', bots: 1, watch: false, goalScale: 50, scale: arenaScale(2, 'frenzy') }, S.seed, true);
+  g.addPlayer({ id: TUT_YOU, name: settings.name || 'You', kind: 'local', loadout: 'rifle' });
+  const bot = g.addPlayer({ id: TUT_BOT, name: 'Target Bot', kind: 'bot', loadout: 'pistol' });
+  bot.respawnT = 1e9; // it shows up when a lesson needs it
+  const T = S.tut = { L: null, t: null, ev: [], g, down: 0 };
+  bot.dummy = (gg, p) => {
+    const me = gg.byId(TUT_YOU);
+    if (me) p.yaw = Math.atan2(-(me.x - p.x), -(me.z - p.z));
+    return me ? botInput(p, me, gg.time, !!T.L && botMoves(T.L.id)) : { wishX: 0, wishZ: 0 };
+  };
+  const watch = S.setup.watch; S.setup.watch = false; // the saved "watch bots" choice is for real matches
+  beginPlay(g);
+  S.setup.watch = watch;
+  const kb = (k) => `<kbd>${k}</kbd>`;
+  const lost = 'Lost it? Turn slowly: it is close by';
+  const words = {
+    move: { say: { touch: 'Drag the left side to move', keys: `Move with ${kb('W')}${kb('A')}${kb('S')}${kb('D')}` }, sub: 'Walk a few steps' },
+    look: { say: { touch: 'Drag the right side to look', keys: 'Look around with the mouse or trackpad' }, sub: 'Have a good look both ways' },
+    shoot: { say: { touch: 'Tap FIRE to shoot the Target Bot', keys: 'Click to shoot the Target Bot' }, sub: 'Put the crosshair on it first', point: '#t-fire', help: lost, helpAfter: 9 },
+    aim: { say: { touch: 'Tap AIM to aim down the sights', keys: `Press ${kb('Q')} to aim down the sights` }, sub: { touch: 'Steadier shots. Tap again to lower.', keys: 'Steadier shots. Press again to lower.' }, point: '#t-scope' },
+    reload: { say: { touch: 'Tap R to reload', keys: `Press ${kb('R')} to reload` }, sub: 'An empty gun reloads by itself', point: '#t-reload' },
+    sprint: { say: `Hold ${kb('Shift')} and ${kb('W')} to sprint`, sub: 'You cannot shoot while sprinting' },
+    ko: { say: 'Knock out the Target Bot', sub: 'It moves now. Headshots hurt more.', ok: 'Knockout!', hold: 1.4, help: lost, helpAfter: 12 },
+  };
+  const steps = lessonIds(isTouch).map((id) => ({
+    id, ...words[id], point: isTouch ? words[id].point || null : null,
+    enter: () => {
+      if (S.tut !== T) return;
+      const me = g.byId(TUT_YOU);
+      if (id === 'shoot' || id === 'ko') tutPlaceBot(g); // always straight ahead when its lesson starts
+      T.L = lessonStart(id, me || { x: 0, z: 0 }, S.cam.yaw);
+      if (id === 'ko') g.byId(TUT_BOT).hp = 100; // a fresh target for the last lesson
+      if (id === 'reload' && me && me.ammo >= WEAPONS[me.weapon].mag) me.ammo = Math.max(1, WEAPONS[me.weapon].mag - 6); // a full gun cannot reload
+    },
+    check: () => S.tut === T && !!T.L && T.L.id === id && lessonDone(T.L),
+    paused: () => S.tut !== T || S.paused || g.countdown > 0,
+  }));
+  document.body.classList.add('bf-tut');
+  T.t = new Tutor({ game: 'boxfire', accent: '#ff922b', dock: 'top', steps, onEnd: (why) => {
+    if (S.tut !== T || !T.t) return;
+    T.t = null;
+    setPaused(false); leaveMatch();
+    if (why === 'done') tutorialDone();
+  } });
+  T.t.start();
+}
+// every frame of the tutorial: feed the lesson, and bring the Target Bot back if it was knocked out early
+function tutTick(g, dt) {
+  const T = S.tut; if (!T || !T.L || !T.t) return;
+  const me = g.byId(TUT_YOU), bot = g.byId(TUT_BOT);
+  if (!T.placed && me && me.alive) { T.placed = true; tutPlaceMe(g); T.L = lessonStart(T.L.id, me, S.cam.yaw); }
+  if (me && me.alive) lessonStep(T.L, me, S.cam.yaw, dt, T.ev);
+  T.ev.length = 0;
+  if (bot && !bot.alive && botWanted(T.L.id) && !lessonDone(T.L)) { T.down += dt; if (T.down > 1.2) { T.down = 0; tutPlaceBot(g); } } else T.down = 0;
+}
+function tutorialDone() {
+  const d = document.createElement('div');
+  d.className = 'modal';
+  d.innerHTML = `<div class="panel tutdone">${tutorEndHTML({ title: 'You’re ready for a match!', icon: '🎯', points: [
+    ['🏆', '<b>Every mode has a target</b>, shown at the top. First to reach it wins.'],
+    ['🧱', '<b>Play it slow.</b> Move between cover and aim before you peek.'],
+    ['👂', '<b>Listen.</b> Footsteps and shots come from their real direction.'],
+    ['💚', '<b>Hurt?</b> Stay out of the fight for a few seconds and you heal.'],
+  ], buttons: [['Play vs bots', 'data-td="solo"', 'btn primary'], ['Again', 'data-td="again"', 'btn'], ['All the controls', 'data-td="help"', 'btn'], ['Menu', 'data-td="menu"', 'btn ghost']] })}</div>`;
+  d.querySelectorAll('[data-td]').forEach((b) => { b.onclick = () => { d.remove(); const k = b.dataset.td; if (k === 'solo') act('solo'); else if (k === 'again') startTutorial(); else if (k === 'help') openHelp(); else sfx.ui(); }; });
+  document.body.appendChild(d);
+}
+
 function leaveMatch() {
+  stopTutor();
   if (S.host) { S.host.close(); S.host = null; }
   if (S.client) { S.client.close(); S.client = null; }
   S.role = 'solo'; S.game = null;
@@ -410,6 +519,7 @@ function handleEvent(e, demo) {
   const meX = me ? me.x : 0, meZ = me ? me.z : 0;
   if (!demo && S.watch && e.e === 'kill' && e.vic === S.watchId) { S.watchKiller = e.att; S.watchDeadT = performance.now(); }
   if (!demo) recordFx(g, e);
+  if (!demo && S.tut && (e.e === 'hit' || e.e === 'kill')) S.tut.ev.push(e);
   switch (e.e) {
     case 'assist': if (!demo && e.id === S.myId) { const v = g.byId(e.vic); centerPop(`ASSIST<small>${esc(v ? v.name : '')}</small>`, 'teal'); sfx.ui(); } break;
     case 'ping': if (!demo) {
@@ -659,6 +769,7 @@ function runGame(dt, t) {
     if (S.watch && spec.skipping && !g.over) runFor(30, () => { g.update(1 / 60); return !!g.over; });
     else if (S.watch && !g.over) for (let i = 0; i < spec.speed; i++) g.update(sdt);
     else g.update(sdt);
+    if (S.tut) tutTick(g, sdt);
     // smooth other players toward their latest network position
     for (const p of g.players) {
       if (p.tx === undefined || p.id === S.myId) continue;
@@ -738,6 +849,7 @@ uprightPhone.addEventListener?.('change', checkUpright);
 function setPaused(v) {
   if (S.paused === v) return;
   S.paused = v;
+  if (S.tut && S.tut.t) S.tut.t.show(!v);
   uprightPaused = false;
   $('#pause').classList.toggle('hidden', !v);
   $('#pause-restart').style.display = S.role === 'solo' ? '' : 'none';
@@ -1453,10 +1565,11 @@ function menuHTML() {
       ${welcomeHTML()}
       <div class="fe-menu">
         <button class="fe-item primary" data-act="solo">Play<small>VS BOTS</small></button>
+        ${tutorSeen('boxfire') ? '' : '<button class="fe-item" data-act="tutorial">Tutorial<small>NEW? START HERE · 1 MIN</small></button>'}
         <button class="fe-item" data-act="surprise">🎲 Surprise me<small>RANDOM MODE + MAP</small></button>
         <button class="fe-item" data-act="host">Host online<small>INVITE FRIENDS</small></button>
         <div class="fe-join"><input id="code" maxlength="5" placeholder="Room code" autocomplete="off" aria-label="Room code"><button class="fe-item" data-act="join">Join</button></div>
-        <div class="fe-pair"><button class="fe-item" data-act="settings">Settings</button><button class="fe-item" data-act="help">How to play</button></div>
+        <div class="fe-pair${tutorSeen('boxfire') ? ' three' : ''}">${tutorSeen('boxfire') ? '<button class="fe-item" data-act="tutorial">Tutorial</button>' : ''}<button class="fe-item" data-act="settings">Settings</button><button class="fe-item" data-act="help">How to play</button></div>
       </div>
     </div>
     <div class="fe-tr"><div class="fe-card">
@@ -1473,6 +1586,7 @@ function oldMenuHTML() {
     ${welcomeHTML()}
     <label class="field">Your name<input id="name" maxlength="14" placeholder="Player" value="${esc(settings.name)}"></label>
     <button class="btn primary" data-act="solo">Play vs bots</button>
+    <button class="btn" data-act="tutorial">🎓 Tutorial</button>
     <button class="btn" data-act="surprise">🎲 Surprise me</button>
     <button class="btn" data-act="host">Host online room</button>
     <div class="join"><input id="code" maxlength="5" placeholder="ROOM CODE" autocomplete="off"><button class="btn" data-act="join">Join</button></div>
@@ -1683,6 +1797,7 @@ function act(a) {
   if (a === 'copy') { navigator.clipboard?.writeText(`${location.origin}${location.pathname}#${S.host.code}`); toast('Link copied'); }
   if (a === 'settings') openSettings();
   if (a === 'help') openHelp();
+  if (a === 'tutorial') startTutorial();
   if (a === 'remixuse') {
     const v = remixSeed($('#remixcode')?.value);
     if (!v) { alertBox('Arena codes are 6 letters and numbers, like 3RJ0XD.'); return; }
@@ -1727,6 +1842,7 @@ function openHelp() {
   const d = document.createElement('div');
   d.className = 'modal';
   d.innerHTML = `<div class="panel help"><h2>How to play</h2>
+    ${S.view === 'menu' ? '<button class="btn primary" id="help-tut" style="margin:0 0 10px">▶ Play the 1-minute tutorial</button>' : ''}
     <div class="goalbox">Shoot the other players to score. Each mode has its own target, shown at the top of the screen, and the first to reach it wins.</div>
     <h3>Modes</h3>
     <div class="modelist">${Object.values(MODES).map((m) => `<div><b>${m.name}</b> · ${m.blurb}</div>`).join('')}</div>
@@ -1761,8 +1877,9 @@ function openHelp() {
     <h3>Pickups</h3>
     <p>Green crosses heal. The gold gem gives <b>Overdrive</b>: faster and harder-hitting for 12 seconds.</p>
     <p class="note">On a phone or tablet: left thumb moves, drag on the right to look, big button fires.</p>
-    <button class="btn primary">Got it</button></div>`;
-  d.querySelector('button').onclick = () => d.remove();
+    <button class="btn primary" id="help-ok">Got it</button></div>`;
+  d.querySelector('#help-ok').onclick = () => d.remove();
+  const ht = d.querySelector('#help-tut'); if (ht) ht.onclick = () => { d.remove(); startTutorial(); };
   document.body.appendChild(d);
 }
 
@@ -1788,7 +1905,7 @@ addEventListener('keydown', (e) => {
 $('#pause-resume').onclick = () => { setPaused(false); if (!S.watch) requestLock(); };
 $('#pause-settings').onclick = () => openSettings();
 // Restart (solo only): one press back to a fresh match with the same setup
-$('#pause-restart').onclick = () => { if (S.role !== 'solo') return; setPaused(false); startSolo(); };
+$('#pause-restart').onclick = () => { if (S.role !== 'solo') return; setPaused(false); if (S.tut) startTutorial(); else startSolo(); };
 $('#pause-leave').onclick = () => { setPaused(false); leaveMatch(); };
 R.canvas.addEventListener('click', () => { if (S.view === 'play' && !S.watch && !locked()) { setPaused(false); requestLock(); } });
 document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) setPaused(false); });

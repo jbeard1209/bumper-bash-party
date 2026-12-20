@@ -301,7 +301,7 @@ export class Game {
       if (p.reloadT > 0) { p.reloadT -= dt; if (p.reloadT <= 0) p.ammo = WEAPONS[p.weapon].mag; }
       if (this.authority && this.time - p.lastHurtT > REGEN_DELAY && p.hp < 100) p.hp = Math.min(100, p.hp + REGEN_RATE * dt);
       if (p.kind === 'bot' && this.authority) {
-        const inp = this.countdown > 0 || this.over ? { wishX: 0, wishZ: 0 } : thinkBot(this, p, dt);
+        const inp = this.countdown > 0 || this.over ? { wishX: 0, wishZ: 0 } : p.dummy ? p.dummy(this, p, dt) : thinkBot(this, p, dt); // dummy: the tutorial's Target Bot
         this.movePlayer(p, inp, dt);
         if (inp.swap !== undefined && inp.swap !== p.slot) this.swapWeapon(p, inp.swap);
         if (inp.fire && this.countdown <= 0) this.tryFire(p, true, inp.aimErr || 0, true);

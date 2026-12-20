@@ -119,6 +119,9 @@ export function initInput(cv) {
   // losing pointer lock (Esc, Cmd+Tab, a system popup) can swallow the mouseup: never keep firing after it
   let hadLock = false;
   document.addEventListener('pointerlockchange', () => {
+    // a first try (raw mouse input) can be refused and the plain retry still lock the mouse: then the
+    // lock is real, so look with it (the no-lock fallback reads cursor positions, which stand still under a lock)
+    if (document.pointerLockElement === canvas) noLock = false;
     const has = document.pointerLockElement === canvas;
     if (hadLock && !has) { fireDown = false; aimOn = false; }
     hadLock = has;
