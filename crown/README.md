@@ -236,3 +236,8 @@ so your own throne is always nearest you.
   attacked (`alert`). 16-44 against Normal, 40-0 against the old one (kept as test-only level `random`).
   `tests/rules.mjs` covers it.
 - **Tutorial:** neither king can fall before the last lesson (the Ram of lesson 5 could take yours and end the tutorial).
+- **What-beats-what rings corrected (Dec 20 evening).** The first chart came from 4 fixed line-ups and matchups turned out
+  to depend on the line-up. Re-measured with every pairing at equal energy over 64 random line-ups (random rows, gap 3-9),
+  three separate runs; `MATCH` now lists only pairings with the same winner in all three (20 of 28). Changes: Hopper has
+  no sure win (it was listed as beating Pikeman and Assassin), Lancer beats Hopper and Archer, Assassin beats Pikeman,
+  Catapult loses to Pikeman and Archer alone. Scratch rig: equal-energy matrix with `LAYS`, `SEED`, `OV` env.
