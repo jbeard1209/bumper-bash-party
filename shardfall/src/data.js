@@ -451,6 +451,31 @@ for (const [id, def] of Object.entries(TEAM_MAPS)) MAPS[id] = buildTeamMap(id, d
 for (const [id, def] of Object.entries(SOLO_MAPS)) MAPS[id] = buildSoloMap(id, def);
 for (const [id, def] of Object.entries(BALL_MAPS)) MAPS[id] = buildTeamMap(id, def);
 for (const [id, def] of Object.entries(CORE_MAPS)) MAPS[id] = buildTeamMap(id, def);
+// The tutorial's arena: a small walled yard on an island, the two spawns nine tiles apart with
+// nothing between them. It is not in any mode's map list, so it never shows in a picker.
+MAPS.training = buildTeamMap('training', { name: 'Training Yard', theme: 'meadow', half: [
+  '~~~~~~~~~~~~~~~~~',
+  '~~~~~~~~~~~~~~~~~',
+  '~~~~~~~~~~~~~~~~~',
+  '~~~~~~~~~~~~~~~~~',
+  '~~~~~~XXXXXXXXXXX',
+  '~~~~~~X**........',
+  '~~~~~~X**........',
+  '~~~~~~X..........',
+  '~~~~~~X......#...',
+  '~~~~~~X......#...',
+  '~~~~~~X.....a...M',
+  '~~~~~~X..........',
+  '~~~~~~X..........',
+  '~~~~~~X..........',
+  '~~~~~~X..........',
+  '~~~~~~X..........',
+  '~~~~~~XXXXXXXXXXX',
+  '~~~~~~~~~~~~~~~~~',
+  '~~~~~~~~~~~~~~~~~',
+  '~~~~~~~~~~~~~~~~~',
+  '~~~~~~~~~~~~~~~~~',
+] });
 export const TEAM_MAP_IDS = Object.keys(TEAM_MAPS);
 export const SOLO_MAP_IDS = Object.keys(SOLO_MAPS);
 export const BALL_MAP_IDS = Object.keys(BALL_MAPS);

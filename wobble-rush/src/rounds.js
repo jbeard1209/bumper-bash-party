@@ -3,6 +3,7 @@
 // every device computes the same positions from the same clock.
 import { mkCol, setPose, resetColIds, rng, eulerM } from './sim.js';
 import { COURSES, COURSE_IDS } from './courses.js';
+import { buildSchool } from './school.js';
 
 export const THEMES = {
   candy: { skyTop: 0x3f9bff, skyBot: 0xffc4e4, goo: 0xff4f9a, floor: 0xffc7e1, floor2: 0xfff09a, accent: 0x7c5cff, hazard: 0xff3d6e, env: 'park', fog: 0xffd3ea, sun: 0xfff1d6, door: [0xff7ab8, 0xffd23f, 0x6cc6ff] },
@@ -37,6 +38,8 @@ export const ROUNDS = {
   summit: { name: 'Summit Scramble', type: 'final', icon: '👑', desc: 'Climb the spiral tower past the sweepers. First to grab the crown wins it all.', theme: 'dusk', build: buildSummit },
 };
 // Egg Heist sits in the tag pool: like Tail Grab it's a hunt round, it just plays in teams
+// the tutorial's course: in ROUNDS so it can be built like any round, but in no pool and no picker
+ROUNDS.school = { name: 'Wobble School', type: 'race', icon: '🎓', desc: 'Learn to run, jump and dive.', theme: 'candy', build: buildSchool };
 export const POOL = { race: ['sprint', 'doors', 'tilt', 'hammer', 'gates', 'wreck', 'flipper', ...COURSE_IDS], survival: ['hex', 'spin', 'boulder', 'yard', 'twister', 'beat'], tag: ['tails', 'eggs'] };
 // the two Egg Heist teams
 export const SIDES = [{ name: 'Orange', tint: 0xff8a1f, css: '#ff8a1f' }, { name: 'Blue', tint: 0x2f8cff, css: '#2f8cff' }];

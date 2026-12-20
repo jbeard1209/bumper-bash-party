@@ -21,9 +21,9 @@ Run what covers your change, and paste the output in the PR, not just "tests pas
 
 - Rule tests (seconds, no browser):
   `node longshot/test/match.test.mjs`, `node longshot/test/tiebreak.test.mjs`, `node popoff/tests/match.mjs`, `node popoff/tests/teams.mjs`, `node popoff/tests/tutorial.mjs`,
-  `node shardfall/test/autoaim.test.mjs`, `node shardfall/test/nodraw.test.mjs`,
+  `node shardfall/test/autoaim.test.mjs`, `node shardfall/test/nodraw.test.mjs`, `node shardfall/test/tutorial.test.mjs`,
   `node shardfall/test/highlight.test.mjs`, `node throwdown/tests/sim-test.mjs`,
-  `node crown/tests/checkpuzzles.mjs`, `node crown/tests/rules.mjs`, `node wobble-rush/tests/rules.mjs`, `node kart/tests/flyover.test.mjs`,
+  `node crown/tests/checkpuzzles.mjs`, `node crown/tests/rules.mjs`, `node wobble-rush/tests/rules.mjs`, `node wobble-rush/tests/school.mjs`, `node kart/tests/flyover.test.mjs`,
   `node boxfire/tests/arena-size.test.mjs`, `node boxfire/tests/team-play.test.mjs`,
   `node kart/tests/lessons.test.mjs` (the tutorial's road),
   `node kart/tests/dodge.test.mjs` (every Bumper Bash hazard dodgeable with 0.3 s reactions; run it after any change to speeds or what is on the road, both live in `kart/src/course.js`),
