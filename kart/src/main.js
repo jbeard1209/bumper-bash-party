@@ -10,7 +10,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { Kart, collideKarts, laneX, DASH_COST, ZAP_COST, CLASSES, CLASS_IDS, PLAYER_COLORS, PLAYER_CSS, PAINT_NAMES, TRAILS } from './kart.js';
 import { Recorder } from './replay.js';
-import { MODES, StarMode, BombMode, BOLT_MATS, PracticeMode, PRACTICE_STEPS } from './modes.js';
+import { MODES, ROUND_SETS, StarMode, BombMode, BOLT_MATS, PracticeMode, PRACTICE_STEPS } from './modes.js';
 import { flyPose, FLY_SECONDS, FLY_MAX_MS } from './flyover.js';
 import { itemShowcase } from './track.js';
 import { makeSky, makeHills, Particles } from './world.js';
@@ -162,6 +162,7 @@ for (let i = 0; i < 4; i++) {
   if (!HORNS[st.horn]) st.horn = ['beep', 'air', 'duck', 'bell'][i];
 }
 if (settings.vote === undefined) settings.vote = 1; // vote on the next round between rounds
+if (!['race', 'star', 'all'].includes(settings.rounds)) settings.rounds = 'race'; // what a match is made of: races (default), the star rounds, or both
 if (settings.flyover === undefined) settings.flyover = 1; // camera flyover of each round's hazard before the 3-2-1
 if (settings.replays === undefined) settings.replays = 1; // slow-motion replay of each round's winning grab
 // v2: two humans get a crowd of CPU karts by default (Star Chase is best with 4+ karts)
@@ -451,8 +452,8 @@ function startPractice() {
   showIntro(PracticeMode);
 }
 const COACH = {
-  keys: { go: 'Hold <kbd>W</kbd> to drive', lane: 'Tap <kbd>A</kbd> or <kbd>D</kbd> to change lanes (try it twice)', jump: 'Press <kbd>Space</kbd> to jump. Hop over low walls and oil', trick: 'Air trick: jump, then quickly press <kbd>Space</kbd> again. Finish the spin before you land for a boost', dash: 'Press <kbd>E</kbd> or <kbd>Left Shift</kbd> to ⚡ Dash. It smashes through barriers', stuck: 'Stuck? Change lanes with <kbd>A</kbd> <kbd>D</kbd>, jump with <kbd>Space</kbd>, or press <kbd>E</kbd> to Dash through', grab: 'Now grab the glowing ⭐ star up ahead!', hold: 'Hold the star! You score every second you carry it', steal: 'Star knocked loose! When a CPU grabs it, steal it back: ram them, bash them from the side, or get close and press <kbd>E</kbd> to Zap', done: '🎉 You know every move. Nice driving!' },
-  touch: { go: 'Your kart drives by itself. Hold BRAKE to slow down, let go to speed up', lane: 'Swipe left or right to change lanes (try it twice)', jump: 'Tap or swipe up to jump. Hop over low walls and oil', trick: 'Air trick: jump, then quickly tap again. Finish the spin before you land for a boost', dash: 'Press ⚡ to Dash. It smashes through barriers', stuck: 'Stuck? Swipe to change lanes, tap to jump, or press ⚡ to Dash through', grab: 'Now grab the glowing ⭐ star up ahead!', hold: 'Hold the star! You score every second you carry it', steal: 'Star knocked loose! When a CPU grabs it, steal it back: ram them, bash them from the side, or get close and press ⚡ to Zap', done: '🎉 You know every move. Nice driving!' },
+  keys: { go: 'Hold <kbd>W</kbd> to drive', lane: 'Tap <kbd>A</kbd> or <kbd>D</kbd> to change lanes (try it twice)', jump: 'Press <kbd>Space</kbd> to jump. Hop over low walls', trick: 'Air trick: jump, then quickly press <kbd>Space</kbd> again. Finish the spin before you land for a boost', dash: 'Press <kbd>E</kbd> or <kbd>Left Shift</kbd> to ⚡ Dash. It smashes through barriers', stuck: 'Stuck? Change lanes with <kbd>A</kbd> <kbd>D</kbd>, jump with <kbd>Space</kbd>, or press <kbd>E</kbd> to Dash through', grab: 'Now grab the glowing ⭐ star up ahead!', hold: 'Hold the star! You score every second you carry it', steal: 'Star knocked loose! When a CPU grabs it, steal it back: ram them, bash them from the side, or get close and press <kbd>E</kbd> to Zap', done: '🎉 You know every move. Nice driving!' },
+  touch: { go: 'Your kart drives by itself. Hold BRAKE to slow down, let go to speed up', lane: 'Swipe left or right to change lanes (try it twice)', jump: 'Tap or swipe up to jump. Hop over low walls', trick: 'Air trick: jump, then quickly tap again. Finish the spin before you land for a boost', dash: 'Press ⚡ to Dash. It smashes through barriers', stuck: 'Stuck? Swipe to change lanes, tap to jump, or press ⚡ to Dash through', grab: 'Now grab the glowing ⭐ star up ahead!', hold: 'Hold the star! You score every second you carry it', steal: 'Star knocked loose! When a CPU grabs it, steal it back: ram them, bash them from the side, or get close and press ⚡ to Zap', done: '🎉 You know every move. Nice driving!' },
 };
 function coachText(id) {
   const pad = navigator.getGamepads && navigator.getGamepads()[0];
@@ -478,6 +479,8 @@ function showPracticeDone() {
   $('b-menu').onclick = () => { startMusic('menu'); showMenu(); };
 }
 
+// the round types this match draws from (Setup > Rounds), minus any that need more karts
+const roundPool = () => (ROUND_SETS[settings.rounds] || ROUND_SETS.race).filter((M) => !M.info.minKarts || game.karts.length >= M.info.minKarts);
 function nextModeClass() {
   if (game.nextPick) {
     const M = game.nextPick; game.nextPick = null;
@@ -486,8 +489,9 @@ function nextModeClass() {
     return M;
   }
   if (game.playlist.length === 0) {
-    const all = MODES.filter((M) => !M.info.minKarts || game.karts.length >= M.info.minKarts).sort(() => Math.random() - 0.5);
-    if (!game.lastMode) { all.splice(all.indexOf(StarMode), 1); all.unshift(StarMode); }
+    const first = roundPool()[0]; // a match opens on the plain version (Grand Prix or Star Chase), then mixes
+    const all = roundPool().sort(() => Math.random() - 0.5);
+    if (!game.lastMode) { all.splice(all.indexOf(first), 1); all.unshift(first); }
     if (game.lastMode && all[0] === game.lastMode) all.push(all.shift());
     game.playlist = all;
   }
@@ -625,20 +629,20 @@ function showHowTo() {
   screenEl.innerHTML = `
     <div class="panel" style="text-align:left">
       <h2 style="text-align:center">How to play</h2>
-      <p><b>⭐ The goal:</b> grab the glowing star and keep it. You score every second you hold it, and points count double in the last 10 seconds. The star is heavy, so whoever has it is a bit slower.</p>
-      <p><b>Nobody passes the star:</b> the holder is always out in front (look for the golden line across the road), so everyone else is always the hunter.</p>
-      <p><b>Stealing it:</b> ram the holder from behind, slam into them while changing lanes, or <b>Zap</b> them. If the holder crashes into a barrier, the star flies off down the road for anyone to grab.</p>
+      <p><b>🏁 The goal:</b> be first across the finish line. Each round is a race down a road full of barriers, and there is always an open lane right next to the one you are in.</p>
+      <p><b>Crashing:</b> hit a barrier and you stop dead and spin for a moment. Bump, bash and <b>Zap</b> the karts around you to make them crash instead.</p>
       <p><b>Controls:</b> hold <b>go</b>, tap <b>left/right</b> to change lanes, tap <b>jump</b> to hop. That's it, plus one <b>⚡ Action</b> button. On a phone: swipe to change lanes, tap to jump, and press ⚡.</p>
-      <p><b>⚡ Energy:</b> the blue bar on your card fills up over time and when you grab blue sparks. Action does the smart thing: <b>Zap</b> (half a bar) if the star holder is just ahead of you, otherwise <b>Dash</b> (a third of a bar), a burst of speed that blasts you straight through barriers.</p>
+      <p><b>⚡ Energy:</b> the blue bar on your card fills up over time and when you grab blue sparks. Action does the smart thing: <b>Zap</b> (half a bar) if another kart is just ahead of you (in star rounds: the star holder), otherwise <b>Dash</b> (a third of a bar), a burst of speed that blasts you straight through barriers.</p>
       <p><b>The road:</b> barriers are solid! Hop the low red-and-white walls. The tall purple towers can't be jumped, so steer around them or Dash through. Arrow pads and ramps launch you. Rainbow ? boxes give a power-up right away: 🚀 Turbo, 🛡️ Shield, 🧲 Magnet, ⚡ Full charge, 🦖 Mega, ☄️ Comet.</p>
       <p><b>🤸 Air tricks:</b> press jump again while you're in the air to do a flip. Land it for a speed boost and energy. Land mid-flip and you wipe out! Close calls fill energy too: hop a wall, or skim right past one at speed.</p>
       <p><b>🏎️ Pick a ride:</b> All-rounder, ⚡ Racer (fastest, but light), 🛡️ Bruiser (heavy, wins every bump), 🔋 Techie (faster energy, longer Zaps), 🦘 Hopper (big jumps, bigger trick boosts).</p>
-      <p><b>Rounds:</b> Star Chase, Frosty Star (ice and snowballs), Sky Star (holes in the road), Neon Night (two stars), 👑 Star Royale (lowest score is knocked out every few seconds), 🤝 Team Star (two teams share the score; two players are always on the same team), plus party rounds Lava Escape and Hot Potato.</p>
-      <p><b>Between rounds</b> everyone votes for the next one (steer left/right, click, or tap), and the winning grab plays back in slow motion. Turn either off in match setup.</p>
-      <p><b>Your kart, your look:</b> pick any paint, boost trail and horn in match setup. Your horn honks when you grab the star.</p>
+      <p><b>Rounds:</b> 🏁 Grand Prix, ❄️ Snowball Run (ice and giant snowballs), ☁️ Cloud Dash (holes in the road), 🌃 Neon Sprint (boost pads and ramps) and 🌋 Lava Escape (outrun the lava).</p>
+      <p><b>⭐ Star rounds</b> (match setup, Rounds): grab the glowing star and hold it to score while everyone hunts you. Ram the holder from behind, slam into them while changing lanes, or Zap them to steal it. Nobody can pass the holder. Star Chase, Frosty Star, Sky Star, Neon Night, 👑 Star Royale, 🤝 Team Star and 💣 Hot Potato.</p>
+      <p><b>Between rounds</b> everyone votes for the next one (steer left/right, click, or tap), and in star rounds the winning grab plays back in slow motion. Turn either off in match setup.</p>
+      <p><b>Your kart, your look:</b> pick any paint, boost trail and horn in match setup. Your horn honks when you grab the star in star rounds.</p>
       <p><b>Scoring:</b> you earn match points by place each round, and later rounds are worth more. Reach the target to get on <b style="color:#ff6b6b">MATCH POINT</b>, then win a round to win the match.</p>
       <p><b>Catch-up:</b> the leader's 👑 crown makes them 7% slower. Players who are behind get up to +14% speed, better power-ups, and a +3 comeback bonus for winning a round from last place.</p>
-      <p><b>Record yourself:</b> in match setup, record a voice taunt and a webcam dance. Your taunt plays and a hologram of your dance pops up when you grab the star, and your dance plays on the winner's podium.</p>
+      <p><b>Record yourself:</b> in match setup, record a voice taunt and a webcam dance. Your dance plays on the winner's podium, and in star rounds your taunt and a hologram of your dance pop up when you grab the star.</p>
       <div style="text-align:center"><button id="b-back">Back</button></div>
     </div>`;
   $('b-back').onclick = showMenu;
@@ -683,8 +687,9 @@ function renderSetup() {
           ${watch || (PHONE && settings.humans === 1 && !padsNow()) ? '' : row('Players', optButtons('humans', [1, 2, 3, 4], ['1', '2', '3', '4']))}
           ${row('CPU karts', stepper('cpus', 0, maxCpu))}
           ${row('CPU skill', optButtons('bots', ['easy', 'normal', 'hard'], ['Chill', 'Normal', 'Spicy']))}
+          ${row('Rounds', optButtons('rounds', ['race', 'star', 'all'], ['🏁 Races', '⭐ Star rounds', '🎲 Both']))}
           ${row('Length', optButtons('length', ['quick', 'normal', 'long'], ['Quick', 'Normal', 'Marathon']))}
-          <p class="gs-tip">${watch ? 'CPU karts only: watch a whole match, then see who wins. Speed it up or skip to the winner.' : total < 2 ? 'Add a CPU kart or another player to start.' : total === 2 ? 'Just the two of you? It works as a tense 1v1 chase. Add CPU karts for more chaos.' : 'CPU karts turn every round into a real free-for-all.'}</p>
+          <p class="gs-tip">${watch ? 'CPU karts only: watch a whole match, then see who wins. Speed it up or skip to the winner.' : total < 2 ? 'Add a CPU kart or another player to start.' : total === 2 ? 'Just the two of you? It works as a tense 1v1. Add CPU karts for more chaos.' : settings.rounds === 'race' ? 'Every round is a race to the finish line. Star rounds are still here: pick them under Rounds.' : settings.rounds === 'star' ? 'Grab the star and hold it while everyone hunts you.' : 'Races and star rounds, mixed.'}</p>
         </section>
         ${watch ? '' : `<section class="gs-sec"><h3>${settings.humans === 1 ? 'Your kart' : 'Racers'}</h3>
           ${controlCards(settings.humans)}
@@ -929,7 +934,7 @@ function celebrate(k) {
 // press 1-3. "Next round" goes with the most votes (a tie is a coin flip). CPUs don't vote.
 function voteOptions() {
   const played = game.modePlays || new Map();
-  const ok = MODES.filter((M) => (!M.info.minKarts || game.karts.length >= M.info.minKarts) && M !== game.lastMode);
+  const ok = roundPool().filter((M) => M !== game.lastMode);
   for (let i = ok.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [ok[i], ok[j]] = [ok[j], ok[i]]; }
   ok.sort((a, b) => (played.get(a) || 0) - (played.get(b) || 0)); // rounds you haven't played yet come first
   return ok.slice(0, 3);
@@ -1090,7 +1095,8 @@ function startAttract() {
   game.botSkill = 0.8;
   // one endless star-chase scene per visit: switching scenes on the title screen loaded a new track,
   // textures and lighting every 40 s, which showed up as freezes while the menu was just sitting there
-  const pool = MODES.filter((m) => ['star', 'frost', 'skystar', 'neon'].includes(m.info.id));
+  const pool = MODES.filter((m) => ['race', 'frostrace', 'skyrace', 'neonrace'].includes(m.info.id));
+  game.attract = true; // before the track is built: the menu race has no finish line
   loadMode(pool[Math.floor(Math.random() * pool.length)]);
   game.mode.spawn(game.karts);
   game.karts.forEach((k) => { k.handicapMul = 0.9; k.crown.visible = false; });
@@ -1122,7 +1128,8 @@ function updateHUD(dt) {
   const humans = game.karts.filter((k) => !k.isBot);
   const vk = viewKarts();
   const shown = vk.length ? vk : humans.length ? humans.slice(0, 1) : game.karts.slice(0, 1);
-  const rank = game.role === 'client' ? [...game.karts] : [...game.karts].sort((a, b) => m.standing(b) - m.standing(a));
+  // guests list the karts in the host's order (they do not run the scoring themselves)
+  const rank = game.role === 'client' ? (game.snap.rk ? game.snap.rk.map((i) => game.karts[i]).filter(Boolean) : [...game.karts]) : [...game.karts].sort((a, b) => m.standing(b) - m.standing(a));
   setHTML($('hud-board'), rank.map((k, i) => {
     const txt = game.role === 'client' ? (game.snap.hud[game.karts.indexOf(k)] ?? '') : m.hudText(k);
     const short = String(txt).split(' · ')[0];
@@ -1346,6 +1353,7 @@ function renderHostLobby() {
           ${row('Players here', optButtons('humans', [1, 2], ['1', '2']))}
           ${row('CPU karts', stepper('cpus', 0, maxCpu))}
           ${row('CPU skill', optButtons('bots', ['easy', 'normal', 'hard'], ['Chill', 'Normal', 'Spicy']))}
+          ${row('Rounds', optButtons('rounds', ['race', 'star', 'all'], ['🏁 Races', '⭐ Star rounds', '🎲 Both']))}
           ${row('Length', optButtons('length', ['quick', 'normal', 'long'], ['Quick', 'Normal', 'Marathon']))}
         </section>
       </div>
@@ -1406,6 +1414,7 @@ function hostBroadcast(dt) {
   const msg = {
     t: 'snap', st: game.state, mode: m.constructor.info.id, seed: m.seed, mt: +m.time.toFixed(3), round: game.round, target: game.target,
     tl: m.timeLeft, hud: game.karts.map((k) => m.hudText(k)), k: game.karts.map(packKart),
+    rk: game.karts.map((k, i) => i).sort((a, b) => m.standing(game.karts[b]) - m.standing(game.karts[a])),
     m: m.netState(), mp: (game.matchPoint || []).map((k) => k.idx),
     hudOn: !hudEl.classList.contains('hidden'), ev: game.net.takeEvents(),
     fly: game.state === 'flyover' && game.fly ? +game.fly.p.toFixed(3) : 0,
@@ -1543,7 +1552,7 @@ function simulate(dt, first = true) {
     for (const k of game.karts) {
       if (k.out) continue;
       let ctl;
-      if (game.state === 'finish') ctl = { ...blankControls(), back: 1 };
+      if (game.state === 'finish' || k.finished) ctl = { ...blankControls(), back: 1 }; // over the line: roll to a stop
       else if (k.isBot) ctl = m.botControls(k, dt, game.attract ? 0.8 : game.botSkill);
       else if (k.remote) ctl = game.net.controlsFor(k);
       else ctl = readControls(hi++);

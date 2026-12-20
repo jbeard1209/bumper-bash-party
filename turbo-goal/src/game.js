@@ -213,6 +213,7 @@ export class Game {
       this.physics(dt * slow, false);
       if (this.phaseT <= 0) {
         if (this.ended) { this.phase = 'ended'; this.events.push(['end']); return; }
+        if (this.otPending) { this.otPending = false; this.lastPlay = 0; this.overtime = true; this.events.push(['overtime']); this.kickoff(); return; }
         if (!this.replays) { this.afterReplay(); return; }
         this.phase = 'replay'; this.phaseT = 4.2; this.events.push(['replay']); // the page ends it sooner when its clip is done or skipped
       }
@@ -495,7 +496,10 @@ export class Game {
     this.events.push(['goal', team, this.lastGoal]);
     this.phase = 'goal';
     this.phaseT = this.replays && !(this.overtime || this.time <= 0) ? 1.3 : 2; // short celebration; shorter still when an instant replay follows
-    if (this.overtime || (this.time <= 0)) this.ended = true;
+    // a goal after the buzzer ends the match, unless it levels the score: then it's overtime (never a draw)
+    const late = !this.overtime && this.time <= 0;
+    if (this.overtime || (late && this.score[0] !== this.score[1])) this.ended = true;
+    else if (late) this.otPending = true;
     // explode the ball: send it into the net and park it
     b.vel.multiplyScalar(0.2);
     this.applyCatchup();
