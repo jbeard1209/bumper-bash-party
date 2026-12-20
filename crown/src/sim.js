@@ -55,7 +55,7 @@ export const canBreach = (c) => c.kind === 'unit' && c.dmg > 0 && !c.runner;
 export const dmgVs = (c, tc) => c.dmg * ((c.vs && c.vs[tc]) || 1);
 
 export const RULES = {
-  enStart: 0, openEn: 0, enRate: 1 / 2.7, enMax: EN_MAX, rush: 60, rushMul: 2, // the last minute charges twice as fast
+  enStart: 0, openEn: 0, enRate: 1 / 2.7, enMax: EN_MAX, rush: 60, rushMul: 2, otMax: 45, // the last minute charges twice as fast
   catchUp: 0.06, catchUpCap: 0.3,  // +6 % energy per 10 % of the board behind the leader (max +30 %)
   wellBoost: 0.15,                 // each gold well you own: +15 % energy
   load: 1.0,                       // a dropped piece powers up this long before it acts or claims
@@ -393,7 +393,7 @@ export class Match {
     }
   }
   eliminate(s, by) {
-    const p = this.p[s]; if (p.out) return;
+    const p = this.p[s]; if (p.out || this.over) return;
     p.out = true; p.place = this.alive; this.alive--; p.breach = 0;
     for (const u of this.units) if (u.side === s && u.hp > 0) { u.hp = 0; if (this.occ[this.idx(u.x, u.y)] === u.id) this.occ[this.idx(u.x, u.y)] = 0; }
     this.spells = this.spells.filter(k => k.side !== s);
@@ -699,12 +699,22 @@ export class Match {
     });
     if (this.over) return;
     if (this.t >= this.time) {
+      // the bell: most ground wins. Level on ground = sudden death, the first side to pull ahead wins. No draws.
       const c2 = this.groundCount();
       const best = this.p.filter(q => !q.out).sort((a, b) => c2[this.key[b.side]] - c2[this.key[a.side]]);
       const tie = best.length > 1 && c2[this.key[best[0].side]] === c2[this.key[best[1].side]] && this.foe(best[0].side, best[1].side);
-      this.finish(tie ? -1 : best[0].side, 'time');
+      if (!tie) this.finish(best[0].side, this.ot ? 'sudden' : 'time');
+      else if (!this.ot) { this.ot = true; if (!this.quiet) this.ev.push({ e: 'sudden' }); }
+      else if (this.t >= this.time + RULES.otMax) this.finish(this.tiebreak(best.filter(q => c2[this.key[q.side]] === c2[this.key[best[0].side]])), 'sudden');
     }
   }
+  // sudden death that stays level to the very end (next to impossible): most piece health, then most energy, then a seeded coin
+  tiebreak(tied) {
+    const hp = (k) => this.units.reduce((a, u) => a + (u.hp > 0 && this.key[u.side] === k ? u.hp : 0), 0);
+    const en = (k) => this.p.reduce((a, q) => a + (!q.out && this.key[q.side] === k ? q.en : 0), 0);
+    return tied.slice().sort((a, b) => hp(this.key[b.side]) - hp(this.key[a.side]) || en(this.key[b.side]) - en(this.key[a.side]) || mix(a.side * 31 + this.units.length) - mix(b.side * 31 + this.units.length) || a.side - b.side)[0].side;
+  }
+  sudden() { return !this.over && this.t >= this.time; }
 
   groundCount() {
     const cnt = new Array(this.n).fill(0); let fl = 0;
