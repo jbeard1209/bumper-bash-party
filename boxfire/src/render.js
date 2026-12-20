@@ -298,7 +298,7 @@ export class Renderer {
       a.g.visible = true;
       a.g.rotation.set(-ease * 1.45 * (a.fallDir > 0 ? 1 : 0.9), a.fallYaw, ease * 0.25 * a.fallDir, 'YXZ');
       a.g.position.y = (a.baseY ?? p.y) + ease * 0.05 - Math.max(0, a.deadT - 2.2) * 0.9;
-      a.crown.visible = false; a.tag.visible = false; if (a.bounty) a.bounty.visible = false; a.boost.visible = false; if (a.shieldM) a.shieldM.visible = false; if (a.mark) a.mark.visible = false; if (a.xray) a.xray.visible = false;
+      a.crown.visible = false; a.tag.visible = false; if (a.bounty) a.bounty.visible = false; a.boost.visible = false; if (a.shieldM) a.shieldM.visible = false; if (a.xray) a.xray.visible = false;
       return;
     }
     a.g.visible = !mine;
@@ -359,7 +359,6 @@ export class Renderer {
     }
     a.tag.visible = showTag && !this.endCam;
     a.tag.position.y = 2.2 - a.crouchK * 0.5;
-    if (a.mark) { a.mark.visible = !!p.enemyOfMe && !this.endCam; a.mark.position.y = 1.98 - a.crouchK * 0.52; }
     if (a.xray) {
       const kind = this.endCam ? 0 : p.markedForMe ? 2 : p.mateOfMe ? 1 : 0;
       a.xray.visible = kind > 0;
@@ -584,7 +583,7 @@ export class Renderer {
 
   // ---------------------------------------------------------------- frame
   // Compile every shader the match can need *now*, during the countdown, instead of the first time
-  // something appears (first shot, first crown, first enemy marker...). On a Mac, Safari stalls
+  // something appears (first shot, first crown, first enemy helmet...). On a Mac, Safari stalls
   // for a moment on each new shader, which felt like random lag spikes mid-fight.
   //  - hidden things are briefly made visible, because compile() only looks at visible objects
   //  - with post-processing the scene is drawn into a render target, whose shader variants differ
@@ -888,12 +887,6 @@ function crownAndTag(g, p, y = 2.45) {
   const shieldM = new THREE.Mesh(new THREE.SphereGeometry(1.05, 24, 16), new THREE.MeshBasicMaterial({ color: '#9fe3ff', transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
   shieldM.scale.set(0.75, 1.05, 0.75); shieldM.position.y = 0.95; shieldM.visible = false;
   g.add(shieldM);
-  // enemy marker: a small red diamond just above the head, a fixed size on screen so far-off enemies
-  // are easy to pick out. Walls still hide it (depth tested), so it never shows anyone through cover.
-  const mark = new THREE.Sprite(markMat());
-  const mk = COARSE ? 0.036 : 0.026; // bigger on phones and tablets
-  mark.center.set(0.5, 0); mark.scale.set(mk, mk, 1); mark.position.y = 2.0; mark.visible = false; mark.renderOrder = 6;
-  g.add(mark);
   // bounty: a big gold star badge with the number, a fixed size on screen. From 3 up it shows through walls.
   const bounty = new THREE.Sprite(bountyMat(2));
   bounty.center.set(0.5, 0); bounty.scale.set(0.1, 0.05, 1); bounty.position.y = 2.5; bounty.visible = false; bounty.renderOrder = 11;
@@ -904,7 +897,7 @@ function crownAndTag(g, p, y = 2.45) {
   const xray = new THREE.Mesh(XRAY_GEO, xrayMat('#4da3ff'));
   xray.position.y = 0.92; xray.visible = false; xray.renderOrder = 9; xray.frustumCulled = true;
   g.add(xray);
-  return { crown, boost, tag, shieldM, mark, bounty, xray };
+  return { crown, boost, tag, shieldM, bounty, xray };
 }
 const XRAY_GEO = new THREE.CapsuleGeometry(0.34, 1.1, 3, 10);
 const XRAY_MATS = {};
@@ -929,19 +922,6 @@ function bountyMat(n) {
   m.userData.shared = true;
   return (BOUNTY_MATS[n] = m);
 }
-let MARK_MAT = null;
-function markMat() {
-  if (MARK_MAT) return MARK_MAT;
-  const c = document.createElement('canvas'); c.width = c.height = 64;
-  const x = c.getContext('2d');
-  x.beginPath(); x.moveTo(32, 60); x.lineTo(8, 30); x.lineTo(32, 6); x.lineTo(56, 30); x.closePath();
-  x.fillStyle = '#ff3b30'; x.fill(); x.lineWidth = 6; x.strokeStyle = 'rgba(20,0,0,0.85)'; x.stroke();
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  MARK_MAT = new THREE.SpriteMaterial({ map: t, sizeAttenuation: false, depthWrite: false, transparent: true, toneMapped: false });
-  MARK_MAT.userData.shared = true; t.userData = { shared: true };
-  return MARK_MAT;
-}
-
 function makeSoldierAvatar(p) {
   const S = makeSoldier();
   if (!S) return null;

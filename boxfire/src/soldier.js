@@ -133,16 +133,17 @@ export function makeSoldier({ fp = false } = {}) {
     band.scale.setScalar(s);
     band.position.set(0, 0.13 * s, 0);
   }
-  // enemy head band: a glowing red ring round the helmet, so heads stand out even on a small phone
-  // screen (hidden on teammates). Same no-shadow reasoning as the armband.
+  // enemy helmet: the whole top of an enemy's head is bright red, so heads stand out even on a small
+  // phone screen (hidden on teammates). It is part of the head itself: nothing floats above it, so a
+  // wall that hides the head hides the red too. Same no-shadow reasoning as the armband.
   let hband = null;
   if (bones.Head && !fp) {
-    hband = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.055, 18, 1, true), new THREE.MeshBasicMaterial({ color: '#ff2a1f', toneMapped: false })); // same shader as the boost ring: nothing new to compile mid-match
+    hband = new THREE.Mesh(new THREE.SphereGeometry(0.134, 16, 9, 0, Math.PI * 2, 0, Math.PI * 0.68), new THREE.MeshBasicMaterial({ color: '#ff2a1f', toneMapped: false })); // same shader as the boost ring: nothing new to compile mid-match
     hband.castShadow = false; hband.visible = false;
     bones.Head.add(hband);
     const s = 1 / bones.Head.getWorldScale(_a).x;
     hband.scale.setScalar(s);
-    hband.position.set(0, 0.19 * s, 0.01 * s);
+    hband.position.set(0, 0.115 * s, 0.01 * s);
   }
   return {
     root, model, holder, bones, mixer, actions, mats, visor, body, band, fp, hband,
