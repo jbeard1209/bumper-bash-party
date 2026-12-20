@@ -35,7 +35,7 @@
 /* the games' own small "All games" links are replaced by this one button */
 a.fe-back[href="../"],.foot>a[href="../"]:only-child,a.hub[href="../"],a.chip.back[href="../"]{display:none!important}
 /* title screens: the logo column starts below the button */
-.fe-tl{top:calc(50% + 26px)}
+@media not all and (max-width:760px) and (orientation:portrait){.fe-tl{top:calc(50% + 26px)}}
 @media (max-height:520px) and (orientation:landscape){.fe-tl{max-height:calc(100% - 70px)!important}}
 `;
   (document.head || document.documentElement).appendChild(css);
@@ -134,7 +134,15 @@ a.fe-back[href="../"],.foot>a[href="../"]:only-child,a.hub[href="../"],a.chip.ba
     btn.classList.toggle('mini', [...document.querySelectorAll('[data-gn-nudge="mini"]')].some(vis));  };
 
   let played = false, askT = 0;
+  // title logos never run off the right edge (long names on phones)
+  const fitLogo = () => {
+    const l = document.querySelector('.fe-title .fe-logo');
+    if (!l || !window.BRAND || !l.offsetWidth) return;
+    const r = l.getBoundingClientRect();
+    if (r.right > innerWidth - 6 || (l.style.fontSize && l.dataset.gnW !== String(innerWidth))) { l.dataset.gnW = String(innerWidth); window.BRAND.fit(l); }
+  };
   const update = () => {
+    fitLogo();
     if (document.getElementById('fe-lock')) { btn.classList.add('off'); return; }
     const p = playing(), m = !p && menuUp();
     // a match has started once no menu is up; back on the title screen it's over

@@ -645,7 +645,16 @@ function showHowTo() {
 function optButtons(key, vals, labels, rerender) {
   return `<div class="gs-seg">${vals.map((v, i) => `<button class="gs-opt${settings[key] === v ? ' on' : ''}" data-k="${key}" data-v="${v}">${labels[i]}</button>`).join('')}</div>`;
 }
+// a compact  −  5  +  counter instead of a long row of numbers
+function stepper(key, min, max) {
+  const v = settings[key];
+  return `<div class="gs-seg gs-step"><button class="gs-opt" data-step="${key}" data-d="-1" data-min="${min}" data-max="${max}" aria-label="Fewer"${v <= min ? ' disabled' : ''}>−</button><b class="gs-num">${v}</b><button class="gs-opt" data-step="${key}" data-d="1" data-min="${min}" data-max="${max}" aria-label="More"${v >= max ? ' disabled' : ''}>+</button></div>`;
+}
+const padsNow = () => { try { return [...(navigator.getGamepads ? navigator.getGamepads() : [])].some(Boolean); } catch { return false; } };
 function bindOpts(rerender) {
+  screenEl.querySelectorAll('button[data-step]').forEach((b) => {
+    b.onclick = () => { const k = b.dataset.step; settings[k] = Math.max(+b.dataset.min, Math.min(+b.dataset.max, settings[k] + +b.dataset.d)); rerender(); };
+  });
   screenEl.querySelectorAll('button[data-k]').forEach((b) => {
     b.onclick = () => { const v = b.dataset.v; settings[b.dataset.k] = isNaN(+v) ? v : +v; rerender(); };
   });
@@ -669,8 +678,8 @@ function renderSetup() {
       <div class="gs-body">
         <section class="gs-sec"><h3>Match</h3>
           ${row('Who plays', optButtons('watch', [0, 1], ['You + CPUs', '👀 Watch CPUs']))}
-          ${watch ? '' : row('Players', optButtons('humans', [1, 2, 3, 4], ['1', '2', '3', '4']))}
-          ${row('CPU karts', optButtons('cpus', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter((n) => n <= maxCpu), ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10']))}
+          ${watch || (PHONE && settings.humans === 1 && !padsNow()) ? '' : row('Players', optButtons('humans', [1, 2, 3, 4], ['1', '2', '3', '4']))}
+          ${row('CPU karts', stepper('cpus', 0, maxCpu))}
           ${row('CPU skill', optButtons('bots', ['easy', 'normal', 'hard'], ['Chill', 'Normal', 'Spicy']))}
           ${row('Length', optButtons('length', ['quick', 'normal', 'long'], ['Quick', 'Normal', 'Marathon']))}
           <p class="gs-tip">${watch ? 'CPU karts only: watch a whole match, then see who wins. Speed it up or skip to the winner.' : total < 2 ? 'Add a CPU kart or another player to start.' : total === 2 ? 'Just the two of you? It works as a tense 1v1 chase. Add CPU karts for more chaos.' : 'CPU karts turn every round into a real free-for-all.'}</p>
@@ -1284,7 +1293,7 @@ function renderHostLobby() {
         </section>
         <section class="gs-sec"><h3>Match</h3>
           ${row('Players here', optButtons('humans', [1, 2], ['1', '2']))}
-          ${row('CPU karts', optButtons('cpus', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter((n) => n <= maxCpu), ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']))}
+          ${row('CPU karts', stepper('cpus', 0, maxCpu))}
           ${row('CPU skill', optButtons('bots', ['easy', 'normal', 'hard'], ['Chill', 'Normal', 'Spicy']))}
           ${row('Length', optButtons('length', ['quick', 'normal', 'long'], ['Quick', 'Normal', 'Marathon']))}
         </section>

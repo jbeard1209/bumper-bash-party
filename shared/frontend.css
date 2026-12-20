@@ -279,6 +279,16 @@
   .fe-tl::-webkit-scrollbar { display: none; }
 }
 @media (max-width: 760px) and (orientation: portrait) { .fe-tl { max-height: calc(100% - 140px); } }
+/* short phones held upright (iPhone SE): logo, tagline and menu all fit above the bottom links */
+@media (max-width: 760px) and (orientation: portrait) and (max-height: 700px) {
+  .fe-kick { display: none; }
+  .fe-tl { bottom: 58px; max-height: calc(100% - 128px); }
+  .fe-tl .fe-logo { font-size: clamp(38px, 12vw, 60px); }
+  .fe-tl .fe-tagline { font-size: 14px; margin-top: 8px; }
+  .fe-menu { margin-top: 10px; gap: 6px; }
+  .fe-item { height: 42px; font-size: 18px; } .fe-item.primary { height: 52px; font-size: 25px; }
+  .fe-pair > .fe-item, .fe-join .fe-item, .fe-join input { height: 38px; font-size: 15px; }
+}
 @media (hover: none) { .fe-bl .fe-keys { display: none; } }
 @media (prefers-reduced-motion: reduce) { .fe-title.enter *, .fe-item.primary::after { animation: none !important; } }
 .fe-credit { font-weight: 700; font-size: 11px; opacity: .6; }
@@ -427,3 +437,7 @@ html[data-gn-game] .gs-head { padding-left: calc(122px + env(safe-area-inset-lef
 .gs .gs-tile:focus-visible, .gs .gs-tile.pad-focus { outline: 3px solid #fff; outline-offset: 1px; }
 .gs-p > img.gs-face { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; cursor: pointer; background: var(--c); }
 @media (max-height: 480px) { .gs-tiles { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; } .gs .gs-tile { min-height: 52px; padding: 5px; } .gs .gs-tile .ti { font-size: 20px; } }
+/* − N + counter */
+.gs .gs-step { align-items: center; gap: 4px; }
+.gs .gs-step .gs-opt { width: 44px; justify-content: center; font-size: 20px; }
+.gs .gs-num { min-width: 40px; text-align: center; font: 900 20px 'Nunito', sans-serif; }
