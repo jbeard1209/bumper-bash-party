@@ -193,8 +193,13 @@ function infoHTML(id, side = 0, u = null) {
 function seg(name, opts, cur) {
   return `<div class="seg" data-seg="${name}">${opts.map(([v, l]) => `<button class="${String(v) === String(cur) ? 'on' : ''}" data-v="${v}">${l}</button>`).join('')}</div>`;
 }
+// the same choice row in the shared setup layout (shared/frontend.css .gs)
+function gseg(name, opts, cur) {
+  return `<div class="gs-seg" data-seg="${name}">${opts.map(([v, l]) => `<button class="gs-opt${String(v) === String(cur) ? ' on' : ''}" data-v="${v}">${l}</button>`).join('')}</div>`;
+}
+const grow = (label, html) => `<div class="gs-row"><span class="gs-l">${label}</span>${html}</div>`;
 function bindSegs(root, on) {
-  root.querySelectorAll('.seg').forEach((sg) => sg.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+  root.querySelectorAll('.seg, .gs-seg').forEach((sg) => sg.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
     sg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); sfx('select'); on(sg.dataset.seg, b.dataset.v);
   })));
 }
@@ -275,32 +280,46 @@ const teamOf = (m, s) => (m.teams ? m.key[s] : s);
 function teamNames(m, k) { return m.p.filter((q) => m.key[q.side] === k).map((q) => q.name).join(' & '); }
 function modeSeg(total, humansN) {
   if (total !== 4) return '';
-  return `<div class="opt"><span>Mode</span>${seg('mode', [['ffa', 'Free-for-all'], ['teams', '2v2 teams']], S.mode)}</div>
-    ${S.mode === 'teams' && humansN === 2 ? `<div class="opt"><span>You two</span>${seg('together', [[1, 'Same team'], [0, 'Rivals']], S.together ? 1 : 0)}</div>` : ''}
-    ${S.mode === 'teams' ? '<p class="sub small">2v2: teammates share ground, can drop on each other’s colour and never hit each other. A team is out when both kings fall.</p>' : ''}`;
+  return `${grow('Mode', gseg('mode', [['ffa', 'Free-for-all'], ['teams', '2v2 teams']], S.mode))}
+    ${S.mode === 'teams' && humansN === 2 ? grow('You two', gseg('together', [[1, 'Same team'], [0, 'Rivals']], S.together ? 1 : 0)) : ''}
+    ${S.mode === 'teams' ? '<p class="gs-tip">2v2: teammates share ground, can drop on each other’s colour and never hit each other. A team is out when both kings fall.</p>' : ''}`;
 }
+const setupUi = { more: false };
 function showSetup(couch) {
   S.couch = couch;
   const draw = () => {
     const humans = couch ? S.humans : 1, cpus = couch ? S.extra : S.foes;
     const total = Math.min(6, humans + cpus);
     const binds = couch ? couchBindings(humans) : [];
-    screen(`<div class="panel setup">
-      <h2>${couch ? 'Couch match' : 'Match vs CPU'}</h2>
-      ${couch ? '' : `<div class="opt"><span>Who plays</span>${seg('watch', [[0, 'You + CPUs'], [1, '👀 Watch CPUs']], S.watch ? 1 : 0)}</div>
-        ${S.watch ? '<p class="sub small">CPUs only: every seat is played by the computer. Watch it play out, speed it up with 1–4, or press K to skip to the result.</p>' : ''}`}
-      ${couch ? `<div class="opt"><span>Players here</span>${seg('humans', [2, 3, 4].map((n) => [n, n]), S.humans)}</div>
-        <div class="who">${binds.map((b, i) => `<div class="pl" style="--tc:${TEAM[i].css}"><span class="dot"></span><b>P${i + 1}</b> ${esc(bindName2(b))}</div>`).join('')}</div>
-        <div class="opt"><span>Add CPUs</span>${seg('extra', [0, 1, 2, 3, 4].filter((n) => n + S.humans <= 6).map((n) => [n, n]), Math.min(S.extra, 6 - S.humans))}</div>`
-        : `<div class="opt"><span>${S.watch ? 'CPUs' : 'Opponents'}</span>${seg('foes', [1, 2, 3, 4, 5].map((n) => [n, S.watch ? `${n + 1}` : `${n}<small>${n + 1}P</small>`]), S.foes)}</div>`}
-      ${cpus ? `<div class="opt"><span>CPU skill</span>${seg('level', Object.keys(LEVELS).map((k) => [k, LEVEL_LABEL[k]]), S.level)}</div><p class="sub small">${LEVEL_NOTE[S.level]}</p>` : ''}
-      ${modeSeg(total, couch ? humans : S.watch ? 0 : 1)}
-      <div class="opt"><span>Length</span>${seg('len', Object.entries(LENGTHS).map(([k, v]) => [k, `${v.name}<small>${v.time / 60} min</small>`]), S.len)}</div>
-      ${couch ? '' : `<div class="opt"><span>Dropping a piece</span>${seg('aimring', [[1, 'Click, then pick a direction'], [0, 'One click (drag to aim)']], S.aimRing ? 1 : 0)}</div>`}
-      <div class="opt"><span>Fall back button</span>${seg('fallback', [[0, 'Off'], [1, 'On (2 energy: all your pieces head home)']], S.fallback ? 1 : 0)}</div>
-      <p class="sub small">${total} players · board for ${total}${total === 4 ? ' (a quad, a throne on every side)' : total === 2 ? ' (a long field)' : ' (a round arena)'}</p>
-      <div class="row"><button class="btn ghost" data-back>Back</button><button class="btn go big" id="go">${!couch && S.watch ? 'Watch 👀' : 'Start'}</button></div>
+    const body = $('#screen .gs-body'), y = body ? body.scrollTop : 0;
+    const board = total === 4 ? 'a quad, a throne on every side' : total === 2 ? 'a long field' : 'a round arena';
+    screen(`<div class="gs" style="--acc:${window.BRAND ? window.BRAND.games.crown.accent : '#ffc83d'}">
+      <header class="gs-head"><h2>${couch ? 'Couch match' : 'Match vs CPU'}</h2></header>
+      <div class="gs-body">
+        <section class="gs-sec"><h3>Match</h3>
+          ${couch ? '' : grow('Who plays', gseg('watch', [[0, 'You + CPUs'], [1, '👀 Watch CPUs']], S.watch ? 1 : 0))}
+          ${!couch && S.watch ? '<p class="gs-tip">CPUs only: every seat is played by the computer. Watch it play out, speed it up with 1–4, or press K to skip to the result.</p>' : ''}
+          ${couch ? `${grow('Players here', gseg('humans', [2, 3, 4].map((n) => [n, n]), S.humans))}
+            <div class="who">${binds.map((b, i) => `<div class="pl" style="--tc:${TEAM[i].css}"><span class="dot"></span><b>P${i + 1}</b> ${esc(bindName2(b))}</div>`).join('')}</div>
+            ${grow('Add CPUs', gseg('extra', [0, 1, 2, 3, 4].filter((n) => n + S.humans <= 6).map((n) => [n, n]), Math.min(S.extra, 6 - S.humans)))}`
+            : grow(S.watch ? 'CPUs' : 'Opponents', gseg('foes', [1, 2, 3, 4, 5].map((n) => [n, S.watch ? `${n + 1}` : `${n}`]), S.foes))}
+          ${cpus ? `${grow('CPU skill', gseg('level', Object.keys(LEVELS).map((k) => [k, LEVEL_LABEL[k]]), S.level))}<p class="gs-tip">${LEVEL_NOTE[S.level]}</p>` : ''}
+          ${modeSeg(total, couch ? humans : S.watch ? 0 : 1)}
+          ${grow('Length', gseg('len', Object.entries(LENGTHS).map(([k, v]) => [k, `${v.name} <small>${v.time / 60} min</small>`]), S.len))}
+        </section>
+        <details class="gs-sec gs-more"${setupUi.more ? ' open' : ''}><summary>More options</summary>
+          ${couch ? '' : grow('Dropping a piece', gseg('aimring', [[1, 'Click, then pick a direction'], [0, 'One click (drag to aim)']], S.aimRing ? 1 : 0))}
+          ${grow('Fall back button', gseg('fallback', [[0, 'Off'], [1, 'On']], S.fallback ? 1 : 0))}
+          <p class="gs-tip">Fall back costs 2 energy and sends all your pieces home.</p>
+        </details>
+      </div>
+      <footer class="gs-foot">
+        <div class="gs-sum"><b>${total} players</b>${cpus ? ` · ${LEVEL_LABEL[S.level]} CPUs` : ''} · ${LENGTHS[S.len].name} · ${board}</div>
+        <div class="gs-btns"><button class="gs-back" data-back>Back</button><button class="gs-go" id="go">${!couch && S.watch ? 'Watch 👀' : 'Start'}</button></div>
+      </footer>
     </div>`);
+    const nb = $('#screen .gs-body'); if (nb) nb.scrollTop = y;
+    const more = $('#screen .gs-more'); if (more) more.addEventListener('toggle', () => { setupUi.more = more.open; });
     bindSegs($('#screen'), (k, v) => {
       if (k === 'level') { S.level = v; save('cs_level', v); }
       if (k === 'len') { S.len = v; save('cs_len', v); }

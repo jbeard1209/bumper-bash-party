@@ -1017,56 +1017,65 @@ function mapThumb(id) {
   return c.toDataURL();
 }
 
+const lobbyUi = { more: false };
 function showLobby() {
   const st = S.settings;
   if (!mapsForMode(st.mode).includes(st.map)) st.map = mapsForMode(st.mode)[0];
-  const scr = $('#screen'); scr.className = 'show lobby';
+  const scr = $('#screen');
+  const oldBody = scr.querySelector('.gs-body'), y = oldBody ? oldBody.scrollTop : 0;
+  scr.className = 'show gs-host';
   const online = S.role === 'host';
   const guestList = [...S.guests.values()];
   const watch = !!st.watch && !online;
   const humanCount = watch ? 0 : S.locals.length + guestList.length;
   const maxBots = 10 - humanCount;
   if (st.bots > maxBots) st.bots = maxBots;
+  const row = (l, h) => `<div class="gs-row"><span class="gs-l">${l}</span>${h}</div>`;
+  const sg = (cls, items) => `<div class="gs-seg">${items.map(([attr, v, label, on]) => `<button class="gs-opt ${cls}${on ? ' on' : ''}" data-${attr}="${v}">${label}</button>`).join('')}</div>`;
+  const skill = st.level[0].toUpperCase() + st.level.slice(1);
   scr.innerHTML = `
-    <div class="lobbywrap">
-      <div class="panel players" ${watch ? 'style="opacity:.45" title="Not playing: you are watching the bots"' : ''}>
-        <div class="ptitle">${online ? `Room code <span class="code">${S.net ? S.net.code : '…'}</span>` : 'Players'}</div>
-        ${online ? `<div class="hint">${S.net && S.net.open ? 'On their own phone or computer, friends open Bolt Brawl, tap <b>Play online</b> and type the code, or just open this link:' : 'Opening your room…'}<br><input class="linkbox" readonly value="${location.origin + location.pathname}?room=${S.net ? S.net.code : ''}"><button class="btn small" id="lb-copy">${navigator.share && isTouch ? 'Share link' : 'Copy link'}</button></div>` : (watch ? '' : '<button class="btn small invite" id="lb-invite">🌐 Invite friends online</button>')}
-        <div class="plist">
-          ${S.locals.map((l, i) => `
-            <div class="pcard" style="--hc:${HEROES[l.hero].color}">
-              <img src="${pic(l.hero, l.skin)}" class="pick" data-i="${i}">
-              <div class="pinfo">
-                <input class="pname-in" data-i="${i}" value="${esc(l.name)}" maxlength="14">
-                <div class="phero">${HEROES[l.hero].name} · <small>${HEROES[l.hero].role}</small></div>
-                <select class="scheme" data-i="${i}">${Object.entries(SCHEMES).filter(([k]) => k !== 'touch' || isTouch).map(([k, v]) => `<option value="${k}" ${k === l.scheme ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
-              </div>
-              <button class="btn small pick" data-i="${i}">Hero</button>
-              ${i > 0 ? `<button class="x" data-i="${i}">✕</button>` : ''}
+    <div class="gs" style="--acc:${window.BRAND ? window.BRAND.games.shardfall.accent : '#a45cff'}">
+      <header class="gs-head"><h2>${online ? 'Online room' : 'Match setup'}</h2>${online ? `<p class="gs-sub">Code <b>${S.net ? S.net.code : '…'}</b></p>` : ''}</header>
+      <div class="gs-body">
+        <section class="gs-sec"><h3>Mode</h3>
+          <div class="gs-tiles">${MODE_IDS.map((id) => `<button class="gs-tile mode-t${id === st.mode ? ' on' : ''}" data-id="${id}"><span class="ti">${MODES[id].icon}</span>${MODES[id].name}</button>`).join('')}</div>
+          <p class="gs-tip">${MODES[st.mode].desc}</p>
+        </section>
+        <section class="gs-sec"><h3>Match</h3>
+          ${online ? '' : row('Who plays', sg('wt', [['w', 0, 'You + bots', !watch], ['w', 1, '👀 Watch bots', watch]]))}
+          ${watch ? '<p class="gs-tip">Bots only: sit back and watch them play it out, then see the results. Speed it up or skip to the end.</p>' : ''}
+          ${row('Bots', sg('bn', Array.from({ length: maxBots + 1 }, (_, n) => ['b', n, n, n === st.bots])))}
+          ${row('Bot skill', sg('lv', ['chill', 'normal', 'sharp'].map((l) => ['l', l, l[0].toUpperCase() + l.slice(1), l === st.level])))}
+          ${st.mode === 'showdown' ? row('Format', sg('duo', [[false, 'Solo'], [true, 'Duos']].map(([k, n]) => ['d', k ? 1 : 0, n, k === duosOn(st, humanCount)]))) : ''}
+          ${st.mode === 'showdown' && duosOn(st, humanCount) ? `<p class="gs-tip">Duos: robots play in pairs. If your partner is knocked out early they come back next to you after 8 seconds, as long as you're still standing. ${duoCountText(st, humanCount)}</p>` : ''}
+          ${humanCount > 1 && (MODES[st.mode].teams || duosOn(st, humanCount)) ? row('Humans', sg('hm', [['together', MODES[st.mode].teams ? 'Same team' : 'Same duo'], ['rivals', 'Rivals']].map(([k, n]) => ['h', k, n, k === st.humans]))) : ''}
+        </section>
+        ${watch ? '' : `<section class="gs-sec"><h3>${online ? 'Players' : S.locals.length > 1 ? 'Players on this device' : 'Your robot'}</h3>
+          ${online ? `<p class="gs-tip">${S.net && S.net.open ? 'On their own phone or computer, friends open Bolt Brawl, tap <b>Play online</b> and type the code, or open this link:' : 'Opening your room…'}</p><div class="gs-seg" style="margin-bottom:8px"><input class="gs-in linkbox" readonly value="${location.origin + location.pathname}?room=${S.net ? S.net.code : ''}"><button class="gs-opt" id="lb-copy">${navigator.share && isTouch ? 'Share link' : 'Copy link'}</button></div>` : ''}
+          <div class="gs-plist">
+            ${S.locals.map((l, i) => `<div class="gs-p" style="--c:${HEROES[l.hero].color}">
+              <img class="gs-face pick" src="${pic(l.hero, l.skin)}" data-i="${i}" alt="${HEROES[l.hero].name}">
+              <input class="gs-in pname-in" data-i="${i}" value="${esc(l.name)}" maxlength="14" aria-label="Name">
+              <button class="gs-opt pick" data-i="${i}">${HEROES[l.hero].name} ▸</button>
+              <select class="gs-in scheme" data-i="${i}">${Object.entries(SCHEMES).filter(([k]) => k !== 'touch' || isTouch).map(([k, v]) => `<option value="${k}" ${k === l.scheme ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
+              ${i > 0 ? `<button class="gs-opt x" data-i="${i}" aria-label="Remove">✕</button>` : ''}
             </div>`).join('')}
-          ${guestList.map((g) => `<div class="pcard guest" style="--hc:${HEROES[g.hero || 'tusk'].color}"><img src="${pic(g.hero || 'tusk', g.skin)}"><div class="pinfo"><div class="pname-st">${esc(g.name)}</div><div class="phero">${HEROES[g.hero || 'tusk'].name} · online</div></div></div>`).join('')}
-        </div>
-        ${S.locals.length < 2 && humanCount < 10 ? `<button class="btn" id="addp">＋ Add a second player on this device</button>` : ''}
-        <div class="hint small">${S.locals.length > 1 ? 'Two players on one screen: one uses mouse + WASD (or left keys), the other uses the arrow keys or a gamepad.' : 'Gamepads work too. Plug one in and pick it under the controls menu.'}</div>
+            ${guestList.map((g) => `<div class="gs-p" style="--c:${HEROES[g.hero || 'tusk'].color}"><img class="gs-face" src="${pic(g.hero || 'tusk', g.skin)}" alt=""><span class="gs-nm">${esc(g.name)}<small>${HEROES[g.hero || 'tusk'].name} · ONLINE</small></span></div>`).join('')}
+          </div>
+          <div class="gs-seg" style="margin-top:8px">${S.locals.length < 2 && humanCount < 10 ? '<button class="gs-opt" id="addp">＋ Second player on this device</button>' : ''}${online ? '' : '<button class="gs-opt" id="lb-invite">🌐 Invite friends online</button>'}</div>
+          <p class="gs-tip">${S.locals.length > 1 ? 'Two players on one screen: one uses mouse + WASD (or left keys), the other uses the arrow keys or a gamepad.' : 'Tap your robot to pick a hero. Gamepads work too: plug one in and pick it in the controls list.'}</p>
+        </section>`}
+        <details class="gs-sec gs-more"${lobbyUi.more ? ' open' : ''}><summary>Arena · ${esc(MAPS[st.map].name)}</summary>
+          <div class="gs-tiles wide">${mapsForMode(st.mode).map((id) => `<button class="gs-tile map-t${id === st.map ? ' on' : ''}" data-id="${id}"><img src="${mapThumb(id)}" alt="">${MAPS[id].name}</button>`).join('')}</div>
+        </details>
       </div>
-      <div class="panel setup">
-        <div class="ptitle">Mode</div>
-        <div class="modes">${MODE_IDS.map((id) => `<button class="mode ${id === st.mode ? 'sel' : ''}" data-id="${id}"><span class="mi">${MODES[id].icon}</span><span class="mn">${MODES[id].name}</span></button>`).join('')}</div>
-        <div class="mdesc">${MODES[st.mode].desc}</div>
-        <div class="ptitle sm">Arena</div>
-        <div class="maps">${mapsForMode(st.mode).map((id) => `<button class="map ${id === st.map ? 'sel' : ''}" data-id="${id}"><img src="${mapThumb(id)}"><span>${MAPS[id].name}</span></button>`).join('')}</div>
-        <div class="opts">
-          ${online ? '' : `<div class="opt"><span>Who plays</span><div class="seg"><button class="wt ${watch ? '' : 'sel'}" data-w="0">You + bots</button><button class="wt ${watch ? 'sel' : ''}" data-w="1">👀 Watch bots</button></div></div>`}
-          ${watch ? '<div class="hint small">Bots only: sit back and watch them play it out, then see the results. Speed it up or skip to the end.</div>' : ''}
-          <div class="opt"><span>Bots</span><div class="stepper"><button id="bminus">−</button><b>${st.bots}</b><button id="bplus">＋</button></div></div>
-          <div class="opt"><span>Bot skill</span><div class="seg">${['chill', 'normal', 'sharp'].map((l) => `<button class="lv ${l === st.level ? 'sel' : ''}" data-l="${l}">${l[0].toUpperCase() + l.slice(1)}</button>`).join('')}</div></div>
-          ${st.mode === 'showdown' ? `<div class="opt"><span>Format</span><div class="seg">${[[false, 'Solo'], [true, 'Duos']].map(([k, n]) => `<button class="duo ${k === duosOn(st, humanCount) ? 'sel' : ''}" data-d="${k ? 1 : 0}">${n}</button>`).join('')}</div></div>` : ''}
-          ${st.mode === 'showdown' && duosOn(st, humanCount) ? `<div class="hint small">Duos: robots play in pairs. If your partner is knocked out early they come back next to you after 8 seconds, as long as you're still standing. ${duoCountText(st, humanCount)}</div>` : ''}
-          ${humanCount > 1 && (MODES[st.mode].teams || duosOn(st, humanCount)) ? `<div class="opt"><span>Humans</span><div class="seg">${[['together', MODES[st.mode].teams ? 'Same team' : 'Same duo'], ['rivals', 'Rivals']].map(([k, n]) => `<button class="hm ${k === st.humans ? 'sel' : ''}" data-h="${k}">${n}</button>`).join('')}</div></div>` : ''}
-        </div>
-        <div class="row end"><button class="btn ghost" id="lb-back">Back</button><button class="btn big go" id="lb-start" ${humanCount + st.bots < 2 ? 'disabled' : ''}>${watch ? 'Watch match 👀' : 'Start match ▶'}</button></div>
-      </div>
+      <footer class="gs-foot">
+        <div class="gs-sum"><b>${MODES[st.mode].name}</b> · ${esc(MAPS[st.map].name)} · ${watch ? `${st.bots} bots` : `${humanCount === 1 ? 'You' : humanCount + ' players'} + ${st.bots} bot${st.bots === 1 ? '' : 's'}`} · ${skill}</div>
+        <div class="gs-btns"><button class="gs-back" id="lb-back">Back</button><button class="gs-go" id="lb-start" ${humanCount + st.bots < 2 ? 'disabled' : ''}>${watch ? 'Watch match 👀' : 'Start match ▶'}</button></div>
+      </footer>
     </div>`;
+  const nb = scr.querySelector('.gs-body'); if (nb) nb.scrollTop = y;
+  const md = scr.querySelector('.gs-more'); if (md) md.addEventListener('toggle', () => { lobbyUi.more = md.open; });
   const rerender = () => { saveSettings(); saveLocals(); if (S.role === 'host') sendLobby(); showLobby(); };
   scr.querySelectorAll('.pick').forEach((b) => b.onclick = () => { sfx('click'); const i = +b.dataset.i; heroPicker(S.locals[i].hero, (h, k) => { S.locals[i].hero = h; S.locals[i].skin = k; rerender(); }, `${S.locals[i].name}: pick your hero`, S.locals[i].skin); });
   scr.querySelectorAll('.pname-in').forEach((inp) => inp.onchange = () => { S.locals[+inp.dataset.i].name = inp.value.trim().slice(0, 14) || 'Player'; saveLocals(); if (S.role === 'host') sendLobby(); });
@@ -1076,18 +1085,16 @@ function showLobby() {
     sfx('click');
     const used = S.locals[0].scheme;
     const scheme = padCount() > 0 ? 'pad0' : used === 'keysR' ? 'keysL' : 'keysR';
-    if (scheme === 'keysR' && used === 'mouse') { /* fine: mouse+WASD and arrows */ }
     S.locals.push({ name: 'Player 2', hero: HERO_IDS.find((h) => h !== S.locals[0].hero) || 'tusk', scheme });
     rerender();
   };
-  scr.querySelectorAll('.mode').forEach((b) => b.onclick = () => { sfx('click'); st.mode = b.dataset.id; st.map = mapsForMode(st.mode)[0]; rerender(); });
-  scr.querySelectorAll('.map').forEach((b) => b.onclick = () => { sfx('click'); st.map = b.dataset.id; rerender(); });
+  scr.querySelectorAll('.mode-t').forEach((b) => b.onclick = () => { sfx('click'); st.mode = b.dataset.id; st.map = mapsForMode(st.mode)[0]; rerender(); });
+  scr.querySelectorAll('.map-t').forEach((b) => b.onclick = () => { sfx('click'); st.map = b.dataset.id; rerender(); });
   scr.querySelectorAll('.lv').forEach((b) => b.onclick = () => { sfx('click'); st.level = b.dataset.l; rerender(); });
+  scr.querySelectorAll('.bn').forEach((b) => b.onclick = () => { sfx('click'); st.bots = Math.max(0, Math.min(maxBots, +b.dataset.b)); rerender(); });
   scr.querySelectorAll('.wt').forEach((b) => b.onclick = () => { sfx('click'); st.watch = b.dataset.w === '1'; if (st.watch && st.bots < 2) st.bots = 5; rerender(); });
   scr.querySelectorAll('.hm').forEach((b) => b.onclick = () => { sfx('click'); st.humans = b.dataset.h; rerender(); });
   scr.querySelectorAll('.duo').forEach((b) => b.onclick = () => { sfx('click'); st.duos = b.dataset.d === '1'; rerender(); });
-  $("#bminus").onclick = () => { st.bots = Math.max(0, st.bots - 1); rerender(); };
-  $("#bplus").onclick = () => { st.bots = Math.min(maxBots, st.bots + 1); rerender(); };
   $('#lb-back').onclick = () => { sfx('click'); leaveOnline(); showHome(); };
   const inv = $('#lb-invite'); if (inv) inv.onclick = () => { sfx('click'); hostOnline(); };
   const cp = $('#lb-copy'); if (cp) cp.onclick = async () => {
