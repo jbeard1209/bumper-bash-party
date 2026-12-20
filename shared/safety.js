@@ -22,6 +22,14 @@
 //    game sized its 3D view to the old width and the rest of the screen stayed empty. This
 //    watches for the size changing after the last 'resize' and fires one more, so every game's
 //    own resize handler runs again with the real size.
+// 7. Error recorder: when a page hits a script error, a rejected promise nobody handled, or a
+//    file that fails to load, a short note is saved on this device only (localStorage
+//    'bbp.errlog.v1', newest 40, 14 days). Nothing is sent anywhere: the hub shows a chip that
+//    copies the notes so the player can paste them into a message (shared/errlog.js). A note
+//    holds the time, the page path (no ?query, so no room codes), the message, the top of the
+//    stack and the window size. No names, no input. It costs nothing while the game runs
+//    fine: the code only runs when an error fires, a repeat of the same error is one map lookup,
+//    saving waits 1.5 s and happens at most a few times, and after 300 events it stops listening.
 (function () {
   const here = (document.currentScript && document.currentScript.src) || location.href;
   const root = new URL('../', here); // this file lives in <root>/shared/
@@ -55,6 +63,71 @@
     try { Object.defineProperty(window, 'localStorage', { value: shim, configurable: true }); } catch (x) { /* ignore */ }
     console.warn('Storage is blocked in this browser; settings will not be saved.');
   }
+
+  // 7. error recorder (set up here, right after storage is known to be usable)
+  try {
+    const KEY = 'bbp.errlog.v1', MAX_KEEP = 40, MAX_AGE = 14 * 864e5, MAX_NEW = 20, MAX_EVENTS = 300;
+    const seen = new Map(); // key -> entry, this page only
+    let events = 0, timer = 0, dirty = false;
+    const clip = (v, n) => { v = String(v == null ? '' : v); return v.length > n ? v.slice(0, n) + '…' : v; };
+    const tidy = (v) => String(v || '').split(location.origin).join('').replace(/\?[^\s:)]*/g, ''); // paths only: no site address, no ?query (room codes)
+    const save = () => {
+      timer = 0;
+      if (!dirty) return;
+      dirty = false;
+      try {
+        let old = [];
+        try { old = JSON.parse(window.localStorage.getItem(KEY) || '[]'); } catch (e) { old = []; }
+        if (!Array.isArray(old)) old = [];
+        const mine = new Set(seen.values()), now = Date.now();
+        const list = old.filter((o) => o && now - o.t < MAX_AGE && ![...mine].some((m) => m.id === o.id)).concat([...mine]);
+        window.localStorage.setItem(KEY, JSON.stringify(list.slice(-MAX_KEEP)));
+        try { window.dispatchEvent(new Event('gn-errlog')); } catch (e) { /* ignore */ }
+      } catch (e) { /* storage full or blocked: drop it */ }
+    };
+    const note = (key, make) => {
+      if (++events > MAX_EVENTS) { stop(); return; }
+      let o = seen.get(key);
+      if (o) o.n++;
+      else {
+        if (seen.size >= MAX_NEW) return;
+        o = make();
+        o.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+        o.t = Date.now(); o.n = 1; o.p = location.pathname; o.v = innerWidth + 'x' + innerHeight;
+        seen.set(key, o);
+      }
+      dirty = true;
+      if (!timer) timer = setTimeout(save, 1500);
+    };
+    const onError = (e) => {
+      try {
+        const el = e.target;
+        if (el && el !== window && el.tagName) { // a script, image, sound or stylesheet did not load
+          const src = el.src || el.href || '';
+          if (!src) return;
+          note('load|' + src, () => ({ k: 'load', m: 'Did not load: ' + clip(tidy(src), 200) }));
+          return;
+        }
+        note('err|' + e.message + '|' + e.filename + '|' + e.lineno + '|' + e.colno, () => ({
+          k: 'error', m: clip(e.message, 300), at: clip(tidy(e.filename), 160) + ':' + e.lineno + ':' + e.colno,
+          s: clip(tidy(e.error && e.error.stack).split('\n').slice(0, 6).join('\n'), 900),
+        }));
+      } catch (x) { /* never let the recorder itself break a page */ }
+    };
+    const onReject = (e) => {
+      try {
+        const r = e.reason, msg = clip(r && r.message ? r.message : r, 300);
+        note('rej|' + msg, () => ({ k: 'promise', m: msg, s: clip(tidy(r && r.stack).split('\n').slice(0, 6).join('\n'), 900) }));
+      } catch (x) { /* ignore */ }
+    };
+    const stop = () => {
+      window.removeEventListener('error', onError, true);
+      window.removeEventListener('unhandledrejection', onReject);
+    };
+    window.addEventListener('error', onError, true); // capture: also sees files that fail to load
+    window.addEventListener('unhandledrejection', onReject);
+    window.addEventListener('pagehide', () => { if (timer) { clearTimeout(timer); save(); } });
+  } catch (e) { /* ignore */ }
 
   // 3. audio
   try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* ignore */ }
