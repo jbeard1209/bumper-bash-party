@@ -32,6 +32,7 @@ jobs:
         run: |
           node longshot/test/match.test.mjs
           node popoff/tests/match.mjs
+          node popoff/tests/teams.mjs
           node shardfall/test/autoaim.test.mjs
           node throwdown/tests/sim-test.mjs
           node crown/tests/checkpuzzles.mjs

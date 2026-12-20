@@ -20,7 +20,7 @@ code: checks and your own playtesting are the only review.
 Run what covers your change, and paste the output in the PR, not just "tests pass".
 
 - Rule tests (seconds, no browser):
-  `node longshot/test/match.test.mjs`, `node popoff/tests/match.mjs`,
+  `node longshot/test/match.test.mjs`, `node popoff/tests/match.mjs`, `node popoff/tests/teams.mjs`,
   `node shardfall/test/autoaim.test.mjs`, `node throwdown/tests/sim-test.mjs`,
   `node crown/tests/checkpuzzles.mjs`, `node wobble-rush/tests/rules.mjs`,
   `node tests/lock-guard.test.mjs`
