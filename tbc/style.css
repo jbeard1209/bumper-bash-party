@@ -303,3 +303,18 @@ pre.prompt { white-space: pre-wrap; font-size: 12px; line-height: 1.4; backgroun
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 /* every tappable chip is at least 40pt tall */
 button.chip { min-height: 40px; box-sizing: border-box; }
+
+/* tutorial: entry on the home screen, the lesson card in a study session, the end card */
+.tutbar { display: grid; grid-template-columns: auto 1fr; column-gap: 12px; align-items: center; width: 100%; text-align: left; margin: 12px 0 0; padding: 12px 14px; min-height: 56px;
+  border: 2px solid #ffd23f; border-radius: 16px; background: rgba(255, 210, 63, .12); color: inherit; font: inherit; cursor: pointer; }
+.tutbar span { grid-row: span 2; font-size: 28px; }
+.tutbar b { font-size: 16px; }
+.tutbar small { opacity: .8; font-size: 13px; }
+.stage > .tut.in { width: 100%; margin: 6px auto 4px; flex: none; }
+.tutdone { text-align: center; }
+@media (orientation: landscape) and (max-height: 500px) {
+  /* the lesson card takes a row, so the flashcard gives it up: Learning / Know it stay on screen */
+  .stage:has(> .tut.in) .fc { min-height: 96px; }
+  .stage:has(> .tut.in) .flashwrap { gap: 6px; }
+  .stage > .tut.in { margin: 2px auto; }
+}
