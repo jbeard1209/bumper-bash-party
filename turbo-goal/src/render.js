@@ -953,7 +953,7 @@ export class CamRig {
       if (want.lengthSq() < 1e-4) want.copy(this.dir);
     }
     want.normalize();
-    this.dir.lerp(want, this.ballCam ? 1 - Math.exp(-dt * 6) : 1 - Math.exp(-dt * 4)).normalize();
+    this.dir.lerp(want, 1 - Math.exp(-dt * 6)).normalize(); // car cam swings round as quickly as ball cam (it lagged turns)
     // look-around: swing the view around the car, then ease back when let go
     this.yawS += (this.lookYaw - this.yawS) * (1 - Math.exp(-dt * (this.lookYaw ? 14 : 7)));
     if (Math.abs(this.yawS) < 1e-3) this.yawS = 0;

@@ -110,7 +110,7 @@ export function readInput(slot, nLocal) {
   }
   if (slot === 0 && touch.enabled) {
     if (touch.sx || touch.sy) {
-      c.steer = c.yaw = touch.sx; c.pitch = touch.sy;
+      c.steer = c.yaw = touchSteer(touch.sx, touch.sy); c.pitch = touch.sy;
       // any push except a pull back drives forward, so steering alone moves the car; pull back to reverse
       c.throttle = touch.sy < -0.35 ? -1 : Math.hypot(touch.sx, touch.sy) > 0.2 ? 1 : 0;
     }
@@ -128,6 +128,19 @@ export function anyMenuPress() {
   if (pressed.has('Space') || pressed.has('Enter')) return true;
   const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter((p) => p && p.connected) : [];
   return pads.some((p) => p.buttons[0] && p.buttons[0].pressed);
+}
+
+// Touch steering goes by the stick's ANGLE, not just how far it sits sideways: tilting the thumb
+// about 40 degrees off straight ahead is already full lock (with a plain x reading, a diagonal push
+// only gave ~70% and turning felt like a tow truck). How far the stick is pushed still scales it
+// for small corrections near the centre.
+export function touchSteer(sx, sy) {
+  const mag = Math.hypot(sx, sy);
+  if (mag < 0.08) return 0;
+  const a = Math.atan2(sx, sy < -0.35 ? -sy : Math.max(sy, 0)); // pulled back (reverse): measure from straight back
+  const full = Math.PI * 0.22;
+  // touch-only: full lock turns 20% tighter than a key or pad stick, to make up for a thumb on glass
+  return Math.max(-1, Math.min(1, a / full)) * Math.min(1, mag / 0.4) * 1.2;
 }
 
 export function endFrame() { pressed.clear(); mouse.rPressed = false; touch.jumpPressed = false; touch.camPressed = false; touch.pausePressed = false; }
@@ -172,9 +185,10 @@ export function setupTouch() {
     const l = Math.hypot(dx, dy);
     if (l > R) { dx *= R / l; dy *= R / l; }
     knob.style.transform = `translate(${dx}px, ${dy}px)`;
-    const dead = R * 0.12;
-    touch.sx = Math.abs(dx) < dead ? 0 : dx / R;
-    touch.sy = Math.abs(dy) < dead ? 0 : -dy / R;
+    // round dead zone (a per-axis one swallowed small steering corrections)
+    const dead = R * 0.1, live = Math.min(l, R) > dead;
+    touch.sx = live ? dx / R : 0;
+    touch.sy = live ? -dy / R : 0;
   };
   stick.addEventListener('touchstart', (e) => { if (sid == null) startStick(e.changedTouches[0], false); e.preventDefault(); }, { passive: false });
   ui.querySelector('.tzl').addEventListener('touchstart', (e) => { if (sid == null) startStick(e.changedTouches[0], true); e.preventDefault(); }, { passive: false });
