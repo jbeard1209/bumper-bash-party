@@ -22,7 +22,8 @@ Run what covers your change, and paste the output in the PR, not just "tests pas
 - Rule tests (seconds, no browser):
   `node longshot/test/match.test.mjs`, `node popoff/tests/match.mjs`,
   `node shardfall/test/autoaim.test.mjs`, `node throwdown/tests/sim-test.mjs`,
-  `node crown/tests/checkpuzzles.mjs`, `node tests/lock-guard.test.mjs`
+  `node crown/tests/checkpuzzles.mjs`, `node wobble-rush/tests/rules.mjs`,
+  `node tests/lock-guard.test.mjs`
 - Browser checks (need Playwright; each serves the repo itself):
   `node tests/start-button-check.mjs webkit chromium`, and the same for `rotate-check`,
   `offline-check`, `render-check`.
