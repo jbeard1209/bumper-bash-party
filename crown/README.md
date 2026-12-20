@@ -182,3 +182,17 @@ so your own throne is always nearest you.
 - Runner deny sims (100 games): Normal 38%, Sharp 43%, Elite 41%, Master 65%. It is strong in good hands and wasted by
   weak bots, so its stats are unchanged.
 - Sideways phones: hand cards 56x82 with 10.5px name/stat text (was 46x70, 8px).
+
+## Game review (Dec 20 night)
+- Person asked for a chess.com-style review: key moves, best moves, blunders, a little replay, the turning point.
+- Recording: `Match.rec = []` (set in main.js for local and host matches, not tutorial/puzzles) makes `play()` push
+  `{ t, side, card, x, y, f, s: clone-before-the-play }`. A clone is ~0.01 ms; nothing else runs during a match.
+- Grading (src/review.js, pure): after the match each play is compared with every candidate (and with waiting) using the
+  Master look-ahead with 4 looks (all options get 2, the played move, waiting and the top 6 get 4). Win/loss inside the
+  look counts as 20 points. loss = best - played. Labels: Best <= 0.5, Good <= 2.5, Mistake <= 7, Blunder above;
+  Great = Best and 2+ points ahead of every other option. Turning point = last play before the winner led for good.
+- Screen (src/reviewui.js): tallies per player, advantage timeline (tap a dot), flat board picture with the played square
+  and the better square, "Replay it" / "Better move" run the grader's own 8 s look-ahead at 2x. Key moments = your
+  great/mistake/blunder plays + turning point + rivals' biggest (max ~10). The 3D board rests while it is open (S.reviewing).
+- Test: `node crown/tests/review.mjs` (in logic-check.yml). Bot calibration: Master 60-80% Best, Normal ~36-45%.
+- Guests of an online match get no review (the sim runs on the host).

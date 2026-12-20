@@ -454,3 +454,34 @@ body.holding #toasts { opacity: 0; transition: opacity .12s; }
 .card.v6.dim .fill { background: rgba(10,6,24,.35); }
 .card.v6.dim .cost { background: radial-gradient(circle at 35% 30%, #ddd, #999 60%, #666); }
 .rules .prules { margin: 6px 0 6px 18px; padding: 0; } .rules .prules li { margin: 3px 0; }
+
+/* ---- game review (after a match) ---- */
+.panel.review { width: min(720px, 96vw); padding: 16px 18px; text-align: left; }
+.review h2 { margin: 0; }
+.review .rvbar { height: 10px; border-radius: 6px; background: rgba(0,0,0,.35); overflow: hidden; margin: 10px 0 14px; } .review .rvbar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #ffe07a, #ffaa1c); }
+.review .rvh { display: flex; align-items: center; justify-content: space-between; gap: 10px; } .review .rvh .btn { padding: 8px 16px; font-size: 15px; }
+.review .rvtal { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0 4px; }
+.review .rvp { display: flex; align-items: center; gap: 6px; font-size: 14px; padding: 4px 8px; border-radius: 10px; background: rgba(0,0,0,.25); border-left: 4px solid var(--tc); }
+.review .rvc, .review .rvleg span { display: inline-flex; align-items: center; gap: 3px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.review .rvc i, .review .rvleg i, .review .rvlab i { font-style: normal; display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 3px; border-radius: 6px; background: var(--lc); color: #140a2e; font-size: 12px; font-weight: 900; }
+.review .rvleg { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; opacity: .85; margin-bottom: 6px; }
+.review #rvline { width: 100%; height: 86px; border-radius: 10px; background: rgba(0,0,0,.3); touch-action: none; cursor: pointer; display: block; }
+.review .rvbody { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 12px; margin-top: 10px; align-items: start; }
+.review #rvboard { width: 100%; border-radius: 8px; background: rgba(0,0,0,.3); display: block; }
+.review .rvinfo p { margin: 6px 0; font-size: 15px; line-height: 1.35; }
+.review .rvlab { display: inline-flex; align-items: center; gap: 6px; font-size: 19px; font-weight: 900; color: var(--lc); }
+.review .rvtp { font-size: 13px; font-weight: 800; color: #ffd86b; letter-spacing: .04em; text-transform: uppercase; margin-bottom: 2px; }
+.review .rvbet { color: #9df5bd; }
+.review .rvnav { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; } .review .rvnav .btn { padding: 9px 14px; font-size: 15px; min-height: 42px; } .review #rvcount { font-size: 13px; opacity: .8; flex: 1; text-align: center; }
+.review .rvnote { font-size: 12px; opacity: .65; margin: 10px 0 0; }
+@media (max-width: 620px) and (orientation: portrait) { .review .rvbody { grid-template-columns: 1fr; } }
+@media (orientation: landscape) and (max-height: 500px) {
+  .panel.review { width: min(820px, 98vw); max-height: 96vh; padding: 8px 12px; }
+  .review h2 { font-size: 18px; } .review .rvh .btn { padding: 5px 12px; } .review.done .rvh { padding-left: 96px; min-height: 34px; }
+  .review .rvleg { display: none; } .review .rvtal { margin: 4px 0; } .review .rvp { font-size: 12px; padding: 2px 6px; }
+  .review #rvline { height: 54px; }
+  .review .rvbody { margin-top: 6px; gap: 10px; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+  .review .rvinfo p { font-size: 13px; margin: 3px 0; } .review .rvlab { font-size: 16px; }
+  .review .rvnav { margin-top: 5px; gap: 6px; } .review .rvnav .btn { padding: 6px 10px; font-size: 13px; min-height: 36px; }
+  .review .rvnote { display: none; }
+}

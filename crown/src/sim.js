@@ -322,6 +322,8 @@ export class Match {
   play(side, slot, x, y, f) {
     if (!this.canPlay(side, slot, x, y)) return false;
     const p = this.p[side]; const id = p.hand[slot]; const c = CARDS[id];
+    // game review: remember the board as it stood before each play (a cheap copy; graded after the match)
+    if (this.rec && this.rec.length < 400) this.rec.push({ t: this.t, side, card: id, x, y, f: f == null ? this.b.face[side] : ((f % 8) + 8) % 8, s: this.clone() });
     p.en -= c.cost; p.played++; p.spent += c.cost; p.last = id;
     if (c.kind === 'spell') {
       if (id === 'keg') { this.spells.push({ id: this.nextId++, side, x, y, fuse: c.fuse }); this.ev.push({ e: 'keg', side, x, y }); }
@@ -710,7 +712,7 @@ export class Match {
   clone() {
     const m = Object.create(Match.prototype);
     Object.assign(m, this);
-    m.ev = []; m.r = rng(((this.t * 1000) | 0) + 7); m.quiet = true; m._thr = null; m._thrN = -1;
+    m.ev = []; m.rec = null; m.r = rng(((this.t * 1000) | 0) + 7); m.quiet = true; m._thr = null; m._thrN = -1;
     m.units = this.units.map(u => Object.assign({}, u));
     m.spells = this.spells.map(s => Object.assign({}, s));
     m.occ = this.occ.slice(); m.own = this.own.slice(); m.paint = this.paint.slice(); m.pres = this.pres.slice(); m.cap = this.cap.slice(); m.capBy = this.capBy.slice(); m.shrineOwn = this.shrineOwn.slice();
