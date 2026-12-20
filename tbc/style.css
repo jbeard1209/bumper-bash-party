@@ -301,3 +301,5 @@ pre.prompt { white-space: pre-wrap; font-size: 12px; line-height: 1.4; backgroun
   .opts:not(.tf) { grid-template-columns: 1fr 1fr; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+/* every tappable chip is at least 40pt tall */
+button.chip { min-height: 40px; box-sizing: border-box; }
