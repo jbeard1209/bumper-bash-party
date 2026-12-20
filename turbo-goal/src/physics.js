@@ -216,7 +216,7 @@ export class Car {
       // second jump: dash (with a direction) or double jump
       if (inp.jumpPressed && this.hasFlip && this.airT < FLIP_WINDOW) {
         this.hasFlip = false; this.jumpHold = 0; // a quick second press cuts the first jump's push short
-        const sx = inp.steer, sy = inp.throttle;
+        const sx = inp.dashX != null ? inp.dashX : inp.steer, sy = inp.dashY != null ? inp.dashY : inp.throttle; // touch sends its own dash direction
         if (Math.hypot(sx, sy) > 0.4) {
           _v.copy(hf).multiplyScalar(sy).addScaledVector(hr, sx).normalize();
           this.vel.addScaledVector(_v, DODGE_V);

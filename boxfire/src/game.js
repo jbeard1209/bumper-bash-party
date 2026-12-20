@@ -3,7 +3,7 @@
 import { CELL, rayMap, canSee, groundAt } from './maps.js';
 import { newBody, stepBody, eyeHeight, R, leanOffset } from './physics.js';
 import { WEAPONS, LADDER, falloff, SWAP_TIME, NADE, DASH, STREAKS } from './weapons.js';
-import { thinkBot, newBrain } from './bots.js';
+import { thinkBot, newBrain, STYLE_IDS } from './bots.js';
 
 // Siege-like pace: sprint is only a little faster than walking (4.8 -> 6.0 m/s)
 export const SPRINT_MUL = 1.25;
@@ -80,7 +80,22 @@ export class Game {
 
   emit(e) { this.events.push(e); this.onEvent(e); }
 
-  addPlayer({ id, name, kind, loadout, team }) {
+  // bot temperament: the lobby's pick, or a mix (cautious, tactical and aggressive in turn, shuffled per match)
+  pickStyle() {
+    const st = this.s.botStyle;
+    if (STYLE_IDS.includes(st)) return st;
+    if (!this.styleBag || !this.styleBag.length) this.styleBag = [...STYLE_IDS].sort(() => Math.random() - 0.5);
+    return this.styleBag.pop();
+  }
+
+  // bot skill: the lobby's level, or with 'mixed' an even spread from Rookie to Elite
+  pickLevel() {
+    if (this.s.difficulty !== 'mixed') return this.s.difficulty;
+    if (!this.levelBag || !this.levelBag.length) this.levelBag = ['rookie', 'chill', 'normal', 'sharp', 'elite'].sort(() => Math.random() - 0.5);
+    return this.levelBag.pop();
+  }
+
+  addPlayer({ id, name, kind, loadout, team, style }) {
     const p = {
       id: id ?? this.nextId++, name, kind, alive: false, hp: 100,
       body: newBody(0, 0, 0), x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, pitch: 0, crouch: false,
@@ -92,7 +107,7 @@ export class Game {
       radarT: 0, pingT: 0, life: 0, level: 1,
     };
     if (typeof p.id === 'number' && p.id >= this.nextId) this.nextId = p.id + 1;
-    if (kind === 'bot') p.brain = newBrain(this.s.difficulty);
+    if (kind === 'bot') { p.style = style || this.pickStyle(); p.skill = this.pickLevel(); p.brain = newBrain(p.skill, p.style); }
     this.players.push(p);
     this.assignColors();
     return p;
@@ -868,7 +883,7 @@ export class Game {
           const used = new Set(this.players.map((p) => p.name));
           const name = BOT_NAMES.find((x) => !used.has(x)) || 'Bot' + i;
           const p = this.addPlayer({ name, kind: 'bot', loadout: W.LO[i % W.LO.length], team: 1 });
-          p.brain = newBrain(W.level); p.team = 1;
+          p.brain = newBrain(W.level, p.style); p.skill = W.level; p.team = 1;
           this.respawn(p); p.hp = W.hp; p.spawnShield = 1.5;
         }
         this.assignColors();
@@ -906,7 +921,7 @@ export class Game {
       rd: this.mode.rounds ? [this.round || 0, this.attack || 0, r(this.roundT || 0), r(this.plantP || 0), this.planted ? 1 : 0, r(this.bombT || 0), r(this.defuseP || 0), r(this.roundEndT || 0)] : undefined,
       pk: this.pickups.map((p) => (p.up ? 1 : 0)),
       p: this.players.map((p) => ({
-        id: p.id, n: p.name, k: p.kind === 'bot' ? 'b' : 'h', c: p.color, tm: p.team,
+        id: p.id, n: p.name, k: p.kind === 'bot' ? 'b' : 'h', bs: p.style, bl: p.kind === 'bot' ? p.skill : undefined, c: p.color, tm: p.team,
         x: r(p.x), y: r(p.y), z: r(p.z), vx: r(p.vx || 0), vz: r(p.vz || 0), yw: r(p.yaw), pt: r(p.pitch),
         a: p.alive ? 1 : 0, cr: p.crouch ? 1 : 0, ad: p.ads ? 1 : 0, ln: r(p.lean || 0), ss: p.spawnShield > 0 ? 1 : 0, rl: p.reloadT > 0 ? r(1 - p.reloadT / WEAPONS[p.weapon].reload) : 0, hp: Math.ceil(p.hp), w: p.weapon, am: p.ammo,
         s: p.score, ki: p.kills, de: p.deaths, ti: p.tier, l: p.leader ? 1 : 0, od: p.overdriveT > 0 ? 1 : 0,

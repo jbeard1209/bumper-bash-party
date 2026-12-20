@@ -133,9 +133,25 @@ export function makeSoldier({ fp = false } = {}) {
     band.scale.setScalar(s);
     band.position.set(0, 0.13 * s, 0);
   }
+  // enemy head band: a glowing red ring round the helmet, so heads stand out even on a small phone
+  // screen (hidden on teammates). Same no-shadow reasoning as the armband.
+  let hband = null;
+  if (bones.Head && !fp) {
+    hband = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.055, 18, 1, true), new THREE.MeshBasicMaterial({ color: '#ff2a1f', toneMapped: false })); // same shader as the boost ring: nothing new to compile mid-match
+    hband.castShadow = false; hband.visible = false;
+    bones.Head.add(hband);
+    const s = 1 / bones.Head.getWorldScale(_a).x;
+    hband.scale.setScalar(s);
+    hband.position.set(0, 0.19 * s, 0.01 * s);
+  }
   return {
-    root, model, holder, bones, mixer, actions, mats, visor, body, band, fp,
+    root, model, holder, bones, mixer, actions, mats, visor, body, band, fp, hband,
+    setEnemy(on) {
+      if (hband) hband.visible = !!on;
+      if (visor) { visor.material.emissive.set(on ? '#ff2418' : this.col || '#000'); visor.material.emissiveIntensity = on ? 1.4 : 0.55; }
+    },
     setColor(c) {
+      this.col = c;
       band.material.color.set(c); band.material.emissive.set(c); band.material.emissiveIntensity = 0.35;
       if (visor) { visor.material.color.set('#202428'); visor.material.emissive.set(c); visor.material.emissiveIntensity = 0.55; }
     },
