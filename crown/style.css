@@ -391,3 +391,61 @@ svg.pat { width: 44px; height: 44px; flex: none; }
 #zoombtns { position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 54px); right: 12px; display: flex; flex-direction: column; gap: 6px; pointer-events: auto; }
 #zoombtns button { width: 46px; height: 40px; border: 0; border-radius: 12px; background: rgba(16,10,40,.62); color: #fff; font: 22px 'Lilita One', sans-serif; cursor: pointer; }
 #zoombtns button:hover { background: rgba(40,26,90,.8); }
+/* ---------------------------------------------------------------- v6 hand cards: name strip, big art, matchup rings */
+.hand .card.slot.v6 { width: 66px; height: 96px; border-radius: 12px; border-width: 2.5px;
+  background: radial-gradient(120% 80% at 50% 45%, color-mix(in srgb, var(--kc) 35%, #3b2f6e 65%), #1a1236 80%); }
+.card.v6 .nt { position: absolute; left: 0; right: 0; top: 0; z-index: 2; padding: 2px 1px 2px; font: 800 10px/1.15 system-ui, sans-serif; letter-spacing: -.01em; text-align: center; white-space: nowrap; color: #fff;
+  background: rgba(10,6,24,.78); text-shadow: 0 1px 1px rgba(0,0,0,.8); border-bottom: 3px solid var(--kc); }
+.card.v6 .cost { top: 13px; left: -1px; width: 22px; height: 22px; font-size: 14px; }
+.hand .card.slot.v6 img { width: 76px; height: 76px; top: 46%; filter: drop-shadow(0 3px 3px rgba(0,0,0,.5)) saturate(1.15) brightness(1.08); }
+.hand .card.slot.v6 .spell { width: 40px; height: 40px; top: 44%; }
+.card.v6 .sb { bottom: 17px; }
+.card.v6 .mr { position: absolute; left: 0; right: 0; bottom: 2px; z-index: 2; display: flex; justify-content: center; gap: 2px; pointer-events: none; }
+.mc { display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; background: var(--kc); font-size: 8.5px; line-height: 1; font-style: normal; font-weight: 400; }
+.mc.g { box-shadow: 0 0 0 2px #3ee37f; } .mc.b { box-shadow: 0 0 0 2px #ff4060; margin-left: 4px; }
+.card.v6 .mr .one { font: 800 9px system-ui; font-style: normal; padding: 0 3px; border-radius: 6px; background: rgba(0,0,0,.5); margin-left: 4px; }
+.card.v6.sel { transform: translateY(-8px) scale(1.06); }
+.card.v6.dim { filter: saturate(.55) brightness(.85); }
+.hand .card.slot.v6 .zp { top: 14px; right: 2px; }
+.hand .card.slot.v6 .hk { top: 36px; }
+#ctip { position: fixed; z-index: 30; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 66px); transform: translate(-50%, -6px); width: max-content; max-width: min(440px, 92vw);
+  padding: 8px 12px 9px; border-radius: 14px; background: rgba(16,10,40,.92); border: 2px solid rgba(255,255,255,.22); box-shadow: 0 8px 24px rgba(0,0,0,.35);
+  font-size: 13px; text-align: left; pointer-events: none; opacity: 0; transition: opacity .12s, transform .12s; }
+#ctip.on { opacity: 1; transform: translate(-50%, 0); }
+#ctip .th { display: flex; align-items: center; gap: 6px; font-size: 16px; }
+#ctip .th strong { font-family: 'Lilita One', sans-serif; font-weight: 400; letter-spacing: .01em; }
+#ctip .tc { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff3b0, #ffc83d 55%, #d07a00); color: #3a1d00; font: 14px 'Lilita One', sans-serif; }
+#ctip .ts { margin-left: auto; padding-left: 10px; font-size: 12px; font-weight: 800; opacity: .85; }
+#ctip p { margin: 3px 0 5px; line-height: 1.3; opacity: .92; }
+#ctip .tm { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12px; font-weight: 700; }
+#ctip .tl { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; } #ctip .tl.g { color: #3ee37f; } #ctip .tl.b { color: #ff6a80; margin-left: 4px; }
+#ctip .tn { display: inline-flex; align-items: center; gap: 4px; } #ctip .tn .mc { width: 16px; height: 16px; font-size: 10px; margin: 0; }
+/* phones */
+@media (max-width: 760px), (max-height: 520px) {
+  .hand .card.slot.v6 { width: 50px; height: 76px; border-radius: 9px; border-width: 2px; }
+  .card.v6 .nt { font-size: 8.5px; letter-spacing: -.03em; padding: 1px 0 2px; }
+  .card.v6 .cost { top: 11px; width: 17px; height: 17px; font-size: 11px; }
+  .hand .card.slot.v6 img { width: 58px; height: 58px; top: 45%; }
+  .hand .card.slot.v6 .spell { width: 30px; height: 30px; }
+  .card.v6 .sb { bottom: 15px; } .hand .card.slot.v6 .sb i { font-size: 8px; padding: 1px 2px; }
+  .mc { width: 12px; height: 12px; font-size: 7.5px; } .mc.g { box-shadow: 0 0 0 1.5px #3ee37f; } .mc.b { box-shadow: 0 0 0 1.5px #ff4060; margin-left: 3px; }
+  #ctip { top: calc(max(6px, env(safe-area-inset-top)) + 54px); font-size: 12px; padding: 6px 10px 7px; }
+  #ctip .th { font-size: 14px; }
+}
+@media (orientation: portrait) and (max-width: 760px) { .hand .cards { grid-template-columns: repeat(6, auto); gap: 5px; } }
+@media (orientation: landscape) and (max-height: 500px) {
+  .hand .card.slot.v6 { width: 46px; height: 70px; }
+  .hand .card.slot.v6 img { width: 52px; height: 52px; }
+  .card.v6 .nt { font-size: 8px; }
+  .hand .card.slot.v6 .sb { bottom: 14px; }
+  #ctip { top: auto; left: max(8px, env(safe-area-inset-left)); bottom: max(6px, env(safe-area-inset-bottom)); transform: translateY(6px); max-width: min(360px, 50vw); }
+  #ctip.on { transform: none; }
+}
+@media (orientation: landscape) and (max-height: 500px) { #zoombtns { right: auto; left: max(12px, env(safe-area-inset-left)); top: calc(max(10px, env(safe-area-inset-top)) + 62px); } #zoombtns button { width: 40px; height: 34px; } }
+body.holding #toasts { opacity: 0; transition: opacity .12s; }
+/* playable vs too expensive, at a glance (Clash-style): cards you can afford are bright and lit, the rest go grey and dark */
+.hand .card.slot.v6:not(.dim) { background: radial-gradient(120% 85% at 50% 45%, color-mix(in srgb, var(--kc) 45%, #8a78e0 55%), #2e2163 85%); border-color: #fff; box-shadow: 0 4px 0 rgba(0,0,0,.3), 0 0 10px rgba(255,255,255,.28); }
+.hand .card.slot.v6:not(.dim) img { filter: drop-shadow(0 3px 3px rgba(0,0,0,.5)) saturate(1.25) brightness(1.15); }
+.card.v6.dim { filter: grayscale(.85) brightness(.55); border-color: rgba(255,255,255,.3); box-shadow: none; }
+.card.v6.dim .fill { background: rgba(10,6,24,.35); }
+.card.v6.dim .cost { background: radial-gradient(circle at 35% 30%, #ddd, #999 60%, #666); }
