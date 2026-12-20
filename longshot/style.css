@@ -482,3 +482,10 @@ button.chip, a.chip { min-height: 40px; box-sizing: border-box; }
 button.statrow { min-height: 40px; box-sizing: border-box; }
 /* small phones: the top chips stay clear of the Home button */
 @media (max-width: 360px) { .tophead { gap: 5px; } .tophead .chip { padding: 8px 9px; font-size: 13px; } .tophead .chip.icon { width: 40px; padding: 8px 0; } }
+/* the round's top row starts to the right of the Home button */
+html[data-gn-game] .rhead { padding-left: 100px; }
+/* phones held sideways: nothing empty between the answer box and Pass, so Pass stays on screen */
+@media (max-height: 420px) and (orientation: landscape) {
+  .fb:empty, .tried:empty { display: none; }
+  .ractions { margin-top: 2px; }
+}

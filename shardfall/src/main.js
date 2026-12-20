@@ -56,6 +56,23 @@ const ctlPanel = new ControlsPanel();
 const narrowPortrait = matchMedia('(max-width: 560px) and (orientation: portrait)');
 function placeCtlPanel() { ctlPanel.setOffset(isTouch ? { top: narrowPortrait.matches ? 74 : 8, bottom: null } : { bottom: 10 }); }
 narrowPortrait.addEventListener?.('change', placeCtlPanel);
+// phones: the KO feed always starts under the controls card (never over it), and after 20 s the
+// card dims so it stops competing with the feed; it stays readable (controls are always on screen)
+let ctlDimT = 0;
+function layoutFeed() {
+  const f = document.getElementById('feed'); if (!f) return;
+  const box = ctlPanel.on && isTouch && narrowPortrait.matches ? ctlPanel.el.firstElementChild : null;
+  f.style.top = box ? Math.round(box.getBoundingClientRect().bottom + 8) + 'px' : '';
+}
+function ctlShown() {
+  clearTimeout(ctlDimT);
+  ctlPanel.el.style.transition = 'opacity .8s'; ctlPanel.el.style.opacity = '';
+  if (!isTouch) return;
+  requestAnimationFrame(layoutFeed);
+  ctlDimT = setTimeout(() => { if (ctlPanel.on) ctlPanel.el.style.opacity = '.45'; }, 20000);
+}
+narrowPortrait.addEventListener?.('change', () => requestAnimationFrame(layoutFeed));
+addEventListener('resize', () => requestAnimationFrame(layoutFeed));
 // "Watch bots": a match with only bots in it, a free camera and speed controls
 const spec = makeSpectator({
   game: 'bolt-brawl',
@@ -207,6 +224,7 @@ function clearMatch() {
   spec.stop();
   document.body.classList.remove('watching');
   ctlPanel.show(false);
+  clearTimeout(ctlDimT); ctlPanel.el.style.opacity = ''; layoutFeed();
   document.body.classList.remove('playing');
   $('#hud').classList.add('hidden');
 }
@@ -668,6 +686,7 @@ function buildHud() {
   if (match.watch) ctlPanel.set([{ label: 'Watching', rows: SPEC_ROWS }]);
   else ctlPanel.set(match.locals.map((l) => { const p = g.byId(l.id); return { label: two ? (p ? p.name : '') : '', color: p ? HEROES[p.hero].color : null, rows: CONTROL_ROWS[l.scheme] || CONTROL_ROWS.mouse }; }));
   ctlPanel.show(true);
+  ctlShown();
 }
 
 let hudT = 0;
