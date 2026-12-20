@@ -166,3 +166,144 @@ self.addEventListener('fetch', (e) => {
     }
   })());
 });
+
+// ---------------------------------------------------------------- automatic offline updates
+// Once a device has downloaded the games (or runs Game Night as a Home Screen / installed app),
+// every page asks this worker to sync whenever it opens, comes back to the foreground or the
+// connection returns (shared/safety.js). The worker then reads offline.json and fetches only the
+// files that changed, with no taps. It runs here, not in the page, so leaving the hub for a game
+// (or closing the app) mid-way does not lose the work, and the next sync picks up where it left off.
+//
+// Safe swap: changed files first go to a side cache ("gn-stage"). Only once every changed file
+// is in hand are they copied into the stored copy in one quick pass and the state updated, so an
+// offline launch never sees half an update (new main.js with an old render.js). A game already
+// running is never touched: the new version is what opens next time.
+const STAGE = 'gn-stage';
+const STATE_KEY = self.location.origin + SCOPE + '__gn_offline_state.json';
+const site = (p) => self.location.origin + SCOPE + p;
+const CHECK_EVERY = 2 * 60 * 1000; // a plain page open checks at most this often; "force" always checks
+let lastCheck = 0, syncing = null, liveVersion = null;
+
+async function tell(msg) {
+  for (const c of await self.clients.matchAll({ type: 'window', includeUncontrolled: true })) { try { c.postMessage(Object.assign({ type: 'gn-sync' }, msg)); } catch (e) { /* ignore */ } }
+}
+
+async function readSyncState(cache) {
+  try { const r = await cache.match(STATE_KEY); return r ? await r.json() : null; } catch (e) { return null; }
+}
+
+// Runs fn holding the same lock the hub's "Download all games" button takes, so the two never
+// write the state file at the same time. If the button is busy, this sync just steps aside.
+async function withLock(fn) {
+  if (self.navigator && self.navigator.locks && self.navigator.locks.request) {
+    return self.navigator.locks.request('gn-offline-sync', { ifAvailable: true }, (lock) => (lock ? fn() : { state: 'busy' }));
+  }
+  return fn();
+}
+
+async function syncOnce({ force = false, full = false } = {}) {
+  if (self.navigator && self.navigator.onLine === false) return { state: 'offline' };
+  if (!force && Date.now() - lastCheck < CHECK_EVERY) return { state: 'fresh', version: liveVersion };
+  lastCheck = Date.now();
+  let man;
+  try {
+    const r = await fetch(site('offline.json') + '?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok || r.type !== 'basic' || r.redirected) return { state: 'error' };
+    man = await r.json();
+  } catch (e) { return { state: 'error' }; }
+  if (!man || !man.groups) return { state: 'error' };
+  liveVersion = man.version;
+  return withLock(async () => {
+    const cache = await caches.open(CACHE);
+    const st = (await readSyncState(cache)) || (full ? { files: {} } : null);
+    if (!st) return { state: 'none', version: man.version }; // never downloaded here: nothing to keep up to date
+    if (!st.files) st.files = {};
+    const todo = [];
+    let totalBytes = 0;
+    for (const list of Object.values(man.groups)) for (const f of list) if (st.files[f[0]] !== f[2]) { todo.push(f); totalBytes += f[1]; }
+    const live = new Set();
+    for (const list of Object.values(man.groups)) for (const f of list) live.add(f[0]);
+    const gone = Object.keys(st.files).filter((p) => !live.has(p));
+    if (!todo.length && !gone.length) {
+      if (st.version !== man.version) { st.version = man.version; await cache.put(STATE_KEY, jsonRes(st)); }
+      return { state: 'current', version: man.version };
+    }
+
+    // 1. fetch every changed file into the side cache (kept between runs, keyed by content hash)
+    const stage = await caches.open(STAGE);
+    const skey = (p, sha) => site(p) + '?gnv=' + sha.slice(0, 10);
+    let done = 0, bytes = 0, i = 0, lastTell = 0;
+    const failed = [];
+    const progress = () => {
+      const t = Date.now();
+      if (t - lastTell > 400 || done === todo.length) { lastTell = t; tell({ state: 'running', done, total: todo.length, bytes, totalBytes }); }
+    };
+    progress();
+    const worker = async () => {
+      while (i < todo.length) {
+        const [p, size, sha] = todo[i++];
+        let ok = !!(await stage.match(skey(p, sha)));
+        for (let a = 0; a < 3 && !ok; a++) {
+          if (self.navigator && self.navigator.onLine === false) break;
+          try {
+            const r = await fetch(skey(p, sha), { cache: 'no-store' });
+            if (!r.ok || r.type !== 'basic' || r.redirected) throw new Error(r.status);
+            await stage.put(skey(p, sha), new Response(await r.blob(), { headers: r.headers }));
+            ok = true;
+          } catch (e) { if (a < 2) await new Promise((res) => setTimeout(res, 800 * (a + 1))); }
+        }
+        if (ok) bytes += size; else failed.push(p);
+        done++;
+        progress();
+      }
+    };
+    await Promise.all(Array.from({ length: 4 }, worker));
+    if (failed.length) return { state: 'error', failed: failed.length, version: man.version }; // keep what we have; finish next time
+
+    // 2. all in hand: swap them into the stored copy in one pass, then record it
+    for (const [p, , sha] of todo) {
+      const r = await stage.match(skey(p, sha));
+      if (r) { await cache.put(site(p), r); st.files[p] = sha; }
+    }
+    for (const p of gone) { delete st.files[p]; try { await cache.delete(site(p)); } catch (e) { /* ignore */ } }
+    st.version = man.version; st.when = Date.now();
+    await cache.put(STATE_KEY, jsonRes(st));
+    await caches.delete(STAGE);
+    await storeFonts(cache, man.external || []);
+    return { state: 'updated', version: man.version, files: todo.length, bytes };
+  });
+}
+
+const jsonRes = (o) => new Response(JSON.stringify(o), { headers: { 'content-type': 'application/json' } });
+
+async function storeFonts(cache, urls) {
+  for (const u of urls) {
+    try {
+      if (await cache.match(u)) continue;
+      const r = await fetch(u, { mode: 'cors', cache: 'no-cache' });
+      if (!r.ok) continue;
+      const css = await r.clone().text();
+      await cache.put(u, r);
+      for (const m of css.matchAll(/url\((https:\/\/fonts\.gstatic\.com\/[^)]+)\)/g)) {
+        if (await cache.match(m[1])) continue;
+        const fr = await fetch(m[1], { mode: 'cors' });
+        if (fr.ok) await cache.put(m[1], fr);
+      }
+    } catch (e) { /* fonts fall back to the local copies in shared/fonts/ */ }
+  }
+}
+
+function sync(opts) {
+  if (!syncing) {
+    syncing = syncOnce(opts).catch(() => ({ state: 'error' })).then(async (res) => { syncing = null; await tell(Object.assign({ final: true }, res)); return res; });
+  }
+  return syncing;
+}
+
+self.addEventListener('message', (e) => {
+  const d = e.data;
+  if (!d || d.type !== 'gn-sync') return;
+  e.waitUntil(sync({ force: !!d.force, full: !!d.full }));
+});
+// Chrome / Edge installed app: also check twice a day while the app is closed.
+self.addEventListener('periodicsync', (e) => { if (e.tag === 'gn-sync') e.waitUntil(sync({ force: true })); });

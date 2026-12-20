@@ -47,6 +47,7 @@ export function mountOffline({ games = [], sound = () => {}, onStatus = () => {}
   const box = document.createElement('div'); box.id = 'offbox'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Play offline');
   document.body.appendChild(box);
   let man = null, stat = null, busy = false, prog = null, err = '', installEvt = null;
+  let auto = null, checked = 0; // the service worker's own background update (sw.js): running progress, last check time
 
   addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; if (isOpen()) render(); });
 
@@ -77,11 +78,14 @@ export function mountOffline({ games = [], sound = () => {}, onStatus = () => {}
       lead = 'This browser cannot store the games for offline play. Try Safari or Chrome.'; btnDis = true; btn = 'Not available here';
     } else if (busy) {
       lead = 'Downloading every game to this device…'; btn = 'Downloading…'; btnDis = true;
+    } else if (auto && stat && stat.have > 0) {
+      lead = `Updating by itself to the newest version… ${auto.done} of ${auto.total} changed files. You can close this and keep playing.`;
+      btn = 'Updating automatically…'; btnDis = true;
     } else if (stat && stat.ready) {
-      lead = `Ready for offline. All ${games.length} games are stored on this device (${off.mb(stat.totalBytes)}).`; cls = 'ok';
-      btn = '✓ Downloaded'; btnCls = 'done'; btnDis = true;
+      lead = `✓ Up to date. All ${games.length} games are stored on this device (${off.mb(stat.totalBytes)}) and update by themselves whenever you are online.`; cls = 'ok';
+      btn = '✓ Up to date'; btnCls = 'done'; btnDis = true;
     } else if (stat && stat.have > 0) {
-      lead = online ? `Some files are missing or have an update (${off.mb(need)}). Tap to finish so everything works offline.` : 'You are offline. Games marked ✓ below are stored and playable.';
+      lead = online ? `An update (${off.mb(need)}) is on its way and downloads by itself. Tap to get it right now.` : 'You are offline. Games marked ✓ below are stored and playable.';
       btn = online ? `Update (${off.mb(need)})` : 'Needs internet to download'; btnDis = !online;
     } else if (stat) {
       lead = `Store every game on this device (${off.mb(stat.totalBytes)}) so they all work with no internet, like on a plane.`;
@@ -90,7 +94,8 @@ export function mountOffline({ games = [], sound = () => {}, onStatus = () => {}
       lead = online ? 'Could not read the game list. Check your connection and try again.' : 'You are offline and nothing has been downloaded on this device yet.';
       btn = 'Try again'; btnDis = !online;
     }
-    const pct = prog && prog.totalBytes ? Math.round((prog.bytes / prog.totalBytes) * 100) : (stat ? Math.round((stat.haveBytes / Math.max(1, stat.totalBytes)) * 100) : 0);
+    const pr = prog || (auto && stat && stat.have > 0 ? auto : null);
+    const pct = pr && pr.totalBytes ? Math.round((pr.bytes / pr.totalBytes) * 100) : (stat ? Math.round((stat.haveBytes / Math.max(1, stat.totalBytes)) * 100) : 0);
     const pgText = err ? esc(err) : busy && prog ? `${prog.done} of ${prog.total} files · ${off.mb(prog.bytes)} of ${off.mb(prog.totalBytes)}. Keep this screen open.` : '';
 
     const list = stat ? games.map((g) => {
@@ -130,12 +135,12 @@ export function mountOffline({ games = [], sound = () => {}, onStatus = () => {}
       <p class="lead ${cls}">${lead}</p>
       ${iosFirst ? home : ''}
       <button class="go ${btnCls}" id="off-go" ${btnDis ? 'disabled' : ''}>${iosFirst && !btnDis ? 'Or download here in Safari' : btn}</button>
-      ${busy || err || (stat && stat.have && !stat.ready) ? `<div class="bar"><i style="width:${pct}%"></i></div><div class="pg ${err ? 'bad' : ''}">${pgText}</div>` : ''}
+      ${busy || err || (auto && stat && stat.have) || (stat && stat.have && !stat.ready) ? `<div class="bar"><i style="width:${pct}%"></i></div><div class="pg ${err ? 'bad' : ''}">${pgText}</div>` : ''}
       ${iosFirst ? '' : home}
       <h5>What works offline</h5>
       <p class="s">Everything except online rooms: bots and CPUs, split screen, pass and play, Crown Snatch puzzles, Watch bots and the soundtracks. Online play needs internet and will say so.</p>
       ${list ? `<h5>Games on this device</h5><ul>${list}</ul>` : ''}
-      <p class="tiny">${stat && stat.when ? 'Last downloaded ' + new Date(stat.when).toLocaleString() + '. ' : ''}When you are online, the hub keeps the stored copy up to date by itself.
+      <p class="tiny">${stat && stat.when ? 'Last updated ' + new Date(stat.when).toLocaleString() + '. ' : ''}${checked ? 'Last checked for updates ' + new Date(checked).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + '. ' : ''}Once downloaded, new versions arrive by themselves whenever you are online, with nothing to tap.${off.standalone() ? '' : ' (The Home Screen app downloads everything on its own.)'}
         ${stat && stat.have ? ' <a href="#" id="off-rm" style="color:inherit">Remove the download</a>' : ''}</p>
     </div>`;
     box.querySelector('#off-x').onclick = close;
@@ -179,7 +184,7 @@ export function mountOffline({ games = [], sound = () => {}, onStatus = () => {}
   });
   const onStatus0 = onStatus; onStatus = (s) => { showPill(); onStatus0(s); };
 
-  function open() { box.classList.add('on'); render(); refresh(); }
+  function open() { box.classList.add('on'); render(); refresh(); off.autoSync({ force: true }); }
   function close() { box.classList.remove('on'); sound(); }
   function isOpen() { return box.classList.contains('on'); }
   box.addEventListener('click', (e) => { if (e.target === box) close(); });
@@ -187,11 +192,18 @@ export function mountOffline({ games = [], sound = () => {}, onStatus = () => {}
   addEventListener('online', () => { refresh(); });
   addEventListener('offline', () => { if (isOpen()) render(); });
 
-  // Already downloaded on this device: keep the stored copy current in the background.
-  (async () => {
-    await refresh();
-    if (stat && stat.have > 0 && !stat.ready && navigator.onLine !== false) setTimeout(() => start({ quiet: true }), 4000);
-  })();
+  // Keeping the stored copy current is the service worker's job (sw.js, asked by shared/safety.js
+  // on every page): it keeps going when you leave the hub for a game. This panel just shows it.
+  let refreshT = 0;
+  addEventListener('gn-sync', (e) => {
+    const d = e.detail || {};
+    if (d.state === 'running') { auto = d; if (isOpen()) render(); return; }
+    if (!d.final) return;
+    auto = null;
+    if (d.state !== 'offline' && d.state !== 'busy' && d.state !== 'fresh') checked = Date.now();
+    clearTimeout(refreshT); refreshT = setTimeout(refresh, 200);
+  });
+  refresh();
 
   return { open, close, isOpen, refresh };
 }
