@@ -298,7 +298,7 @@ export class Renderer {
       a.g.visible = true;
       a.g.rotation.set(-ease * 1.45 * (a.fallDir > 0 ? 1 : 0.9), a.fallYaw, ease * 0.25 * a.fallDir, 'YXZ');
       a.g.position.y = (a.baseY ?? p.y) + ease * 0.05 - Math.max(0, a.deadT - 2.2) * 0.9;
-      a.crown.visible = false; a.tag.visible = false; if (a.bounty) a.bounty.visible = false; a.boost.visible = false; if (a.shieldM) a.shieldM.visible = false; if (a.mark) a.mark.visible = false;
+      a.crown.visible = false; a.tag.visible = false; if (a.bounty) a.bounty.visible = false; a.boost.visible = false; if (a.shieldM) a.shieldM.visible = false; if (a.mark) a.mark.visible = false; if (a.xray) a.xray.visible = false;
       return;
     }
     a.g.visible = !mine;
@@ -360,6 +360,12 @@ export class Renderer {
     a.tag.visible = showTag && !this.endCam;
     a.tag.position.y = 2.2 - a.crouchK * 0.5;
     if (a.mark) { a.mark.visible = !!p.enemyOfMe && !this.endCam; a.mark.position.y = 1.98 - a.crouchK * 0.52; }
+    if (a.xray) {
+      const kind = this.endCam ? 0 : p.markedForMe ? 2 : p.mateOfMe ? 1 : 0;
+      a.xray.visible = kind > 0;
+      if (kind && a.xrayKind !== kind) { a.xrayKind = kind; a.xray.material = xrayMat(kind === 2 ? '#ff3b4e' : '#4da3ff'); }
+      if (kind) { a.xray.scale.y = 1 - a.crouchK * 0.28; a.xray.position.y = 0.92 - a.crouchK * 0.26; }
+    }
     if (a.bounty) {
       const n = p.bounty || 1;
       a.bounty.visible = n >= 2 && !this.endCam;
@@ -892,7 +898,18 @@ function crownAndTag(g, p, y = 2.45) {
   const bounty = new THREE.Sprite(bountyMat(2));
   bounty.center.set(0.5, 0); bounty.scale.set(0.1, 0.05, 1); bounty.position.y = 2.5; bounty.visible = false; bounty.renderOrder = 11;
   g.add(bounty);
-  return { crown, boost, tag, shieldM, mark, bounty };
+  // seen through walls: a plain body shape that is drawn only where something is in front of it (a wall),
+  // blue for a teammate, red for an enemy your team has pinged. One simple mesh, no extra work for the
+  // soldier model, so it costs next to nothing.
+  const xray = new THREE.Mesh(XRAY_GEO, xrayMat('#4da3ff'));
+  xray.position.y = 0.92; xray.visible = false; xray.renderOrder = 9; xray.frustumCulled = true;
+  g.add(xray);
+  return { crown, boost, tag, shieldM, mark, bounty, xray };
+}
+const XRAY_GEO = new THREE.CapsuleGeometry(0.34, 1.1, 3, 10);
+const XRAY_MATS = {};
+function xrayMat(color) {
+  return XRAY_MATS[color] || (XRAY_MATS[color] = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5, depthFunc: THREE.GreaterDepth, depthWrite: false, toneMapped: false, fog: false }));
 }
 const BOUNTY_MATS = {};
 function bountyMat(n) {

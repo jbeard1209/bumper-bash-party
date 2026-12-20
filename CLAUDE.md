@@ -23,6 +23,7 @@ Run what covers your change, and paste the output in the PR, not just "tests pas
   `node longshot/test/match.test.mjs`, `node popoff/tests/match.mjs`, `node popoff/tests/teams.mjs`,
   `node shardfall/test/autoaim.test.mjs`, `node throwdown/tests/sim-test.mjs`,
   `node crown/tests/checkpuzzles.mjs`, `node wobble-rush/tests/rules.mjs`, `node kart/tests/flyover.test.mjs`,
+  `node boxfire/tests/arena-size.test.mjs`, `node boxfire/tests/team-play.test.mjs`,
   `node tests/lock-guard.test.mjs`, `node tests/static-check.mjs` (merge leftovers, missing files,
   broken imports, a game missing from the check lists)
 - Browser checks (need Playwright; each serves the repo itself):

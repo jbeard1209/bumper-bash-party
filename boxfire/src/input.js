@@ -75,6 +75,7 @@ function readPad(inp) {
   if (edge(5)) inp.nade = true;
   if (edge(4)) inp.dash = true;
   if (edge(12)) inp.order = true; // d-pad up: squad order
+  if (edge(13)) inp.ping = true; // d-pad down: ping the enemy in your sights
   inp.sprint = inp.sprint || b(10); // click the left stick to sprint
   inp.tab = inp.tab || b(8);
   if (!inp.lean) inp.lean = (b(15) ? 1 : 0) - (b(14) ? 1 : 0); // d-pad left / right
@@ -181,6 +182,7 @@ export function readInput() {
     swap: pressed.has('Digit1') ? 0 : pressed.has('Digit2') ? 1 : (pressed.has('KeyF') || pressed.has('WheelDown') || pressed.has('WheelUp')) ? 'toggle' : null,
     nade: pressed.has('KeyG'),
     dash: pressed.has('KeyE'),
+    ping: pressed.has('KeyT'), // mark the enemy in your sights for your team
     order: pressed.has('KeyV'), // squad order for bot teammates: go / follow me / hold here
     tab: k('Tab'),
     lean: (k('KeyX') ? 1 : 0) - (k('KeyZ') ? 1 : 0), // Siege-style peek: hold Z (left) or X (right)
@@ -196,7 +198,8 @@ export function readInput() {
     if (touch.swapP) inp.swap = 'toggle';
     inp.nade = inp.nade || touch.nadeP; inp.dash = inp.dash || touch.dashP;
     inp.order = inp.order || touch.orderP;
-    touch.swapP = touch.nadeP = touch.dashP = touch.orderP = false;
+    inp.ping = inp.ping || touch.pingP;
+    touch.swapP = touch.nadeP = touch.dashP = touch.orderP = touch.pingP = false;
     inp.dYaw += -touch.lookDX * 0.005 * settings.sens; inp.dPitch += -touch.lookDY * 0.005 * settings.sens;
     touch.lookDX = touch.lookDY = 0; touch.reloadP = false;
     // aim assist on touch is done in main.js
@@ -227,7 +230,8 @@ function buildTouch() {
     <button id="t-swap" class="tbtn sm">⇄</button>
     <button id="t-nade" class="tbtn sm">💣</button>
     <button id="t-dash" class="tbtn sm">»</button>
-    <button id="t-order" class="tbtn sm" title="Squad order">📣</button>`;
+    <button id="t-order" class="tbtn sm" title="Squad order">📣</button>
+    <button id="t-ping" class="tbtn sm" title="Ping the enemy in your sights">📍</button>`;
   document.body.appendChild(root);
   const joy = root.querySelector('#t-joy'), knob = root.querySelector('#t-knob'), move = root.querySelector('#t-move');
   // Every finger is tracked on its own, by its identifier, so the move thumb and the fire thumb never
@@ -296,7 +300,7 @@ function buildTouch() {
     setTouchScope(!touch.scope); e.preventDefault();
   }, { passive: false });
   const tap = (id, key) => root.querySelector(id).addEventListener('touchstart', (e) => { touch[key] = true; e.preventDefault(); }, { passive: false });
-  tap('#t-reload', 'reloadP'); tap('#t-swap', 'swapP'); tap('#t-nade', 'nadeP'); tap('#t-dash', 'dashP'); tap('#t-order', 'orderP');
+  tap('#t-reload', 'reloadP'); tap('#t-swap', 'swapP'); tap('#t-nade', 'nadeP'); tap('#t-dash', 'dashP'); tap('#t-order', 'orderP'); tap('#t-ping', 'pingP');
 }
 let touchOn = false, scopeBtn = null;
 function setTouchScope(v) {
