@@ -27,8 +27,9 @@ You choose facing at the drop (press and drag) and can turn a piece later for 1 
 
 **Open numbers, no hints:** every piece on the board shows its health; the Cards table (title
 menu, or click any card) lists cost, health, damage, swing time, damage per second, movement,
-reach and special rules. Counters are in the numbers (Pikeman x3 vs Lancer and Ram, Assassin
-x3 vs Archer and Catapult, Ram x5 vs Wall) but the game never labels them.
+reach and special rules. No hidden bonus damage: counters come from roles you can see (range beats
+slow melee, fast divers beat range, big tanks beat divers, splash beats cheap crowds, hoppers skip
+front lines). Each hand card shows them as rings: green = beats, red = weak to.
 
 **Danger flag:** each king's flag goes up black when enemy fighters are in its yard and red
 while a breach countdown runs. No alarm sound.
@@ -36,17 +37,17 @@ while a breach countdown runs. No alarm sound.
 ## Pieces
 | Piece | Cost | Health | Damage | What it does |
 |---|---|---|---|---|
-| Runner | 1 | 3 | 0 | Fast land-grabber. Never fights. Runs on, painting every square it crosses; turns aside at edges and pieces. Lasts 15 s. |
-| Wall | 3 | 9 | 0 | The one piece that stands still. Blocks its square, paths and lines of fire for 20 s. Bites anything that hits it from next door. |
-| Pikeman | 2 | 4 | 1 | Cheap line-holder. Jabs the 3 squares in front. Triple damage to chargers: Lancer and Ram. |
+| Runner | 1 | 4 | 0 | Fast land-grabber. Never fights. Runs on, painting every square it crosses; turns aside at edges and pieces. Lasts 15 s. |
+| Wall | 3 | 9 | 0 | The one piece that stands still. Blocks its square, paths and lines of fire for 20 s. |
+| Pikeman | 2 | 4 | 1 | Cheap line-holder. Jabs all 3 squares in front, so it catches anything walking into its row. |
 | Archer | 3 | 4 | 2 | Shoots the first enemy in its line, up to 4 squares. Keeps its distance: steps aside from anything next to it. Fragile. |
 | Hopper | 3 | 7 | 2 | Jumps 2 squares at a time, over rocks, walls and pieces, to get round a front line. Strikes the 4 corner squares. |
 | Lancer | 4 | 10 | 2 | Fast. Its first strike after moving is a charge for 6, and knocks the target back a square. Then 2 a hit. Reaches 2 squares ahead. |
-| Assassin | 4 | 8 | 2 | Slips forward on the diagonals and stabs all round, fast. Triple damage to Archers and Catapults. Fragile. |
+| Assassin | 4 | 8 | 2 | Fast and fragile. Slips forward on the diagonals and stabs all 8 squares round it. |
 | Firebomb | 3 | spell | 6 | The one spell. Throw it anywhere: a moment later it bursts, 6 damage to every enemy piece in a 3x3. Never hurts a king. |
-| Ram | 5 | 24 | 3 | Slow tank. Shrugs off fire and keeps coming. Hits the square in front; smashes Walls for 15. |
+| Ram | 5 | 24 | 3 | Slow tank with huge health. Keeps coming under fire and hits the square in front. |
 | Catapult | 6 | 6 | 3 | Lobs a boulder 2 to 4 squares ahead: 3 damage to everything in a 3x3. Can’t hit anything next to it. |
-| Champion | 7 | 21 | 4 | Strong at everything: turns to the nearest enemy, guards all round and 2 ahead. One at a time. |
+| Champion | 7 | 18 | 4 | Strong at everything: turns to the nearest enemy, guards all round and 2 ahead. One at a time. |
 
 ## Puzzles
 Chess.com-style (107 now): a frozen position, a goal (take a king, hold out, or wipe a group) and 1 or 2
@@ -90,7 +91,7 @@ so your own throne is always nearest you.
   (2p) / 2.0% (4p). Runners turn round in a dead-end corner.
 - Roles at a glance: ROLE_SCALE sizes (tanks big, fragile small), the Hopper floats, ROLE_TAG line under
   every head tag and on cards (✊ melee, 🎯n range, 💥3x3 splash, ⤴ hops, »n charge, ⟲ all round,
-  🛡 tank/blocker, 🏃 no attack, ×3🐎🐏 bonus damage).
+  🛡 tank/blocker, 🏃 no attack).
 - Zoom: pinch / Control-scroll / + − buttons (1-2x), scroll pans when zoomed; touch two-finger pinch.
 - Balance (deny, Normal v Normal): Wall cost 3 (it was the best card at 2), Champion hp 21, Runner life 15,
   Firebomb 6 dmg. Seats 2p: 82-78 over 160 games. Puzzles: removed-card ones dropped, 107 total.
