@@ -3,7 +3,7 @@ import { Renderer, isTouch, QUALITY, botSub } from './render.js';
 import { BOT_STYLES } from './bots.js';
 import { loadAll } from './assets.js';
 import { loadMap, MAP_LIST, CELL, remixCode, remixSeed, newRemixSeed, arenaScale, sizeName } from './maps.js';
-import { Game, MODES, TEAM_COLORS, TEAM_NAMES, bountyOf, pickMvp } from './game.js';
+import { Game, MODES, TEAM_COLORS, TEAM_NAMES, bountyOf, pickMvp, hasKillCam } from './game.js';
 import { WEAPONS, LOADOUTS, LADDER, NADE, DASH } from './weapons.js';
 import { knockback } from './game.js';
 import { canSee, rayMap, heightAt } from './maps.js';
@@ -597,7 +597,7 @@ function handleEvent(e, demo) {
         const words = e.bounty ? `★ BOUNTY CLAIMED ${g.mode.br ? '· HEALED' : g.s.mode === 'ladder' ? '· NEXT GUN' : g.s.mode === 'hill' ? `+${5 * (e.bounty - 1)} PTS` : `+${e.bounty}`}` : e.w === 'nade' ? 'BOOM · KNOCKOUT' : e.head ? 'HEADSHOT KNOCKOUT' : 'KNOCKOUT';
         centerPop(`${words}<small>${esc(v ? v.name : '')}</small>`, e.bounty ? 'gold' : '');
       }
-      if (e.vic === S.myId) { S.killer = a && a !== v ? a.name : null; sfx.death(); rumble(1, 280); if (me) me.alive = false; }
+      if (e.vic === S.myId) { S.killer = a && a !== v ? a.name : null; sfx.death(); rumble(1, 280); if (me) me.alive = false; startKillCam(g, e); }
       break;
     }
     case 'spawn': {
@@ -1034,9 +1034,22 @@ function recordFx(g, e) {
 }
 function startReplay(g) {
   const L = S.rec && S.rec.lastKill, now = performance.now() / 1000;
+  if (S.replay && S.replay.pov != null) return; // your own kill cam is already playing: it covers this knockout
   if (!L || now - L.t > 0.8 || S.rec.frames.length < 10 || g.over) return;
   const t0 = Math.max(S.rec.frames[0].t, L.t - REPLAY_PRE);
   S.replay = { t0, t1: L.t + REPLAY_POST, kill: L, wall: now + 0.5, last: t0, frames: S.rec.frames.slice(), fx: S.rec.fx.slice() };
+  S.rec = { frames: [], fx: [] };
+}
+// Kill cam: in single-life rounds only (Showdown, Defuse), when another player knocks you out you see the
+// last couple of seconds again through their eyes. Never in respawn modes: there you want to get back in.
+const KILLCAM_PRE = 2.4, KILLCAM_POST = 0.35, KILLCAM_SPEED = 0.7;
+const killCamOn = (g) => !!g && hasKillCam(g.s.mode);
+function startKillCam(g, e) {
+  const now = performance.now() / 1000;
+  if (!killCamOn(g) || S.watch || S.replay || g.over || !S.rec || S.rec.frames.length < 10) return;
+  if (e.vic !== S.myId || e.att == null || e.att === S.myId || e.self) return;
+  const t0 = Math.max(S.rec.frames[0].t, now - KILLCAM_PRE);
+  S.replay = { t0, t1: now + KILLCAM_POST, kill: { t: now, att: e.att, vic: e.vic }, wall: now + 0.9, last: t0, frames: S.rec.frames.slice(), fx: S.rec.fx.slice(), pov: e.att, speed: KILLCAM_SPEED };
   S.rec = { frames: [], fx: [] };
 }
 function endReplay() {
@@ -1061,8 +1074,9 @@ function samplePose(frames, t) {
 function replayFrame(g, dt, t) {
   const P = S.replay, now = performance.now() / 1000;
   if (now < P.wall) return null; // a beat for the "round won" pop first
-  if (!$('#replay-tag')) { const d = document.createElement('div'); d.id = 'replay-tag'; d.innerHTML = `REPLAY <small>final knockout · ${isTouch ? 'tap' : 'Space'} to skip</small>`; hud.appendChild(d); hud.classList.add('replaying'); }
-  const rt = P.t0 + (now - P.wall) * REPLAY_SPEED;
+  if (!$('#replay-tag')) { const d = document.createElement('div'); d.id = 'replay-tag'; const kn = P.pov != null ? g.byId(P.pov) : null; d.innerHTML = P.pov != null ? `KILL CAM <small>${esc(kn ? kn.name : '')}'s view · ${isTouch ? 'tap' : 'Space'} to skip</small>` : `REPLAY <small>final knockout · ${isTouch ? 'tap' : 'Space'} to skip</small>`; hud.appendChild(d); hud.classList.add('replaying'); }
+  const SPEED = P.speed || REPLAY_SPEED;
+  const rt = P.t0 + (now - P.wall) * SPEED;
   if (rt >= P.t1) { endReplay(); return null; }
   const poses = samplePose(P.frames, rt);
   for (const f of P.fx) if (f.t > P.last && f.t <= rt) {
@@ -1072,11 +1086,13 @@ function replayFrame(g, dt, t) {
   P.last = rt;
   for (const p of g.players) {
     const ps = poses.get(p.id); if (!ps) continue;
-    R.updateAvatar({ id: p.id, color: p.color, team: p.team, name: p.name, lean: 0, reloadT: 0, isMe: false, enemyOfMe: false, leader: false, overdrive: false, spawnShield: 0, ...ps }, dt * REPLAY_SPEED, t, false);
+    R.updateAvatar({ id: p.id, color: p.color, team: p.team, name: p.name, lean: 0, reloadT: 0, isMe: P.pov === p.id, enemyOfMe: false, leader: false, overdrive: false, spawnShield: 0, ...ps }, dt * SPEED, t, false);
   }
   const vic = poses.get(P.kill.vic), att = P.kill.att != null ? poses.get(P.kill.att) : null;
   const V = vic || { x: g.map.width / 2, y: 0, z: g.map.depth / 2 };
   const A = att || V;
+  // kill cam: through the eyes of whoever got you (their recorded position and aim)
+  if (P.pov != null && att) return { x: att.x, y: att.y + (att.crouch ? 1.05 : 1.6), z: att.z, yaw: att.yaw, pitch: att.pitch || 0, fov: att.ads ? 48 : 66, showGun: false };
   // side-on to the line between them, slowly swinging round
   let dx = V.x - A.x, dz = V.z - A.z; const L = Math.hypot(dx, dz) || 1; dx /= L; dz /= L;
   const sw = (rt - P.t0) * 0.5;
@@ -1285,7 +1301,7 @@ function updateHUD(g, me, dt, inp) {
     const leadTxt = youLead && !S.watch
       ? `<small>LEADER</small> ♛ You${second ? ` <i>${me.score > second.score ? 'by ' + (me.score - second.score) : 'tied'}</i>` : ''}`
       : `<small>LEADER</small> ♛ <em>${esc(top.name)}</em> <b>${top.score}</b>`;
-    mid = `<span class="me"><small>${who}</small> <b class="place">${ordinal(place)}</b><i>of ${g.players.length}</i> <b>${me.score}</b><small>${g.s.mode === 'ladder' ? 'steps' : g.s.mode === 'hill' ? 'pts' : 'pts'}</small><span class="kd"><small>K</small>${me.kills} <small>D</small>${me.deaths}</span></span><span class="goal">${g.s.mode === 'ladder' ? 'finish the ladder' : 'first to ' + g.goal}</span><span class="lead" style="--c:${top.color}">${leadTxt}</span>`;
+    mid = `<span class="me"><small>${who}</small> <b class="place">${ordinal(place)}</b><i>of ${g.players.length}</i> <b>${me.score}</b><small>${g.s.mode === 'ladder' ? 'steps' : g.s.mode === 'hill' ? 'pts' : 'pts'}</small><span class="kd"><small>K</small>${me.kills} <small>D</small>${me.deaths} <small>DMG</small>${Math.round(me.dmg || 0)}</span></span><span class="goal">${g.s.mode === 'ladder' ? 'finish the ladder' : 'first to ' + g.goal}</span><span class="lead" style="--c:${top.color}">${leadTxt}</span>`;
   }
   let extra = '';
   if (g.s.mode === 'hill') {
@@ -1308,7 +1324,7 @@ function updateHUD(g, me, dt, inp) {
   }
   if (g.mode.teams || g.mode.coop || g.mode.rounds) {
     const best = [...g.players].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths)[0];
-    const mine = S.watch ? '' : `<span class="kd"><small>YOU</small> <small>K</small>${me.kills} <small>D</small>${me.deaths}</span>`;
+    const mine = S.watch ? '' : `<span class="kd"><small>YOU</small> <small>K</small>${me.kills} <small>D</small>${me.deaths} <small>DMG</small>${Math.round(me.dmg || 0)}</span>`;
     const lead = best && best.kills > 0 ? `<span class="lead" style="--c:${best.color}"><small>TOP</small> ♛ <em>${best === me && !S.watch ? 'You' : esc(best.name)}</em> <b>${best.kills}</b><small>kills</small></span>` : '';
     extra = `<div class="row stats">${mine}${lead}</div>` + extra;
   }

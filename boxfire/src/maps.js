@@ -657,7 +657,7 @@ export function sightGrid(map, x, y, z, R = 14) {
 
 // A* path between world points. Returns a list of {x,y,z,jump}
 // avoid (optional): extra cost per cell, e.g. for cells an enemy can see, so a flanking path stays out of sight
-export function findPath(map, ax, az, bx, bz, avoid = null) {
+export function findPath(map, ax, az, bx, bz, avoid = null, avoidMul = 1) {
   const W = map.W;
   const clampC = (v, m) => Math.max(1, Math.min(m - 2, Math.floor(v / CELL)));
   const s = clampC(az, map.D) * W + clampC(ax, W);
@@ -680,7 +680,7 @@ export function findPath(map, ax, az, bx, bz, avoid = null) {
     closed[i] = 1;
     if (i === t) { found = true; break; }
     for (const n of map.nav.adj[i]) {
-      const ng = g[i] + n.cost + (avoid ? avoid[n.j] : 0);
+      const ng = g[i] + n.cost + (avoid ? avoid[n.j] * avoidMul : 0);
       if (ng < g[n.j]) { g[n.j] = ng; from[n.j] = i; jump[n.j] = n.pad ? 2 : n.jump ? 1 : 0; push(n.j, ng + hfn(n.j)); }
     }
   }

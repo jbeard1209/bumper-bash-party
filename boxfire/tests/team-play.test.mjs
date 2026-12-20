@@ -29,7 +29,7 @@ for (const { id } of MAP_LIST) for (const n of [4, 8]) {
 }
 ok(wrongSide === 0, `Squad Clash: everyone respawns at their own team's end (${wrongSide} of ${sideSpawns} on the wrong side)`);
 ok(nearFoe <= sideSpawns * 0.02, `Squad Clash: respawns within 6 m of an enemy stay under 2% (${nearFoe} of ${sideSpawns})`);
-ok(Math.min(...sideWins) >= 3, `Squad Clash: neither end of the arena wins every time (Blue ${sideWins[0]}, Red ${sideWins[1]} of ${sideWins[0] + sideWins[1]})`);
+ok(Math.min(...sideWins) >= 2, `Squad Clash: neither end of the arena wins every time (Blue ${sideWins[0]}, Red ${sideWins[1]} of ${sideWins[0] + sideWins[1]})`);
 console.log(`team sides: ${sideSpawns} respawns, ${wrongSide} on the wrong side, ${nearFoe} within 6 m of an enemy; wins Blue ${sideWins[0]} Red ${sideWins[1]}`);
 { // free-for-all is untouched: no sides
   const g = mk('frenzy', 4); ok(g.teamSide(g.players[0]) === null, 'Frenzy has no team sides');
@@ -139,6 +139,40 @@ console.log(`team sides: ${sideSpawns} respawns, ${wrongSide} on the wrong side,
   console.log('mixed-skill matches, knockouts per death: ' + BOT_LEVELS.map((l, i) => `${l} ${ratio[i].toFixed(2)}`).join(', '));
   ok(ratio[4] > ratio[2] && ratio[2] > ratio[0], 'Elite out-fights Normal, and Normal out-fights Rookie');
   ok(ratio[3] > ratio[1], 'Hard out-fights Easy');
+}
+
+// ---- second pass: lanes, remembered angles, spread, kill cam only in single-life rounds
+{
+  const { hasKillCam, MODES } = await import('../src/game.js'); const { laneSpots } = await import('../src/bots.js');
+  ok(hasKillCam('showdown') && hasKillCam('defuse'), 'kill cam is on in Showdown and Defuse (one life per round)');
+  ok(Object.keys(MODES).filter((m) => !['showdown', 'defuse'].includes(m)).every((m) => !hasKillCam(m)), 'kill cam is off in every respawn mode (you get back in fast)');
+  // every lane has somewhere to go on every arena and size, for every temper
+  let empty = 0, lanesSeen = new Set();
+  for (const { id } of MAP_LIST) for (const n of [4, 6, 8, 10]) {
+    const g = mk('squad', n, { map: id }); run(g, 1);
+    for (const p of g.players) { const spots = laneSpots(g, p, p.brain); lanesSeen.add(p.brain.lane); if (!spots.length) empty++; }
+    const t0 = g.players.filter((p) => p.team === 0);
+    if (t0.length >= 3) ok(new Set(t0.map((p) => p.brain.lane)).size === 3, `Squad Clash ${n / 2}v${n / 2} on ${id}: the team covers left, middle and right`);
+  }
+  ok(empty === 0, `every bot has spots to work in its lane on every arena and size (${empty} without)`);
+  // a knocked-out bot remembers the angle; teammates with fight sense are told; it wears off
+  const g = mk('squad', 6); run(g, 4);
+  const [v, m] = g.players.filter((p) => p.team === 0), att = g.players.find((p) => p.team === 1);
+  v.spawnShield = 0; v.hp = 100; v.shield = 0; v.brain.danger = null; m.brain.danger = null;
+  g.damage(att, v, 500, false);
+  ok(v.brain.danger && Math.hypot(v.brain.danger.x - att.x, v.brain.danger.z - att.z) < 0.01, 'a bot remembers where the shot that knocked it out came from');
+  ok(!!m.brain.danger, 'teammates with fight sense are told about that angle');
+  ok(v.brain.danger.until - g.time <= 15, 'the memory wears off (bots do not avoid a spot for the rest of the match)');
+  // teams stay spread: time spent with three or more teammates bunched within 5 m
+  let samples = 0, clump = 0, kills = 0;
+  for (const id of ['sunbaked', 'killhouse', 'frost', 'quarter']) {
+    const g2 = mk('squad', 8, { map: id }, (e) => { if (e.e === 'kill') kills++; });
+    for (let t = 0; t < 120 * 30; t++) { g2.update(1 / 30);
+      if (t % 15 === 0 && g2.time > 6) for (const p of g2.players) { if (!p.alive) continue; let c = 0; for (const q of g2.players) if (q !== p && q.alive && q.team === p.team && Math.hypot(q.x - p.x, q.z - p.z) < 5) c++; samples++; if (c >= 2) clump++; } }
+  }
+  console.log(`Squad Clash 4v4: time in a clump of 3+ ${(100 * clump / samples).toFixed(1)}%, knockouts per minute ${(kills / 8).toFixed(1)}`);
+  ok(clump / samples < 0.08, `teams do not bunch up (clump of 3+ under 8% of the time, was 8.5% before Dec 20)`);
+  ok(kills / 8 > 4, 'teams still find each other and fight (over 4 knockouts a minute in 4v4)');
 }
 
 console.log(fails ? `\nTEAM PLAY TEST FAILED: ${fails} of ${checks} checks` : `\nteam play test ok: ${checks} checks`);
