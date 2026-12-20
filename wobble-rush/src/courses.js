@@ -18,10 +18,13 @@ export const COURSES = {
   boing: race('Boing Garden', '🍄', 'lagoon', 'Big jumps over the goo: bounce pads launch you across the gaps, mushrooms boing you sideways.', buildBoing),
   swing: race('Swing Set', '🎢', 'dusk', 'Hop along a line of swinging platforms (wait for the next one to swing your way), then a bridge of hammers.', buildSwing),
   // built from obstacle pieces (segments.js); each piece may come mirrored, so they change a bit every time
-  logjam: race('Log Jam', '🪵', 'candy', 'Jump the logs rolling at you, run along the spinning logs without being rolled off, then beat the rising and falling bars.', (R, w, K, r) => buildChain(R, w, K, r, ['logroll', 'spinlog', 'liftbars'])),
-  flipflop: race('Flip Flop', '🔃', 'lagoon', 'Floor panels flip up on edge (they glow first), paddles slam down across a skinny bridge, then a bridge that crumbles under your feet.', (R, w, K, r) => buildChain(R, w, K, r, ['flip', 'paddles', 'crumble'])),
-  skylift: race('Sky Lift', '🛗', 'dusk', 'Ride the lifts up (hop across when the next one is level), catch the giant turnstile, then slide down the icy slope.', (R, w, K, r) => buildChain(R, w, K, r, ['lifts', 'turnstile', 'slide'])),
-  isles: race('Island Drop', '🏝️', 'sunset', 'Islands drop into the goo in turns (they glow first), then the sweeper disc and the swinging hammers.', (R, w, K, r) => buildChain(R, w, K, r, ['isles', 'disc', 'hammers'])),
+  logjam: race('Log Jam', '🪵', 'candy', 'Jump the logs rolling at you, run along the spinning logs without being rolled off, then beat the rising and falling bars.', (R, w, K, r) => buildChain(R, w, K, r, ['logroll', 'spinlog', 'liftbars'], { reverse: true })),
+  flipflop: race('Flip Flop', '🔃', 'lagoon', 'Floor panels flip up on edge (they glow first), paddles slam down across a skinny bridge, then a bridge that crumbles under your feet.', (R, w, K, r) => buildChain(R, w, K, r, ['flip', 'paddles', 'crumble'], { reverse: true })),
+  skylift: race('Sky Lift', '🛗', 'dusk', 'Ride the lifts up (hop across when the next one is level), catch the giant turnstile, then slide down the icy slope.', (R, w, K, r) => buildChain(R, w, K, r, ['lifts', 'turnstile', 'slide'], { reverse: true })),
+  isles: race('Island Drop', '🏝️', 'sunset', 'Islands drop into the goo in turns (they glow first), then the sweeper disc and the swinging hammers.', (R, w, K, r) => buildChain(R, w, K, r, ['isles', 'disc', 'hammers'], { reverse: true })),
+  goorush: race('Goo Rush', '🌊', 'mint', 'The floor floods with goo (it glows first: get up on a block), drums roll backwards under your feet, then jump and duck the laser beams.', (R, w, K, r) => buildChain(R, w, K, r, ['goo', 'drums', 'laser'], { reverse: true })),
+  moonswing: race('Moon Swing', '🌙', 'dusk', 'Float between pads in low gravity, swing across the goo on ropes (jump to grab, jump to let go), then keep your feet in the rolling barrel.', (R, w, K, r) => buildChain(R, w, K, r, ['moon', 'ropes', 'tube'], { reverse: true })),
+  pickpop: race('Pick & Pop', '🔀', 'candy', 'Three bridges and only one is real, a floor of blocks that pop up in waves, floor panels that flip, then a bridge that crumbles under you.', (R, w, K, r) => buildChain(R, w, K, r, ['route', 'popup', 'flip', 'crumble'], { reverse: true })),
   randomrun: race('Random Run', '🎲', 'candy', 'Four random obstacles, new every time.', buildRandomRun),
 };
 export const COURSE_IDS = Object.keys(COURSES);

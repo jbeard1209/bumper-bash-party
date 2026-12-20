@@ -213,8 +213,25 @@ export class World {
       if (Math.hypot(tmp3[0] - p.x, tmp3[1] - p.y, tmp3[2] - p.z) < 1.5) { p.x = tmp3[0]; p.y = tmp3[1]; p.z = tmp3[2]; }
       p.yaw += g.ry - g.pry;
     }
-    if (p.respawnT > 0) return;
+    if (p.respawnT > 0) { p.rope = null; return; }
     if (p.shield > 0) p.shield = Math.max(0, p.shield - dt);
+    p.ropeCd = Math.max(0, (p.ropeCd || 0) - dt);
+    // hanging on a rope (Swing Ropes): you ride its end until you jump off (or let go after 4 s)
+    if (p.rope) {
+      const c = p.rope, m = c.m, jp = inp.jump && !p.prevJump;
+      p.prevJump = inp.jump; p.prevDive = inp.dive;
+      const hx = c.x - m[1] * c.hy, hy = c.y - m[4] * c.hy - 1.55, hz = c.z - m[7] * c.hy;
+      p.vx = (hx - p.x) / Math.max(dt, 1e-3); p.vy = (hy - p.y) / Math.max(dt, 1e-3); p.vz = (hz - p.z) / Math.max(dt, 1e-3);
+      if (Math.hypot(p.vx, p.vy, p.vz) > 25) { p.vx = p.vy = p.vz = 0; }
+      p.x = hx; p.y = hy; p.z = hz; p.ground = null; p.state = 'run'; p.ropeT += dt;
+      if (jp || p.ropeT > 4) {
+        p.rope = null; p.ropeCd = 0.6;
+        p.vx += inp.mx * 2.5; p.vz += inp.mz * 2.5; p.vy = Math.max(p.vy, 0) + TUNE.jump * 0.55;
+        if (Math.abs(inp.mx) + Math.abs(inp.mz) > 0.1) p.yaw = Math.atan2(p.vx, p.vz);
+        this.ev('jump', p);
+      }
+      return;
+    }
     p.tailCd = Math.max(0, p.tailCd - dt);
     p.st -= dt;
     const jumpPressed = inp.jump && !p.prevJump, divePressed = inp.dive && !p.prevDive;
@@ -265,7 +282,8 @@ export class World {
     if (grounded && p.state === 'run' && ml < 0.1) {
       const f = Math.max(0, 1 - T.friction * (ice ? 0.08 : 1) * dt); p.vx *= f; p.vz *= f;
     }
-    p.vy = Math.max(-40, p.vy + G * dt);
+    // low gravity zones (Moon Hop) float you further
+    p.vy = Math.max(-40, p.vy + G * dt * (this.round && this.round.grav ? this.round.grav(p) : 1));
 
     // conveyor belts move you without changing your own velocity
     let cx = 0, cz = 0;
@@ -294,7 +312,17 @@ export class World {
     const prone = p.state === 'prone' || p.state === 'dive';
     for (let pass = 0; pass < 2; pass++) {
       for (const c of this.cols) {
-        if (!c.active || !c.solid) continue;
+        if (!c.active) continue;
+        if (c.kill || c.kind === 'rope') { // goo floods (touch = fall in) and ropes (grab on in the air)
+          const dx = c.x - p.x, dz = c.z - p.z, lim = c.br + 1.4;
+          if (dx * dx + dz * dz > lim * lim) continue;
+          if (c.kill) { if (sphereVs(c, p.x, p.y + 0.3, p.z, 0.3)) { p.y = (this.round ? this.round.killY : -8) - 1; p.vy = -10; return; } continue; }
+          if (!p.rope && !p.ground && !(p.ropeCd > 0) && pass === 0 && (sphereVs(c, p.x, p.y + 1.3, p.z, 0.6) || sphereVs(c, p.x, p.y + 0.6, p.z, 0.5))) {
+            p.rope = c; p.ropeT = 0; p.state = 'run'; this.ev('grab', p); return;
+          }
+          continue;
+        }
+        if (!c.solid) continue;
         if (c.hazard && p.shield > 0) continue; // just respawned: hazards pass through you
         if (p.ghost && c.kind === 'door') continue; // ghosts drift through doors (and never break or reveal one)
         const dx = c.x - p.x, dy = c.y - (p.y + 0.8), dz = c.z - p.z;
