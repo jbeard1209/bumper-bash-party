@@ -14,6 +14,10 @@ A one-on-one fight game where the fighters move with motion recorded from the pl
 
 Transitions are two-body too: taking the back (`gBackT`/`gBackB`), turning in from the back (`gTurnT`/`gTurnB`), sweeps (`gSweepA<pos>`/`gSweepD<pos>`) and strikes from mount, side and back (`gpMount`, `gpSide`, `gpBack`). Their meta says how far apart the roots are as the move goes (`dk`, `off`) and when the fighter underneath turns round (`turn`), and `fighter.js` follows it.
 
+## Finish rate
+
+`node tests/finish-rate.mjs [--n 60] [--check]` plays CPU fights over the whole roster at every skill pairing and prints how they end. `--check` fails unless 30-90% of same-skill fights finish by KO, TKO or submission (pro v pro used to go to the judges 97% of the time).
+
 ## Glitch hunt
 
 `node tools/glitch-hunt.mjs [fights-per-level] [--only=a,b] [--skip=a,b] [--shots --kind=overlap-body]` (static server on :8123 at the repo root) drives the real page through CPU fights at every level and every ground move from every position (each submission defended, escaped and tapped), takedowns, pounces, stand-ups, TKOs and round ends, one tick at a time, and reports bodies passing through each other, teleports, animation pops, limbs through the mat and stuck states.

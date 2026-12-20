@@ -58,7 +58,7 @@ export function comboDone(chain) {
   return COMBOS.find((c) => c.seq.length === chain.length && c.seq.every((m, i) => chain[i] === m)) || null;
 }
 const SURGE_TICKS = 360;
-const DMG_SCALE = 0.2; // tuned so about half of fights between even fighters end inside the distance (3 rounds of 90 s, damage carries over)
+const DMG_SCALE = 0.24; // tuned with tests/finish-rate.mjs: same-skill CPU fights finish (KO/TKO/sub) 40-85% of the time, the rest go to the judges
 const GUARD_MAX = 100;
 // MMA ground game: a takedown beats a block, a sprawl (duck) stuffs a takedown, strikes beat a duck.
 const GROUND_IN = 27;        // ticks of the slam before the ground game starts
@@ -113,7 +113,7 @@ export const TRAITS = {
 };
 // Win-rate balance per fighter (moves:style), tuned with CPU-vs-CPU round robins at Normal, Hard and Pro: tests/balance.mjs.
 // pow scales all damage dealt so every fighter wins about as often as every other.
-export const BALANCE = {"p1:balanced":1.108,"p2:balanced":0.998,"standin:wrestler":0.772,"standin:muaythai":0.933,"standin-sp:boxer":1.084,"standin:balanced":1.106};
+export const BALANCE = {"p1:balanced":1.108,"p2:balanced":0.998,"standin:wrestler":0.772,"standin:muaythai":0.933,"standin-sp:boxer":1.07,"standin:balanced":1.12};
 const styleCache = {};
 export function movesFor(style = 'balanced', moves = '') {
   const key = style + '|' + moves;
