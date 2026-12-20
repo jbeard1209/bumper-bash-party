@@ -349,8 +349,51 @@ export const MAP_LIST = [
 
 const BUILDERS = { sunbaked, frost, neon, canopy, killhouse, alleys, quarter };
 
-export function loadMap(id, seed = 1) {
-  const def = id === 'remix' ? remix(seed) : BUILDERS[id]();
+// ------------------------------------------------------------------ arena size
+// A match with few players uses the middle part of the arena, walled in, so you find each other
+// quickly instead of sprinting across an empty map. Every arena is drawn the same on all sides
+// around its centre, so a cut around the centre is exactly as fair as the full map.
+// Side length scales with the square root of the head count: floor space per player stays about
+// what a full 8-player match has. 8 or more players: the whole arena. 2 players: half the side.
+export const FULL_AT = 8, MIN_SCALE = 0.5;
+const MIN_CELLS = 18; // never under ~50 m a side: a duel still needs room to spawn out of sight
+export function arenaScale(players, mode) {
+  if (mode === 'siege') return 1; // co-op waves grow to a crowd: always the whole arena
+  const n = Math.max(2, players | 0);
+  if (n >= FULL_AT) return 1;
+  return Math.max(MIN_SCALE, Math.round(Math.sqrt(n / FULL_AT) * 100) / 100);
+}
+export const sizeName = (scale) => (scale >= 0.99 ? 'Full' : scale >= 0.8 ? 'Large' : scale >= 0.65 ? 'Medium' : 'Small');
+
+function cropDef(def, scale) {
+  const G = def.g;
+  // keep the cut centred on whole cells (same parity as the full arena) so the symmetry survives
+  const side = (n) => { let m = Math.round(n * scale); m = Math.max(MIN_CELLS, m); if ((n - m) % 2) m++; return Math.min(n, m); };
+  const W = side(G.W), D = side(G.D), ox = (G.W - W) / 2, oz = (G.D - D) / 2;
+  if (W === G.W && D === G.D) return def;
+  const g = new Grid(W, D);
+  for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
+    const i = g.idx(x, z), j = G.idx(x + ox, z + oz);
+    g.h[i] = G.h[j]; g.c[i] = G.c[j]; g.pad[i] = G.pad[j];
+  }
+  g.border(7, 2);
+  for (let x = 0; x < W; x++) { g.pad[g.idx(x, 0)] = 0; g.pad[g.idx(x, D - 1)] = 0; }
+  for (let z = 0; z < D; z++) { g.pad[g.idx(0, z)] = 0; g.pad[g.idx(W - 1, z)] = 0; }
+  // pickups and zones keep their place if it is still inside; ones that fell outside move in
+  // towards the centre along the same line (so they stay mirrored), and doubles are dropped
+  const move = ([x, z, ...rest]) => {
+    let nx = x - ox, nz = z - oz;
+    const inside = (a, b) => a >= 2 && b >= 2 && a <= W - 2 && b <= D - 2;
+    if (!inside(nx, nz)) { nx = W / 2 + (x - G.W / 2) * (W / G.W); nz = D / 2 + (z - G.D / 2) * (D / G.D); }
+    return [nx, nz, ...rest];
+  };
+  const uniq = (list, gap) => list.filter((a, i) => !list.slice(0, i).some((b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < gap));
+  return { ...def, g, pickups: uniq(def.pickups.map(move), 3), hills: uniq(def.hills.map(move), 5).map(([x, z, r]) => [x, z, Math.min(r, Math.max(2.5, r * Math.sqrt(scale)))]) };
+}
+
+export function loadMap(id, seed = 1, scale = 1) {
+  let def = id === 'remix' ? remix(seed) : BUILDERS[id]();
+  if (scale < 0.99) def = cropDef(def, scale);
   const g = def.g;
   // pickups / hills are given in cell coords (centres): convert to world metres
   const toW = (v) => v * CELL;
@@ -362,6 +405,25 @@ export function loadMap(id, seed = 1) {
   };
   map.width = g.W * CELL; map.depth = g.D * CELL;
   ensureReachable(map);
+  map.scale = scale;
+  if (scale < 0.99) {
+    // a cut can leave a pickup or zone on a wall top nobody can reach: those are dropped (one zone always stays)
+    const ok = (p) => !!map.navOk[Math.floor(p.z / CELL) * map.W + Math.floor(p.x / CELL)];
+    // a pickup that landed on a wall top moves to the nearest floor next to it
+    const near = (p) => {
+      if (ok(p)) return p;
+      const cx = Math.floor(p.x / CELL), cz = Math.floor(p.z / CELL);
+      let best = null, bd = 9;
+      for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+        const x = cx + dx, z = cz + dz, d = Math.hypot(dx, dz);
+        if (x > 0 && z > 0 && x < map.W - 1 && z < map.D - 1 && map.navOk[z * map.W + x] && d < bd) { bd = d; best = { ...p, x: (x + 0.5) * CELL, z: (z + 0.5) * CELL }; }
+      }
+      return best;
+    };
+    map.pickups = map.pickups.map(near).filter(Boolean);
+    const hills = map.hills.filter((p) => ok(p) || walkSpot(map, p));
+    map.hills = hills.length ? hills : [{ x: map.width / 2, z: map.depth / 2, r: 3 * CELL }];
+  }
   map.pickups.forEach((p) => { p.y = groundAt(map, p.x, p.z, 0.3); });
   map.hills.forEach((p) => { p.y = groundAt(map, p.x, p.z, 0.3); p.walk = walkSpot(map, p); });
   map.spawns = findSpawns(map);

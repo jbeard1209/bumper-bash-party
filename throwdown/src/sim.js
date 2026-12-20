@@ -71,11 +71,15 @@ const G_STA = { pass: 8, back: 10, escape: 8, sweep: 10, sub: 14 }; // stamina e
 // taken off per correct escape press, added for a wrong button; press cooldowns (so mashing has a ceiling)
 const SUB_CREEP = 0.16, SQUEEZE = 2.3, SQUEEZE_CD = 10, ESC_RELIEF = 1.2, ESC_CD = 6, WRONG_PEN = 7, WRONG_CD = 20;
 // three judges, each weighing damage, clean strikes, knockdowns, takedowns (and sweeps), control time (seconds on top) and submission attempts
-const JUDGES = [
-  { dmg: 1, landed: 0.15, kd: 8, td: 2, ctl: 0.12, sub: 1.5 },
-  { dmg: 0.85, landed: 0.2, kd: 7, td: 3, ctl: 0.25, sub: 2 },
-  { dmg: 1.15, landed: 0.12, kd: 9, td: 1.5, ctl: 0.06, sub: 1 },
+export const JUDGES = [
+  { name: 'Judge A', likes: 'scores it evenly', dmg: 1, landed: 0.15, kd: 8, td: 2, ctl: 0.12, sub: 1.5 },
+  { name: 'Judge B', likes: 'likes grappling', dmg: 0.85, landed: 0.2, kd: 7, td: 3, ctl: 0.25, sub: 2 },
+  { name: 'Judge C', likes: 'likes damage', dmg: 1.15, landed: 0.12, kd: 9, td: 1.5, ctl: 0.06, sub: 1 },
 ];
+// what a judge saw in a round, per fighter: points for each thing they weigh (takedowns include sweeps)
+export function judgePoints(J, x) {
+  return { dmg: x.dmg * J.dmg, landed: x.landed * J.landed, kd: x.kd * J.kd, td: (x.td + x.sweep) * J.td, ctl: x.ctl / 60 * J.ctl, sub: x.sub * J.sub };
+}
 
 export function pickMove(f, inp) {
   if (inp.grab) return 'takedown';
@@ -154,7 +158,7 @@ export class Fight {
     this.round = 1; this.events = []; this.tick = 0; this.hitstop = 0;
     this.rounds = opts.rounds || ROUNDS; this.roundTime = opts.roundTime || ROUND_TIME;
     this.phase = 'intro'; this.phaseT = 0; this.time = this.roundTime; this.winner = -1; this.roundWinner = -1;
-    this.result = null; this.cards = JUDGES.map(() => []);
+    this.result = null; this.cards = JUDGES.map(() => []); this.notes = JUDGES.map(() => []); this.roundLog = []; this.sudden = false;
     this.introTicks = opts.introTicks ?? 120;
     this.comeback = opts.comeback !== false;
     this.resetRound();
@@ -165,17 +169,38 @@ export class Fight {
   scoreRound() {
     const rs = this.roundStats, d = this.f.map((f, i) => Object.fromEntries(Object.keys(rs[i]).map((k) => [k, f.stats[k] - rs[i][k]])));
     const votes = [0, 0];
+    this.roundLog.push(d.map((x) => ({ ...x, dmg: Math.round(x.dmg * 10) / 10 }))); // what each fighter did this round, for the scorecard
     JUDGES.forEach((J, j) => {
-      const sc = d.map((x) => x.dmg * J.dmg + x.landed * J.landed + x.kd * J.kd + x.td * J.td + x.ctl / 60 * J.ctl + x.sub * J.sub + x.sweep * J.td);
+      const pts = d.map((x) => judgePoints(J, x)), sc = pts.map((p) => p.dmg + p.landed + p.kd + p.td + p.ctl + p.sub);
       const diff = sc[0] - sc[1];
-      let card = [10, 10];
-      if (Math.abs(diff) >= 0.5) { const w = diff > 0 ? 0 : 1; card[1 - w] = Math.abs(diff) > 35 && Math.min(...sc) < 0.4 * Math.max(...sc) ? 8 : 9; /* 10-8 only for a one-sided beating */ votes[w]++; }
-      this.cards[j].push(card);
+      let card = [10, 10], w = -1, why = [];
+      // a sudden-victory round has to go to somebody: any edge counts, and a dead-even round goes to
+      // whoever did more over the whole fight (then who is fresher)
+      if (Math.abs(diff) >= 0.5 || this.sudden) {
+        w = diff > 0 ? 0 : diff < 0 ? 1 : this.tiebreak(J); card[1 - w] = Math.abs(diff) > 35 && Math.min(...sc) < 0.4 * Math.max(...sc) ? 8 : 9; /* 10-8 only for a one-sided beating */ votes[w]++;
+        // the reasons: the one or two things that won this judge over (biggest edges for the round's winner)
+        const edge = Object.keys(pts[0]).map((k) => [k, pts[w][k] - pts[1 - w][k]]).filter((e) => e[1] > 0).sort((p, q) => q[1] - p[1]);
+        why = edge.filter((e, n) => n < 2 && e[1] >= edge[0][1] * 0.3).map((e) => e[0]);
+        if (!why.length) why = ['fight'];
+      }
+      this.cards[j].push(card); this.notes[j].push({ w, why });
     });
     return votes[0] > votes[1] ? 0 : votes[1] > votes[0] ? 1 : -1;
   }
-  // after the last round: add up each judge's cards
+  // a dead-even sudden-victory round: the whole fight through this judge's eyes, then health, then stamina
+  tiebreak(J) {
+    const tot = this.f.map((f) => { const p = judgePoints(J, f.stats); return p.dmg + p.landed + p.kd + p.td + p.ctl + p.sub; });
+    for (const [a, b] of [tot, this.f.map((f) => f.hp), this.f.map((f) => f.guard)]) if (a !== b) return a > b ? 0 : 1;
+    return (this.tick >> 3) & 1; // nothing at all between them: the judges' coin
+  }
+  // after the last round: add up each judge's cards. No fight ends level: a draw on the cards goes to one
+  // sudden-victory round, and that round alone decides it (every judge has to pick a winner for it).
   verdict() {
+    if (this.sudden) {
+      const v = [0, 0]; for (const c of this.cards) { const r = c[c.length - 1]; v[r[0] > r[1] ? 0 : 1]++; }
+      const w = v[0] > v[1] ? 0 : 1, tot = this.cards.map((c) => c.reduce((a, r) => [a[0] + r[0], a[1] + r[1]], [0, 0]));
+      return { winner: w, how: 'dec', detail: 'Sudden victory' + (v[w] === 3 ? ' (unanimous)' : ' (split)'), totals: tot, sudden: true };
+    }
     const tot = this.cards.map((c) => c.reduce((a, r) => [a[0] + r[0], a[1] + r[1]], [0, 0]));
     const v = [0, 0]; for (const t of tot) if (t[0] !== t[1]) v[t[0] > t[1] ? 0 : 1]++;
     const w = v[0] > v[1] ? 0 : v[1] > v[0] ? 1 : -1;
@@ -194,7 +219,7 @@ export class Fight {
     // catch-up: whoever lost the last round starts this one with at least half a Surge bar
     if (this.comeback && this.roundWinner >= 0) { const l = this.f[1 - this.roundWinner]; l.meter = Math.max(l.meter, 50); }
     this.time = this.roundTime; this.phase = 'intro'; this.phaseT = 0;
-    this.emit({ type: 'round', round: this.round, last: this.round === this.rounds });
+    this.emit({ type: 'round', round: this.round, last: this.round === this.rounds, sudden: this.sudden });
   }
 
   // one 60 Hz step
@@ -711,9 +736,14 @@ export class Fight {
     this.phase = 'end'; this.phaseT = 0; this.ground = null;
     const w = this.scoreRound();
     this.roundWinner = w; if (w >= 0) this.f[w].wins++;
-    if (this.round >= this.rounds) { const v = this.verdict(); this.winner = v.winner; this.result = { ...v, round: this.round, time: this.roundTime }; }
+    let extra = false;
+    if (this.round >= this.rounds) {
+      const v = this.verdict();
+      if (v.winner < 0) { this.sudden = true; this.rounds++; extra = true; } // level on the cards: one more round settles it
+      else { this.winner = v.winner; this.result = { ...v, round: this.round, time: this.roundTime }; }
+    }
     for (const f of this.f) this.setState(f, this.result && f.i === this.winner ? 'win' : 'idle');
-    this.emit({ type: 'roundEnd', winner: w, how: 'time', round: this.round, cards: this.cards.map((c) => c[c.length - 1]), result: this.result });
+    this.emit({ type: 'roundEnd', winner: w, how: 'time', round: this.round, cards: this.cards.map((c) => c[c.length - 1]), result: this.result, sudden: extra });
   }
   // a finish ends the fight on the spot: knockout, referee stoppage or a tap
   finish(w, how, detail) {
@@ -728,17 +758,19 @@ export class Fight {
   // compact state for online play
   snapshot() {
     return {
-      t: this.tick, ph: this.phase, pt: this.phaseT, tm: Math.round(this.time * 100) / 100, r: this.round, w: this.winner, rw: this.roundWinner, hs: this.hitstop, rn: this.rounds, rt: this.roundTime,
+      t: this.tick, ph: this.phase, pt: this.phaseT, tm: Math.round(this.time * 100) / 100, r: this.round, w: this.winner, rw: this.roundWinner, hs: this.hitstop, rn: this.rounds, rt: this.roundTime, sv: this.sudden ? 1 : 0,
       f: this.f.map((f) => [Math.round(f.x * 1000) / 1000, f.face, Math.round(f.hp * 10) / 10, Math.round(f.meter), Math.round(f.guard), f.surge, f.st, f.sf, f.move, f.walk, f.wins, f.combo, f.hitHeight || 'high', f.stun || 0, f.gp ?? -1, f.gpN || 0, f.glock || 0, f.gh || 0, f.covering ? 1 : 0, f.kdCount, f.gk || 1]),
       g: this.ground ? { ...this.ground, act: this.ground.act && { ...this.ground.act } } : null,
       res: this.result, cards: this.phase === 'end' || this.phase === 'over' ? this.cards : undefined,
+      cn: this.phase === 'end' || this.phase === 'over' ? this.notes : undefined, rl: this.phase === 'end' || this.phase === 'over' ? this.roundLog : undefined,
       // fight stats ride along once the fight is over, so the guest's results table and profile match the host's
       st: this.phase === 'end' || this.phase === 'over' ? this.f.map((f) => f.stats) : undefined,
     };
   }
   applySnapshot(s) {
-    Object.assign(this, { tick: s.t, phase: s.ph, phaseT: s.pt, time: s.tm, round: s.r, winner: s.w, roundWinner: s.rw, hitstop: s.hs, rounds: s.rn || this.rounds, roundTime: s.rt || this.roundTime, result: s.res || null });
+    Object.assign(this, { tick: s.t, phase: s.ph, phaseT: s.pt, time: s.tm, round: s.r, winner: s.w, roundWinner: s.rw, hitstop: s.hs, rounds: s.rn || this.rounds, roundTime: s.rt || this.roundTime, result: s.res || null, sudden: !!s.sv });
     if (s.cards) this.cards = s.cards;
+    if (s.cn) this.notes = s.cn; if (s.rl) this.roundLog = s.rl;
     if (s.st) s.st.forEach((x, i) => { this.f[i].stats = { ...this.f[i].stats, ...x }; });
     s.f.forEach((a, i) => {
       const f = this.f[i];

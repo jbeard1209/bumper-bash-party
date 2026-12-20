@@ -36,10 +36,14 @@ jobs:
           node popoff/tests/match.mjs
           node popoff/tests/teams.mjs
           node shardfall/test/autoaim.test.mjs
+          node shardfall/test/nodraw.test.mjs
+          node shardfall/test/highlight.test.mjs
           node throwdown/tests/sim-test.mjs
           node crown/tests/checkpuzzles.mjs
           node crown/tests/review.mjs
           node crown/tests/rules.mjs
           node wobble-rush/tests/rules.mjs
           node kart/tests/flyover.test.mjs
+          node boxfire/tests/arena-size.test.mjs
+          node boxfire/tests/team-play.test.mjs
           node tests/lock-guard.test.mjs
