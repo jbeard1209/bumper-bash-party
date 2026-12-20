@@ -16,7 +16,9 @@ export function ladderSkill(pts) {
   for (const k of ['shadow', 'react', 'aim', 'dodge', 'jumpH', 'boostUse', 'speed', 'rotate']) s[k] = lerp(a[k], b[k], t);
   s.react = Math.max(0.03, s.react); s.aim = Math.max(0.3, s.aim);
   s.shadow = clamp(s.shadow, 0, 1); s.dodge = clamp(s.dodge, 0, 1); s.boostUse = clamp(s.boostUse, 0, 1);
-  s.speed = Math.min(0.92, s.speed); s.rotate = Math.min(1, s.rotate); s.jumpH = Math.min(6.8, s.jumpH);
+  for (const k of ['read', 'chase', 'guard', 'pads']) s[k] = lerp(a[k] || 0, b[k] || 0, t); // how smart, see SKILLS in bots.js
+  s.read = clamp(s.read, 0.3, 1); s.chase = clamp(s.chase, 0, 1); s.guard = clamp(s.guard, 0, 1);
+  s.speed = 1; /* same top speed as a person at every rank */ s.rotate = Math.min(1, s.rotate); s.jumpH = Math.min(6.8, s.jumpH);
   s.aerial = t >= 0.35; // rookies never leave the ground
   s.aerialH = lerp(6, 20, clamp((t - 0.35) / 0.65, 0, 1.2));
   SKILLS.ladder = s;
