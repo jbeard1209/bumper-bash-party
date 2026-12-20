@@ -16,6 +16,7 @@ import { A } from './assets.js';
 import { THEMES, surfaceMaterials, buildArena, buildSurroundings } from './world.js';
 import { makeGun } from './guns.js';
 import { makeSoldier, poseSoldier } from './soldier.js';
+import { BOT_STYLES } from './bots.js';
 import { leanOffset, LEAN_DIST } from './physics.js';
 
 export const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -346,23 +347,30 @@ export class Renderer {
     if (this.endCam && showSelf) a.g.position.y += Math.abs(Math.sin(t * 6 + a.seed)) * 0.25;
     a.crown.visible = !!p.leader;
     a.crown.rotation.y = t * 2;
-    a.crown.position.y = a.crownY + Math.sin(t * 3) * 0.06;
+    a.crown.position.y = a.crownY + (a.tagLift || 0) + Math.sin(t * 3) * 0.06;
     a.boost.visible = !!p.overdrive;
     if (a.boost.visible) { a.boost.rotation.y = -t * 4; a.boost.position.y = 0.15 + (Math.sin(t * 5) * 0.5 + 0.5) * 1.6; }
     if (a.shieldM) { a.shieldM.visible = p.spawnShield > 0; if (a.shieldM.visible) { a.shieldM.material.opacity = 0.1 + Math.sin(t * 12) * 0.04; a.shieldM.rotation.y = t; } }
+    const tk = `${p.name}|${p.color}|${p.style}|${p.skill}`;
+    if (a.tagKey !== tk) { // name, colour or bot style changed (a guest learns a bot's style from the first update)
+      if (a.tagKey !== undefined) { const old = a.tag, nt = makeNameTag(p.name, p.color, botSub(p)); nt.position.copy(old.position); old.parent.add(nt); old.parent.remove(old); old.material.map.dispose(); old.material.dispose(); a.tag = nt; }
+      a.tagKey = tk; a.tagLift = botSub(p) ? 0.15 : 0;
+    }
     a.tag.visible = showTag && !this.endCam;
     a.tag.position.y = 2.2 - a.crouchK * 0.5;
     if (a.mark) { a.mark.visible = !!p.enemyOfMe && !this.endCam; a.mark.position.y = 1.98 - a.crouchK * 0.52; }
     if (a.bounty) {
       const n = p.bounty || 1;
       a.bounty.visible = n >= 2 && !this.endCam;
-      if (a.bounty.visible) { if (a.bountyN !== n) { a.bountyN = n; a.bounty.material = bountyMat(n); } a.bounty.position.y = (p.leader ? 2.78 : 2.5) - a.crouchK * 0.52; }
+      if (a.bounty.visible) { if (a.bountyN !== n) { a.bountyN = n; a.bounty.material = bountyMat(n); } a.bounty.position.y = (p.leader ? 2.78 : 2.5) + (a.tagLift || 0) - a.crouchK * 0.52; }
     }
-    if (a.teamColor !== p.color) { a.teamColor = p.color; a.setColor(p.color); }
+    if (a.teamColor !== p.color) { a.teamColor = p.color; a.setColor(p.color); a.enemyOn = undefined; }
+    const foe = !!p.enemyOfMe && !this.endCam;
+    if (a.enemyOn !== foe && a.soldier) { a.enemyOn = foe; a.soldier.setEnemy(foe); }
     const f0 = a.flash;
     a.flash = Math.max(0, a.flash - dt * 6);
     if (f0 > 0 || a.flash > 0) for (const m of a.mats) m.emissive.setRGB(a.flash * 0.6, a.flash * 0.08, a.flash * 0.05);
-    if (a.soldier && f0 > 0 && a.flash <= 0) a.setColor(p.color);
+    if (a.soldier && f0 > 0 && a.flash <= 0) { a.setColor(p.color); a.enemyOn = undefined; }
   }
   avatarFired(id) { const a = this.avatars.get(id); if (a) { a.recoil = 1; a.mflash = 0.05; } }
   spawnBeam(x, y, z, color) { this.shockwave(x, y, z, color, 2.5, 0.5); }
@@ -856,6 +864,7 @@ function makePickup(type) {
   return g;
 }
 
+const COARSE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
 function crownAndTag(g, p, y = 2.45) {
   const crown = new THREE.Group();
   const cm = new THREE.MeshBasicMaterial({ color: '#ffd23d', depthTest: false, transparent: true });
@@ -865,7 +874,7 @@ function crownAndTag(g, p, y = 2.45) {
   g.add(crown);
   const boost = new THREE.Mesh(new THREE.TorusGeometry(0.6, 0.03, 6, 24), new THREE.MeshBasicMaterial({ color: '#ffb000', toneMapped: false }));
   boost.rotation.x = Math.PI / 2; boost.position.y = 0.15; g.add(boost);
-  const tag = makeNameTag(p.name, p.color);
+  const tag = makeNameTag(p.name, p.color, botSub(p));
   tag.position.y = 2.2; g.add(tag);
   // spawn protection bubble
   const shieldM = new THREE.Mesh(new THREE.SphereGeometry(1.05, 24, 16), new THREE.MeshBasicMaterial({ color: '#9fe3ff', transparent: true, opacity: 0.12, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
@@ -874,7 +883,8 @@ function crownAndTag(g, p, y = 2.45) {
   // enemy marker: a small red diamond just above the head, a fixed size on screen so far-off enemies
   // are easy to pick out. Walls still hide it (depth tested), so it never shows anyone through cover.
   const mark = new THREE.Sprite(markMat());
-  mark.center.set(0.5, 0); mark.scale.set(0.026, 0.026, 1); mark.position.y = 2.0; mark.visible = false; mark.renderOrder = 6;
+  const mk = COARSE ? 0.036 : 0.026; // bigger on phones and tablets
+  mark.center.set(0.5, 0); mark.scale.set(mk, mk, 1); mark.position.y = 2.0; mark.visible = false; mark.renderOrder = 6;
   g.add(mark);
   // bounty: a big gold star badge with the number, a fixed size on screen. From 3 up it shows through walls.
   const bounty = new THREE.Sprite(bountyMat(2));
@@ -957,20 +967,33 @@ function setAvatarGun(a, key) {
   a.gunFlash = fl;
 }
 
-function makeNameTag(name, color) {
-  const c = document.createElement('canvas'); c.width = 256; c.height = 64;
+// name tag; bots get a second line with their skill and temperament (e.g. "Elite · Aggressive")
+function makeNameTag(name, color, sub) {
+  const c = document.createElement('canvas'); c.width = 256; c.height = sub ? 96 : 64;
   const g = c.getContext('2d');
   g.font = '700 32px system-ui, sans-serif';
-  const w = Math.min(250, g.measureText(name).width + 28);
+  let w = g.measureText(name).width + 28;
+  if (sub) { g.font = '800 22px system-ui, sans-serif'; w = Math.max(w, g.measureText(sub.text).width + 24); }
+  w = Math.min(250, w);
+  const h = sub ? 72 : 42;
   g.fillStyle = 'rgba(12,14,18,0.62)';
-  roundRect(g, 128 - w / 2, 10, w, 42, 8); g.fill();
-  g.fillStyle = color; g.fillRect(128 - w / 2, 10, 5, 42);
-  g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  roundRect(g, 128 - w / 2, 10, w, h, 8); g.fill();
+  g.fillStyle = color; g.fillRect(128 - w / 2, 10, 5, h);
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '700 32px system-ui, sans-serif'; g.fillStyle = '#fff';
   g.fillText(name, 131, 32);
+  if (sub) { g.font = '800 22px system-ui, sans-serif'; g.fillStyle = sub.color; g.fillText(sub.text, 131, 64); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.userData.own = true;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: true, transparent: true, toneMapped: false }));
-  s.scale.set(1.1, 0.275, 1);
+  s.center.set(0.5, sub ? 0.33 : 0.5);
+  s.scale.set(1.1, sub ? 0.4125 : 0.275, 1);
   return s;
+}
+const SKILL_NAME = { rookie: 'Rookie', chill: 'Easy', normal: 'Normal', sharp: 'Hard', elite: 'Elite' };
+export function botSub(p) {
+  const st = BOT_STYLES[p.style];
+  if (!st || !(p.kind === 'bot' || p.kind === 'remoteBot')) return null;
+  return { text: `${SKILL_NAME[p.skill] ? SKILL_NAME[p.skill] + ' · ' : ''}${st.label[0] + st.label.slice(1).toLowerCase()}`, color: st.color };
 }
 function roundRect(g, x, y, w, h, r) { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); }
 
