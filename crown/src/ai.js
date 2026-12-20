@@ -8,7 +8,11 @@ import { CARDS, RULES, DIRS, cheb, dirTo, rng, canBreach } from './sim.js';
 // how close an enemy fighter must be to our king to count as a raid (a charging Lancer covers 6 in ~5 s)
 let RAID = 6; export function setRaid(v) { RAID = v; }
 export const LEVELS = {
-  easy:   { name: 'Chill',  calm: 45, think: 2.2, react: 0.8, horizon: 0,  cands: 0,  noise: 1, search: false },
+  // Chill (Dec 20): used to pick a random idea and place only Runners and Walls for 45 s, and lost to Normal 0-60.
+  // Now it reasons like Normal (a shorter look-ahead, fewer ideas) but only once every 6.5 s or so, and it wakes
+  // up when a fighter reaches its king. Loses to Normal about 3 in 4. `random` is the old picker, kept for the rule test.
+  easy:   { name: 'Chill',  think: 6.5, react: 0.8, horizon: 3,  cands: 6,  noise: 0, search: true, opp: 'rule', save: 0.5, alert: true },
+  random: { name: 'Random', calm: 45, think: 2.2, react: 0.8, horizon: 0,  cands: 0,  noise: 1, search: false },
   normal: { name: 'Normal', think: 1.6, react: 0.4, horizon: 4,  cands: 10, noise: 0, search: true, opp: 'rule', save: 0.5 },
   // Dec 20 (placement on any own square): what makes a bot stronger is looking further ahead (horizon), not
   // saving up for one big card (save 0) and valuing banked energy. Each level gets one more step of that.
@@ -227,6 +231,9 @@ export class SearchCpu extends RuleCpu {
     if (this.pending && this.t >= this.pending.at) { this.exec(this.pending); this.pending = null; return; }
     if (this.pending) return;
     if (!this.job) {
+      // a slow thinker still wakes up when a fighter is at its own king (L.alert)
+      if (this.L.alert && this.t < this.next - 0.5 && m.p[this.side].breach > 0 && !this.woke) { this.woke = true; this.next = this.t + 0.3; }
+      if (m.p[this.side].breach <= 0) this.woke = false;
       if (this.t < this.next) return;
       this.next = this.t + this.L.think * (0.7 + this.r() * 0.6);
       const p = m.p[this.side];
