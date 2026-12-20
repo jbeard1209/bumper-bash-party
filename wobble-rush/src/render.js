@@ -294,6 +294,17 @@ export class Renderer {
       for (const s of [-1, 1]) { const p = new THREE.Mesh(sharedGeo('rcyl'), mats.metal); p.scale.set(0.35, d.y + 8, 0.35); p.position.set(s * d.w, (d.y - 8) / 2 + 0.4, 0); p.castShadow = true; g.add(p); }
       const beam = new THREE.Mesh(sharedGeo('rbox'), mats.metal); beam.scale.set(d.w * 2 + 0.8, 0.6, 0.6); beam.position.y = d.y + 0.2; beam.castShadow = true; g.add(beam);
       this.decor.add(g);
+    } else if (d.type === 'fan') {
+      // Breezy Bridge: a big fan facing the bridge; it spins up and puffs air when it gusts
+      const g = new THREE.Group(); g.position.set(d.x, d.y, d.z);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.22, 10, 36), mats.metal); ring.rotation.y = Math.PI / 2; g.add(ring);
+      const rot = new THREE.Group(); g.add(rot);
+      for (let k = 0; k < 4; k++) {
+        const b = new THREE.Mesh(sharedGeo('rbox'), mats.inflate); b.scale.set(0.12, 1.7, 0.55); b.position.y = 0.9;
+        const arm = new THREE.Group(); arm.rotation.x = (k / 4) * Math.PI * 2; b.rotation.y = 0.5; arm.add(b); rot.add(arm);
+      }
+      g.traverse((o) => { o.castShadow = true; });
+      this.decor.add(g); this.anim.push({ type: 'fan', o: rot, d, spin: 0, puff: 0 });
     } else if (d.type === 'balloons') {
       const rnd = mulberry(R.seed + 3);
       for (let i = 0; i < 16; i++) {
@@ -370,11 +381,18 @@ export class Renderer {
           m.material.emissive.copy(m.userData.glowC).multiplyScalar(c.glowSteady ? k : k * (0.55 + 0.45 * Math.sin(W.t * 30)));
           if (c.glowTint) m.material.color.copy(m.userData.baseC).lerp(m.userData.glowC, Math.min(1, k) * c.glowTint);
         }
-        if (c.look === 'conveyor' && m.material.map) { /* scrolled globally */ }
+        if (c.look === 'conveyor' && c.conv) { // a belt that flipped direction since it was built
+          if (m.userData.c0 === undefined) m.userData.c0 = Math.sign(c.conv[1]) || 0;
+          const fl = m.userData.c0 && Math.sign(c.conv[1]) === -m.userData.c0 ? -1 : 1;
+          if (m.scale.z !== fl) m.scale.z = fl;
+        }
       }
       if (this.mats.conv) this.mats.conv.map.offset.y = -(W.t * 2.6) / 2;
       for (const a of this.anim) {
-        if (a.type === 'arm') {
+        if (a.type === 'fan') {
+          const g = a.d.gust(W.t); a.spin += (0.6 + g * 14) * dt; a.o.rotation.x = a.spin;
+          if (g > 0.4 && (a.puff -= dt) <= 0) { a.puff = 0.07; this.fx.puff(a.d.x + a.d.dir * (1 + Math.random() * 5), a.d.y - 1 + Math.random() * 2.4, a.d.z + (Math.random() - 0.5) * 5, 1, 0xe8f8ff, 1.2, 0.35, 0.3); }
+        } else if (a.type === 'arm') {
           const piv = a.c.pivot; V.set(a.c.x, a.c.y, a.c.z); V2.set(piv.x, piv.y, piv.z);
           const len = V.distanceTo(V2); a.arm.position.copy(V).add(V2).multiplyScalar(0.5); a.arm.scale.set(0.22, len, 0.22);
           a.arm.quaternion.setFromUnitVectors(UP, V2.sub(V).normalize());
@@ -521,6 +539,7 @@ function makeMats(th) {
     metal: phys({ color: 0xdfe3f2, metalness: 0.6, roughness: 0.25, clearcoat: 0.6 }),
     inflate: phys({ color: new THREE.Color(th.accent), roughness: 0.25, clearcoat: 1, sheen: 0.5, sheenColor: new THREE.Color(0xffffff) }),
     star: phys({ map: TX.starTex(), vertexColors: true, roughness: 0.3, clearcoat: 1 }),
+    ice: phys({ map: tile, vertexColors: true, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.02, emissive: 0x2a6f9e, emissiveIntensity: 0.12 }),
     pad: phys({ color: 0x5ef2ff, emissive: 0x29d7ff, emissiveIntensity: 1.4, roughness: 0.2 }),
   };
 }
@@ -553,7 +572,8 @@ function buildColMesh(c, mats, th) {
   const floorC = C(th.floor), floor2C = C(th.floor2), acc = C(th.accent), hz = C(th.hazard);
   const side = acc.clone().lerp(C(0xffffff), 0.15);
   let geo, mat;
-  const rbox = (r = 0.22, seg = 3) => new RoundedBoxGeometry(c.hx * 2, c.hy * 2, c.hz * 2, seg, Math.min(r, c.hx, c.hy, c.hz) * 0.999);
+  // round stepping stones / pads (cylinder colliders) get a round mesh; boxes a rounded box
+  const rbox = (r = 0.22, seg = 3) => c.shape === 'cyl' ? new THREE.CylinderGeometry(c.r, c.r * 0.96, c.hy * 2, 40, 1) : new RoundedBoxGeometry(c.hx * 2, c.hy * 2, c.hz * 2, seg, Math.min(r, c.hx, c.hy, c.hz) * 0.999);
   switch (c.look) {
     case 'floor': case 'bridge': case 'ramp': case 'step':
       geo = projectUV(rbox(0.3), 2.2, floorC, side); mat = mats.floor; break;
@@ -598,7 +618,18 @@ function buildColMesh(c, mats, th) {
     case 'wall': geo = projectUV(rbox(0.4), 2, side, side); mat = mats.glossy; break;
     case 'seesaw': geo = projectUV(rbox(0.3), 2.2, floor2C, acc); mat = mats.floor; break;
     case 'mover': geo = projectUV(rbox(0.3), 2, C(0xffe27a), C(0xffb300)); mat = mats.star; break;
-    case 'conveyor': geo = projectUV(rbox(0.25), 2, C(0x9aa3c7), C(0x6b7290)); mat = mats.conv; break;
+    case 'conveyor': {
+      geo = projectUV(rbox(0.25), 2, C(0x9aa3c7), C(0x6b7290)); mat = mats.conv;
+      // the arrows scroll the way the belt runs (sideways and forward belts too); a belt that
+      // changes direction (Belt Bazaar) is mirrored while it runs the other way
+      if (c.conv && (c.conv[0] || c.conv[1] > 0)) {
+        const l = Math.hypot(c.conv[0], c.conv[1]), dx = c.conv[0] / l, dz = c.conv[1] / l;
+        const uv = geo.attributes.uv, p = geo.attributes.position, n = geo.attributes.normal;
+        for (let i = 0; i < uv.count; i++) if (n.getY(i) > 0.6) { const x = p.getX(i), z = p.getZ(i); uv.setXY(i, (x * -dz + z * dx) / 2, -(x * dx + z * dz) / 2); }
+      }
+      break;
+    }
+    case 'ice': geo = projectUV(rbox(0.3), 4.5, C(0xbfe9ff), C(0x6fc0f0)); mat = mats.ice; break;
     case 'hammer': {
       geo = projectUV(new RoundedBoxGeometry(c.hx * 2, c.hy * 2, c.hz * 2, 4, 0.45), 1.6, hz, hz.clone().multiplyScalar(0.9));
       mat = mats.star; break;

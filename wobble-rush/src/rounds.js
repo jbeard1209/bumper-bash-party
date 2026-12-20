@@ -2,6 +2,7 @@
 // the bots and the renderer. Obstacles move as pure functions of round time t, so
 // every device computes the same positions from the same clock.
 import { mkCol, setPose, resetColIds, rng } from './sim.js';
+import { COURSES, COURSE_IDS } from './courses.js';
 
 export const THEMES = {
   candy: { skyTop: 0x3f9bff, skyBot: 0xffc4e4, goo: 0xff4f9a, floor: 0xffc7e1, floor2: 0xfff09a, accent: 0x7c5cff, hazard: 0xff3d6e, env: 'park', fog: 0xffd3ea, sun: 0xfff1d6, door: [0xff7ab8, 0xffd23f, 0x6cc6ff] },
@@ -10,6 +11,8 @@ export const THEMES = {
   mint: { skyTop: 0x3aa8ff, skyBot: 0xd8ffe6, goo: 0x7c4dff, floor: 0xb4f2c6, floor2: 0xffd3ef, accent: 0x3a6bff, hazard: 0xff5a36, env: 'park', fog: 0xd8fbe6, sun: 0xffffff, door: [0xff7ab8, 0xffd23f, 0x6cc6ff] },
   // Beat Bounce: a dark stage so the orange count-down tiles stand out
   disco: { skyTop: 0x150c3d, skyBot: 0x6a2aa8, goo: 0x4b2bd6, floor: 0xf1ecff, floor2: 0xc9e6ff, accent: 0xff3fb0, hazard: 0xff6a1a, env: 'dawn', fog: 0x3a1f6a, sun: 0xffd0f0, cloud: 0x7a54c4, matteGoo: true, door: [0xffd23f, 0x6cc6ff, 0xff7ab8] },
+  // Glacier Glide: icy blues
+  frost: { skyTop: 0x4f9cff, skyBot: 0xeaf6ff, goo: 0x2fb8ff, floor: 0xe6f4ff, floor2: 0xc6e4ff, accent: 0x6a6cff, hazard: 0xff4f7a, env: 'park', fog: 0xdff0ff, sun: 0xffffff, door: [0xff7ab8, 0xffd23f, 0x6cc6ff] },
   dusk: { skyTop: 0x2a2470, skyBot: 0xff8fb8, goo: 0x22d3ff, floor: 0xd8c6ff, floor2: 0xa6efff, accent: 0xff5fa2, hazard: 0xff4f7a, env: 'dawn', fog: 0xc59ad8, sun: 0xffc6e0, door: [0xffd23f, 0x6cc6ff, 0xff7ab8] },
 };
 
@@ -30,10 +33,11 @@ export const ROUNDS = {
   beat: { name: 'Beat Bounce', type: 'survival', icon: '🎵', desc: 'The floor dances to the beat. Tiles that light up orange count 1, 2, 3 and drop on 4. The beat keeps getting faster.', theme: 'disco', build: buildBeat },
   eggs: { name: 'Egg Heist', type: 'team', icon: '🥚', desc: 'Two teams, one pile of eggs. Carry eggs to your nest, dive on carriers to steal them, raid the other nest. Golden eggs are worth 3.', theme: 'mint', build: buildEggs },
   lobby: { name: 'Lobby', type: 'lobby', icon: '🎈', desc: '', theme: 'candy', build: buildLobby },
+  ...COURSES,
   summit: { name: 'Summit Scramble', type: 'final', icon: '👑', desc: 'Climb the spiral tower past the sweepers. First to grab the crown wins it all.', theme: 'dusk', build: buildSummit },
 };
 // Egg Heist sits in the tag pool: like Tail Grab it's a hunt round, it just plays in teams
-export const POOL = { race: ['sprint', 'doors', 'tilt', 'hammer', 'gates', 'wreck', 'flipper'], survival: ['hex', 'spin', 'boulder', 'yard', 'twister', 'beat'], tag: ['tails', 'eggs'] };
+export const POOL = { race: ['sprint', 'doors', 'tilt', 'hammer', 'gates', 'wreck', 'flipper', ...COURSE_IDS], survival: ['hex', 'spin', 'boulder', 'yard', 'twister', 'beat'], tag: ['tails', 'eggs'] };
 // the two Egg Heist teams
 export const SIDES = [{ name: 'Orange', tint: 0xff8a1f, css: '#ff8a1f' }, { name: 'Blue', tint: 0x2f8cff, css: '#2f8cff' }];
 
@@ -48,7 +52,7 @@ function kit(w) {
     sph: (x, y, z, r, o = {}) => add(Object.assign({ shape: 'sph', x, y, z, r }, o)),
   };
 }
-function grid(cx, top, z0, dir = 1) {
+export function grid(cx, top, z0, dir = 1) {
   const s = [];
   for (let i = 0; i < 12; i++) {
     const row = Math.floor(i / 6), col = i % 6;
@@ -67,7 +71,7 @@ function ring(cx, top, cz, r, n = 12, face = true) {
 // for the real player count, centred, so 4 players don't all bunch on one side.
 // arcStart: slots on an arc of radius rad around (ex, ez); th0 is the arc's middle direction
 // seen from that point (x = sin, z = cos, so PI = straight back down the course).
-function arcStart(ex, top, ez, rad, th0 = Math.PI) {
+export function arcStart(ex, top, ez, rad, th0 = Math.PI) {
   return (n) => {
     const step = Math.min(0.34, 1.3 / rad), s = [];
     for (let i = 0; i < n; i++) {
@@ -78,7 +82,7 @@ function arcStart(ex, top, ez, rad, th0 = Math.PI) {
   };
 }
 // lineStart: one straight row across a wide course, same distance to the finish for all.
-function lineStart(cx, top, z, width) {
+export function lineStart(cx, top, z, width) {
   return (n) => {
     const gap = Math.max(1.2, Math.min(1.6, width / Math.max(1, n))), s = [];
     for (let i = 0; i < n; i++) s.push({ x: cx + (i - (n - 1) / 2) * gap, y: top + 0.05, z, yaw: 0 });
@@ -89,7 +93,7 @@ function lineStart(cx, top, z, width) {
 function ringStart(cx, top, cz, r) {
   return (n) => ring(cx, top, cz, r, Math.max(1, n));
 }
-function finishArch(R, z, top, w) { R.decor.push({ type: 'arch', x: 0, y: top, z, w, label: 'FINISH' }); }
+export function finishArch(R, z, top, w) { R.decor.push({ type: 'arch', x: 0, y: top, z, w, label: 'FINISH' }); }
 
 function base(id, seed) {
   const def = ROUNDS[id];
@@ -110,7 +114,7 @@ export function buildRound(id, seed, w) {
 }
 
 // shared race respawn
-function raceRespawn(R) {
+export function raceRespawn(R) {
   R.respawnAt = (p, r) => {
     let cp = R.checkpoints[0];
     for (const c of R.checkpoints) if (p.cp >= c.i) cp = c;
@@ -663,9 +667,12 @@ function buildBeat(R, w, K, r) {
   const BIG = [(i, j) => Math.max(Math.abs(i), Math.abs(j)) >= 2, (i, j) => i !== 0 && j !== 0, (i, j) => Math.abs(i - j) >= 2 && Math.abs(i + j) >= 2, (i, j) => (i > 0 || j > 0) && !(i === 0 && j === 0)];
   // the pattern for each bar: bars 0-1 are a count-in, then small, then mid, then big ones mixed in
   const plan = [];
-  for (let b = 0; b < 80; b++) {
+  // (as a final it goes on until one is left: from bar 40 only big drops, from bar 55 just a little
+  // island of five tiles stays up each bar)
+  for (let b = 0; b < 240; b++) {
     if (b < 2) { plan.push(null); continue; }
-    const pool = b < 6 ? SMALL : b < 14 ? [...SMALL, ...MID] : b < 24 ? MID : [...MID, ...BIG];
+    if (b >= 55) { const ci = Math.floor(r() * 5) - 2, cj = Math.floor(r() * 5) - 2; plan.push((i, j) => Math.abs(i - ci) + Math.abs(j - cj) > 1); continue; }
+    const pool = b < 6 ? SMALL : b < 14 ? [...SMALL, ...MID] : b < 24 ? MID : b < 40 ? [...MID, ...BIG] : BIG;
     let f; do f = pool[Math.floor(r() * pool.length)]; while (f === plan[b - 1] && pool.length > 1);
     plan.push(f);
   }
@@ -810,12 +817,13 @@ function buildYard(R, w, K, r) {
   K.cyl(0, -0.5, 0, 11, 1, { look: 'arena' });
   const ease = (t) => (t < 2.5 ? t * t / 5 : t - 1.25);
   const L = 10.5, PY = 12.2, a0 = r() * 6.28;
-  for (let k = 0; k < 3; k++) {
-    const a = a0 + k * 2.094, piv = { x: Math.cos(a) * 2.6, y: PY, z: Math.sin(a) * 2.6 }, start = k === 2 ? 25 : 0;
+  // two more balls join late on, so a last-one-standing final always ends
+  for (let k = 0; k < 5; k++) {
+    const a = a0 + k * 2.094 + (k > 2 ? 1.05 : 0), piv = { x: Math.cos(a) * 2.6, y: PY, z: Math.sin(a) * 2.6 }, start = [0, 0, 25, 70, 110][k];
     const dir = k % 2 ? -1 : 1, ph = k * 1.3;
     K.sph(piv.x, -60, piv.z, 1.4, { look: 'ball', hazard: true, push: 12, alwaysPush: true, pivot: piv, motion: (t) => {
       if (t < start) return { x: piv.x, y: -60, z: piv.z };
-      const u = ease(t - start), sp = 1.0 + Math.min(0.5, t * 0.006);
+      const u = ease(t - start), sp = 1.0 + Math.min(1.1, t * 0.006);
       const th = 0.82 * Math.sin(sp * u + ph), phi = a + 1.4 + dir * 0.32 * u;
       const h = Math.sin(th) * L;
       return { x: piv.x + Math.cos(phi) * h, y: PY - Math.cos(th) * L, z: piv.z + Math.sin(phi) * h, rz: th };

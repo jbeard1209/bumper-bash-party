@@ -195,9 +195,11 @@ export class World {
     const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
     const spd = T.speed * p.speedMul * (p.egg ? 0.95 : 1); // an egg (Egg Heist) is heavy
 
+    // ice (Glacier Glide): you get going slowly and stop slowly
+    const ice = grounded && p.ground.slip ? p.ground.slip : 0;
     if (p.state === 'run') {
       const tx = mx * spd, tz = mz * spd;
-      const a = (grounded ? T.accel : T.airAccel) * dt;
+      const a = (grounded ? T.accel * (ice ? 0.16 : 1) : T.airAccel) * dt;
       let dx = tx - p.vx, dz = tz - p.vz; const dl = Math.hypot(dx, dz);
       if (dl > a) { dx *= a / dl; dz *= a / dl; }
       // keep extra momentum in the air (from bumpers) instead of braking it hard
@@ -229,13 +231,15 @@ export class World {
       if (p.st < -1.5) p.state = 'run';
     }
     if (grounded && p.state === 'run' && ml < 0.1) {
-      const f = Math.max(0, 1 - T.friction * dt); p.vx *= f; p.vz *= f;
+      const f = Math.max(0, 1 - T.friction * (ice ? 0.08 : 1) * dt); p.vx *= f; p.vz *= f;
     }
     p.vy = Math.max(-40, p.vy + G * dt);
 
     // conveyor belts move you without changing your own velocity
     let cx = 0, cz = 0;
     if (g && g.conv && grounded) { cx = g.conv[0]; cz = g.conv[1]; }
+    // wind (Breezy Bridge): gusts push you along, on the ground and in the air
+    if (this.round && this.round.wind) { const wv = this.round.wind(p, this.t); if (wv) { cx += wv[0]; cz += wv[1]; } }
 
     const wasGround = !!p.ground, vyBefore = p.vy;
     p.ground = null;

@@ -91,7 +91,7 @@ function groundAhead(W, p, dx, dz, dist) {
 function blockedAhead(W, p, dx, dz, dist, y) {
   const x = p.x + dx * dist, z = p.z + dz * dist;
   for (const c of W.cols) {
-    if (!c.active || !c.solid || c.hazard || c.bounce) continue;
+    if (!c.active || !c.solid || c.hazard || c.bounce || c.kind === 'pad') continue; // a flat bounce pad is stepped on, not jumped
     if (Math.abs(c.x - x) > c.br + 1 || Math.abs(c.z - z) > c.br + 1) continue;
     if (hits(c, x, p.y + y, z, 0.4)) return c;
   }
@@ -107,11 +107,15 @@ function pathTarget(R, p, b) {
     const n = pos(P[i]); const d = Math.hypot(n.x - p.x, (n.y - p.y) * (P[i].step ? 2.5 : 0.6), n.z - p.z);
     if (d < bd) { bd = d; k = i; }
   }
+  // stepping stones we've already landed on stay behind us while we're in the air past them
+  if (b.landPass !== undefined && b.landPass >= k && b.landPass < P.length - 1) { const a = pos(P[b.landPass]); if (Math.hypot(p.x - a.x, p.z - a.z) < 4) k = b.landPass + 1; }
   if (P[k].step) { if (p.y >= P[k].y - 0.3 && bd < 2.2 && k < P.length - 1) k++; }
+  // a stepping stone: only move on once we've actually landed on it (else we fly past it)
+  else if (P[k].land) { const a = pos(P[k]); if (p.ground && Math.hypot(p.x - a.x, p.z - a.z) < (P[k].land > 0 ? P[k].land : 1.1) && k < P.length - 1) { b.landPass = k; k++; } }
   else if (k < P.length - 1) {
     const a = pos(P[k]), n = pos(P[k + 1]);
     // a node the round steers sideways (botLane: door halves, gaps) counts as reached at its lane
-    const lx = (P[k].door || P[k].doorRow !== undefined) && R.botLane ? R.botLane(p, P[k], b) : null;
+    const lx = (P[k].door || P[k].doorRow !== undefined || P[k].gap || P[k].lane || P[k].wind !== undefined) && R.botLane ? R.botLane(p, P[k], b) : null;
     if ((p.x - a.x) * (n.x - a.x) + (p.z - a.z) * (n.z - a.z) > -0.5 || Math.hypot(p.x - a.x, p.z - a.z) < 1.8 || (lx !== null && Math.hypot(p.x - lx, p.z - a.z) < 1.2)) k++;
   }
   const n = P[k], tp = pos(n);
@@ -129,7 +133,7 @@ function pathTarget(R, p, b) {
   }
   const lane = R.botLane ? R.botLane(p, n, b) : null;
   if (lane !== null && lane !== undefined) tx = lane;
-  else if (!n.follow && !n.step) tx += b.laneOff;
+  else if (!n.follow && !n.step && !n.land) tx += b.laneOff;
   return { node: n, x: tx, y: tp.y, z: tz, k };
 }
 
@@ -137,7 +141,7 @@ export function thinkBot(p, W, R, dt, others) {
   const b = p.brain, inp = p.input;
   b.jumpT -= dt; b.diveT -= dt;
   inp.jump = b.jumpT > 0; inp.dive = b.diveT > 0;
-  if (p.out || p.respawnT > 0) { inp.mx = inp.mz = 0; return; }
+  if (p.out || p.respawnT > 0) { inp.mx = inp.mz = 0; b.landPass = undefined; return; }
   if (p.done) { inp.mx = inp.mz = 0; if (b.r() < dt * 0.8) b.jumpT = 0.1; return; } // celebrate
   b.next -= dt; if (b.next > 0) return;
   b.sx = b.sx === undefined ? p.x : b.sx; b.sz = b.sz === undefined ? p.z : b.sz; b.st = (b.st || 0) + b.think;
@@ -233,7 +237,7 @@ export function thinkBot(p, W, R, dt, others) {
     const hunt = mode === 'tag' || mode === 'eggs';
     if (!groundAhead(W, p, cx, cz, 1.3) && !(node && (node.jump || node.step)) && !hunt && b.stuck <= 0) cost += 70;
     if (!groundAhead(W, p, cx, cz, 1.3) && hunt) cost += 90;
-    if (blockedAhead(W, p, cx, cz, 0.9, 1.1)) cost += 25;
+    if (blockedAhead(W, p, cx, cz, 0.9, 1.1) && !(node && node.step && wantJumpUp)) cost += 25; // a step up is jumped, not walked round
     if (!best || cost < best.cost) best = { a, cost, d, cx, cz };
   }
   // waiting can be smartest (hammers, pushers)
