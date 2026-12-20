@@ -151,7 +151,8 @@ const pName = (v, pid) => { const p = v && v.players.find((x) => x.id === pid); 
 const possessive = (n) => (/s$/i.test(n) ? `${n}’` : `${n}’s`);
 const TEAMS = [{ name: 'Red team', color: '#ff5a5f', short: 'RED' }, { name: 'Blue team', color: '#4dabf7', short: 'BLUE' }];
 const teamOk = (n) => n >= 4 && n % 2 === 0;
-const nextAlive = (v, pid) => { const i = v.players.findIndex((p) => p.id === pid); for (let k = 1; k <= v.players.length; k++) { const p = v.players[(i + k) % v.players.length]; if (!p.out) return p; } return null; };
+// who answers next: in teams the match sends its turn order (it shifts after every pop), otherwise seat order
+const nextAlive = (v, pid) => { const ids = v.order || v.players.map((p) => p.id); const i = ids.indexOf(pid); for (let k = 1; k <= ids.length; k++) { const p = v.players.find((q) => q.id === ids[(i + k) % ids.length]); if (p && !p.out) return p; } return null; };
 
 function screen(html, cls = '') { const el = $('#screen'); el.className = cls; el.innerHTML = html; }
 function setNote(text, cls = '') {
@@ -798,7 +799,7 @@ function settingsHTML(editable = true) {
     const sg = (k, opts) => `<div class="gs-seg" data-seg="${k}">${opts.map(([v, l, on]) => `<button class="gs-opt${on ? ' on' : ''}" data-v="${v}">${l}</button>`).join('')}</div>`;
     return `<section class="gs-sec"><h3>Game</h3>
         ${row('Mode', sg('teams', [['0', 'Free-for-all', !S.teams], ['1', 'Red vs Blue teams', S.teams]]))}
-        ${S.teams ? `<p class="gs-tip">${tOk ? `Teams alternate down the player list: ${Array.from({ length: n }, (_, i) => (i % 2 ? '🔵' : '🔴')).join('')}. Turns go Red, Blue, Red, Blue.` : 'Teams need 4, 6, 8 or 10 players. Add a player (or a CPU) to play teams.'}</p>` : ''}
+        ${S.teams ? `<p class="gs-tip">${tOk ? `Teams alternate down the player list: ${Array.from({ length: n }, (_, i) => (i % 2 ? '🔵' : '🔴')).join('')}. Turns go Red, Blue, Red, Blue. After every pop Blue’s order shifts by one, so nobody always follows the same opponent.` : 'Teams need 4, 6, 8 or 10 players. Add a player (or a CPU) to play teams.'}</p>` : ''}
         ${row('Pace', sg('pace', Object.entries(PACES).map(([k, p]) => [k, `${p.label} <small>${p.base}s→${p.min}s</small>`, S.pace === k])))}
         ${row('Hearts each', sg('hearts', ['auto', '1', '2', '3', '4', '5'].map((k) => [k, k === 'auto' ? `Auto (${defaultHearts(n)})` : k, String(S.hearts) === k])))}
       </section>
@@ -810,7 +811,7 @@ function settingsHTML(editable = true) {
       </details>`;
   }
   return `<h3>Mode</h3><div class="seg" data-seg="teams"><button data-v="0" class="${S.teams ? '' : 'on'}">Free-for-all<small>last one floating</small></button><button data-v="1" class="${S.teams ? 'on' : ''}">Teams<small>Red vs Blue, shared hearts</small></button></div>
-    ${S.teams ? `<p class="sub tnote">${tOk ? `Teams alternate down the player list: ${Array.from({ length: n }, (_, i) => (i % 2 ? '🔵' : '🔴')).join('')}. Turns go Red, Blue, Red, Blue.` : 'Teams need 4, 6, 8 or 10 players. Add a player (or a CPU) to play teams.'}</p>` : ''}
+    ${S.teams ? `<p class="sub tnote">${tOk ? `Teams alternate down the player list: ${Array.from({ length: n }, (_, i) => (i % 2 ? '🔵' : '🔴')).join('')}. Turns go Red, Blue, Red, Blue. After every pop Blue’s order shifts by one, so nobody always follows the same opponent.` : 'Teams need 4, 6, 8 or 10 players. Add a player (or a CPU) to play teams.'}</p>` : ''}
     <h3>Pace</h3><div class="seg" data-seg="pace">${Object.entries(PACES).map(([k, p]) => `<button data-v="${k}" class="${S.pace === k ? 'on' : ''}">${p.label}<small>${p.base}s → ${p.min}s</small></button>`).join('')}</div>
     <h3>Hearts each</h3><div class="seg" data-seg="hearts">${['auto', '1', '2', '3', '4', '5'].map((k) => `<button data-v="${k}" class="${String(S.hearts) === k ? 'on' : ''}">${k === 'auto' ? `Auto (${defaultHearts(n)})` : k}</button>`).join('')}</div>
     <h3>Hot potato rounds</h3><div class="seg" data-seg="hot"><button data-v="1" class="${S.hot !== false ? 'on' : ''}">Sometimes<small>after a pop, time halves each answer</small></button><button data-v="0" class="${S.hot === false ? 'on' : ''}">Off<small>always the normal pace</small></button></div>

@@ -1,10 +1,15 @@
-// Team mode: turns alternate teams, team hearts stay in sync, one team left at the end.
+// Team mode: turns alternate teams, team hearts stay in sync, one team left at the end, and
+// neither team is favoured: over 400 seeded CPU matches per setup each team must win 50% give or
+// take 5, with even skill and with mixed skill (each team gets the same mix of easy and hard).
+// Mixed skill is the case a fixed turn order failed (58% to the second team).
 //   node popoff/tests/teams.mjs
 import { Game, defaultHearts } from '../src/game.js';
 import { planTurn } from '../src/cpu.js';
+const N = 400;
+let failed = false;
 for (const P of [4, 6]) for (const lv of ['normal', 'mix']) {
   let wins = [0, 0], tot = 0, bad = 0, hist = 0;
-  for (let m = 0; m < 60; m++) {
+  for (let m = 0; m < N; m++) {
     const levels = lv === 'mix' ? ['easy', 'hard'] : [lv];
     const players = Array.from({ length: P }, (_, i) => ({ id: 'p' + i, name: 'P' + i, cpu: levels[Math.floor(i / 2) % levels.length] }));
     const g = new Game({ players, hearts: 3, teams: true, seed: m * 13 + P, now: 0 });
@@ -29,5 +34,9 @@ for (const P of [4, 6]) for (const lv of ['normal', 'mix']) {
     const alive = g.players.filter((p) => !p.out); if (new Set(alive.map((p) => p.team)).size !== 1) bad++;
     const t0 = g.players.filter((p) => p.team === 0).map((p) => p.hearts); if (new Set(t0).size !== 1) bad++;
   }
-  console.log(`${P}p ${lv}: team wins ${wins}, avg ${(tot / 60 / 60000).toFixed(1)} min, history ${(hist / 60).toFixed(0)}, bad ${bad}`);
+  const share = (wins[0] / N) * 100, fair = share >= 45 && share <= 55;
+  if (bad || !fair) failed = true;
+  console.log(`${bad || !fair ? '✗' : '✓'} ${P}p ${lv}: team wins ${wins} (first team ${share.toFixed(1)}%), avg ${(tot / N / 60000).toFixed(1)} min, history ${(hist / N).toFixed(0)}, rule breaks ${bad}`);
 }
+if (failed) { console.log('TEAMS TEST FAILED'); process.exit(1); }
+console.log('teams test passed');

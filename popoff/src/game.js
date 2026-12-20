@@ -87,10 +87,23 @@ export class Game {
   emit(e) { this.events.push(e); }
   drain() { const e = this.events; this.events = []; return e; }
 
+  // Turn order. Seats never move on screen; in teams the order still goes A, B, A, B, but the
+  // second team's players step one place round after every pop. With a fixed order one team's
+  // weaker player answered straight after the other team's stronger player all match, and that
+  // team lost 58% of mixed-skill matches (popoff/tests/teams.mjs).
+  get order() { return this.turnOrder || this.players.map((p) => p.id); }
+  rotateTeams() {
+    if (!this.teams) return;
+    const ids = this.order.slice();
+    const slots = ids.map((id, i) => (this.player(id).team === 1 ? i : -1)).filter((i) => i >= 0);
+    const moved = slots.map((_, k) => ids[slots[(k + 1) % slots.length]]);
+    slots.forEach((slot, k) => { ids[slot] = moved[k]; });
+    this.turnOrder = ids;
+  }
   nextAlive(id) {
-    const i = this.players.findIndex((p) => p.id === id);
-    for (let k = 1; k <= this.players.length; k++) {
-      const p = this.players[(i + k) % this.players.length];
+    const ids = this.order, i = ids.indexOf(id);
+    for (let k = 1; k <= ids.length; k++) {
+      const p = this.player(ids[(i + k) % ids.length]);
       if (!p.out) return p;
     }
     return null;
@@ -180,6 +193,7 @@ export class Game {
       this.pop(now);
     } else if (this.phase === 'pop' && now >= this.phaseEnd) {
       if (this.over()) return this.finish(now);
+      this.rotateTeams();
       let starter = this.round.next;
       const sp = this.player(starter);
       if (!sp || sp.out) starter = this.nextAlive(starter).id;
@@ -302,7 +316,7 @@ export class Game {
   snapshot(now) {
     return {
       phase: this.phase, pace: this.pace, n: this.n,
-      teams: this.teams, winTeam: this.winTeam, history: this.phase === 'over' ? this.history : null,
+      teams: this.teams, winTeam: this.winTeam, order: this.teams ? this.order : null, history: this.phase === 'over' ? this.history : null,
       players: this.players.map((p) => ({ id: p.id, name: p.name, color: p.color, face: p.face, cpu: p.cpu, team: p.team, hearts: p.hearts, bank: p.bank, out: p.out, place: p.place, stats: p.stats })),
       round: this.round && { n: this.round.n, topicId: this.round.topicId, used: this.round.used, turns: this.round.turns, starter: this.round.starter, hot: !!this.round.hot },
       streak: this.streak, lapLen: this.lapLen, secs: this.paceSeconds(),
