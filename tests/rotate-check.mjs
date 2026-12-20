@@ -72,6 +72,9 @@ for (const engine of process.argv.slice(2).length ? process.argv.slice(2) : ['ch
       await p.evaluate((go) => { const px = document.getElementById('gn-go'); const e = [...document.querySelectorAll(go)].find((x) => x.offsetParent); (px && !px.hidden ? px : e).click(); }, go);
       await sleep(4000);
       await turn(p, UP); await turn(p, SIDE); m = await covered(p, SIDE); if (m) bad.push('match, turned up and back sideways: ' + m);
+      // Dec 20: Boxfire pauses while the phone is upright; turning it sideways must put you straight back in
+      // the match, not leave the Paused menu up (a match started upright opened on the pause menu every time)
+      if (g === 'boxfire' && await p.evaluate(() => !document.getElementById('pause').classList.contains('hidden'))) bad.push('still on the Paused menu after turning sideways');
     } catch (e) { bad.push('error: ' + e.message.split('\n')[0]); }
     if (errs.length) bad.push('page errors: ' + errs.slice(0, 2).join(' | '));
     if (bad.length) failed = true;

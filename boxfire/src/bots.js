@@ -7,17 +7,20 @@ import { eyeHeight, leanOffset } from './physics.js';
 import { WEAPONS } from './weapons.js';
 
 // five skill levels, from Rookie (slow to react, shaky aim) to Elite (fast, precise, aggressive)
+// (old aim, before Dec 20: react .8/.5/.34/.22/.06, err .17/.12/.09/.064/.028, head chance .02/.05/.12/.28/.7)
 const LEVELS = {
-  rookie: { react: 0.8,  turn: 2.6, err: 0.17, settle: 0.8, resid: 0.05,  fov: 1.6, headChance: 0.02, jumpy: 0.0, retreat: 0.1 },
-  chill:  { react: 0.5,  turn: 4,  err: 0.12, settle: 1.2, resid: 0.03,  fov: 1.9, headChance: 0.05, jumpy: 0.1, retreat: 0.3 },
-  normal: { react: 0.34, turn: 6.5, err: 0.09, settle: 2.0, resid: 0.02, fov: 2.2, headChance: 0.12, jumpy: 0.35, retreat: 0.6 },
-  sharp:  { react: 0.22, turn: 10, err: 0.064, settle: 3.2, resid: 0.01, fov: 2.5, headChance: 0.28, jumpy: 0.75, retreat: 0.95 },
-  elite:  { react: 0.06, turn: 18, err: 0.028, settle: 6.5, resid: 0.002, fov: 3.1, headChance: 0.7, jumpy: 0.85, retreat: 1.0 },
+  rookie: { react: 0.9,  turn: 2.6, err: 0.19, settle: 0.8, resid: 0.055, fov: 1.6, headChance: 0.02, jumpy: 0.0, shake: 0.05, retreat: 0.1 },
+  chill:  { react: 0.6,  turn: 4,  err: 0.14, settle: 1.1, resid: 0.036, fov: 1.9, headChance: 0.04, jumpy: 0.1, shake: 0.036, retreat: 0.3 },
+  normal: { react: 0.42, turn: 6,  err: 0.11, settle: 1.7, resid: 0.027, fov: 2.2, headChance: 0.08, jumpy: 0.35, shake: 0.024, retreat: 0.6 },
+  sharp:  { react: 0.28, turn: 9,  err: 0.075, settle: 2.8, resid: 0.014, fov: 2.5, headChance: 0.2, jumpy: 0.75, shake: 0.014, retreat: 0.95 },
+  elite:  { react: 0.14, turn: 15, err: 0.036, settle: 5.5, resid: 0.004, fov: 3.1, headChance: 0.5, jumpy: 0.85, shake: 0.007, retreat: 1.0 },
 };
 export const BOT_LEVELS = Object.keys(LEVELS);
 // Fight sense (0..1) by level: when to take a fight and when to back off, reloading and healing in
 // cover, holding angles, flanking out of sight. Rookies have none of it; Elites read fights well.
-const IQ = { rookie: 0.1, chill: 0.3, normal: 0.55, sharp: 0.8, elite: 0.95 };
+// Dec 20: aim came down a step and fight sense went up a step at every level, so a bot never shoots far
+// better than it thinks (the person: "super low IQ but excellent aim").
+const IQ = { rookie: 0.1, chill: 0.4, normal: 0.65, sharp: 0.85, elite: 0.95 };
 // Temperament, separate from skill, so every level has its cautious and its reckless players
 export const BOT_STYLES = {
   anchor: { name: 'Anchor', label: 'CAUTIOUS', temper: -1, color: '#7fd4ff', blurb: 'Cautious: holds angles from cover, lets you come to them, falls back to heal.' },
@@ -47,6 +50,19 @@ export function newBrain(level, style = 'flanker') {
   return b;
 }
 
+// a walkable spot off to one side of a target, for coming at it from a different angle than teammates
+function sideSpot(map, p, target, mates) {
+  let ahead = 0;
+  const dMe = Math.hypot(target.x - p.x, target.z - p.z);
+  for (const m of mates) { const g = m.brain && m.brain.pathGoal; if (g && Math.hypot(g.x - target.x, g.z - target.z) < 9 && Math.hypot(target.x - m.x, target.z - m.z) < dMe) ahead++; }
+  if (!ahead || dMe < 10) return null;
+  const ux = (target.x - p.x) / dMe, uz = (target.z - p.z) / dMe, side = (p.id + ahead) % 2 ? 1 : -1, off = 8;
+  const wx = target.x - ux * 4 + -uz * side * off, wz = target.z - uz * 4 + ux * side * off;
+  let best = null, bd = 6 * 6;
+  for (const c of map.spawns) { const d = (c.x - wx) * (c.x - wx) + (c.z - wz) * (c.z - wz); if (d < bd) { bd = d; best = c; } }
+  return best ? { x: best.x, y: best.y, z: best.z } : null;
+}
+
 const angDiff = (a, b) => { let d = a - b; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
 const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
 
@@ -66,6 +82,14 @@ export function thinkBot(game, p, dt) {
     B.thinkT = 0.12 + Math.random() * 0.05;
     let best = null, bestScore = Infinity;
     B.vis.length = 0;
+    // team play (team modes, bots with some fight sense): who my teammates are and who they are shooting at
+    const mates = B.mates || (B.mates = []); mates.length = 0;
+    let focus = null;
+    if (game.mode.teams && B.iq >= 0.3) for (const m of game.players) {
+      if (m === p || !m.alive || m.team !== p.team) continue;
+      mates.push(m);
+      if (B.iq >= 0.55 && m.brain && m.brain.target && m.brain.target.alive) (focus || (focus = new Set())).add(m.brain.target.id);
+    }
     for (const o of game.players) {
       if (!o.alive || !game.enemies(p, o)) continue;
       const dx = o.x - p.x, dz = o.z - p.z, d = Math.hypot(dx, dz);
@@ -84,10 +108,12 @@ export function thinkBot(game, p, dt) {
       B.vis.push(o);
       // prefer close, weak, and the leader (helps whoever is behind)
       // ...and anyone carrying a bounty: they're worth more
-      let s = d - (100 - o.hp) * 0.12 - (o.leader ? 10 : 0) - (game.bountyOn ? Math.min(4, (o.streak || 0) >> 1) * 6 : 0) - (o.id === B.target?.id ? 8 : 0);
+      let s = d - (100 - o.hp) * 0.12 - (o.leader ? 10 : 0) - (game.bountyOn ? Math.min(4, (o.streak || 0) >> 1) * 6 : 0) - (o.id === B.target?.id ? 8 : 0)
+        - (focus && focus.has(o.id) ? 6 : 0); // shoot who a teammate is already fighting: two guns drop them faster
       if (s < bestScore) { bestScore = s; best = o; }
     }
     if (best && best !== B.target) {
+      if (mates.length && B.iq >= 0.3 && game.botCall) game.botCall(p, best);
       B.target = best;
       B.reactT = L.react * (0.8 + Math.random() * 0.5);
       B.trackT = 0;
@@ -98,6 +124,12 @@ export function thinkBot(game, p, dt) {
       if (off0 < 0.3 && B.iq > 0.25) { B.reactT *= 0.5; B.errX *= 0.6; B.errY *= 0.6; }
     }
     if (!best) B.target = null;
+    // call out what I can see: teammates nearby learn where those enemies are (they still have to find a
+    // sight line themselves), so a team turns to face a push together instead of one at a time
+    if (B.vis.length && mates.length) for (const m of mates) {
+      if (!m.brain || m.brain.iq < 0.3 || Math.hypot(m.x - p.x, m.z - p.z) > 40) continue;
+      for (const o of B.vis) { const old = m.brain.seen.get(o.id); if (!old || game.time - old.t > 1) m.brain.seen.set(o.id, { x: o.x, y: o.y, z: o.z, t: game.time, heard: true, call: true }); }
+    }
   }
 
   let wishX = 0, wishZ = 0, jump = false, crouch = false, fire = false, reload = false;
@@ -172,7 +204,14 @@ export function thinkBot(game, p, dt) {
     let recent = null;
     for (const [id, s] of B.seen) if (game.time - s.t < maxAge && (!recent || s.t > recent.t)) { const o = game.byId(id); if (o && o.alive) recent = s; }
     if (recent && B.hold && B.temper < 0 && B.iq >= 0.3) { B.hold.yaw = Math.atan2(-(recent.x - p.x), -(recent.z - p.z)); B.hold.until = Math.min(B.hold.until + 0.05, B.hold.t0 + 14); }
-    else if (recent && Math.hypot(recent.x - p.x, recent.z - p.z) > 3 && Math.hypot(recent.x - p.x, recent.z - p.z) < maxD) { goal = recent; kind = 'hunt'; }
+    else if (recent && Math.hypot(recent.x - p.x, recent.z - p.z) > 3 && Math.hypot(recent.x - p.x, recent.z - p.z) < maxD) {
+      goal = recent; kind = 'hunt';
+      // a teammate is already closing on that spot: come at it from the side instead of filing in behind them
+      if (B.iq >= 0.55 && B.temper <= 0 && B.mates && B.mates.length) {
+        if (!B.side || B.side.t !== recent.t) B.side = { t: recent.t, at: sideSpot(map, p, recent, B.mates) };
+        if (B.side.at && Math.hypot(B.side.at.x - p.x, B.side.at.z - p.z) > 3) goal = B.side.at;
+      }
+    }
   }
   if (!goal && B.hold && !T) kind = 'hold';
   if (hill && !ordered && !B.retreat && (!goal || kind === 'hunt' || kind === 'roam' || kind === 'hold')) {
@@ -195,6 +234,16 @@ export function thinkBot(game, p, dt) {
       let opts = [...game.pickups.filter((q) => q.up), ...map.spawns.filter((c) => Math.random() < 0.05 && (B.temper >= 0 || c.exp <= map.expCut))];
       if (game.storm) { const safe = opts.filter((q) => !game.inStorm(q, 8)); opts = safe.length ? safe : [game.storm]; } // Showdown: stay out of the storm
       B.roam = opts[(Math.random() * opts.length) | 0] || map.spawns[0];
+      // teams spread out: of a few picks, take the one furthest from where teammates are and are heading
+      if (B.mates && B.mates.length && opts.length > 1) {
+        let bestD = -1;
+        for (let k = 0; k < 4; k++) {
+          const c = opts[(Math.random() * opts.length) | 0];
+          let d = 1e9;
+          for (const m of B.mates) { d = Math.min(d, Math.hypot(m.x - c.x, m.z - c.z)); const mr = m.brain && m.brain.roam; if (mr) d = Math.min(d, Math.hypot(mr.x - c.x, mr.z - c.z)); }
+          if (d > bestD) { bestD = d; B.roam = c; }
+        }
+      }
     }
     goal = B.roam; kind = 'roam';
   }
@@ -333,6 +382,16 @@ export function thinkBot(game, p, dt) {
     }
   }
 
+  // ---------------------------------------------------------- keep off teammates
+  // people don't stand shoulder to shoulder: step apart from a teammate who is right here, so one burst or
+  // one grenade can't take the whole team (anyone going for a zone or following an order is left alone)
+  if (B.mates && B.mates.length && kind !== 'hill' && kind !== 'follow' && kind !== 'retreat') {
+    for (const m of B.mates) {
+      const dx = p.x - m.x, dz = p.z - m.z, d = Math.hypot(dx, dz);
+      if (d < 3.6 && d > 0.01 && Math.abs(m.y - p.y) < 2) { const k = (1 - d / 3.6) * 1.2; wishX += (dx / d) * k; wishZ += (dz / d) * k; }
+    }
+  }
+
   // ---------------------------------------------------------- unstick
   B.stuckT += dt;
   if (B.stuckT > 0.8) {
@@ -347,7 +406,7 @@ export function thinkBot(game, p, dt) {
   const wl = Math.hypot(wishX, wishZ);
   if (wl > 1) { wishX /= wl; wishZ /= wl; }
   if (p.slot === 1 && swap === undefined && p.ammo === 0) swap = 0;
-  return { wishX, wishZ, jump, crouch, fire, reload, swap, nadeVel, dash, yaw: lookYaw, pitch: lookPitch, aimErr: 0 };
+  return { wishX, wishZ, jump, crouch, fire, reload, swap, nadeVel, dash, yaw: lookYaw, pitch: lookPitch, aimErr: L.shake || 0 }; // every shot wanders a little, more at low levels: bots miss the way people do
 }
 
 // throw velocity that lands near the target (grenades bounce a little after)
