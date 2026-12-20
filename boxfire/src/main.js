@@ -234,7 +234,7 @@ function startMsg() {
 // ------------------------------------------------------------------ tutorial (a quiet 1 v 1 with a Target Bot that never shoots)
 function stopTutor() {
   document.body.classList.remove('bf-tut');
-  const T = S.tut; S.tut = null;
+  const T = S.tut; S.tut = null; document.body.classList.remove('bf-tut');
   if (T && T.t) { const t = T.t; T.t = null; t.stop('quit'); }
 }
 // how far the floor stays at the same height along a heading (the walk and the Target Bot stay on one level)
@@ -273,6 +273,7 @@ function startTutorial() {
   const bot = g.addPlayer({ id: TUT_BOT, name: 'Target Bot', kind: 'bot', loadout: 'pistol' });
   bot.respawnT = 1e9; // it shows up when a lesson needs it
   const T = S.tut = { L: null, t: null, ev: [], g, down: 0 };
+  document.body.classList.add('bf-tut'); // hides the match briefing and the weapon picker: lesson 1 has the screen to itself
   bot.dummy = (gg, p) => {
     const me = gg.byId(TUT_YOU);
     if (me) p.yaw = Math.atan2(-(me.x - p.x), -(me.z - p.z));

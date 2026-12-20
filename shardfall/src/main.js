@@ -21,6 +21,7 @@ import { Host, Client } from './net.js';
 import { TIERS, freshLadder, rankOf, ladderBotLevel, nextLadderMatch, applyResult, skillAt } from './ladder.js';
 import { touchPause } from '../../shared/touchpause.js';
 import { Tutor, tutorSeen, tutorEndHTML } from '../../shared/tutor.js';
+import { TapLatch } from './taplatch.js';
 import { tutorialSetup, prepare as tutPrepare, keepGoing as tutKeepGoing, Sparring, lessonIds, lessonStart, lessonStep, lessonDone, sparStage, TUT_YOU, TUT_BOT } from './tutorial.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -411,6 +412,10 @@ function updateMatch(dt) {
   m.acc = m.watch ? m.acc + Math.min(dt, 0.1 * spec.speed) : snapAcc(m.acc + Math.min(dt, 0.1));
   const localInputs = new Map();
   m.locals.forEach((l, i) => { const p = g.byId(l.id); if (p) localInputs.set(l.id, toSimInput(raws[i], p)); });
+  // a dodge press waits for the next step of the game (a frame with no step used to lose it)
+  m.dodgeTaps = m.dodgeTaps || new TapLatch(); const now = performance.now();
+  for (const [id, li] of localInputs) { if (li.dodge) m.dodgeTaps.press(id, now); li.dodge = false; }
+  if (m.acc >= STEP) for (const [id, li] of localInputs) li.dodge = m.dodgeTaps.take(id, now);
   if (S.autopilot) { m.autoBrains = m.autoBrains || m.locals.map((l) => new BotBrain(g, g.byId(l.id))); }
   let first = true, nSteps = 0;
   while (m.acc >= STEP) {

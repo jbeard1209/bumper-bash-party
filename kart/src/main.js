@@ -9,6 +9,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { Kart, collideKarts, laneX, DASH_COST, ZAP_COST, CLASSES, CLASS_IDS, PLAYER_COLORS, PLAYER_CSS, PAINT_NAMES, TRAILS } from './kart.js';
+import { rankRound } from './course.js';
 import { Recorder } from './replay.js';
 import { Tutor, tutorSeen, tutorEndHTML } from '../../shared/tutor.js';
 import { MODES, ROUND_SETS, StarMode, BombMode, BOLT_MATS, PracticeMode } from './modes.js';
@@ -295,13 +296,8 @@ function matchRankFrac(k) {
 
 function roundRanking() {
   const m = game.mode;
-  const sorted = [...game.karts].sort((a, b) => m.standing(b) - m.standing(a));
-  const out = [];
-  sorted.forEach((k, i) => {
-    const place = i > 0 && m.standing(k) === m.standing(sorted[i - 1]) ? out[i - 1].place : i;
-    out.push({ k, place });
-  });
-  return out;
+  // no shared places: level on points, the kart further up the road is ahead (course.js rankRound)
+  return rankRound(game.karts.map((k) => ({ k, standing: m.standing(k), z: k.z }))).map(({ k, place, tb }) => ({ k, place, tb }));
 }
 
 // items fire as soon as you grab them; whoever is behind gets the good stuff
@@ -574,12 +570,12 @@ function scoreRound() {
   const before = new Map(game.karts.map((k) => [k, k.matchScore]));
   const lowest = Math.min(...before.values()), highest = Math.max(...before.values());
   const rows = [];
-  for (const { k, place } of ranking) {
+  for (const { k, place, tb } of ranking) {
     const pts = Math.round(((n - 1 - place) * 2 + 1) * mult);
     const wasLast = before.get(k) === lowest && highest > lowest && game.karts.filter((o) => before.get(o) === lowest).length === 1;
     const bonus = place === 0 && wasLast ? 3 : 0;
     k.matchScore += pts + bonus;
-    rows.push({ k, place, pts, bonus });
+    rows.push({ k, place, pts, bonus, tb });
     game.lastRoundRank.set(k, n > 1 ? place / (n - 1) : 0);
   }
   let winner = null;
@@ -916,6 +912,7 @@ function showResults(res) {
   screenEl.className = 'gs-host';
   screenEl.innerHTML = sheet(`${esc(res.rows[0].k.name)} wins the round!`, `
       <section class="gs-sec"><h3>This round</h3>${rowsH}
+        ${res.rows.some((r) => r.tb) ? '<div class="mpinfo">Level on points: the kart further up the road goes ahead.</div>' : ''}
         ${missed.length ? `<div class="mpinfo">${missed.map((k) => esc(k.name)).join(' & ')} didn't close it out. The match goes on!</div>` : ''}
         <div id="podium" class="podium"></div></section>
       <section class="gs-sec"><h3>Standings</h3>${standingsHTML(gains)}</section>

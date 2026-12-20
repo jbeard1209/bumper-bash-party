@@ -266,3 +266,12 @@ export function humanDrive(items, { speed, laneMul = 1, distance, react = REACT,
   }
   return { crashes, presses, time: s.t };
 }
+
+// A round never ends level. rows: [{ standing, z }] (z = how far up the road). Higher standing
+// first; level on that, the kart further up the road; then the order given. Returns the rows
+// best first, each with its own place (0 = first) and tb: true where the road broke a tie.
+export function rankRound(rows) {
+  const at = new Map(rows.map((r, i) => [r, i]));
+  const sorted = rows.slice().sort((a, b) => (b.standing - a.standing) || (b.z - a.z) || (at.get(a) - at.get(b)));
+  return sorted.map((r, i) => ({ ...r, place: i, tb: i > 0 && r.standing === sorted[i - 1].standing }));
+}

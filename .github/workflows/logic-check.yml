@@ -44,6 +44,9 @@ jobs:
           node throwdown/tests/sim-test.mjs
           node throwdown/tests/tutorial.mjs
           node throwdown/tests/input.mjs
+          node shardfall/test/taplatch.test.mjs
+          node kart/tests/rank.test.mjs
+          node tbc/tests/rank.mjs
           node crown/tests/checkpuzzles.mjs
           node crown/tests/review.mjs
           node crown/tests/rules.mjs
