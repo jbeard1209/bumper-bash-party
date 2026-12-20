@@ -402,3 +402,10 @@ body.td-onground .pausebtn { transform: translateX(calc(-50% + 130px)); } /* cle
 @media (max-height: 460px) { .results.has-sc { padding-top: 10px; } .results.has-sc .winner { font-size: 26px; } .scard th small { display: inline; margin-left: 5px; font-size: 10px; } .scard td b { font-size: 16px; } .scard td small { font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .scard td { padding: 2px 4px 1px; } .scard { margin: 2px auto 4px; } .rtabs { margin: 3px 0 1px; } .rtabs button { padding: 4px 12px; } }
 .scard tr.svr th { color: #ffd166; } .scard tr.svr td { background: rgba(255,209,102,.08); }
 @media (max-height: 460px) { .scard td { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 3px 4px; } .scard td b { font-size: 15px; } .scard td small { display: inline; margin-left: 6px; } .scard .sc-key { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } }
+
+/* tutorial */
+body.td-tut #hud .train, body.td-tut #hud .bars { display: none; }
+.tutdone { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; overflow: auto; padding: 14px; background: rgba(6, 7, 12, .84); }
+.tutdone .panel { max-width: 560px; }
+/* sideways phone: the free-sparring checklist stops above the move buttons and scrolls */
+@media (max-height: 520px) and (orientation: landscape) { #hud .train:not(.drill) { top: 104px; max-height: calc(100vh - 104px - 100px); overflow-y: auto; -webkit-overflow-scrolling: touch; } }
