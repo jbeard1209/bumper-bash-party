@@ -1,0 +1,35 @@
+# The error recorder (shared/safety.js part 7 + shared/errlog.js): every game must open with
+# nothing recorded, errors must be saved without ?query or site address, a flood of errors must
+# stay cheap, and the hub's copy-report chip must work on phone sizes. WebKit and Chromium.
+# See tests/errlog-check.mjs. Runs only when the shared kit or the hub changes.
+name: Error recorder check
+
+on:
+  pull_request:
+    paths: ['shared/**', 'index.html', 'tests/errlog-check.mjs', '.github/workflows/errlog-check.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  errlog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright with WebKit and Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1
+          npx playwright install --with-deps webkit chromium
+      - name: Check the error recorder
+        run: mkdir -p shots && node tests/errlog-check.mjs webkit chromium
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: errlog-screens
+          path: shots/
+          if-no-files-found: ignore
