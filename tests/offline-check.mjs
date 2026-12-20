@@ -5,8 +5,9 @@
 //   2. quit the browser, start it again with the network cut (like opening the app on a plane)
 //   3. load the hub and every game, start a bot / CPU match in each, type answers in the word
 //      games; fail on any page error or any file of the site that could not be loaded
-//   4. back online, change a file on the server, open the hub: the stored copy must pick up the
-//      change by itself; then offline again, the new file must be the one served
+//   4. back online, change files on the server: the stored copy must pick them up by itself
+//      (from a game page, on resume, a hub left open reloads), then still open offline
+// QUICK=1 skips playing each game in step 3.
 // The site is served from a temporary copy at /bumper-bash-party/ (same path as GitHub Pages).
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
@@ -151,7 +152,7 @@ for (const engine of process.argv.slice(2).length ? process.argv.slice(2) : ['we
     if (lockedPage) fail(LOCKED + ' stays locked offline');
     await p.close();
   }
-  for (const [g, play] of Object.entries(GAMES)) {
+  for (const [g, play] of Object.entries(process.env.QUICK ? {} : GAMES)) {
     const heavy = /boxfire|throwdown|shardfall/.test(g);
     const { p, errs, miss } = await visit(ctx, BASE + g + '/?dev', heavy ? 12000 : 6000);
     let started = 'loaded';
@@ -176,24 +177,88 @@ for (const engine of process.argv.slice(2).length ? process.argv.slice(2) : ['we
   }
   await ctx.close();
 
-  // 4. updates still arrive
-  const marker = `/* update-check ${engine} ${Date.now()} */`;
-  const f = join(site, 'shared/brand.js');
-  writeFileSync(f, readFileSync(f, 'utf8') + '\n' + marker + '\n');
-  execFileSync('git', ['add', '-A'], { cwd: site });
-  manifest();
+  // 4. updates arrive by themselves (sw.js sync, asked by shared/safety.js on every page)
+  const bump = (tag) => {
+    // popoff/index.html: a file the page under test never loads, so only the background sync can store it
+    const marker = `<!-- update-check ${engine} ${tag} ${Date.now()} -->`;
+    const f = join(site, 'popoff/index.html');
+    writeFileSync(f, readFileSync(f, 'utf8') + '\n' + marker + '\n');
+    execFileSync('git', ['add', '-A'], { cwd: site });
+    manifest();
+    return marker;
+  };
+
+  const waitStored = async (p, marker, ms = 60000) => {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(1000)) {
+      const has = await p.evaluate(async (m) => {
+        const c = await caches.open('gn-files-v1');
+        const k = (await c.keys()).find((r) => /\/popoff\/index\.html$/.test(r.url));
+        return !!k && (await (await c.match(k)).text()).includes(m);
+      }, marker).catch(() => false);
+      if (has) return true;
+    }
+    return false;
+  };
+
+  // 4a. a new version, opened straight into a game (never the hub): the stored copy updates in
+  //     the background with no taps, then serves the new file offline
+  const m1 = bump('game');
   ctx = await open(engine, profile, false);
   {
-    const { p } = await visit(ctx, BASE, 1000);
-    // the hub re-syncs a few seconds after it opens
-    const ok = await p.waitForFunction(() => document.querySelector('#offl').classList.contains('ready'), null, { timeout: 60000 }).then(() => true, () => false);
-    await sleep(1000);
+    const { p } = await visit(ctx, BASE + 'longshot/?dev', 500);
+    const ok = await waitStored(p, m1);
     await ctx.setOffline(true);
-    const got = await p.evaluate(async () => (await (await fetch('shared/brand.js')).text()).slice(-200));
-    const updated = ok && got.includes(marker);
-    console.log('  update after going online:', updated ? 'picked up ✓' : 'NOT picked up');
-    if (!updated) fail('stored copy did not update');
+    const got = await p.evaluate(async () => (await (await fetch('../popoff/')).text()).slice(-200));
+    console.log('  update while in a game:', ok && got.includes(m1) ? 'arrived by itself ✓' : 'NOT picked up');
+    if (!(ok && got.includes(m1))) fail('stored copy did not update from a game page');
+    await ctx.setOffline(false);
+    // 4b. a page left open (like the iPhone app in the background): connection comes back /
+    //     app returns -> it checks again, finds the newer version and says so
+    const m2 = bump('resume');
+    const seen = p.evaluate(() => new Promise((res) => {
+      addEventListener('gn-sync', (e) => { if (e.detail.final && e.detail.state === 'updated') res(e.detail); });
+      setTimeout(() => res(null), 60000);
+    }));
+    await p.evaluate(() => dispatchEvent(new Event('online')));
+    const d = await seen;
+    const ok2 = d && d.newer && await waitStored(p, m2, 5000);
+    console.log('  update on resume of an open page:', ok2 ? 'arrived, page told it is out of date ✓' : 'NOT picked up ' + JSON.stringify(d));
+    if (!ok2) fail('open page did not pick up an update on resume');
+    await p.close();
   }
+  {
+    // 4c. the hub sat in the background while a new version came out (iPhone app left open):
+    //     coming back reloads it to the newest version, with a short "Updated" note
+    const { p } = await visit(ctx, BASE, 3500);
+    bump('hub');
+    const reloaded = p.waitForEvent('load', { timeout: 40000 }).then(() => true, () => false);
+    await p.evaluate(() => {
+      let vis = 'hidden';
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => vis });
+      document.dispatchEvent(new Event('visibilitychange'));
+      const real = Date.now; Date.now = () => real() + 5 * 60000; // five minutes away
+      vis = 'visible'; document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const r = await reloaded;
+    const toast = r && await p.waitForFunction(() => document.body.innerText.includes('Updated to the newest version'), null, { timeout: 8000 }).then(() => true, () => false);
+    console.log('  hub left open, comes back:', r && toast ? 'reloaded to the newest + note ✓' : `reload ${r} note ${toast}`);
+    if (!(r && toast)) fail('hub did not refresh after coming back to a newer version');
+    // 4d. the hub panel shows the live state
+    await p.click('#offl');
+    const lead = await p.waitForFunction(() => /Up to date/.test(document.querySelector('#offbox .lead').textContent) && document.querySelector('#offbox .lead').textContent, null, { timeout: 30000 }).then((h) => h.jsonValue(), () => '');
+    console.log('  panel:', lead ? lead.slice(0, 60) + '… ✓' : 'did not say Up to date');
+    if (!lead) fail('panel did not show Up to date');
+  }
+  await ctx.close();
+  // 4e. after the automatic updates, a cold start on a plane still opens everything
+  ctx = await open(engine, profile, true);
+  for (const g of ['', 'popoff/?dev', 'crown/?dev']) {
+    const { p, errs, miss } = await visit(ctx, BASE + g, 3000);
+    const dead = await p.evaluate(() => document.body.innerText.includes('was not downloaded yet')).catch(() => true);
+    if (dead || errs.length || miss.length) fail(`offline after updates, /${g}: ${dead ? 'not stored ' : ''}${[...errs, ...miss].slice(0, 4).join('; ')}`);
+    await p.close();
+  }
+  console.log('  offline after the updates: hub + games open ✓');
   await ctx.close();
 }
 

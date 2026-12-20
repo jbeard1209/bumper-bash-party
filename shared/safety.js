@@ -13,6 +13,10 @@
 // 4. Offline play: links the app manifest + Home Screen icon on every page (so "Add to Home
 //    Screen" works from any game), and shows a small note when the device is offline that
 //    online rooms need internet (everything else runs from the stored copy, see shared/offline.js).
+// 5. Offline copy updates itself: asks the service worker to fetch whatever changed whenever a
+//    page opens, the app comes back to the foreground, or the connection returns (sw.js, end).
+//    Reports back as a 'gn-sync' window event (detail.final + detail.newer when the site has a
+//    newer version than this open page; the hub uses that to refresh itself between games).
 (function () {
   const here = (document.currentScript && document.currentScript.src) || location.href;
   const root = new URL('../', here); // this file lives in <root>/shared/
@@ -199,5 +203,45 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(note, 800)); else setTimeout(note, 800);
     const mark = () => document.documentElement.classList.toggle('gn-offline', navigator.onLine === false);
     mark(); window.addEventListener('offline', mark); window.addEventListener('online', mark);
+  } catch (e) { /* ignore */ }
+
+  // 5. automatic offline updates
+  try {
+    const sw = navigator.serviceWorker;
+    const okHost = location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+    if (okHost && sw && !window.GN_NO_SW && typeof caches !== 'undefined') {
+      const app = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+      const saveData = () => !!(navigator.connection && navigator.connection.saveData);
+      let pageVer = null, hiddenAt = 0, periodic = false;
+      const ask = (force) => {
+        if (navigator.onLine === false) return;
+        sw.ready.then((reg) => {
+          if (force) reg.update().catch(() => {}); // a new sw.js too, even when iOS kept the app open for days
+          // The Home Screen / installed app downloads everything on its own; a browser tab only
+          // keeps an earlier "Download all games" current.
+          if (reg.active) reg.active.postMessage({ type: 'gn-sync', force: !!force, full: app() && !saveData() });
+          if (!periodic && reg.periodicSync && app()) {
+            periodic = true;
+            reg.periodicSync.register('gn-sync', { minInterval: 12 * 3600 * 1000 }).catch(() => {});
+          }
+        }).catch(() => {});
+      };
+      sw.addEventListener('message', (e) => {
+        const d = e.data;
+        if (!d || d.type !== 'gn-sync') return;
+        const detail = Object.assign({}, d);
+        if (d.final && d.version) { if (!pageVer) pageVer = d.version; detail.newer = d.version !== pageVer; }
+        window.dispatchEvent(new CustomEvent('gn-sync', { detail }));
+      });
+      const go = () => setTimeout(() => ask(false), 1500); // after the page's own first loads
+      if (document.readyState === 'complete') go(); else window.addEventListener('load', go);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+        ask(hiddenAt && Date.now() - hiddenAt > 60000);
+      });
+      window.addEventListener('pageshow', (e) => { if (e.persisted) ask(true); }); // back/forward cache, iOS app resume
+      window.addEventListener('online', () => ask(true));
+      setInterval(() => { if (document.visibilityState === 'visible') ask(true); }, 20 * 60 * 1000);
+    }
   } catch (e) { /* ignore */ }
 })();
