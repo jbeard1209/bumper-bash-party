@@ -40,8 +40,9 @@ export function makeCPU(level = 'normal', seed = 1) {
   // submission it squeezes. It picks its moves by position, health and style.
   let actSeen = null, defAt = -1;
   const GDEF = { easy: 0.3, normal: 0.45, hard: 0.6, pro: 0.7 }[level] ?? 0.55;
-  const PACE = { easy: 15, normal: 12, hard: 10, pro: 9 }[level] ?? 12;      // ticks between presses in a struggle
-  const SLIP = { easy: 0.14, normal: 0.08, hard: 0.04, pro: 0.02 }[level] ?? 0.08; // chance a press is the wrong button
+  const PACE = { easy: 11, normal: 11, hard: 10, pro: 10 }[level] ?? 12;      // ticks between presses in a struggle
+  const SUBK = { easy: 0.4, normal: 0.65 }[level] ?? 1; // beginners' opponents don't hunt submissions much
+  const SLIP = { easy: 0.08, normal: 0.06, hard: 0.04, pro: 0.035 }[level] ?? 0.08; // chance a press is the wrong button
   let nextPress = 0, stepSeen = -1;
   const press = (m) => { const inp = { [m.key === 'back' ? 'x' : m.key]: true }; if (m.down) inp.duck = true; return inp; };
   function groundThink(fight, me, o) {
@@ -82,7 +83,7 @@ export function makeCPU(level = 'normal', seed = 1) {
       if (rnd() > 0.035 + 0.06 * L.aggro) return inp;
       const subs = M.filter((m) => m.kind === 'sub'), adv = M.find((m) => m.kind === 'pass' || m.kind === 'back');
       const hurt = 1 - o.hp / 100;
-      if (subs.length && rnd() < (0.012 + 0.45 * hurt * hurt) * (0.6 + 0.6 * L.read) * (FL.shoot > 1.5 ? 1.3 : 1) * (g.pos >= 3 ? 1.4 : 1)) return press(subs[Math.floor(rnd() * subs.length)]);
+      if (subs.length && rnd() < SUBK * (0.005 + 0.45 * hurt * hurt) * (0.6 + 0.6 * L.read) * (FL.shoot > 1.5 ? 1.3 : 1) * (g.pos >= 3 ? 1.4 : 1)) return press(subs[Math.floor(rnd() * subs.length)]);
       if (adv && rnd() < (0.18 + 0.12 * L.read) * (me.style === 'wrestler' ? 1.6 : 1) * (o.covering ? 1.8 : 1)) return press(adv);
       // strikers would rather be standing
       if (FL.shoot < 0.6 && g.pos < 2 && rnd() < 0.05) { inp[me.face > 0 ? 'l' : 'r'] = true; return inp; }
@@ -94,7 +95,7 @@ export function makeCPU(level = 'normal', seed = 1) {
     if (rnd() > 0.025 + 0.04 * L.aggro) return inp;
     const subs = M.filter((m) => m.kind === 'sub'), sweep = M.find((m) => m.kind === 'sweep'), esc = M.find((m) => m.kind === 'escape');
     const r = rnd();
-    if (subs.length && r < 0.015 + 0.25 * (1 - o.hp / 100) ** 2) return press(subs[Math.floor(rnd() * subs.length)]);
+    if (subs.length && r < SUBK * (0.006 + 0.25 * (1 - o.hp / 100) ** 2)) return press(subs[Math.floor(rnd() * subs.length)]);
     if (sweep && r < 0.45 * (me.style === 'wrestler' ? 1.4 : 1)) return press(sweep);
     return press(esc);
   }

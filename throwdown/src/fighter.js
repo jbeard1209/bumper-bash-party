@@ -313,11 +313,14 @@ export class FighterView {
     if (!this.ready) return;
     // on top, kneel a hand's width further back so the bottom fighter's raised knee doesn't pass through the hips (view only)
     // and slide up the body as the position improves: guard (between the legs), half guard, side control, mount (astride the chest)
-    const GO = [-0.15, -0.06, 0.12, 0.36, 0.1];
-    let gWant = f.st === 'top' && f.sf >= 27 ? GO[f.gpos | 0] : 0, gY = 0;
+    const GO = [-0.15, -0.06, 0.12, 0.36, 0.04];
+    const GP = g ? g.pos : (f.gpos | 0); // the position right now (the fighter's copy lags a tick behind a reversal)
+    let gWant = f.st === 'top' && f.sf >= 27 ? GO[GP] : 0, gY = 0;
     // a ground move on its way shows in the bodies (view only): a pass slides the top fighter toward the
     // next position, an escape is a hip-scoot away, a sweep rocks them both
-    const A = g && g.act, p = A ? Math.min(1, A.t / A.len) : 0, mine = A && A.who === f.i, wob = Math.sin(performance.now() / 70) * 0.012 * p;
+    const A = g && g.act, mine = A && A.who === f.i;
+    let p = A ? Math.min(1, A.t / A.len) : 0;
+    const wob = Math.sin(performance.now() / 70) * 0.012 * p;
     // a submission: both bodies play its two-body clip (set up -> locked in -> squeeze -> tap), by progress
     const onMat = (f.st === 'top' || f.st === 'bottom') && f.sf >= 27;
     let subClip = null, subU = 0;
@@ -333,16 +336,43 @@ export class FighterView {
         if (f.st === 'top') gWant = 0.4 - (meta.d0 + (meta.d1 - meta.d0) * k);
       }
     }
+    // two-body transitions (back take, turning in from the back, sweeps): both bodies play their half by
+    // progress, the roots follow the clip's own spacing (meta dk / off) and the one underneath turns round
+    // (meta turn) only while sitting up tucked, so nobody's legs sweep through the other fighter
+    let tClip = null;
     if (A && onMat && !subClip) {
-      if (A.kind === 'pass' && mine) gWant = GO[f.gpos | 0] + (GO[Math.min(3, (f.gpos | 0) + 1)] - GO[f.gpos | 0]) * p + wob;
-      else if (A.kind === 'back' && mine) gWant = GO[3] + (GO[4] - GO[3]) * p;
+      const pos = g.pos, top = f.st === 'top';
+      const nm = A.kind === 'back' ? (top ? 'gBackT' : 'gBackB')
+        : A.kind === 'escape' && A.to === 'turn' ? (top ? 'gTurnT' : 'gTurnB')
+        : A.kind === 'sweep' ? (mine ? 'gSweepA' : 'gSweepD') + pos : null;
+      if (nm && this.actions[nm]) tClip = nm;
+    }
+    // a transition that was stopped part-way (DEFEND in the green) plays back to where it started,
+    // instead of blending a half-risen body straight into the lying pose
+    if (tClip) this.rw = { name: tClip, u: p, st: f.st, pos: g.pos };
+    else if (this.rw) {
+      const R = this.rw;
+      if (!onMat || f.st !== R.st || !g || g.pos !== R.pos || A) this.rw = null;
+      else if ((R.u -= dt * 2.6) <= 0) this.rw = null;
+      else { tClip = R.name; p = R.u; }
+    }
+    const ss = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a || 1))); return u * u * (3 - 2 * u); };
+    let tMeta = null;
+    if (tClip) {
+      tMeta = this.clips[tClip].userData.meta;
+      if (tMeta.dk) { const K = tMeta.dk; let i = 0; while (i < K.length - 2 && K[i + 1][0] <= p) i++; gWant = 0.4 - (K[i][1] + (K[i + 1][1] - K[i][1]) * ss(K[i][0], K[i + 1][0], p)); }
+      else if (tMeta.off) { const o = tMeta.off; gWant = o[2] + (o[3] - o[2]) * ss(o[0], o[1], p); }
+    } else if (A && onMat && !subClip) {
+      if (A.kind === 'pass' && mine) gWant = GO[GP] + (GO[Math.min(3, GP + 1)] - GO[GP]) * p + wob;
       else if (A.kind === 'escape' && mine) gWant = -0.16 * p + wob;
       else if (A.kind === 'escape') gWant += -0.06 * p;
       else if (A.kind === 'sweep') gWant += (mine ? 0.05 : -0.05) * p + wob * 2;
     }
-    this.flipT = (this.flipT || 0) + (((f.st === 'bottom' && f.sf >= 27 && (f.gpos | 0) === 4 && !(A && A.kind === 'escape')) ? 1 : 0) - (this.flipT || 0)) * Math.min(1, dt * 8);
+    if (tMeta && tMeta.turn) { const t = tMeta.turn; this.flipT = t[2] + (t[3] - t[2]) * ss(t[0], t[1], p); }
+    else this.flipT = (this.flipT || 0) + (((f.st === 'bottom' && f.sf >= 27 && GP === 4) ? 1 : 0) - (this.flipT || 0)) * Math.min(1, dt * 8);
     this.gOff = this.gOff || 0; this.gY = this.gY || 0;
-    this.gOff += (gWant - this.gOff) * Math.min(1, dt * 6);
+    // during a two-body transition the spacing is exact (it starts where the position left it)
+    if (tMeta && (tMeta.dk || tMeta.off)) this.gOff += (gWant - this.gOff) * Math.min(1, dt * 30); else this.gOff += (gWant - this.gOff) * Math.min(1, dt * 6);
     this.gY += (gY - this.gY) * Math.min(1, dt * 6);
     // circling off the ropes: an arc out toward the camera and back (the sim only moves along x)
     const cz = f.st === 'circle' ? Math.sin(Math.min(1, f.sf / 24) * Math.PI) * 0.6 : 0;
@@ -352,13 +382,18 @@ export class FighterView {
     // in back control the fighter underneath sits facing away from the one behind them
     const want = (f.face > 0 ? Math.PI / 2 : -Math.PI / 2) + Math.PI * this.flipT;
     let d = want - this.root.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
-    this.root.rotation.y += d * Math.min(1, dt * 14);
+    this.root.rotation.y += d * (tMeta && tMeta.turn ? 1 : Math.min(1, dt * 14));
     const st = f.st;
     // on the ground: the clip follows the position, and a move on its way plays its own clip by progress
-    const gAct = subClip || (A && A.who === f.i && f.sf >= 27 && { pass: 'gPass', back: 'gBackT', escape: 'gEscape', sweep: 'gSweep' }[A.kind]);
-    const gIdle = st === 'top' ? ['groundTop', 'groundTop', 'groundSide', 'groundMount', 'groundBackT'][f.gpos | 0] : ['groundGuard', 'groundHalf', 'groundFlat', 'groundFlat', 'groundBackB'][f.gpos | 0];
+    const gAct = subClip || tClip || (A && A.who === f.i && f.sf >= 27 && { pass: 'gPass', escape: 'gEscape', sweep: 'gSweep' }[A.kind]);
+    const gIdle = st === 'top' ? ['groundTop', 'groundTop', 'groundSide', 'groundMount', 'groundBackT'][GP] : ['groundGuard', 'groundHalf', 'groundFlat', 'groundFlat', 'groundBackB'][GP];
     const gsub = st === 'top' ? (f.sf < 27 ? 'in' : f.gp >= 0 ? 'gp' + f.gpN : gAct || gIdle) : st === 'bottom' ? (f.sf < 27 ? 'in' : f.gh > 0 && !gAct ? 'hit' : gAct || gIdle) : '';
     const key = st + ':' + (f.move || '') + ':' + (st === 'walk' ? f.walk : '') + gsub;
+    // winning by submission from the mat: get up first, then celebrate (no kneeling body blending into a standing pose)
+    if (st === 'win' && (/^bottom/.test(this.curKey || '') || (/^top/.test(this.curKey || '') && (f.gpos | 0) === 4))) this.riseWin = 55 / 60; // lying or sitting
+    else if (st !== 'win') this.riseWin = 0;
+    else if (this.riseWin > 0) this.riseWin = Math.max(0, this.riseWin - dt);
+    const key2 = key + (st === 'win' && this.riseWin > 0 ? 'rise' : '');
     let name = 'idle', driven = null;
     switch (st) {
       case 'walk': name = f.walk > 0 ? 'walkF' : 'walkB'; break;
@@ -372,18 +407,23 @@ export class FighterView {
       case 'knockdown': name = 'knockdown'; break;
       case 'getup': name = 'getup'; break;
       case 'ko': name = 'ko'; break;
-      case 'win': name = fightPhase === 'over' ? 'victory' : 'taunt'; break;
+      case 'win': name = this.riseWin > 0 ? 'getup' : fightPhase === 'over' ? 'victory' : 'taunt'; break;
       case 'surgeStart': name = 'taunt'; driven = 'surge'; break;
       case 'sprawl': name = 'sprawl'; break;
       case 'stuffed': name = 'hitBody'; break;
-      case 'top': name = f.sf < 27 ? 'takedownTop' : f.gp >= 0 ? 'groundPunch' : gAct || gIdle; driven = f.gp >= 0 && f.sf >= 27 ? 'gp' : gAct ? 'gact' : null; break;
-      case 'bottom': name = f.sf < 27 ? 'takenDown' : gAct || (f.gh > 0 ? 'groundHit' : gIdle); driven = gAct ? 'gact' : null; break;
+      case 'top': name = f.sf < 27 ? 'takedownTop' : f.gp >= 0 ? ([0, 0, 'gpSide', 'gpMount', 'gpBack'][GP] || 'groundPunch') : gAct || gIdle; driven = f.gp >= 0 && f.sf >= 27 ? 'gp' : gAct ? 'gact' : null; break;
+      case 'bottom': name = f.sf < 27 ? 'takenDown' : gAct || (f.gh > 0 ? (GP === 4 ? 'gBackHit' : 'groundHit') : gIdle); driven = gAct ? 'gact' : null; break;
       default: name = fightPhase === 'intro' && f.sf < 70 ? 'intro' : 'idle';
     }
-    const fresh = key !== this.curKey, wasDown = /^(knockdown|getup|bottom|top)/.test(this.curKey || ''); this.prevKey = this.curKey; this.curKey = key;
+    const fresh = key2 !== this.curKey, wasDown = /^(knockdown|getup|bottom|top)/.test(this.curKey || ''); this.prevKey = this.curKey; this.curKey = key2;
     // rising from a kneel on top: blend up slowly instead of popping to standing
-    const fromTop = fresh && /^top/.test(this.prevKey || '') && st !== 'top' && st !== 'bottom';
-    const a = fresh || this.curName !== name ? this.setAction(name, st === 'attack' ? 0.06 : st === 'hitstun' || st === 'blockstun' ? 0.05 : fromTop ? 0.4 : 0.14) : this.cur;
+    const fromTop = fresh && /^(top|getup)/.test(this.prevKey || '') && st !== 'top' && st !== 'bottom';
+    // on the mat, changes of position blend over a longer moment (a body moving, not a pose popping)
+    const onGround = (st === 'top' || st === 'bottom') && f.sf >= 27 && !gsub.startsWith('gp') && !gsub.startsWith('hit');
+    // (a step or a guard straight after rising keeps blending up, rather than cutting the rise short)
+    this.clock = (this.clock || 0) + dt; if (fromTop) this.riseAt = this.clock;
+    const rising = this.clock - (this.riseAt ?? -9) < 0.4 && st !== 'attack' && st !== 'hitstun';
+    const a = fresh || this.curName !== name ? this.setAction(name, st === 'attack' ? 0.06 : st === 'hitstun' || st === 'blockstun' ? 0.05 : fromTop ? 0.4 : onGround ? 0.28 : rising ? 0.3 : 0.14) : this.cur;
     // knocked out while already down (or getting up): don't stand back up just to fall again
     if (fresh && st === 'ko' && wasDown) a.time = a.getClip().duration * 0.55;
     if (fresh && (st === 'hitstun' || st === 'blockstun' || st === 'attack' || gsub.startsWith('gp') || gsub.startsWith('hit'))) { a.reset(); a.setEffectiveWeight(1); }
@@ -397,14 +437,14 @@ export class FighterView {
       a.paused = true; a.time = Math.min(dur - 1e-3, Math.max(0, t));
     } else if (driven === 'gact') {
       // a ground move: the clip runs as far as the move has got (a submission: see subU above)
-      const clip = a.getClip(); a.paused = true; a.time = Math.min(clip.duration - 1e-3, (subClip ? subU : A.t / A.len) * clip.duration);
+      const clip = a.getClip(); a.paused = true; a.time = Math.min(clip.duration - 1e-3, (subClip ? subU : p) * clip.duration);
     } else if (driven === 'gp') {
       // the punch lands on the sim's impact tick (12 of 24)
       const clip = a.getClip(), imp = (clip.userData.meta || {}).impact ?? 0.2, dur = clip.duration;
       const t = f.gp <= 12 ? (f.gp / 12) * imp : imp + ((f.gp - 12) / 12) * (dur - imp);
       a.paused = true; a.time = Math.min(dur - 1e-3, Math.max(0, t));
     } else if (st === 'knockdown') { a.paused = false; a.setEffectiveTimeScale(1); }
-    else if (st === 'getup') { a.paused = false; a.setEffectiveTimeScale(a.getClip().duration / (55 / 60)); }
+    else if (st === 'getup' || (st === 'win' && this.riseWin > 0)) { a.paused = false; a.setEffectiveTimeScale(a.getClip().duration / (55 / 60)); }
     else if (st === 'hitstun' || st === 'blockstun') { a.paused = false; a.setEffectiveTimeScale(Math.max(0.6, a.getClip().duration / ((f.stun || 15) / 60))); }
     else if (driven === 'dizzy') { a.paused = true; a.time = Math.min(a.getClip().duration * 0.5, 0.2 + 0.05 * Math.sin(f.sf * 0.2)); }
     else { a.paused = false; a.setEffectiveTimeScale(st === 'walk' ? 1.1 : 1); }

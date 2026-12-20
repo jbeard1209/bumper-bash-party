@@ -39,6 +39,7 @@ for (const engine of process.argv.slice(2).length ? process.argv.slice(2) : ['we
   for (const [vn, [w, h]] of Object.entries(VIEWS)) {
     const ctx = await b.newContext({ viewport: { width: w, height: h }, isMobile: engine === 'chromium', hasTouch: true, userAgent: UA });
     for (const [g, [open, go]] of Object.entries(NAV)) {
+      if (process.env.GAMES && !process.env.GAMES.split(',').includes(g)) continue; // GAMES=kart,crown checks only those
       if (process.env.GAMES && !process.env.GAMES.split(',').includes(g)) continue; // GAMES=kart,crown to check some
       const p = await ctx.newPage(); const errs = [];
       p.on('pageerror', (e) => errs.push(e.message.split('\n')[0]));
