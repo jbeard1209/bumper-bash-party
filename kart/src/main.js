@@ -10,7 +10,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { Kart, collideKarts, laneX, DASH_COST, ZAP_COST, CLASSES, CLASS_IDS, PLAYER_COLORS, PLAYER_CSS, PAINT_NAMES, TRAILS } from './kart.js';
 import { Recorder } from './replay.js';
-import { MODES, ROUND_SETS, StarMode, BombMode, BOLT_MATS, PracticeMode, PRACTICE_STEPS } from './modes.js';
+import { Tutor, tutorSeen, tutorEndHTML } from '../../shared/tutor.js';
+import { MODES, ROUND_SETS, StarMode, BombMode, BOLT_MATS, PracticeMode } from './modes.js';
 import { flyPose, FLY_SECONDS, FLY_MAX_MS } from './flyover.js';
 import { itemShowcase } from './track.js';
 import { makeSky, makeHills, Particles } from './world.js';
@@ -397,6 +398,7 @@ function warmShaders() {
 }
 
 function startMatch() {
+  stopTutor();
   game.practice = false;
   try { localStorage.setItem('bbp-settings', JSON.stringify(settings)); } catch (e) { /* storage may be off */ }
   clearKarts();
@@ -431,9 +433,36 @@ function startMatch() {
   nextRound();
 }
 
-// a guided solo round with three easy CPUs: no clock, no score, one move at a time
+// ---------------------------------------------------------------- tutorial
+// A short guided race, one move at a time (shared/tutor.js shows the card; PracticeMode puts the
+// right road in front of the player and says when the move was done). No intro page to read:
+// it goes straight to 3-2-1.
+let tut = null;
+function tutorOff() { hudEl.classList.remove('practice'); document.body.classList.remove('kart-tut', 'kart-tut-race'); }
+function stopTutor() { if (tut) { const t = tut; tut = null; t.stop('quit'); } tutorOff(); }
+const K = (k) => `<kbd>${k}</kbd>`;
+function tutorSteps() {
+  const m = () => game.mode;
+  const step = (id, o) => ({
+    id, ...o,
+    enter: () => { if (m() instanceof PracticeMode) m().setLesson(id, touch.enabled); },
+    check: () => m() instanceof PracticeMode && m().lesson === id && m().passed,
+    paused: () => game.state !== 'play',
+  });
+  return [
+    step('go', { say: { keys: `Hold ${K('W')} to drive`, touch: 'Hold BRAKE to slow down' }, sub: { keys: `${K('S')} is the brake`, touch: 'Your kart drives by itself' }, point: () => (touch.enabled ? $('t-brake') : null) }),
+    step('lane', { say: { keys: `Tap ${K('A')} or ${K('D')} to change lanes`, touch: 'Swipe left or right to change lanes' }, sub: 'Do it twice' }),
+    step('dodge', { say: 'Crates block lanes. Steer into the gap', sub: 'Pass two rows without crashing', help: 'There is always a gap in the lane next to you', helpAfter: 9 }),
+    step('jump', { say: { keys: `Press ${K('Space')} to hop low walls`, touch: 'Tap the road to hop low walls' }, sub: 'Hop two striped walls', help: 'Jump just before you reach the wall', helpAfter: 8 }),
+    step('trick', { say: { keys: `In the air, press ${K('Space')} again to flip`, touch: 'In the air, tap again to flip' }, sub: 'Land the flip for a speed boost', help: 'Jump, then jump again straight away', helpAfter: 8 }),
+    step('dash', { say: { keys: `Press ${K('E')} to Dash through crates`, touch: 'Press ⚡ to Dash through crates' }, sub: 'A Dash costs ⚡ energy. Blue sparks refill it', point: () => (touch.enabled ? $('t-action') : null), help: 'Dash when the crates are close', helpAfter: 8 }),
+    step('zap', { say: { keys: `Close behind a kart? ${K('E')} Zaps it`, touch: 'Close behind a kart? ⚡ Zaps it' }, sub: 'A Zap slows them so you can pass', point: () => (touch.enabled ? $('t-action') : null) }),
+    step('finish', { say: 'Now race! First over the line wins', sub: 'The finish line is just ahead', ok: 'Finished!', hold: 1.4 }),
+  ];
+}
 function startPractice() {
   stopAttract();
+  stopTutor();
   clearKarts();
   game.practice = true;
   const me = new Kart(scene, 0, settings.names[0] || 'Player 1', false, settings.classes[0]); me.slot = 0;
@@ -444,36 +473,43 @@ function startPractice() {
   game.round = 1; game.playlist = []; game.lastRoundRank = new Map(); game.lastMode = PracticeMode;
   loadMode(PracticeMode);
   game.mode.spawn(game.karts);
-  for (const k of game.karts) { k.crown.visible = false; k.hasCrown = false; k.underdog = 0; k.handicapMul = k.isBot ? 0.85 : 1; }
+  for (const k of game.karts) { k.crown.visible = false; k.hasCrown = false; k.underdog = 0; k.handicapMul = k.isBot ? 0.8 : 1; }
   game.matchPoint = [];
   game.state = 'intro';
   hudEl.classList.add('hidden');
   startMusic(PracticeMode.info.theme.music, 0.15);
-  showIntro(PracticeMode);
+  const t = tut = new Tutor({ game: 'kart', accent: '#ffd43b', dock: 'top', steps: tutorSteps(), onEnd: (why) => {
+    if (tut !== t) return;
+    tut = null; tutorOff();
+    if (why === 'done') finishRound();
+    else if (why === 'skip') { startMusic('menu'); showMenu(); }
+  } });
+  t.start(); t.show(false);
+  beginCountdown();
 }
-const COACH = {
-  keys: { go: 'Hold <kbd>W</kbd> to drive', lane: 'Tap <kbd>A</kbd> or <kbd>D</kbd> to change lanes (try it twice)', jump: 'Press <kbd>Space</kbd> to jump. Hop over low walls', trick: 'Air trick: jump, then quickly press <kbd>Space</kbd> again. Finish the spin before you land for a boost', dash: 'Press <kbd>E</kbd> or <kbd>Left Shift</kbd> to ⚡ Dash. It smashes through barriers', stuck: 'Stuck? Change lanes with <kbd>A</kbd> <kbd>D</kbd>, jump with <kbd>Space</kbd>, or press <kbd>E</kbd> to Dash through', grab: 'Now grab the glowing ⭐ star up ahead!', hold: 'Hold the star! You score every second you carry it', steal: 'Star knocked loose! When a CPU grabs it, steal it back: ram them, bash them from the side, or get close and press <kbd>E</kbd> to Zap', done: '🎉 You know every move. Nice driving!' },
-  touch: { go: 'Your kart drives by itself. Hold BRAKE to slow down, let go to speed up', lane: 'Swipe left or right to change lanes (try it twice)', jump: 'Tap or swipe up to jump. Hop over low walls', trick: 'Air trick: jump, then quickly tap again. Finish the spin before you land for a boost', dash: 'Press ⚡ to Dash. It smashes through barriers', stuck: 'Stuck? Swipe to change lanes, tap to jump, or press ⚡ to Dash through', grab: 'Now grab the glowing ⭐ star up ahead!', hold: 'Hold the star! You score every second you carry it', steal: 'Star knocked loose! When a CPU grabs it, steal it back: ram them, bash them from the side, or get close and press ⚡ to Zap', done: '🎉 You know every move. Nice driving!' },
-};
-function coachText(id) {
-  const pad = navigator.getGamepads && navigator.getGamepads()[0];
-  let t = (touch.enabled ? COACH.touch : COACH.keys)[id] || '';
-  if (pad && !touch.enabled) t = t.replace(/<kbd>W<\/kbd>/, '<kbd>W</kbd> / <kbd>RT</kbd>').replace(/<kbd>Space<\/kbd>/g, '<kbd>Space</kbd> / <kbd>A</kbd>').replace(/<kbd>E<\/kbd>( or <kbd>Left Shift<\/kbd>)?/g, '<kbd>E</kbd> / <kbd>X</kbd>');
-  return t;
+// the card is up only while driving; a player parked against a barrier gets one extra line
+function tutorTick() {
+  if (!tut) return;
+  const on = game.state === 'play';
+  tut.show(on);
+  hudEl.classList.add('practice');
+  const m = game.mode;
+  document.body.classList.add('kart-tut');
+  document.body.classList.toggle('kart-tut-race', m instanceof PracticeMode && m.lesson === 'finish');
+  if (on && m instanceof PracticeMode && m.stuckT > 1.5 && !tut.helped) tut.help(touch.enabled ? 'Stuck? Swipe into a gap, tap to hop, or press ⚡' : `Stuck? ${K('A')} ${K('D')} to a gap, ${K('Space')} to hop, or ${K('E')} to Dash`);
 }
 function showPracticeDone() {
   game.state = 'results';
   hudEl.classList.add('hidden');
+  const p = game.karts.find((k) => !k.isBot), m = game.mode;
+  const place = m instanceof PracticeMode && p ? m.done.indexOf(p) : 0;
   screenEl.className = 'clear';
-  screenEl.innerHTML = `
-    <div class="panel">
-      <div class="modeicon">🎓</div>
-      <h2>Practice complete!</h2>
-      <div class="howto">You can drive, change lanes, jump, flip, Dash, grab the star and steal it back. In a real match every round has a twist, and whoever has the most points at the end wins.</div>
-      <button id="b-go">Play a match</button>
-      <button class="alt" id="b-again">Practice again</button>
-      <button class="alt" id="b-menu">Main menu</button>
-    </div>`;
+  screenEl.innerHTML = `<div class="panel tutdone">${tutorEndHTML({ title: place === 0 ? 'You won the race!' : 'You’re ready to race!', icon: '🏁', points: [
+    ['🏁', '<b>First over the line wins the round.</b> Later rounds are worth more.'],
+    ['🚧', '<b>Crates stop you dead.</b> Steer into a gap, hop low walls, or Dash through.'],
+    ['⚡', '<b>Energy is everything.</b> Blue sparks, close calls and flips fill it.'],
+    ['🏆', '<b>Reach the points target, then win a round.</b> That wins the match.'],
+  ], buttons: [['Play a match', 'id="b-go"', 'gs-go'], ['Tutorial again', 'id="b-again"', 'alt'], ['Menu', 'id="b-menu"', 'alt']] })}</div>`;
   $('b-go').onclick = () => { startMusic('menu'); showSetup(); };
   $('b-again').onclick = startPractice;
   $('b-menu').onclick = () => { startMusic('menu'); showMenu(); };
@@ -529,7 +565,7 @@ function nextRound() {
   showIntro(M);
 }
 
-function finishRound() { game.state = 'finish'; game.finishT = 1.8; center(game.practice ? 'DONE!' : 'FINISH!'); sfx.win(); }
+function finishRound() { game.state = 'finish'; game.finishT = 1.8; center(game.practice ? '' : 'FINISH!'); sfx.win(); }
 
 function scoreRound() {
   const ranking = roundRanking();
@@ -588,6 +624,7 @@ function setupShell(render) {
 }
 
 function showMenu() {
+  stopTutor();
   game.state = 'menu';
   game.watch = false; spec.stop(); document.body.classList.remove('kart-watch');
   hudEl.classList.add('hidden');
@@ -598,10 +635,10 @@ function showMenu() {
       <div class="fe-tl">
         <div class="fe-kick">Kart party</div>
         ${B.logo('kart')}
-        <div class="fe-tagline">Grab the star. Hold the star. Don’t lose the star.</div>
+        <div class="fe-tagline">Dodge the crates. Dash the gaps. First over the line.</div>
         <div class="fe-menu">
           <button class="fe-item primary" id="b-play">Play<small>1–10 RACERS</small></button>
-          <button class="fe-item" id="b-practice">Practice<small>LEARN THE MOVES</small></button>
+          <button class="fe-item" id="b-practice">Tutorial<small>${tutorSeen('kart') ? 'LEARN THE MOVES' : 'NEW? START HERE · 90 SEC'}</small></button>
           <button class="fe-item" id="b-online">Play online<small>ROOM CODE</small></button>
         </div>
       </div>
@@ -611,7 +648,7 @@ function showMenu() {
       <h1 class="logo">BUMPER BASH<br>PARTY</h1>
       <div class="sub">Grab the star, hold the star, don't lose the star. A kart party for up to 10 racers: friends, online players and CPU karts. Whoever holds the star scores. Everyone else is hunting them.</div>
       <button id="b-play">▶ Play</button>
-      <button id="b-practice">🎓 Practice</button>
+      <button id="b-practice">🎓 Tutorial</button>
       <button id="b-online">🌐 Play online</button>
       <button class="alt" id="b-how">How to play</button>
       <div class="tip" style="margin-top:10px">Go, change lanes, jump, and one ⚡ Action button · <kbd>M</kbd> mute · <kbd>Esc</kbd> pause</div>
@@ -1115,10 +1152,7 @@ function updateHUD(dt) {
   if (hudTimer > 0) return;
   hudTimer = 0.1;
   const m = game.mode;
-  const coach = $('hud-coach'), pid = m instanceof PracticeMode ? m.stepId : null;
-  coach.classList.toggle('hidden', !pid);
-  if (pid) { setHTML(coach, `${pid === 'done' ? '' : `<b>${m.step + 1}/${PRACTICE_STEPS.length}</b> `}${m.stuckT > 1.5 && pid !== 'go' ? coachText('stuck') : coachText(pid)}`); if (coach.__step !== pid) { coach.__step = pid; coach.classList.remove('pop'); void coach.offsetWidth; coach.classList.add('pop'); } }
-  hudEl.classList.toggle('practice', !!pid);
+  tutorTick();
   setText($('hud-mode'), `${m.constructor.info.icon} ${m.constructor.info.name}`);
   const tl = game.role === 'client' ? (game.snap && game.snap.tl) : m.timeLeft;
   const tEl = $('hud-timer');
