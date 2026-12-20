@@ -301,3 +301,4 @@ body.wr-touch.wr-intro #ctl-panel { display: none; }
 /* race course bar: smaller on phones and in split screen */
 @media (max-height: 500px), (max-width: 560px) { .vbadge .course { padding: 5px 10px 4px; } .vbadge .course .trk { width: 130px; height: 8px; } .vbadge .course small { font-size: 11px; } }
 #hud.split .vbadge .course .trk { width: 140px; }
+.sudden { color: #ffd23f; }

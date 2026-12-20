@@ -33,6 +33,19 @@ export function safeRespawn(R, W, p, rr) {
   return best;
 }
 
+export const SUDDEN_T = 35, FINAL_CAP = 90;
+const warp = (t) => (t <= SUDDEN_T ? t : t + 0.025 * (t - SUDDEN_T) * (t - SUDDEN_T));
+export const warpRate = (t) => (t <= SUDDEN_T ? 1 : 1 + 0.05 * (t - SUDDEN_T));
+function suddenDeath(R, W) {
+  R.timeLimit = FINAL_CAP; R.sudden = SUDDEN_T;
+  for (const c of W.cols) {
+    if (c.motion) { const m = c.motion; c.motion = (t) => m(warp(t)); }
+    if (c.glow) { const g = c.glow; c.glow = (t) => g(warp(t)); }
+  }
+  if (R.floorSafe) { const f = R.floorSafe; R.floorSafe = (x, z, t) => f(x, z, warp(t)); }
+  if (R.beatAt) { const f = R.beatAt; R.beatAt = (t) => { const b = f(warp(t)); b.bpm *= warpRate(t); return b; }; }
+}
+
 export class Show {
   constructor({ roster, mode = 'party', seed = 1, authority = true, me = 'host' }) {
     this.roster = roster.map((r) => Object.assign({ score: 0, alive: true, wins: 0, crown: false, last: 0 }, r));
@@ -146,8 +159,10 @@ export class Show {
     // No "fewest falls wins" rounds any more: stay-on-the-floor rounds are only ever the final (or a
     // One Round show), played last one standing. (respawnFalls is kept off; its HUD bits are unused.)
     R.respawnFalls = false;
-    // a final runs until one is left (the rounds keep getting harder), not until a clock runs out
-    if (this.lastRound && R.type === 'survival') { R.finalT0 = R.timeLimit; R.timeLimit = 300; }
+    // A final is last one standing and should be over in about a minute: from SUDDEN_T on, the
+    // round's own clock runs faster and faster (everything swings, rolls and drops quicker), and
+    // FINAL_CAP seconds is a hard stop (best total score among those still standing wins).
+    if (this.lastRound && R.type === 'survival') suddenDeath(R, W);
     const spawns = R.spawnsFor ? R.spawnsFor(msg.players.length) : R.spawns;
     const sideN = [0, 1].map((k) => msg.players.filter((d) => d.side === k).length), sideK = [0, 0];
     W.players = msg.players.map((d) => {
