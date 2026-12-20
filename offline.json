@@ -1,4 +1,4 @@
-{"version":"5c5f7c94ad80fb6c","groups":{"core":[["bolt-brawl/index.html",302,"91dea71789fac8439f3f30b4fa9362aef8414ec8"],
+{"version":"ee2b6e30477e126e","groups":{"core":[["bolt-brawl/index.html",302,"91dea71789fac8439f3f30b4fa9362aef8414ec8"],
 ["bonkfall/index.html",238,"82e4195a70b2fbceaa4a451f1f131d2d49d11431"],
 ["gambit/index.html",607,"21bd989fe0b396899a4ab63a88bdf07ec31a954f"],
 ["games.json",2965,"6721814dc65ba8fc73ad450a53b93ff1d52824b6"],
@@ -337,5 +337,5 @@
 ["throwdown/src/main.js",71679,"607d4221223c0c3cca2981005126d46cf0ac0ea7"],
 ["throwdown/src/net.js",3084,"45b7d6d0bae9d7d1a1038df5d8c749c69afbe61e"],
 ["throwdown/src/render.js",23916,"f1a1f244f63b25d025fab12806c94e4e62b2d9bd"],
-["throwdown/src/sim.js",42132,"13e39ee55edadfc603a729c0c2f0b1a86d33fdcc"],
+["throwdown/src/sim.js",42132,"dfdf5edb428f39182f5d0b0d4f129a5e006db297"],
 ["throwdown/style.css",21803,"45df158735ee471e95f1221ada947a71838bc4e9"]]},"external":["https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap","https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;800;900&display=swap","https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Nunito:wght@700;900&display=swap","https://fonts.googleapis.com/css2?family=Rajdhani:wght@600;700&family=Russo+One&display=swap"]}
