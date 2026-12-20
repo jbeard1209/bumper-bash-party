@@ -213,7 +213,7 @@ export class Game {
       }
     }
   }
-  setPos(p, x, y) { p.x = x; p.y = y; p.posSeq++; }
+  setPos(p, x, y) { p.x = x; p.y = y; p.posSeq++; p.avx = p.avy = 0; }
 
   emit(e) { this.events.push(e); }
   enemies(a, b) { return a.team !== b.team; }
@@ -345,6 +345,7 @@ export class Game {
       this.forcedSoft(p);
     }
     p.vx = (p.x - ox) / dt; p.vy = (p.y - oy) / dt;
+    { const k = Math.exp(-dt / 0.09); p.avx = (p.avx || 0) * k + p.vx * (1 - k); p.avy = (p.avy || 0) * k + p.vy * (1 - k); }
     p.inBush = this.grid.at(p.x, p.y) === '*';
 
     // queued burst shots
@@ -404,7 +405,9 @@ export class Game {
       if (!q.alive || !this.enemies(p, q) || !this.visibleTo(p.team, q)) continue;
       const d = hypot(q.x - p.x, q.y - p.y);
       const clear = lob || this.grid.los(p.x, p.y, q.x, q.y);
-      if (clear && d < nd) { nd = d; near = q; }
+      // out-of-range fallback: the nearest enemy you can see on screen, ones in the open first
+      const nsc = d + (clear ? 0 : 50);
+      if (nsc < nd) { nd = nsc; near = q; }
       if (d > range + RULES.radius) continue;
       const score = d + (clear ? 0 : 100); // nearest first; behind a wall only if nothing else
       if (score < bd) { bd = score; best = q; }
@@ -422,7 +425,9 @@ export class Game {
     if (!best && near) best = near; // out of range: at least shoot toward them
     if (!best) return null;
     let tx = best.x, ty = best.y;
-    let vx = best.vx || 0, vy = best.vy || 0;
+    // lead with the smoothed velocity (av*): the raw per-step one jitters, most of all for online
+    // guests whose reported position arrives every other step
+    let vx = best.avx ?? best.vx ?? 0, vy = best.avy ?? best.vy ?? 0;
     const vl = hypot(vx, vy); if (vl > 4.5) { vx *= 4.5 / vl; vy *= 4.5 / vl; } // don't over-lead a dash or knockback
     if (vx || vy) {
       let t = 0;
