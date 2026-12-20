@@ -31,4 +31,38 @@ for (const hero of HERO_IDS) {
   const ok = rate >= floor; if (!ok) failed = true;
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${hero.padEnd(6)} ${type.padEnd(6)} hit ${(rate * 100).toFixed(0)}% of ${shots} shots (floor ${floor * 100}%)`);
 }
+
+// Target rules: auto-aim only picks enemies the player can see on their own screen.
+{
+  const mk = () => {
+    const g = new Game({ mode: 'knockout', map: 'meadow', players: [{ id: 1, name: 'a', hero: 'nova', team: 0, human: true }, { id: 2, name: 'b', hero: 'tusk', team: 1, human: true }, { id: 3, name: 'c', hero: 'tusk', team: 1, human: true }] });
+    return [g, g.byId(1), g.byId(2), g.byId(3)];
+  };
+  const deg = (a) => Math.round(((a * 180 / Math.PI) % 360 + 360) % 360);
+  const rule = (name, ok) => { if (!ok) failed = true; console.log(`${ok ? 'ok  ' : 'FAIL'} rule: ${name}`); };
+  // a screen showing 6 tiles either side of x=15.5 and rows 5..13 (wider at the top, like the real camera)
+  const view = [5, 13, 8.5, 22.5, 9.5, 21.5];
+  {
+    // B is close but off the left edge of the screen, C is further but on screen: shoot C
+    const [g, A, B, C] = mk(); g.setPos(A, 14.5, 8.5); g.setPos(B, 7.5, 8.5); g.setPos(C, 22, 8.5); A.face = Math.PI;
+    rule('skips a nearer enemy that is off screen', deg(g.resolveAim(A, { auto: true, view }, false).a) === 0);
+    rule('without a view (tests, bots) the nearest enemy still counts', deg(g.resolveAim(A, { auto: true }, false).a) === 180);
+  }
+  {
+    // the only enemies are off screen: don't turn toward them, shoot where you face
+    const [g, A, B, C] = mk(); g.setPos(A, 15.5, 8.5); g.setPos(B, 15.5, 2.5); g.setPos(C, 25.5, 8.5); A.face = Math.PI / 2;
+    rule('never turns toward enemies off screen', deg(g.resolveAim(A, { auto: true, view }, false).a) === 90);
+  }
+  {
+    // out of range but on screen: turn toward them
+    const [g, A, B, C] = mk(); g.setPos(A, 9.5, 12.5); g.setPos(B, 20.5, 12.5); g.setPos(C, 30.5, 1.5); A.face = Math.PI;
+    rule('turns toward an on-screen enemy that is out of range', deg(g.resolveAim(A, { auto: true, view }, false).a) === 0);
+  }
+  {
+    // B hides in a bush 3 tiles away (bushes at x 11-12, row 9), C stands in the open: shoot C
+    const [g, A, B, C] = mk(); g.setPos(A, 15.5, 9.5); g.setPos(B, 12.5, 9.5); g.setPos(C, 19.5, 9.5);
+    g.update(1 / 60, new Map()); B.revealT = 0;
+    rule('ignores an enemy hidden in a bush', !g.visibleTo(0, B) && deg(g.resolveAim(A, { auto: true, view }, false).a) === 0);
+  }
+}
 process.exit(failed ? 1 : 0);

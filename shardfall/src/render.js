@@ -1544,6 +1544,13 @@ export class Renderer {
     if (!this.raycaster.ray.intersectPlane(this.groundPlane, p)) return null;
     return { x: p.x + this.W / 2, y: p.z + this.H / 2 };
   }
+  // the patch of ground the screen shows, for auto-aim (see Game.inView): [yTop, yBot, xLeftTop,
+  // xRightTop, xLeftBot, xRightBot] in game coords, or undefined before the camera is set up
+  groundView() {
+    const tl = this.screenToGame(0, 0), tr = this.screenToGame(innerWidth, 0), bl = this.screenToGame(0, innerHeight), br = this.screenToGame(innerWidth, innerHeight);
+    if (!tl || !tr || !bl || !br) return undefined;
+    return [tl.y, bl.y, tl.x, tr.x, bl.x, br.x];
+  }
   gameToScreen(x, y, h = 0) {
     const v = new THREE.Vector3(this.wx(x), h, this.wz(y)).project(this.camera);
     return { x: (v.x * 0.5 + 0.5) * innerWidth, y: (-v.y * 0.5 + 0.5) * innerHeight };
