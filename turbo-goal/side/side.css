@@ -47,3 +47,5 @@
 }
 body.touchui #feed { top: 56px; }
 body.sidekick #feed { top: 74px; }
+#hud.replaying .kboost, #hud.replaying #labels .clabel.me { display: none; }
+#replaytag { top: 84px; }
