@@ -174,7 +174,7 @@ const gSig = ['', ''];
 const TOUCH_NAMES = { punch: 'PUNCH', kick: 'KICK', grab: 'SHOOT', block: 'BLOCK', surge: 'SURGE', duck: '▼' };
 const SHORT = { gp: 'STRIKE', pass: 'PASS', back: 'TAKE BACK', leave: 'STAND', sweep: 'SWEEP', defend: 'DEFEND' };
 const SUB_SHORT = { armbar: 'ARMBAR', triangle: 'TRIANGLE', guillotine: 'GUILLO&shy;TINE', kimura: 'KIMURA', americana: 'AMERI&shy;CANA', armTriangle: 'ARM TRIANGLE', rnc: 'CHOKE', ankleLock: 'ANKLE LOCK', heelHook: 'HEEL HOOK' };
-const moveShort = (m, pos) => m.kind === 'sub' ? SUB_SHORT[m.sub] : m.kind === 'escape' ? (pos === 0 ? 'GET UP' : 'ESCAPE') : SHORT[m.kind];
+const moveShort = (m, pos) => m.kind === 'sub' ? SUB_SHORT[m.sub] : m.kind === 'escape' ? (pos === 0 ? 'GET UP' : pos === 4 ? 'TURN IN' : 'ESCAPE') : m.kind === 'pass' && pos === 2 ? 'MOUNT' : SHORT[m.kind];
 const isMe = (i) => isHumanAt(i) && app.kind !== 'watch' && !(app.train && i === 1);
 let touchSig = '';
 // phones: on the ground every button says what it does right now. In a submission the button to press

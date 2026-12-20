@@ -332,3 +332,5 @@ kbd.k-surge { background: #ff3df0; color: #fff; } kbd.k-block { background: #36e
   .gmeter { left: calc(50% + 40px); width: min(380px, calc(100vw - 480px)); min-width: 240px; }
   @keyframes gshake { 20% { transform: translateX(calc(-50% - 10px)); } 60% { transform: translateX(calc(-50% + 8px)); } }
 }
+body.td-onground .combo { display: none; }
+body.td-onground .pausebtn { transform: translateX(calc(-50% + 130px)); } /* clear of the position name */
