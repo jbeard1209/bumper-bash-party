@@ -35,3 +35,4 @@ jobs:
           node shardfall/test/autoaim.test.mjs
           node throwdown/tests/sim-test.mjs
           node crown/tests/checkpuzzles.mjs
+          node tests/lock-guard.test.mjs

@@ -8,6 +8,8 @@ code: checks and your own playtesting are the only review.
 
 - **Lock before you edit a game.** Set `"locked": true` on it in `games.json` and merge that first.
   Unlock only when the change is finished and verified. `?dev` on a game URL bypasses the lock.
+  CI enforces this (Lock guard): a PR that changes an unlocked game fails. The PR with the
+  changes may carry the unlock itself.
   A change under `shared/` reaches every game: verify it in every game.
 - **No right-click as a control.** Design for a Mac trackpad first, then phone touch.
 - **No lag is the top priority.** Headless runs miss real Safari lag; say so rather than claim it is fixed.
@@ -20,7 +22,7 @@ Run what covers your change, and paste the output in the PR, not just "tests pas
 - Rule tests (seconds, no browser):
   `node longshot/test/match.test.mjs`, `node popoff/tests/match.mjs`,
   `node shardfall/test/autoaim.test.mjs`, `node throwdown/tests/sim-test.mjs`,
-  `node crown/tests/checkpuzzles.mjs`
+  `node crown/tests/checkpuzzles.mjs`, `node tests/lock-guard.test.mjs`
 - Browser checks (need Playwright; each serves the repo itself):
   `node tests/start-button-check.mjs webkit chromium`, and the same for `rotate-check`,
   `offline-check`, `render-check`.
