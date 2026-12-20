@@ -148,6 +148,9 @@
           // already on screen and not covered by anything: nothing to do
           const hit = r.top >= 0 && r.bottom <= innerHeight + 1 && document.elementFromPoint(Math.min(Math.max(r.left + r.width / 2, 1), innerWidth - 1), r.top + r.height / 2);
           if (hit && (hit === b || b.contains(hit))) { target = null; break; }
+          // covered on purpose by a menu over the game (pause, how-to): not ours to pin
+          const over = hit && hit.closest && hit.closest('#screen,#pause,.overlay,.modal');
+          if (over && !over.contains(b)) continue;
           if (!target) target = b;
         }
       }
