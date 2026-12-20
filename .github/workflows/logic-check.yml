@@ -43,4 +43,5 @@ jobs:
           node kart/tests/flyover.test.mjs
           node boxfire/tests/arena-size.test.mjs
           node boxfire/tests/team-play.test.mjs
+          node kart/tests/dodge.test.mjs
           node tests/lock-guard.test.mjs

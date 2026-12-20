@@ -3,7 +3,8 @@
 // and Lava Escape and Hot Potato are party rounds in between.
 import * as THREE from 'three';
 import { LANES, LANE_W, laneX, ZAP_COST, DASH_COST } from './kart.js';
-import { Track, hazardRow, sparkLine, pickLanes, CHUNK, OBST } from './track.js';
+import { Track, OBST } from './track.js';
+import { genChunk, COURSES, KART_FRONT, KART_BACK, KART_HALF_W, RAMP_V, BOOST_TIME } from './course.js';
 import { mesh } from './world.js';
 import { sfx } from './audio.js';
 
@@ -16,7 +17,6 @@ export const BOLT_MATS = Array.from({ length: 6 }, () => {
   return m;
 });
 let boltNext = 0;
-const KART_FRONT = 2.35, KART_BACK = 2.0, KART_HALF_W = 1.3;
 
 class Mode {
   constructor(game, seed) {
@@ -58,18 +58,9 @@ class Mode {
       if (!k.isBot) g.popText && g.popText(k, n > 1 ? `TRICK x${n}! 🚀` : 'TRICK! 🚀');
     } else if (!k.isBot) g.popText && g.popText(k, 'WIPEOUT 💫');
   }
-  gen(r, ci, z0) {
-    const out = [];
-    for (let z = z0 + 6; z < z0 + CHUNK; z += 14) {
-      const row = hazardRow(r, z);
-      out.push(...row);
-      const free = [0, 1, 2, 3, 4].filter((l) => !row.some((h) => h.lane === l));
-      if (r() < 0.6) out.push(...sparkLine(free[Math.floor(r() * free.length)], z - 5, 3));
-      if (r() < 0.2) out.push({ type: 'boost', lane: free[Math.floor(r() * free.length)], z: z + 5 });
-    }
-    if (ci % 2 === 0) for (const l of pickLanes(r, 3)) out.push({ type: 'item', lane: l, z: z0 + 34 });
-    return out;
-  }
+
+  // what is on each stretch of road comes from course.js (the same rules the dodge test drives)
+  gen(r, ci, z0) { return genChunk(this.constructor.info.id, r, ci, z0); }
 
   spawn(karts) {
     const order = [2, 1, 3, 0, 4];
@@ -183,13 +174,10 @@ class Mode {
           if (Math.abs(dz) < 1.7 && dx < reach && k.y < 3) { this.track.take(it); g.netEvent('take', it.id); g.giveItem(k); }
           break;
         case 'boost':
-          if (dz > -0.5 && dz < 5 && dx < reach && k.y < 0.4) { if (k.boost < 0.3) sfx.boost(); k.boost = Math.max(k.boost, 1.1); }
+          if (dz > -0.5 && dz < 5 && dx < reach && k.y < 0.4) { if (k.boost < 0.3) sfx.boost(); k.boost = Math.max(k.boost, BOOST_TIME); }
           break;
         case 'ramp':
-          if (dz > -2.2 && dz < 2.2 && dx < reach && k.grounded) { k.vy = 15; k.grounded = false; sfx.hop(); }
-          break;
-        case 'oil':
-          if (Math.abs(dz) < 1.5 && dx < reach && k.grounded && !it.hits.has(k)) { it.hits.add(k); if (k.hit(0.6, 0.55)) g.particles.emit(k.x, 0.5, k.z, 0x9775fa, 10, 4); }
+          if (dz > -2.2 && dz < 2.2 && dx < reach && k.grounded) { k.vy = RAMP_V; k.grounded = false; sfx.hop(); }
           break;
         case 'wall':
         case 'block':
@@ -315,7 +303,7 @@ class Mode {
   // ---- CPU drivers
   itemCost(it, k) {
     switch (it.type) {
-      case 'wall': return 6; case 'block': return 16; case 'oil': return 3; case 'roller': return 12; case 'gap': return 16;
+      case 'wall': return 6; case 'block': return 16; case 'roller': return 12; case 'gap': return 16;
       case 'spark': return k.energy < 90 ? -0.9 : 0; case 'item': return -2; case 'boost': return -1.5; case 'ramp': return -0.5;
       default: return 0;
     }
@@ -348,7 +336,7 @@ class Mode {
       if (it.lane === k.lane) {
         // take off so we're at the top of the hop when we reach it
         const v = Math.max(8, k.speed);
-        if ((it.type === 'wall' || it.type === 'oil' || it.type === 'gap') && d > v * 0.1 + 1 && d < v * 0.36 + 2.5) jumpNow = true;
+        if ((it.type === 'wall' || it.type === 'gap') && d > v * 0.1 + 1 && d < v * 0.36 + 2.5) jumpNow = true;
         if ((it.type === 'block' || it.type === 'roller') && d > 0 && d < k.speed * 0.35 + 4) blockAhead = d;
       }
     }
@@ -459,18 +447,6 @@ export class StarMode extends Mode {
   }
   holderStar(k) { return this.stars.find((s) => s.holder === k); }
 
-  gen(r, ci, z0) {
-    const out = [];
-    for (let z = z0 + 8; z < z0 + CHUNK; z += 20) {
-      const row = hazardRow(r, z, { blocked: [1, 2], types: { wall: 3, block: 2, oil: 1 } });
-      out.push(...row);
-      const free = [0, 1, 2, 3, 4].filter((l) => !row.some((h) => h.lane === l));
-      if (r() < 0.8) out.push(...sparkLine(free[Math.floor(r() * free.length)], z - 8, 3));
-      if (r() < 0.3) out.push({ type: r() < 0.6 ? 'boost' : 'ramp', lane: free[Math.floor(r() * free.length)], z: z + 7 });
-    }
-    if (ci % 2 === 1) for (const l of pickLanes(r, 3)) out.push({ type: 'item', lane: l, z: z0 + 2 });
-    return out;
-  }
 
   modeUpdate(dt, karts, t) {
     const n = karts.length;
@@ -700,17 +676,12 @@ export class FrostStarMode extends StarMode {
       curb: [0x3d9bff, 0xffffff], rail: 0xdbe9ff, neon: 0x4dabf7, hills: 0xf1f6ff,
     },
   };
-  constructor(game, seed) { super(game, seed); this.dashMul = 0.5; this.keepZ = 380; }
+  constructor(game, seed) { super(game, seed); this.dashMul = COURSES.frost.laneMul; this.keepZ = 380; }
   // start on the first snowball (they begin far up the road and roll toward the start line)
   flyFocus() {
     let z = 1e9;
     for (const it of this.track.allItems()) if (it.type === 'roller') z = Math.min(z, this.rollerZ(it));
     return z <= this.keepZ - 10 ? z : super.flyFocus();
-  }
-  gen(r, ci, z0) {
-    const out = super.gen(r, ci, z0);
-    if (r() < 0.6) out.push({ type: 'roller', lane: Math.floor(r() * 5), z: z0 + 30 + 220, v: 10 });
-    return out;
   }
 }
 
@@ -727,20 +698,6 @@ export class SkyStarMode extends StarMode {
       curb: [0xff7ac3, 0xffd43b, 0x74c0fc], neon: 0xff7ac3,
     },
   };
-  gen(r, ci, z0) {
-    const out = [];
-    for (let z = z0 + 6; z < z0 + CHUNK; z += 13) {
-      const lanes = pickLanes(r, 2 + Math.floor(r() * 2));
-      const len = at(r, 4, 6.5);
-      for (const l of lanes) out.push({ type: 'gap', lane: l, z, len });
-      const free = [0, 1, 2, 3, 4].filter((l) => !lanes.includes(l));
-      if (r() < 0.6) out.push(...sparkLine(lanes[0], z + 0.5, 2, 2.5, { h: 1.6 }));
-      if (r() < 0.3) out.push({ type: 'boost', lane: free[Math.floor(r() * free.length)], z: z - 6 });
-      if (r() < 0.3) out.push({ type: r() < 0.5 ? 'wall' : 'block', lane: free[Math.floor(r() * free.length)], z: z + len + 3 });
-    }
-    if (ci % 2 === 1) for (const l of pickLanes(r, 2)) out.push({ type: 'item', lane: l, z: z0 + 1 });
-    return out;
-  }
 }
 
 // ---- Neon Night: two stars at once on a glowing night track
@@ -844,18 +801,6 @@ export class LavaMode extends Mode {
   }
   flyFocus() { return this.lavaZ; }
   lavaSpeed() { return Math.min(37, 12 + this.time * 0.45); }
-  gen(r, ci, z0) {
-    const out = [];
-    for (let z = z0 + 5; z < z0 + CHUNK; z += 15) {
-      const row = hazardRow(r, z + 3, { blocked: [1, 3], types: { wall: 3, block: 2, oil: 1 } });
-      out.push(...row);
-      const free = [0, 1, 2, 3, 4].filter((l) => !row.some((h) => h.lane === l));
-      if (r() < 0.35) out.push({ type: 'boost', lane: free[Math.floor(r() * free.length)], z: z + 5 });
-      else if (r() < 0.6) out.push(...sparkLine(free[Math.floor(r() * free.length)], z - 5, 3));
-    }
-    if (ci % 3 === 0) for (const l of pickLanes(r, 2)) out.push({ type: 'item', lane: l, z: z0 + 2 });
-    return out;
-  }
   modeUpdate(dt, karts, t) {
     this.lavaZ += this.lavaSpeed() * dt;
     // the lava is never far behind the last kart, so there's always pressure
@@ -886,7 +831,7 @@ export class LavaMode extends Mode {
 // =====================================================================
 export class BombMode extends Mode {
   static info = {
-    fly: '💣 Barriers and oil while you pass the bomb',
+    fly: '💣 Dodge the barriers while you pass the bomb',
     id: 'bomb', name: 'Hot Potato', icon: '💣',
     howto: 'One kart carries a bomb. Bump into anyone, or Zap them, to pass it on before it blows! Whoever gets blown up the fewest times wins.',
     tip: 'Carrying the bomb makes you faster. Hit the brakes to let someone run into you!',
@@ -908,18 +853,6 @@ export class BombMode extends Mode {
     this.spark.position.y = 1.15; bomb.add(this.spark);
     bomb.visible = false;
     this.bomb = bomb; this.root.add(bomb);
-  }
-  gen(r, ci, z0) {
-    const out = [];
-    for (let z = z0 + 8; z < z0 + CHUNK; z += 16) {
-      const row = hazardRow(r, z, { blocked: [1, 2], types: { wall: 3, block: 1, oil: 2 } });
-      out.push(...row);
-      const free = [0, 1, 2, 3, 4].filter((l) => !row.some((h) => h.lane === l));
-      if (r() < 0.3) out.push({ type: 'boost', lane: free[Math.floor(r() * free.length)], z: z + 6 });
-      else if (r() < 0.6) out.push(...sparkLine(free[Math.floor(r() * free.length)], z - 5, 3));
-    }
-    if (ci % 2 === 0) for (const l of pickLanes(r, 2)) out.push({ type: 'item', lane: l, z: z0 + 2 });
-    return out;
   }
   modeUpdate(dt, karts, t) {
     this.passCd = Math.max(0, this.passCd - dt);
@@ -1085,6 +1018,83 @@ export class TeamStarMode extends StarMode {
 // ---------------------------------------------------------------- practice
 // A guided solo round: one step at a time (drive, lanes, jump, trick, dash, grab, hold, steal back).
 // No clock and no score. The CPUs only start fighting for the star at the last step.
+// =====================================================================
+// RACES: first across the finish line. The main way to play.
+// =====================================================================
+const ORD = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th', '10th'];
+export class RaceMode extends Mode {
+  static info = {
+    fly: '🏁 Race to the finish. Barriers block whole lanes',
+    id: 'race', name: 'Grand Prix', icon: '🏁',
+    howto: 'First across the finish line wins! Weave between the barriers, hop the low striped walls, and Dash (Action) straight through anything in your way. Hit a barrier and you lose all your speed.',
+    tip: 'There is always an open lane right next to you. Blue sparks fill your energy: Zap the kart ahead to slow it down.',
+    theme: StarMode.info.theme,
+  };
+  // on the prototype, not set in the constructor: the track is built by the parent constructor and needs it
+  get finishZ() { return this.game.attract ? 1e9 : (this.game.raceLen || 1900); } // the menu's background race never ends
+  constructor(game, seed) {
+    super(game, seed);
+    this.duration = 150; // nobody is left waiting for ever
+    this.done = []; // karts in finishing order
+    this.endAt = null;
+  }
+  // nothing on the road at the line or after it (snowballs that start beyond it still roll back down the course)
+  gen(r, ci, z0) { return super.gen(r, ci, z0).filter((it) => (it.type === 'roller' ? z0 < this.finishZ - 20 : it.z < this.finishZ - 14)); }
+  get timeLeft() { return this.endAt === null ? null : Math.max(0, this.endAt - this.time); }
+  isOver() { return this.time >= this.duration || (this.endAt !== null && this.time >= this.endAt) || this.game.karts.every((k) => k.out || k.finished); }
+  standing(k) { return k.finished ? 1e6 - this.done.indexOf(k) : k.z; }
+  place(k) { return [...this.game.karts].sort((a, b) => this.standing(b) - this.standing(a)).indexOf(k); }
+  hudText(k) { return k.finished ? `🏁 ${ORD[this.done.indexOf(k)]}` : `${ORD[this.place(k)]} · ${Math.max(0, Math.ceil(this.finishZ - k.z))}m to go`; }
+  modeUpdate(dt, karts) {
+    for (const k of karts) {
+      if (this.done.includes(k)) { k.finished = true; continue; } // (a respawn clears the flag: once over the line, always over it)
+      if (k.out || k.z < this.finishZ) continue;
+      k.finished = true; this.done.push(k);
+      const g = this.game, n = this.done.length;
+      g.particles.emit(k.x, 2, k.z, k.color, 26, 9, 6);
+      if (n === 1) sfx.win(); else sfx.item();
+      if (!k.isBot) g.popText && g.popText(k, n === 1 ? 'WINNER! 🏁' : `${ORD[n - 1].toUpperCase()}! 🏁`);
+      // once someone wins, everyone else gets a short while to come in
+      if (this.endAt === null) { this.endAt = this.time + 15; g.toast(`🏁 ${k.name} wins the race! 15 seconds to finish`, k.css); }
+    }
+  }
+  // a kart that has finished rolls to a stop past the line
+  botThrottle(k) { return k.finished ? { go: 0, back: 1 } : { go: 1, back: 0 }; }
+  // CPUs spend a full energy bar on a Dash down a clear lane
+  botWantsDash(k) { return !k.finished && k.energy >= 96 && Math.random() < 0.3; }
+  netState() { return { f: this.done.map((k) => k.idx) }; }
+  applyNet(s) { if (s && s.f) for (const k of this.game.karts) k.finished = s.f.includes(k.idx); }
+}
+export class FrostRaceMode extends RaceMode {
+  static info = {
+    fly: '❄️ Ice, and giant snowballs rolling at you',
+    id: 'frostrace', name: 'Snowball Run', icon: '❄️',
+    howto: 'A race on ice! Changing lanes is slow and slidey, and giant snowballs roll straight at you. First across the finish line wins.',
+    tip: 'Plan your lane changes early. Dash (Action) blasts you straight through a snowball.',
+    theme: FrostStarMode.info.theme,
+  };
+  constructor(game, seed) { super(game, seed); this.dashMul = COURSES.frostrace.laneMul; this.keepZ = 380; }
+  flyFocus() { return FrostStarMode.prototype.flyFocus.call(this); }
+}
+export class SkyRaceMode extends RaceMode {
+  static info = {
+    fly: '☁️ Holes in the road: steer round them or hop',
+    id: 'skyrace', name: 'Cloud Dash', icon: '☁️',
+    howto: 'A race on a road in the clouds, full of holes! Steer round the gaps or hop them. Fall and you drop back a little. First across the finish line wins.',
+    tip: 'Going faster means longer jumps. There is always solid road in the lane next to you.',
+    theme: SkyStarMode.info.theme,
+  };
+}
+export class NeonRaceMode extends RaceMode {
+  static info = {
+    fly: '🌃 Night sprint: boost pads and ramps everywhere',
+    id: 'neonrace', name: 'Neon Sprint', icon: '🌃',
+    howto: 'A night race packed with boost pads and ramps. Hit the glowing arrows to fly, but watch what you land in front of. First across the finish line wins.',
+    tip: 'A ramp throws you right over the next row of barriers. Flip in the air (jump again) for an extra boost when you land.',
+    theme: NeonStarMode.info.theme,
+  };
+}
+
 export const PRACTICE_STEPS = ['go', 'lane', 'jump', 'trick', 'dash', 'grab', 'hold', 'steal'];
 export class PracticeMode extends StarMode {
   static info = {
@@ -1162,6 +1172,9 @@ export class PracticeMode extends StarMode {
   standing(k) { return k.isBot ? 0 : 1; }
 }
 
+export const RACE_MODES = [RaceMode, FrostRaceMode, SkyRaceMode, NeonRaceMode];
 export const STAR_MODES = [StarMode, FrostStarMode, SkyStarMode, NeonStarMode, RoyaleStarMode, TeamStarMode];
 export const PARTY_MODES = [LavaMode, BombMode];
-export const MODES = [...STAR_MODES, ...PARTY_MODES];
+export const MODES = [...RACE_MODES, ...STAR_MODES, ...PARTY_MODES];
+// what a match is made of (Setup > Rounds). Racing is the default; Lava Escape is a race too.
+export const ROUND_SETS = { race: [...RACE_MODES, LavaMode], star: [...STAR_MODES, ...PARTY_MODES], all: MODES };

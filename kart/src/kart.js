@@ -4,16 +4,11 @@ import * as THREE from 'three';
 import { sfx } from './audio.js';
 import { buildKartModel } from './kartmodel.js';
 
-export const LANES = 5;
-export const LANE_W = 3.6;
-// lane 0 is on the left of the screen (the camera looks down +z, so screen-left is +x)
-export const laneX = (l) => ((LANES - 1) / 2 - l) * LANE_W;
+// the lane layout and driving numbers live in course.js (no three.js there, so Node can test them)
+import { LANES, LANE_W, laneX, BASE_MAX, GRAVITY, JUMP_V, LANE_SPEED as DASH_SPEED, BOOST_MUL } from './course.js';
+export { LANES, LANE_W, laneX, BASE_MAX };
 
-const GRAVITY = 30;
-export const BASE_MAX = 30;
 const ACCEL = 16;
-const DASH_SPEED = 24;
-const JUMP_V = 10.5;
 export const DASH_COST = 30;
 export const ZAP_COST = 50;
 export const ENERGY_REGEN = 5;
@@ -140,7 +135,7 @@ export class Kart {
 
   get maxSpeed() {
     let m = BASE_MAX * this.stats.speed * this.speedMul * this.handicapMul * this.carryMul;
-    if (this.boost > 0) m *= 1.4;
+    if (this.boost > 0) m *= BOOST_MUL;
     if (this.dashT > 0) m *= this.carryMul < 1 ? 1.12 : 1.55; // the star is heavy: holders' dashes are short
     if (this.comet > 0) m *= 1.75;
     return m;
