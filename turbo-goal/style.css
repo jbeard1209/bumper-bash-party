@@ -35,7 +35,7 @@ b.t0, b.t1 { font-weight: 700; }
 .goalsub span { opacity: .75; }
 .count { font-family: var(--hd); font-size: clamp(90px, 16vw, 200px); color: #fff; text-shadow: 0 0 40px rgba(255,255,255,.6), 0 10px 0 rgba(0,0,0,.3); }
 .count.go { color: #69f0ae; text-shadow: 0 0 50px #00e676; }
-#replaytag { display: none; position: absolute; top: 90px; left: 24px; font-family: var(--hd); font-size: 26px; letter-spacing: 3px; color: #ff4d6d; text-shadow: 0 0 20px rgba(255,77,109,.6); }
+#replaytag { display: none; position: absolute; top: 90px; left: max(24px, env(safe-area-inset-left)); font-family: var(--hd); font-size: 26px; letter-spacing: 3px; color: #ff4d6d; text-shadow: 0 0 20px rgba(255,77,109,.6); }
 #replaytag small { display: block; font-family: var(--tx); font-size: 14px; letter-spacing: 1px; color: #fff; opacity: .8; }
 #hud.replaying #replaytag { display: block; animation: blink 1.2s infinite; }
 #hud.replaying #pviews, #hud.replaying #big { display: none; }
