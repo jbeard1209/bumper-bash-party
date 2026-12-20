@@ -195,6 +195,14 @@ export class Renderer {
     let dist = Math.max(3.6, Math.min(6.4, 2.9 + gap * 1.05)) / Math.min(1, this.cam.aspect / 1.55) - this.zoom * 0.8;
     // swing the camera toward the middle of the ring as the action nears a side, so a corner post never fills the shot
     let tx = mid, ty = 1.02, yaw = 0.16 - Math.max(-3.4, Math.min(3.4, mid)) * 0.11 + Math.sin(this.camT * 0.15) * 0.04, h = 1.36;
+    // on the mat: closer and higher, looking down on the bodies, with them a little above the middle of the
+    // screen so the position name above and the submission meter below never cover them
+    const onMat = mode === 'fight' && fs.some((f) => f.st === 'top') && fs.some((f) => f.st === 'bottom');
+    this.mat = (this.mat || 0) + ((onMat ? 1 : 0) - (this.mat || 0)) * Math.min(1, dt * 3);
+    if (this.mat > 0.001) {
+      const k = this.mat, portrait = this.cam.aspect < 1;
+      ty += (portrait ? -0.15 : -0.72) * k; h += (portrait ? 0.9 : 0.45) * k; dist *= 1 - (portrait ? 0.05 : 0.16) * k;
+    }
     if (mode === 'intro') { yaw = 0.55 - Math.min(1, this.camT / 2.5) * 0.4; dist += 1.0 - Math.min(1, this.camT / 2.5); }
     if (mode === 'ko') { yaw = 0.16 + this.camT * 0.12; dist *= 0.85; h = 1.1; }
     if (mode === 'menu') { yaw = 0.6 + Math.sin(this.camT * 0.1) * 0.25; dist = 4.4; ty = 1.05; h = 1.3; }

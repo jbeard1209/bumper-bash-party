@@ -254,3 +254,81 @@ body.td-onground #ctl-panel { display: none !important; } /* the ground panel sh
   .callout.ko { font-size: clamp(56px, 12vw, 150px); }
   .callout.small { top: 52%; font-size: clamp(22px, 4.5vw, 36px); }
 }
+
+/* ---- ground game 2: the position banner, the move/submission meter, touch cues */
+.gpos { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); display: none; text-align: center; pointer-events: none; }
+.gpos.on { display: block; animation: gpIn .18s ease-out; }
+.gpos b { display: block; font: 700 30px/1 'Oswald', sans-serif; letter-spacing: .05em; text-transform: uppercase; color: #fff; text-shadow: 0 3px 0 #000, 0 0 14px rgba(0,0,0,.6); }
+.gpos span { display: block; margin-top: 2px; font: 700 14px 'Nunito', sans-serif; color: #ffd23f; text-shadow: 0 2px 0 #000; }
+.gpos .ladder { display: flex; gap: 3px; justify-content: center; margin-top: 6px; }
+.gpos .ladder i { font: 600 10px 'Oswald', sans-serif; font-style: normal; text-transform: uppercase; letter-spacing: .05em; padding: 2px 6px; border-radius: 5px; background: rgba(8,9,14,.6); color: rgba(255,255,255,.55); }
+.gpos .ladder i.on.t0 { background: #ff2e4d; color: #fff; box-shadow: 0 0 10px #ff2e4d; }
+.gpos .ladder i.on.t1 { background: #2fb8ff; color: #fff; box-shadow: 0 0 10px #2fb8ff; }
+.gmeter { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%); width: min(460px, 92vw); display: none; pointer-events: none; background: rgba(8,9,14,.86); border-radius: 16px; padding: 10px 14px 12px; box-shadow: 0 0 0 1px rgba(255,255,255,.14), 0 12px 34px rgba(0,0,0,.55); text-align: center; }
+.gmeter.on { display: block; animation: gpIn .15s ease-out; }
+.gmeter.threat { box-shadow: 0 0 0 2px #ffd23f, 0 12px 34px rgba(0,0,0,.55); }
+.gmeter.lock { box-shadow: 0 0 0 2px #ff2e4d, 0 0 30px rgba(255,46,77,.45); }
+.gmeter.lock.deep { animation: pulse .3s infinite alternate; }
+.gmeter.shake { animation: gshake .3s; }
+@keyframes gshake { 20% { transform: translateX(calc(-50% - 10px)); } 40% { transform: translateX(calc(-50% + 9px)); } 60% { transform: translateX(calc(-50% - 6px)); } 80% { transform: translateX(calc(-50% + 3px)); } }
+.gmeter .mt { font: 700 19px 'Oswald', sans-serif; text-transform: uppercase; letter-spacing: .04em; display: flex; align-items: baseline; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.gmeter .mt.big { font-size: 24px; color: #ff6b81; }
+.gmeter .mt small { font: 700 11px 'Nunito', sans-serif; letter-spacing: .06em; opacity: .75; color: #fff; }
+.gmeter .who { font-size: 12px; padding: 1px 7px; border-radius: 5px; color: #fff; }
+.gmeter .who.t0 { background: #ff2e4d; } .gmeter .who.t1 { background: #2fb8ff; }
+.gmeter .mbar { position: relative; height: 16px; margin: 8px 2px 6px; border-radius: 8px; background: rgba(255,255,255,.12); overflow: hidden; }
+.gmeter .mbar .zone { position: absolute; top: 0; bottom: 0; background: rgba(54,230,120,.55); box-shadow: inset 0 0 0 2px #36e678; }
+.gmeter.inzone .mbar .zone { background: #36e678; box-shadow: 0 0 16px #36e678; }
+.gmeter .mbar .needle { position: absolute; top: -2px; bottom: -2px; width: 5px; margin-left: -2px; background: #fff; border-radius: 3px; box-shadow: 0 0 8px #fff; }
+.gmeter .mdanger { position: relative; height: 18px; margin: 8px 2px 6px; border-radius: 9px; background: rgba(255,255,255,.12); overflow: hidden; }
+.gmeter .mdanger i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: linear-gradient(90deg, #ffb03a, #ff2e4d); transition: width .08s linear; }
+.gmeter .mdanger span { position: absolute; right: 8px; top: 0; font: 700 12px/18px 'Oswald', sans-serif; letter-spacing: .1em; color: #fff; opacity: .8; }
+.gmeter .msteps { list-style: none; display: flex; gap: 4px; margin: 0 0 6px; padding: 0; counter-reset: st; }
+.gmeter .msteps li { flex: 1; font: 700 11.5px 'Nunito', sans-serif; padding: 4px 4px; border-radius: 7px; background: rgba(255,255,255,.08); color: rgba(255,255,255,.55); counter-increment: st; }
+.gmeter .msteps li::before { content: counter(st) '. '; }
+.gmeter .msteps li.now { background: rgba(255,210,63,.2); color: #ffd23f; box-shadow: inset 0 0 0 1px #ffd23f; }
+.gmeter .msteps li.done { color: #36e678; } .gmeter .msteps li.done::before { content: '✓ '; }
+.gmeter .mp { font: 700 16px 'Nunito', sans-serif; display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
+.gmeter .mp small { opacity: .7; font-size: 12px; }
+.gmeter .mp.dim { opacity: .7; font-size: 13px; }
+.gmeter .mp.miss { color: #ff9aa8; }
+.gmeter .mp.tap { font: 700 26px 'Oswald', sans-serif; color: #ff2e4d; letter-spacing: .06em; text-transform: uppercase; }
+.gmeter .mp.sm { font-size: 11.5px; opacity: .7; margin-top: 4px; }
+.gmeter .mp .gz { color: #36e678; }
+.gmeter .mp.esc { font: 700 22px 'Oswald', sans-serif; text-transform: uppercase; letter-spacing: .03em; color: #ffd23f; }
+.gmeter .mp.esc kbd { font-size: 20px; min-width: 34px; padding: 4px 10px; animation: pulse .3s infinite alternate; }
+.gmeter .pips { display: inline-flex; gap: 4px; }
+.gmeter .pips i { width: 11px; height: 11px; border-radius: 50%; background: rgba(255,255,255,.2); }
+.gmeter .pips i.on { background: #36e678; box-shadow: 0 0 6px #36e678; }
+.gmeter kbd, .gpanel kbd { min-width: 22px; padding: 2px 7px; border-radius: 6px; background: #fff; color: #15122c; box-shadow: inset 0 -2px 0 rgba(0,0,0,.35); font: 700 14px 'Oswald', sans-serif; text-align: center; white-space: nowrap; }
+kbd.k-punch { background: #ff2e4d; color: #fff; } kbd.k-kick { background: #2fb8ff; color: #fff; } kbd.k-grab { background: #ffaa28; color: #15122c; }
+kbd.k-surge { background: #ff3df0; color: #fff; } kbd.k-block { background: #36e678; color: #0b2a17; } kbd.k-duck, kbd.k-back { background: #e8e8f0; }
+.gpanel li em { font-style: normal; color: #ffd23f; }
+.gpanel li small { opacity: .6; font-size: 11px; display: inline; margin: 0; }
+.gpanel li span { flex: 1; }
+.gpanel li.defend span { opacity: .85; }
+#touch button.sm { font-size: 11.5px; line-height: 1.05; padding: 0 4px; word-break: normal; }
+#touch button.cue { opacity: 1; animation: tcue .32s infinite alternate; box-shadow: inset 0 0 0 3px #ffd23f, 0 0 18px #ffd23f; }
+#touch button.green { background: #36e678 !important; color: #0b2a17; box-shadow: 0 0 22px #36e678; }
+#touch button.blk { background: rgba(54,230,120,.32); }
+@keyframes tcue { to { transform: scale(1.09); } }
+/* phones: the position banner and meter sit clear of the buttons */
+@media (pointer: coarse) {
+  .gpos { top: 78px; } .gpos b { font-size: 22px; } .gpos span { font-size: 12px; } .gpos .ladder i { font-size: 9px; padding: 1px 4px; }
+  .gpanels { display: none; } /* the buttons say what they do */
+  .gmeter { bottom: auto; top: 150px; width: min(400px, 86vw); padding: 8px 10px 10px; }
+  .gmeter .mt { font-size: 16px; } .gmeter .mt.big { font-size: 19px; } .gmeter .mp { font-size: 14px; } .gmeter .mp.esc { font-size: 18px; }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+  .gpos { top: 58px; } .gpos .ladder { display: none; }
+  .gmeter { top: auto; bottom: 10px; width: min(360px, calc(100vw - 420px)); min-width: 250px; }
+  .gmeter .msteps li { font-size: 10px; padding: 2px; } .gmeter .mp.sm { display: none; }
+}
+.gmeter kbd.dot { display: inline-block; width: 26px; min-width: 0; height: 26px; padding: 0; border-radius: 50%; vertical-align: middle; box-shadow: 0 0 0 3px #ffd23f, 0 0 12px #ffd23f; }
+.gpos .ladder i { white-space: nowrap; }
+@media (pointer: coarse) and (orientation: portrait) { .gmeter { top: 168px; } }
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+  .gpos { top: 86px; } .gpos b { font-size: 18px; } .gpos span { display: none; }
+  .gmeter { left: calc(50% + 40px); width: min(380px, calc(100vw - 480px)); min-width: 240px; }
+  @keyframes gshake { 20% { transform: translateX(calc(-50% - 10px)); } 60% { transform: translateX(calc(-50% + 8px)); } }
+}
