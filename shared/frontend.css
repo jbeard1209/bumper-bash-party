@@ -411,3 +411,19 @@ html[data-gn-game] .gs-head { padding-left: calc(122px + env(safe-area-inset-lef
 .gs-p .gs-nm { flex: 1; font-weight: 900; padding: 0 6px; }
 .gs-p .gs-nm small { margin-left: 6px; font-size: 10px; letter-spacing: .1em; opacity: .6; }
 .gs .gs-face { all: unset; flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-size: 20px; cursor: pointer; background: var(--c, var(--acc)); }
+/* picture tiles: modes, arenas, characters */
+.gs-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(96px, 30%), 1fr)); gap: 8px; }
+.gs-tiles.wide { grid-template-columns: repeat(auto-fill, minmax(min(130px, 44%), 1fr)); }
+.gs .gs-tile {
+  all: unset; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 64px; padding: 8px 6px;
+  border-radius: 12px; cursor: pointer; text-align: center; font: 900 13px/1.15 'Nunito', sans-serif; color: #fff;
+  background: rgba(255,255,255,.07); box-shadow: inset 0 0 0 2px rgba(255,255,255,.08); -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+.gs .gs-tile .ti { font-size: 24px; line-height: 1; }
+.gs .gs-tile img { width: 100%; max-width: 120px; border-radius: 6px; image-rendering: pixelated; }
+.gs .gs-tile small { font-size: 10px; font-weight: 800; opacity: .65; }
+.gs .gs-tile:hover { background: rgba(255,255,255,.14); }
+.gs .gs-tile.on { background: color-mix(in srgb, var(--acc) 26%, transparent); box-shadow: inset 0 0 0 3px var(--acc); }
+.gs .gs-tile:focus-visible, .gs .gs-tile.pad-focus { outline: 3px solid #fff; outline-offset: 1px; }
+.gs-p > img.gs-face { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; cursor: pointer; background: var(--c); }
+@media (max-height: 480px) { .gs-tiles { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; } .gs .gs-tile { min-height: 52px; padding: 5px; } .gs .gs-tile .ti { font-size: 20px; } }
