@@ -524,6 +524,8 @@ export class View {
 
   updateCamera(dt, st) {
     const cam = this.cam, a = this.camera.aspect;
+    // replays push in on the action
+    cam.zoom += ((st.replay ? 1.45 : 1) - cam.zoom) * (1 - Math.exp(-dt * (st.replay ? 2.2 : 6)));
     const visH = Math.min(31, Math.max(25.5, 50 / a)) / cam.zoom; // world units visible top to bottom (wide screens see the whole pitch)
     const dist = visH / 2 / Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
     const halfW = visH / 2 * a;
@@ -536,8 +538,8 @@ export class View {
     tx = Math.max(-maxX, Math.min(maxX, tx));
     const midY = H / 2 + 0.3;
     const roomY = Math.max(0, (H + 3) - visH) / 2 + 1.2;
-    ty = Math.max(midY - roomY, Math.min(midY + roomY, midY + (ty - midY) * 0.18));
-    const k = 1 - Math.exp(-dt * 3.2);
+    ty = Math.max(midY - roomY, Math.min(midY + roomY, midY + (ty - midY) * (st.replay ? 0.8 : 0.18)));
+    const k = 1 - Math.exp(-dt * (st.replay ? 5 : 3.2));
     cam.x += (tx - cam.x) * k; cam.y += (ty - cam.y) * k;
     cam.shake = Math.max(0, cam.shake - dt * 2.2);
     const s = cam.shake * cam.shake * shakeScale() * 0.6;
