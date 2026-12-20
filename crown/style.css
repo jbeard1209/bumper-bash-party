@@ -485,3 +485,12 @@ body.holding #toasts { opacity: 0; transition: opacity .12s; }
   .review .rvnav { margin-top: 5px; gap: 6px; } .review .rvnav .btn { padding: 6px 10px; font-size: 13px; min-height: 36px; }
   .review .rvnote { display: none; }
 }
+/* tutorial lessons: one compact card that never covers the hand */
+#tut.lesson { top: 64px; bottom: auto; left: 12px; right: auto; width: min(330px, 40vw); padding: 10px 12px; transition: border-color .2s, background .2s; }
+#tut.lesson .tk { display: flex; align-items: center; gap: 8px; } #tut.lesson .tk .tdots { margin: 0; flex: 1; gap: 3px; } #tut.lesson .tdots i { width: auto; flex: 1; max-width: 22px; height: 5px; }
+#tut.lesson .tx { padding: 6px 4px; margin: -6px -4px; }
+#tut.lesson h3 { margin: 6px 0 4px; } #tut.lesson p { margin: 0; }
+#tut.lesson.ok { border-color: #46d39a; background: rgba(10,46,34,.94); } #tut.lesson.ok h3 { color: #46d39a; }
+@keyframes tutpulse { from { transform: translateY(0); box-shadow: 0 0 0 0 rgba(255,200,61,0); } to { transform: translateY(-5px); box-shadow: 0 0 0 3px rgba(255,200,61,.9); } }
+@media (orientation: portrait) and (max-width: 760px) { #tut.lesson { top: 92px; left: 6px; right: 6px; width: auto; } #tut.lesson h3 { font-size: 15px; } #tut.lesson p { font-size: 12.5px; line-height: 1.35; } }
+@media (orientation: landscape) and (max-height: 520px) { #tut.lesson { top: 48px; left: 6px; width: min(236px, 30vw); padding: 7px 9px; } #tut.lesson h3 { font-size: 14px; margin: 4px 0 3px; } #tut.lesson p { font-size: 11.5px; line-height: 1.3; } #tut.lesson .tk { font-size: 9.5px; } }

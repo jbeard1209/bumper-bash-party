@@ -5,7 +5,7 @@ import { LEVELS, makeCpu } from './ai.js';
 import { showReview, closeReview } from './reviewui.js';
 import { buildPuzzle, place, judge, goalText, PUZ_START, rate, pickNext, PUZ_DT } from './puzzles.js';
 import { PUZZLES } from './puzzledata.js';
-import { View, TEAM, KIND_ICON, KIND_CSS, ROLE_TAG } from './render.js';
+import { View, TEAM, KIND_ICON, KIND_CSS, ROLE_TAG, PIECE_H as PIECE_TALL } from './render.js';
 import { initAudio, sfx, playMusic, musicRate, audioSettings, saveAudio, musicState } from './audio.js';
 import { Host, Client, MAX_GUESTS } from './net.js';
 import { poll, beginFrame, padIndices, KEYHELP, setInputEnabled } from './input.js';
@@ -105,16 +105,16 @@ function zonePic(id, cls = 'pat') {
 // red rings = what beats it. No hidden bonuses: measured in cost-matched army fights (equal energy on
 // each side, every pairing), keeping the clearest wins and losses
 const MATCH = {
-  scout:    { g: [], b: ['pike', 'archer'] },
+  scout:    { g: [], b: ['pike', 'hopper'] },
   wall:     { g: ['scout', 'lancer'], b: ['ram', 'hopper'] },
   pike:     { g: ['lancer', 'ram'], b: ['archer', 'hopper'] },
-  archer:   { g: ['pike', 'assassin'], b: ['champion', 'ram'] },
-  hopper:   { g: ['pike', 'assassin'], b: ['lancer', 'catapult'] },
-  lancer:   { g: ['hopper', 'champion'], b: ['pike'] },
-  assassin: { g: ['champion', 'ram'], b: ['hopper'] },
-  ram:      { g: ['archer', 'catapult'], b: ['assassin', 'hopper'] },
-  catapult: { g: ['hopper', 'assassin'], b: ['ram'] },
-  champion: { g: ['archer', 'hopper'], b: ['assassin'] },
+  archer:   { g: ['pike', 'hopper'], b: ['champion', 'ram'] },
+  hopper:   { g: ['assassin', 'pike'], b: ['catapult', 'archer'] },
+  lancer:   { g: ['champion', 'ram'], b: ['pike'] },
+  assassin: { g: ['champion', 'ram'], b: ['hopper', 'catapult'] },
+  ram:      { g: ['archer', 'catapult'], b: ['pike', 'hopper'] },
+  catapult: { g: ['hopper', 'assassin'], b: ['ram', 'pike'] },
+  champion: { g: ['archer'], b: ['assassin', 'ram'] },
   keg:      { g: ['pike', 'archer', 'scout'], b: [] },
 };
 // one plain line per card, shown while you hold it
@@ -411,8 +411,10 @@ function showSettings() {
   screen(`<div class="panel"><h2>Settings</h2>
     <label class="opt"><span>Music</span><input type="range" id="vm" min="0" max="1" step="0.05" value="${audioSettings.music}"></label>
     <label class="opt"><span>Sound effects</span><input type="range" id="vs" min="0" max="1" step="0.05" value="${audioSettings.sfx}"></label>
+    <label class="opt"><span>Kings and pieces talk</span><input type="checkbox" id="vc" ${ls('cs_chat') !== '0' ? 'checked' : ''}></label>
     <div id="cf"></div>
     <div class="row"><button class="btn go big" data-back>Done</button></div></div>`);
+  $('#vc').addEventListener('change', (e) => { save('cs_chat', e.target.checked ? '1' : '0'); sfx('click'); });
   $('#cf').appendChild(comfortControls({ title: 'Comfort' }));
   $('#vm').addEventListener('input', (e) => { audioSettings.music = +e.target.value; saveAudio(); });
   $('#vs').addEventListener('input', (e) => { audioSettings.sfx = +e.target.value; saveAudio(); sfx('select'); });
@@ -500,12 +502,13 @@ function renderHUD(m) {
     }).join('');
   }
   const left = Math.max(0, (S.puz ? S.puz.P.goal.T : m.time) - m.t);
-  const ck = `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
+  const ck = S.tut ? 'Practice' : `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, '0')}`;
   if ($('#clock').textContent !== ck) $('#clock').textContent = ck;
   const rush = left <= RULES.rush && !S.puz;
-  const gt = S.puz ? 'Puzzle' : rush ? '⚡ Double energy' : 'Hold a square by a king';
+  const sd = !S.puz && m.sudden && m.sudden();
+  const gt = S.puz ? 'Puzzle' : sd ? '⚔ Sudden death' : rush ? '⚡ Double energy' : 'Hold a square by a king';
   if ($('#goal').textContent !== gt) $('#goal').textContent = gt;
-  const crt = rush ? 'Most ground wins at 0:00' : '';
+  const crt = sd ? 'Level on ground: first to pull ahead wins' : rush ? 'Most ground wins at 0:00' : '';
   if ($('#crt').textContent !== crt) $('#crt').textContent = crt;
   $('#clockw').classList.toggle('dbl', rush);
   // the card you are holding: its name, one plain line, and what it beats / what beats it
@@ -557,7 +560,11 @@ function measureInsets() {
   const a = top.getBoundingClientRect(), b = hands.getBoundingClientRect();
   const side = getComputedStyle(hands).flexDirection === 'column' && S.locals.length === 1;
   if (side) view.setInsets(Math.round(a.bottom / 8) * 8, 0, Math.round((innerWidth - b.left) / 8) * 8);
-  else view.setInsets(Math.round(a.bottom / 8) * 8, Math.round((innerHeight - b.top) / 8) * 8, 0);
+  else {
+    // upright phone in the tutorial: the lesson card sits above the board, never on it
+    const les = S.tut && $('#tut.lesson'); const tb = les && innerHeight > innerWidth ? Math.max(a.bottom, les.getBoundingClientRect().bottom + 4) : a.bottom;
+    view.setInsets(Math.round(tb / 8) * 8, Math.round((innerHeight - b.top) / 8) * 8, 0);
+  }
 }
 
 // ---------------------------------------------------------------- pointer: trackpad, mouse, touch
@@ -711,6 +718,7 @@ function canPlaceMsg(m, l, x, y) {
   const id = p.hand[l.sel], C = CARDS[id]; if (!C) return 'No card';
   if (C.unique && m.hasUnique(l.seat, id)) return `Only one ${C.name} at a time`;
   if (S.puz) { if (S.puz.phase !== 'plan') return 'Watch it play out'; if (S.puz.placed.some((q) => q[0] === id)) return `${C.name} is placed (Undo to move it)`; }
+  else if (S.tut && S.tut.allow && !S.tut.allow.includes(id)) return `For this lesson, use ${S.tut.allow.length > 3 ? 'a fighting piece' : S.tut.allow.map((k) => CARDS[k].name).join(' or ')}`;
   else if (p.last === id) return `You just played ${C.name}: play another card first`;
   if (p.en < C.cost) return `Need ${C.cost} energy`;
   if (C.kind === 'spell') return m.canAimAt(l.seat, x, y) ? '' : 'Too far from your ground';
@@ -805,6 +813,7 @@ function beginMatch() {
   if (S.role === 'local' && S.watching) spec.start(); else { spec.stop(); S.watching = false; }
   S.over = false; S.paused = false; S.speed = S.speed || 1; S.acc = 0; S.evq = []; S.said = {};
   S.stats = m.p.map(() => ({ played: 0, kills: 0 }));
+  S.chat = { last: {}, dead: [], br: {}, peak: {}, started: false }; S.chatOn = ls('cs_chat') !== '0';
   S.scoreKey = '';
   view.setMatch(m, S.locals.map((l) => l.seat));
   screen(''); setControls(); hud(true); buildHands();
@@ -919,9 +928,46 @@ function guestData(d) {
 }
 
 // ---------------------------------------------------------------- events -> sound, text, view
+// ---------------------------------------------------------------- character: pieces shout when they land, kings talk
+const BARK = {
+  scout: ['Zoom!', 'On it!', 'Wheee!'], pike: ['Pikes up!', 'Hold the line!', 'Poke poke.'], wall: ['Not moving.', 'I am a wall.'],
+  archer: ['Eyes up.', 'Nocked!', 'I see them.'], hopper: ['Boing!', 'Hup!', 'Over I go!'], lancer: ['Chaaarge!', 'Out of my way!'],
+  assassin: ['Shh.', 'Nobody saw me.'], ram: ['Coming through!', 'KNOCK KNOCK.'], catapult: ['Loading…', 'Heads up!'], champion: ['My turn.', 'Kneel.', 'Stand back.'],
+};
+const KING = {
+  start: ['For the crown!', 'Mind my lawn.', 'Shall we?'], help: ['Guards! GUARDS!', 'Get off my lawn!', 'This is fine.', 'A little help?'],
+  phew: ['Phew.', 'Never in doubt.', 'Close one.'], knock: ['Knock knock.', 'Mine now.', 'Open up!'],
+  yay: ['Splendid!', 'Ha!', 'Lovely work.'], ouch: ['That was expensive!', 'Rude.', 'My best one!'],
+  boom: ['Boom. Lovely.', 'Bullseye!'], boys: ['My boys!', 'Not the bomb!'], out: ['I’ll be back.', 'Unfair!'], win: ['Long live me!', 'Easy.'], sudden: ['Next square wins!'],
+};
+const pick = (a) => a[(Math.random() * a.length) | 0];
+function kingSay(side, kind, force) {
+  const c = S.chat; if (!c || !S.chatOn || !S.m || (S.m.p[side].out && kind !== 'out')) return;
+  const now = performance.now(); if (!force && now - (c.last[side] || -1e9) < 5000) return;
+  c.last[side] = now; view.say(side, pick(KING[kind]));
+}
+function chatter(e, m) {
+  const c = S.chat; if (!c || !S.chatOn || S.puz) return;
+  switch (e.e) {
+    case 'spawn': if (BARK[e.card] && Math.random() < 0.7) view.bark(e.id, PIECE_TALL[e.card] || 1, pick(BARK[e.card])); if (!c.started) { c.started = true; m.p.forEach((_, i) => setTimeout(() => kingSay(i, 'start'), 300 + i * 700)); } break;
+    case 'die': { c.dead.push({ t: m.t, side: e.side }); if (c.dead.length > 30) c.dead.shift(); const cost = CARDS[e.card] ? CARDS[e.card].cost : 0;
+      if (cost >= 4) { kingSay(e.side, 'ouch'); m.p.forEach((q, i) => { if (m.foe(i, e.side) && Math.random() < 0.5) kingSay(i, 'yay'); }); } break; }
+    case 'boom': if (!e.small) setTimeout(() => { if (S.m !== m) return; const n = c.dead.filter((d) => m.t - d.t < 0.6 && d.side !== e.side); if (n.length >= 2) { kingSay(e.side, 'boom', true); kingSay(n[0].side, 'boys', true); announce(n.length >= 3 ? '💥 Triple!' : '💥 Double!', 'gold', 1100); } }, 250); break;
+    case 'breach': kingSay(e.side, 'help', true); if (e.by >= 0) kingSay(e.by, 'knock'); c.br[e.side] = true; break;
+    case 'out': kingSay(e.side, 'out', true); break;
+    case 'sudden': m.p.forEach((_, i) => kingSay(i, 'sudden', true)); break;
+    case 'win': if (e.side >= 0) kingSay(e.side, 'win', true); break;
+  }
+}
+// a breach that was beaten off: the king breathes out
+function chatterTick(m) {
+  const c = S.chat; if (!c || !S.chatOn) return;
+  m.p.forEach((p, i) => { if (c.br[i] && !p.out && p.breach <= 0) { c.br[i] = false; kingSay(i, 'phew', true); if (S.locals.some((l) => l.seat === i) && (c.peak[i] || 0) > RULES.breach - 1.5) announce('😅 Close call!', 'gold', 1200); c.peak[i] = 0; } else if (c.br[i]) c.peak[i] = Math.max(c.peak[i] || 0, p.breach); });
+}
 function handleEvent(e) {
   const m = S.m; if (!m) return;
   view.onEvent(e, m);
+  chatter(e, m);
   if (S.tut) tutEvent(e, m);
   const mine = (s) => S.locals.some((l) => l.seat === s);
   const solo = S.locals.length === 1;
@@ -940,6 +986,7 @@ function handleEvent(e) {
     case 'push': sfx('kick', { v: 0.35 }); break;
     case 'flip': if (mineK(e.was)) { sfx('tick', { v: 0.04 }); hintOnce('flip', 'Enemy pieces took some of your ground. Squares they stand on or cover go striped, then flip after 3 s. Strike them before that.'); } break;
     case 'shrine': if (e.side >= 0 && mineK(e.side)) hintOnce('well', `You hold a gold well: +${Math.round(RULES.wellBoost * 100)}% energy while it stays your colour.`); break;
+    case 'sudden': toast('<b>Sudden death!</b> Level on ground: the next side to pull ahead wins.'); sfx('count'); break;
     case 'breach': {
       const by = e.by >= 0 ? e.by : -1;
       if (mine(e.side)) { sfx('lost'); rumble(0.4, 90); announce(`⚑ Your king is under attack! ${RULES.breach} s`, 'big warn', 1600); hintOnce('breach', `An enemy fighter is next to your king. Kill it, push it off, or drop a fighter right next to it (that pauses the clock) before the ${RULES.breach} s run out.`); }
@@ -963,14 +1010,14 @@ function hintOnce(key, text) {
   setTimeout(() => toast(text), 600);
 }
 // ---------------------------------------------------------------- end of match
-const WHY = { breach: 'took the square next to the last king', time: 'most ground when time ran out' };
+const WHY = { breach: 'took the square next to the last king', time: 'most ground when time ran out', sudden: 'pulled ahead on ground in sudden death' };
 function endMatch(w, why) {
   if (S.over) return;
   S.over = true;
   const m = S.m;
   const won = w >= 0 && S.locals.some((l) => teamOf(m, l.seat) === teamOf(m, w));
   const watched = !!S.watching;
-  if (watched) spec.record(w < 0 ? 'Draw' : m.teams ? teamNames(m, m.key[w]) : m.p[w].name);
+  if (watched) spec.record(w < 0 ? 'Nobody' : m.teams ? teamNames(m, m.key[w]) : m.p[w].name);
   sfx(won || S.locals.length > 1 ? 'win' : 'lose');
   musicRate(1);
   const st = S.stats || [];
@@ -990,11 +1037,11 @@ function endMatch(w, why) {
     const can = S.role !== 'guest';
     const canRev = can && !S.tut && m.rec && m.rec.length >= 2;
     const wn = w < 0 ? '' : m.teams ? `${esc(teamNames(m, m.key[w]))} win` : `${esc(m.p[w].name)} wins`;
-    const title = w < 0 ? 'Draw!' : S.locals.length === 1 || (m.teams && S.locals.every((l) => teamOf(m, l.seat) === teamOf(m, S.locals[0].seat))) ? (won ? (m.teams ? 'Your team wins!' : 'You win!') : `${wn}!`) : `${wn}!`;
+    const title = w < 0 ? 'Match over' : S.locals.length === 1 || (m.teams && S.locals.every((l) => teamOf(m, l.seat) === teamOf(m, S.locals[0].seat))) ? (won ? (m.teams ? 'Your team wins!' : 'You win!') : `${wn}!`) : `${wn}!`;
     screen(`<div class="panel results">
       <div class="crownbig">♛</div>
       <h2 style="color:${w >= 0 ? TEAM[teamOf(m, w)].css : '#fff'}">${title}</h2>
-      <p class="sub">${w >= 0 ? esc(WHY[why] || '') : 'Dead even.'}</p>
+      <p class="sub">${w >= 0 ? esc(WHY[why] || '') : ''}</p>
       <div class="podium">${order.map((p) => { const i = p.side; return `<div class="pr ${w >= 0 && teamOf(m, i) === teamOf(m, w) ? 'win' : ''}" style="--tc:${TEAM[i].css}"><b>${p.place || '–'}</b><span class="pn">${esc(p.name)}${m.teams ? ` <small>${TEAM_NAME[TEAMS4[i]]}</small>` : ''}</span><span class="pp">${Math.round(gc[teamOf(m, i)] / m.floorN * 100)}%</span><span class="ps"><span>${p.out ? 'king taken' : 'king standing'}</span><span>${st[i] ? st[i].played : 0} pieces</span><span>${p.kills} takedowns</span></span></div>`; }).join('')}</div>
       <div class="rv-wrap">${watched ? spec.tallyHTML('CPU matches watched this session') : S.role !== 'guest' ? rivalryHTML('crown', humans.length >= 2 ? humans.map((h) => h.name) : [S.name || 'You']) : ''}</div>
       <div class="row">${can ? `<button class="btn go big" id="again">${watched ? 'Watch another' : 'Rematch'}</button>` : '<p class="sub">Waiting for the host…</p>'}${canRev ? '<button class="btn ghost" id="rev">Game review</button>' : ''}<button class="btn ghost" id="menu">Menu</button></div></div>`);
@@ -1162,51 +1209,96 @@ function puzStep(m) {
   return true;
 }
 
-// ---------------------------------------------------------------- tutorial: a guided first match
-const T_GLYPH = { click: TOUCHY ? 'Tap' : 'Click', Click: TOUCHY ? 'Tap' : 'Click' };
+// ---------------------------------------------------------------- tutorial: eight short lessons on one board
+// Each lesson has one job, shows which cards to use, sets up its own little scene (the Rival never plays cards:
+// its pieces are placed by the lesson), and moves on by itself when the job is done. Energy never runs out here.
+const T_GLYPH = { click: TOUCHY ? 'tap' : 'click', Click: TOUCHY ? 'Tap' : 'Click' };
+const FIGHTERS = ['pike', 'archer', 'hopper', 'lancer', 'assassin', 'ram', 'catapult', 'champion'];
+const tutFoes = (m) => m.units.filter((u) => u.side === 1 && u.hp > 0);
+function tutClear(m, side) { for (const u of m.units.slice()) if (u.hp > 0 && (side == null || u.side === side)) m.damage(u, u.hp + 99, null); }
+// put a Rival piece on the free floor square nearest (x, y)
+function tutSpawn(m, card, x, y, f = 4) {
+  let best = null, bd = 99;
+  for (let yy = 0; yy < m.H; yy++) for (let xx = 0; xx < m.W; xx++) if (m.floor(xx, yy) && m.occ[m.idx(xx, yy)] === 0) { const d = Math.hypot(xx - x, yy - y); if (d < bd) { bd = d; best = [xx, yy]; } }
+  if (best) { m.spawn(1, card, best[0], best[1], f); const u = m.units[m.units.length - 1]; u.load = 0.6; return u.id; }
+  return 0;
+}
+function tutPaint(m, x0, x1, y0, y1) { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (m.floor(x, y) && !m.b.home[1][m.idx(x, y)]) { const i = m.idx(x, y); m.own[i] = m.key[0]; m.paint[i] = m.key[0]; } }
 const TUT = [
-  { h: 'Drop your first piece', p: () => `${T_GLYPH.Click} a card in your hand, then ${T_GLYPH.click} a glowing square next to your king.`, done: (m, p) => p.played >= 1 },
-  { h: 'Take ground', p: () => 'After its 1 s load-up, your piece walks forward and paints the squares it covers. They STAY your colour. Now drop a piece on that new ground, outside your home.', done: (m, p, T) => T.away },
-  { h: 'Choose a facing', p: () => 'Pieces walk the way they face. Click a square, then click one of the arrows round it to choose the way it starts walking: try sideways. (Or press and drag in one move.)', done: (m, p, T) => T.aimed },
-  { h: 'Take their king', p: () => `Win by holding a square next to the Rival’s king with a fighting piece for ${RULES.breach} s. You can drop on any square in your colour except the ones touching a king, so drop close and let your piece walk the last step. The king hits back, weakly.`, done: () => false },
+  { h: 'Place a piece', allow: ['pike'],
+    p: () => `${T_GLYPH.Click} the Pikeman card, then ${T_GLYPH.click} a glowing square by your king. It walks toward the Rival’s king by itself.`,
+    done: (m, p) => m.units.some((u) => u.side === 0 && u.card === 'pike') },
+  { h: 'Paint the floor', allow: ['scout'],
+    p: () => 'Pieces paint the squares they walk over, and the colour stays. Play a Runner: it is fast, costs 1, and never fights.',
+    enter: (m, T) => { T.g0 = m.groundCount()[m.key[0]]; },
+    done: (m, p, T) => m.groundCount()[m.key[0]] >= T.g0 + 7 },
+  { h: 'Place on your colour', allow: FIGHTERS,
+    p: () => 'You can place a piece on ANY square in your colour. Place one out on your new ground, away from your king.',
+    enter: (m, T) => { T.away = false; },
+    done: (m, p, T) => T.away },
+  { h: 'Pieces fight by themselves', allow: FIGHTERS,
+    p: () => 'A Rival Pikeman is coming. Your pieces hit the nearest enemy they can reach, in any direction. Every piece shows its name and health. Place a fighter near it.',
+    enter: (m, T) => { tutClear(m, 1); T.foe = tutSpawn(m, 'pike', 9, 5); },
+    done: (m, p, T) => !m.unit(T.foe) || m.unit(T.foe).hp <= 0 },
+  { h: 'Many small beat one big', allow: ['pike'],
+    p: () => 'A Ram: 21 health and one huge hit every 3 seconds. One slow hit only kills one small piece at a time. Surround it with Pikemen (2 energy each) until it falls.',
+    enter: (m, T) => { tutClear(m, 1); T.foe = tutSpawn(m, 'ram', 9, 5); },
+    done: (m, p, T) => !m.unit(T.foe) || m.unit(T.foe).hp <= 0 },
+  { h: 'Firebomb a group', allow: ['keg'],
+    p: () => 'Firebomb does 6 damage to everything in a 3 by 3 square, anywhere on the board. It never hurts a king. Drop it on the three Pikemen.',
+    enter: (m, T) => { tutClear(m); T.grp = [tutSpawn(m, 'pike', 12, 5, 4), tutSpawn(m, 'pike', 13, 5, 4), tutSpawn(m, 'pike', 12, 4, 4)]; for (const id of T.grp) { const u = m.unit(id); if (u) u.frozen = 600; } },
+    done: (m, p, T) => T.grp.every((id) => !m.unit(id) || m.unit(id).hp <= 0) },
+  { h: 'Save your king', allow: FIGHTERS,
+    p: () => `An enemy fighter beside your king starts a ${RULES.breach} second clock: the red ring. Place a fighter of your own right next to it. That pauses the clock, and your piece finishes it off.`,
+    enter: (m, T) => { tutClear(m); const t = m.b.thrones[0]; T.foe = tutSpawn(m, 'hopper', t.x + 1, t.y, 4); },
+    tick: (m) => { const p = m.p[0]; if (p.breach > RULES.breach - 1.2) p.breach = RULES.breach - 1.2; }, // the king cannot fall in a lesson
+    done: (m, p, T) => (!m.unit(T.foe) || m.unit(T.foe).hp <= 0) && p.breach <= 0.05 },
+  { h: 'Take their king', allow: FIGHTERS,
+    p: () => `You win by holding a square next to their king for ${RULES.breach} seconds. Your colour now reaches their side: place a fighter close to the Rival’s king and let it walk the last step.`,
+    enter: (m, T) => { tutClear(m, 1); const k = m.b.thrones[1]; tutPaint(m, 6, k.x - 2, k.y - 2, k.y + 2); },
+    done: () => false },
 ];
 function startTutorial() {
   initAudio(); S.couch = false;
   const was = { foes: S.foes, len: S.len }; S.foes = 1;
   startLocal({ seed: 4242, len: 'standard', tutorial: true }); S.foes = was.foes;
-  const m = S.m; S.cpus = []; m.time = 900;
+  const m = S.m; S.cpus = []; m.time = 3600;
   S.players[1].name = m.p[1].name = 'Rival';
-  S.tut = { i: 0, away: false, aimed: false, turned: false, shown: -1, t: 0 };
+  S.tut = { i: 0, shown: -1, away: false, okT: 0, allow: TUT[0].allow };
   S.scoreKey = '';
 }
 function tutPanel(T) {
-  let el = $('#tut');
-  if (!T) { if (el) el.remove(); return; }
+  let el = $('#tut'); let css = $('#tutcss');
+  if (!T) { if (el) el.remove(); if (css) css.remove(); return; }
   if (!el) { el = document.createElement('div'); el.id = 'tut'; document.body.appendChild(el); }
+  if (!css) { css = document.createElement('style'); css.id = 'tutcss'; document.head.appendChild(css); }
   const st = TUT[T.i];
-  el.innerHTML = `<div class="tk">Tutorial · ${T.i + 1} of ${TUT.length}</div><h3>${esc(st.h)}</h3><p>${esc(st.p())}</p><div class="tdots">${TUT.map((_, k) => `<i class="${k < T.i ? 'ok' : k === T.i ? 'on' : ''}"></i>`).join('')}</div><button class="tx">Skip tutorial</button>`;
+  // only this lesson's cards are lit; the rest wait
+  css.textContent = st.allow ? `.hand .card.slot { opacity: .28; filter: grayscale(.8); } ${st.allow.map((id) => `.hand .card.slot[data-id="${id}"]`).join(',')} { opacity: 1; filter: none; }${st.allow.length <= 2 ? ` ${st.allow.map((id) => `.hand .card.slot[data-id="${id}"]`).join(',')} { animation: tutpulse 1s ease-in-out infinite alternate; }` : ''}` : '';
+  el.className = 'lesson' + (T.okT > 0 ? ' ok' : '');
+  el.innerHTML = `<div class="tk"><span>Lesson ${T.i + 1} of ${TUT.length}</span><span class="tdots">${TUT.map((_, k) => `<i class="${k < T.i ? 'ok' : k === T.i ? 'on' : ''}"></i>`).join('')}</span><button class="tx">Skip</button></div>
+    <h3>${T.okT > 0 ? '✓ Done!' : esc(st.h)}</h3><p>${esc(st.p())}</p>`;
   el.querySelector('.tx').addEventListener('click', () => { sfx('click'); save('cs_tut', '1'); showTitle(); });
+  measureInsets();
 }
-function tutStep(m) {
+function tutStep(m, dt = 0) {
   const T = S.tut, l = S.locals[0]; if (!T || !l) return;
-  const p = m.p[l.seat];
-  if (T.shown !== T.i) { T.shown = T.i; tutPanel(T); }
-  p.en = EN_MAX; // no waiting for energy while learning
-  if (TUT[T.i].done(m, p, T)) { sfx('pickup'); T.i++; }
-  if (m.over && !T.done) { T.done = true; save('cs_tut', '1'); }
+  const p = m.p[l.seat]; const st = TUT[T.i];
+  p.en = EN_MAX; p.last = ''; // no waiting for energy, and any card may be played twice, while learning
+  if (m.over) { if (!T.done) { T.done = true; save('cs_tut', '1'); } return; }
+  if (T.shown !== T.i) { T.shown = T.i; T.allow = st.allow; if (st.enter) st.enter(m, T); tutPanel(T); }
+  if (st.tick) st.tick(m, T);
+  if (T.okT > 0) { T.okT -= dt; if (T.okT <= 0) { T.i++; T.shown = -1; } return; } // a short "done" beat, then the next lesson
+  if (st.done(m, p, T)) { sfx('pickup'); T.okT = 1.3; tutPanel(T); }
 }
 function tutEvent(e, m) {
   const T = S.tut; if (!T || !S.locals[0]) return;
-  const seat = S.locals[0].seat;
-  if (e.e === 'turn' && e.side === seat) T.turned = true;
-  if (e.e === 'spawn' && e.side === seat) {
-    if (!m.b.home[seat][m.idx(e.x, e.y)]) T.away = true;
-    if (T.i === 2 && e.f != null && e.f !== m.b.face[seat]) T.aimed = true;
-  }
+  if (e.e === 'spawn' && e.side === S.locals[0].seat && !m.b.home[0][m.idx(e.x, e.y)]) T.away = true;
 }
 // tips the first time each thing comes up
 function coach(m) {
-  if (S.tut) { tutStep(m); return; }
+  chatterTick(m);
+  if (S.tut) { tutStep(m, S.frameDt || 0.016); return; }
   if (S.puz) return;
   if (!S.hintT || S.locals.length !== 1 || S.role === 'guest') return;
   const l = S.locals[0], p = m.p[l.seat];
@@ -1225,6 +1317,7 @@ function snapAcc(acc) {
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
+  S.frameDt = dt;
   beginFrame(dt);
   const m = S.m;
   let ui = {};
@@ -1307,4 +1400,4 @@ addEventListener('pointerdown', () => initAudio(), { once: true });
 addEventListener('keydown', () => initAudio(), { once: true });
 
 // test hooks (used by the automated playtests)
-window.CS = { S, view, Match, makeCpu, LEVELS, LENGTHS, musicState, startLocal, tryPlace, tryTurn, setSpeed: (k) => { S.speed = k; }, inputOff: () => setInputEnabled(false) };
+window.CS = { S, view, Match, makeCpu, LEVELS, LENGTHS, musicState, startLocal, startTutorial, tryPlace, tryTurn, setSpeed: (k) => { S.speed = k; }, inputOff: () => setInputEnabled(false) };
