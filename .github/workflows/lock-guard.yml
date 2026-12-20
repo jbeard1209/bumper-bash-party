@@ -1,0 +1,27 @@
+# A pull request may only change a game's files while that game is locked on main ("locked": true
+# in games.json), so nobody plays a half-changed game. See tests/lock-guard.mjs for what is exempt.
+# If this fails: lock the game in its own small PR, merge it, then re-run this check.
+name: Lock guard
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lock-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - name: Games this PR changes must be locked on main
+        run: |
+          git fetch --quiet origin main
+          git show origin/main:games.json > /tmp/main-games.json
+          git diff --name-only origin/main...HEAD > /tmp/changed.txt
+          node tests/lock-guard.mjs /tmp/main-games.json /tmp/changed.txt
