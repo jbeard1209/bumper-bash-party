@@ -132,7 +132,7 @@ export const TRAITS = {
 };
 // Win-rate balance per fighter (moves:style), tuned with CPU-vs-CPU round robins at Normal, Hard and Pro: tests/balance.mjs.
 // pow scales all damage dealt so every fighter wins about as often as every other.
-export const BALANCE = {"p1:balanced":1.098,"p2:balanced":1.033,"standin:wrestler":0.569,"standin:muaythai":0.942,"standin-sp:boxer":1.205,"standin:balanced":1.154};
+export const BALANCE = {"p1:balanced":1.138,"p2:balanced":1.075,"standin:wrestler":0.539,"standin:muaythai":0.975,"standin-sp:boxer":1.161,"standin:balanced":1.112};
 const styleCache = {};
 export function movesFor(style = 'balanced', moves = '') {
   const key = style + '|' + moves;
