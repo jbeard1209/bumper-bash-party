@@ -465,6 +465,25 @@ function touchDrive(inp, car, cam, mem) {
   inp.dashX = o.dashX; inp.dashY = o.dashY; // a second jump dashes toward where the stick points
 }
 
+// Watch bots, "Skip to result": the match runs flat out with no drawing, which used to look like
+// a frozen 5:00 0-0 scoreboard for many seconds. Show a card with the live clock, score and a bar.
+let skipEl = null;
+function skipCard(game) {
+  if (!game) { if (skipEl) { skipEl.remove(); skipEl = null; } return; }
+  if (!skipEl) {
+    skipEl = el('div', '', '<b>⏭ Skipping to the result…</b><span class="skc"></span><div class="skb"><i></i></div>');
+    skipEl.id = 'skipcard';
+    document.body.appendChild(skipEl);
+  }
+  const total = Math.max(1, (cfg.minutes || 5) * 60), left = Math.max(0, game.time || 0);
+  const txt = `${game.score[0]} - ${game.score[1]} · ${game.overtime ? 'overtime' : fmtTime(left, false) + ' left'}`;
+  const c = skipEl.querySelector('.skc'); if (c.textContent !== txt) c.textContent = txt;
+  skipEl.querySelector('.skb i').style.width = (game.overtime ? 100 : Math.min(100, (1 - left / total) * 100)).toFixed(0) + '%';
+  // keep the scoreboard itself moving too
+  const s0 = $('#s0'), s1 = $('#s1'), ck = $('#clock');
+  if (s0 && s1 && ck) { setText(s0, String(game.score[0])); setText(s1, String(game.score[1])); setText(ck, fmtTime(left, game.overtime)); }
+}
+
 function step(dt) {
   if (S && S.kind === 'client') { clientStep(dt); return; }
   if (S && S.watch && spec.skipping && !S.paused && !watchSkipping) {
@@ -474,9 +493,11 @@ function step(dt) {
     watchSkipping = true;
     try { runFor(30, () => { skipRender = true; step(1 / 60); return S !== sess || sess.game.phase === 'ended'; }); } finally { watchSkipping = false; skipRender = false; }
     if (S === sess && sess.game.phase === 'ended') spec.skipping = false;
+    skipCard(S === sess && spec.skipping ? sess.game : null);
     view.render();
     return;
   }
+  skipCard(null);
   const sess = S || attract;
   if (!sess || !sess.game) { view.render(); return; }
   const game = sess.game;

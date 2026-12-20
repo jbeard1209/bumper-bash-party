@@ -648,8 +648,8 @@ function openMenu() {
   screen(`<div class="panel" style="max-width:440px">
     <h2>${online ? 'Menu' : 'Paused'}</h2>
     <p class="sub">${online ? 'The game keeps going while this is open.' : 'The clock is stopped.'}</p>
-    ${howHTML(true)}
-    <div class="row center" style="margin-top:14px"><button class="btn go primary" data-act="resume">${online ? 'Back to the game' : 'Resume'}</button>${online ? '' : '<button class="btn" data-act="restart">Restart</button>'}<button class="btn ghost" data-act="quit">Quit</button></div></div>`, 'dim');
+    <div class="row center" style="margin:10px 0 14px"><button class="btn go primary" data-act="resume">${online ? 'Back to the game' : 'Resume'}</button>${online ? '' : '<button class="btn" data-act="restart">Restart</button>'}<button class="btn ghost" data-act="quit">Quit</button></div>
+    ${howHTML(true)}</div>`, 'dim');
   $('#screen').querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => {
     sfx('click');
     if (b.dataset.act === 'resume') { screen(''); S.paused = false; if (!TOUCHY) ans.focus(); }

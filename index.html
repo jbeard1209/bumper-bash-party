@@ -91,6 +91,7 @@
     #twistln b { color: #ffe066; }
     #twistln small { display: block; font-weight: 700; font-size: 12px; opacity: .72; }
     #twistln:hover, #twistln:focus-visible { background: rgba(255,255,255,.14); outline: none; }
+    #play, #play.locked { white-space: nowrap; max-width: 100%; box-sizing: border-box; }
     #play.locked { filter: grayscale(.85); opacity: .8; cursor: not-allowed; white-space: nowrap; }
     #play.shake { animation: lockshake .35s; }
     @keyframes lockshake { 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
@@ -184,7 +185,7 @@
       #tagline { font-size: 18px; margin-top: 14px; }
       #blurb { font-size: 14.5px; }
       #actions { margin-top: 20px; flex-wrap: wrap; }
-      #play { height: 62px; font-size: 32px; flex: 1; justify-content: center; }
+      #play { height: 62px; font-size: 32px; flex: 1 0 auto; justify-content: center; }
       #play kbd { display: none; }
       #rail { position: relative; bottom: 0; padding: 26px 0 84px 16px; }
       #cards { margin-right: 0; } /* the -10px bleed made the whole page 10px wider than the phone, so it wobbled sideways */
@@ -200,8 +201,8 @@
       #kicker { font-size: 11px; }
       #logo { font-size: clamp(36px, 12vh, 60px); margin-top: 6px; }
       #tagline { margin-top: 10px; font-size: 14px; } #tags, #blurb { display: none; }
-      #actions { margin-top: 12px; } #play { height: 50px; font-size: 26px; padding: 0 30px 0 24px; } #play kbd { display: none; }
-      .ghost { height: 42px; font-size: 13px; padding: 0 14px; }
+      #actions { margin-top: 12px; flex-wrap: wrap; row-gap: 6px; } #play { height: 50px; font-size: 26px; padding: 0 30px 0 24px; flex: 0 0 auto; } #play kbd { display: none; }
+      .ghost { height: 42px; font-size: 13px; padding: 0 12px; white-space: nowrap; flex: 0 1 auto; min-width: 0; }
       #rail { left: auto; right: max(14px, env(safe-area-inset-right)); top: 56px; bottom: 46px; width: 42vw; padding: 0; }
       #rail h3 { display: none; }
       #cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; overflow: visible; margin: 0; padding: 0; height: 100%; align-content: center; }
@@ -302,6 +303,8 @@
     games = games.filter((g) => B.games[g.id]);
     const SEL_KEY = 'bbp.hub.sel';
     let sel = Math.max(0, games.findIndex((g) => g.id === localStorage.getItem(SEL_KEY)));
+    // never open on a locked game when another one can be played
+    if (games[sel] && games[sel].locked) { const ok = games.findIndex((g) => !g.locked); if (ok >= 0) sel = ok; }
 
     // ---------------------------------------------------------------- audio: UI blips + each game's own menu theme
     const SND_KEY = 'bbp.hub.sound';
@@ -491,6 +494,7 @@
       // a game being reworked is locked (games.json "locked": true) until its changes are finished
       $('#play').firstChild.textContent = g.locked ? 'UPGRADING' : 'PLAY';
       $('#play').classList.toggle('locked', !!g.locked);
+      fitPlay();
       if (g.locked) $('#blurb').textContent = 'Being upgraded right now. Back soon!';
       const hero = $('#hero'), logo = $('#logo');
       hero.classList.remove('swap'); logo.classList.remove('swap'); void hero.offsetWidth;
@@ -508,6 +512,17 @@
       c.addEventListener('click', () => { if (i === sel) launch(); else { sfx.move(); select(i); } });
       c.addEventListener('focus', () => { if (i !== sel) select(i); });
     });
+    // the big button's label (PLAY / UPGRADING) always fits inside its slanted shape
+    function fitPlay() {
+      const p = document.getElementById('play'); if (!p) return;
+      p.style.fontSize = ''; p.style.gap = '';
+      const tight = () => { const r = document.createRange(); r.selectNode(p.firstChild); const a = r.getBoundingClientRect(), q = p.getBoundingClientRect(); return a.right > q.right - 20 || a.left < q.left + 14; };
+      if (!p.offsetWidth || !tight()) return;
+      p.style.gap = '8px';
+      const base = parseFloat(getComputedStyle(p).fontSize);
+      for (let f = 0.94; f >= 0.5 && tight(); f -= 0.06) p.style.fontSize = (base * f).toFixed(1) + 'px';
+    }
+    addEventListener('resize', () => setTimeout(fitPlay, 60));
     for (const el of document.querySelectorAll('#play, .ghost, .chip')) el.addEventListener('pointerenter', sfx.hover);
 
     // ---------------------------------------------------------------- launch: the shared boot screen wipes in, then we go
