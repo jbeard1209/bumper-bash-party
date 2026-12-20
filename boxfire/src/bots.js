@@ -2,7 +2,7 @@
 // they last saw you, path-find around the arena, strafe while shooting, grab health
 // when they're hurt, play the objective, and aim like a person (reaction time,
 // a bit of shake that settles the longer they track you).
-import { findPath, canSee, CELL } from './maps.js';
+import { findPath, canSee, CELL, sightGrid, rayMap } from './maps.js';
 import { eyeHeight, leanOffset } from './physics.js';
 import { WEAPONS } from './weapons.js';
 
@@ -15,11 +15,23 @@ const LEVELS = {
   elite:  { react: 0.06, turn: 18, err: 0.028, settle: 6.5, resid: 0.002, fov: 3.1, headChance: 0.7, jumpy: 0.85, retreat: 1.0 },
 };
 export const BOT_LEVELS = Object.keys(LEVELS);
+// Fight sense (0..1) by level: when to take a fight and when to back off, reloading and healing in
+// cover, holding angles, flanking out of sight. Rookies have none of it; Elites read fights well.
+const IQ = { rookie: 0.1, chill: 0.3, normal: 0.55, sharp: 0.8, elite: 0.95 };
+// Temperament, separate from skill, so every level has its cautious and its reckless players
+export const BOT_STYLES = {
+  anchor: { name: 'Anchor', label: 'CAUTIOUS', temper: -1, color: '#7fd4ff', blurb: 'Cautious: holds angles from cover, lets you come to them, falls back to heal.' },
+  flanker: { name: 'Flanker', label: 'TACTICAL', temper: 0, color: '#b9f27a', blurb: 'Tactical: hunts sounds and sneaks round the side, out of your sight.' },
+  rusher: { name: 'Rusher', label: 'AGGRESSIVE', temper: 1, color: '#ff9a5c', blurb: 'Aggressive: pushes every fight, chases sounds, finishes anyone hurt.' },
+};
+export const STYLE_IDS = Object.keys(BOT_STYLES);
 const RANGE = { scatter: 7, smg: 11, rifle: 18, cannon: 16, rail: 32 };
 
-export function newBrain(level) {
+export function newBrain(level, style = 'flanker') {
   const L = LEVELS[level] || LEVELS.normal;
   const b = {
+    iq: IQ[level] ?? 0.55, style: BOT_STYLES[style] ? style : 'flanker', temper: (BOT_STYLES[style] || BOT_STYLES.flanker).temper,
+    retreat: null, retreatCd: 0, hold: null, vis: [],
     L, target: null, seen: new Map(), reactT: 0, trackT: 0, errX: 0, errY: 0,
     path: null, pathI: 0, pathGoal: null, repathT: 0, goalKind: null,
     strafe: 1, strafeT: 0, jumpT: 0, slideT: 0, thinkT: 0, stuckT: 0, lastX: 0, lastZ: 0,
@@ -53,6 +65,7 @@ export function thinkBot(game, p, dt) {
   if (B.thinkT <= 0) {
     B.thinkT = 0.12 + Math.random() * 0.05;
     let best = null, bestScore = Infinity;
+    B.vis.length = 0;
     for (const o of game.players) {
       if (!o.alive || !game.enemies(p, o)) continue;
       const dx = o.x - p.x, dz = o.z - p.z, d = Math.hypot(dx, dz);
@@ -68,6 +81,7 @@ export function thinkBot(game, p, dt) {
       const vis = canSee(map, eye, { x: o.x, y: o.y + (o.crouch ? 0.9 : 1.4), z: o.z }) || (lo && canSee(map, eye, { x: o.x + lo[0], y: o.y + (o.crouch ? 1.0 : 1.6), z: o.z + lo[1] }));
       if (!vis) continue;
       B.seen.set(o.id, { x: o.x, y: o.y, z: o.z, t: game.time });
+      B.vis.push(o);
       // prefer close, weak, and the leader (helps whoever is behind)
       // ...and anyone carrying a bounty: they're worth more
       let s = d - (100 - o.hp) * 0.12 - (o.leader ? 10 : 0) - (game.bountyOn ? Math.min(4, (o.streak || 0) >> 1) * 6 : 0) - (o.id === B.target?.id ? 8 : 0);
@@ -79,6 +93,9 @@ export function thinkBot(game, p, dt) {
       B.trackT = 0;
       B.errX = gauss() * L.err * 1.4 + Math.sign(gauss()) * L.err * 0.5; B.errY = gauss() * L.err * 0.7;
       B.aimHead = Math.random() < L.headChance;
+      // already aiming down that angle (holding it): the first shot comes much sooner and truer
+      const off0 = Math.abs(angDiff(Math.atan2(-(best.x - p.x), -(best.z - p.z)), B.aimYaw));
+      if (off0 < 0.3 && B.iq > 0.25) { B.reactT *= 0.5; B.errX *= 0.6; B.errY *= 0.6; }
     }
     if (!best) B.target = null;
   }
@@ -90,19 +107,46 @@ export function thinkBot(game, p, dt) {
   const T = B.target && B.target.alive ? B.target : null;
   const lowHp = p.hp < 40;
 
+  // ---------------------------------------------------------- read the fight
+  // Smart bots size up a fight: their health, armour and ammo against everyone they can see (more if
+  // those enemies are looking their way). Losing it, they break line of sight to cover, reload and
+  // let their health come back, then hold the angle they left from. Rushers stay in longer.
+  const now = game.time;
+  if (B.retreat) {
+    const r = B.retreat, healed = p.hp >= (B.temper > 0 ? 65 : 85) && p.ammo >= w.mag * 0.9 && p.reloadT <= 0;
+    if (now > r.until || (r.at && healed) || (T && Math.hypot(T.x - p.x, T.z - p.z) < 7)) { B.retreat = null; B.retreatCd = now + 3 + 2 * B.temper; }
+  }
+  if (T && !B.retreat && B.iq >= 0.3 && now > B.retreatCd) {
+    const ammoF = p.reloadT > 0 ? 0 : p.ammo / w.mag;
+    const mine = (p.hp + (p.shield || 0)) / 100 * (ammoF < 0.15 ? 0.45 : 1) * (1 + 0.15 * (p.tier || 0));
+    let theirs = 0;
+    for (const o of B.vis) { const facing = Math.abs(angDiff(Math.atan2(-(p.x - o.x), -(p.z - o.z)), o.yaw)) < 0.5; theirs += (o.hp + (o.shield || 0)) / 100 * (facing ? 1.15 : 0.7) * (1 + 0.15 * (o.tier || 0)); }
+    if (mine - theirs + 0.15 * B.temper < -0.35 && Math.random() < B.iq * dt * 5) {
+      const spot = findCover(game, p, B.vis);
+      if (spot) { B.retreat = { ...spot, until: now + 7, fx: T.x, fz: T.z, at: false }; B.hold = null; }
+      else B.retreatCd = now + 1.5;
+    }
+  }
+
   // ---------------------------------------------------------- choose where to go
   let goal = null, kind = 'roam';
+  if (B.retreat) {
+    const r = B.retreat;
+    if (!r.at && Math.hypot(r.x - p.x, r.z - p.z) < 1.0) r.at = true;
+    if (!r.at) { goal = r; kind = 'retreat'; } else kind = 'cover';
+  }
+  if (B.hold && (now > B.hold.until || T || B.retreat)) B.hold = null;
   const hill = game.botHill ? game.botHill(p) : game.currentHill();
   if (lowHp && Math.random() < L.retreat * dt * 8) B.wantHealth = true;
   if (p.hp > 75) B.wantHealth = false;
-  if (B.wantHealth) {
+  if (B.wantHealth && !B.retreat) {
     let bd = 1e9;
     for (const pk of game.pickups) if (pk.up && pk.type === 'health') { const d = Math.hypot(pk.x - p.x, pk.z - p.z); if (d < bd) { bd = d; goal = pk; kind = 'health'; } }
   }
   // squad orders from a human teammate: follow them, or hold a spot (they still fight what they see)
   const O = p.order;
   let ordered = false;
-  if (O && !goal) {
+  if (O && !goal && !B.retreat) {
     if (O.kind === 'follow') {
       const ld = game.byId(O.id);
       if (ld && ld.alive) { ordered = true; if (Math.hypot(ld.x - p.x, ld.z - p.z) > 4.5) { goal = { x: ld.x, y: ld.y, z: ld.z }; kind = 'follow'; } else if (!T) kind = 'hold'; }
@@ -113,27 +157,42 @@ export function thinkBot(game, p, dt) {
   const hill0 = ordered ? null : hill;
   // a zone only counts you on its own floor (a step or crate beside a raised site doesn't), so check the height too
   const inZone = (h) => Math.hypot(h.x - p.x, h.z - p.z) < h.r * 0.7 && (h.y === undefined || (p.y > h.y - 0.8 && p.y < h.y + 3.5));
-  if (!goal && hill0 && !inZone(hill0)) { goal = hill0.walk || hill0; kind = 'hill'; }
+  if (!goal && hill0 && !inZone(hill0) && kind !== 'cover') { goal = hill0.walk || hill0; kind = 'hill'; }
   if (!goal && T && !ordered) {
     const d = Math.hypot(T.x - p.x, T.z - p.z);
     const pref = RANGE[p.weapon] || 15;
-    if (d > pref * 1.4) { goal = T; kind = 'chase'; }
+    // rushers close in (and finish anyone hurt); anchors only chase what is far out of their range
+    const push = B.temper > 0 && (T.hp < 50 || d > pref);
+    if (kind !== 'retreat' && kind !== 'cover' && (d > pref * (B.temper < 0 ? 1.9 : 1.4) || push)) { goal = T; kind = 'chase'; }
   }
-  if (!goal && !T && !ordered) {
-    // go where we last saw or heard someone
+  if (!goal && !T && !ordered && kind !== 'cover') {
+    // go where we last saw or heard someone. Rushers chase old sounds across the map; anchors only
+    // check fresh, close ones and otherwise keep holding their angle (turned toward the noise)
+    const maxAge = B.temper > 0 ? 10 : B.temper < 0 ? 2.5 : 6, maxD = B.temper < 0 ? 16 : 1e9;
     let recent = null;
-    for (const [id, s] of B.seen) if (game.time - s.t < 6 && (!recent || s.t > recent.t)) { const o = game.byId(id); if (o && o.alive) recent = s; }
-    if (recent && Math.hypot(recent.x - p.x, recent.z - p.z) > 3) { goal = recent; kind = 'hunt'; }
+    for (const [id, s] of B.seen) if (game.time - s.t < maxAge && (!recent || s.t > recent.t)) { const o = game.byId(id); if (o && o.alive) recent = s; }
+    if (recent && B.hold && B.temper < 0 && B.iq >= 0.3) { B.hold.yaw = Math.atan2(-(recent.x - p.x), -(recent.z - p.z)); B.hold.until = Math.min(B.hold.until + 0.05, B.hold.t0 + 14); }
+    else if (recent && Math.hypot(recent.x - p.x, recent.z - p.z) > 3 && Math.hypot(recent.x - p.x, recent.z - p.z) < maxD) { goal = recent; kind = 'hunt'; }
   }
-  if (hill && !ordered && (!goal || kind === 'hunt' || kind === 'roam')) {
+  if (!goal && B.hold && !T) kind = 'hold';
+  if (hill && !ordered && !B.retreat && (!goal || kind === 'hunt' || kind === 'roam' || kind === 'hold')) {
     const inHill = inZone(hill);
     if (!inHill) { goal = hill.walk || hill; kind = 'hill'; }
     else if (!T) { goal = null; kind = 'hold'; }
   }
-  if (!goal && !T && kind !== 'hold' && !ordered) {
+  if (!goal && !T && kind !== 'hold' && kind !== 'cover' && !ordered) {
+    if (B.roam && Math.hypot(B.roam.x - p.x, B.roam.z - p.z) < 3 && B.iq >= 0.3 && B.temper <= 0 && Math.random() < (B.temper < 0 ? 0.85 : 0.3)) {
+      // got there: hold an angle for a while (crouched, aiming down the longest view) before moving on
+      B.roam = null;
+      B.hold = { t0: now, until: now + (2.5 + Math.random() * 3) * (B.temper < 0 ? 2 : 1), yaw: openYaw(map, p, B.aimYaw) };
+      kind = 'hold';
+    }
+  }
+  if (!goal && !T && kind !== 'hold' && kind !== 'cover' && !ordered) {
     if (!B.roam || Math.hypot(B.roam.x - p.x, B.roam.z - p.z) < 3) {
       // roam toward pickups, other spawns, or high ground
-      let opts = [...game.pickups.filter((q) => q.up), ...map.spawns.filter(() => Math.random() < 0.05)];
+      // anchors move between sheltered spots; everyone else roams pickups and the open floor
+      let opts = [...game.pickups.filter((q) => q.up), ...map.spawns.filter((c) => Math.random() < 0.05 && (B.temper >= 0 || c.exp <= map.expCut))];
       if (game.storm) { const safe = opts.filter((q) => !game.inStorm(q, 8)); opts = safe.length ? safe : [game.storm]; } // Showdown: stay out of the storm
       B.roam = opts[(Math.random() * opts.length) | 0] || map.spawns[0];
     }
@@ -143,7 +202,9 @@ export function thinkBot(game, p, dt) {
   // ---------------------------------------------------------- follow path
   B.repathT -= dt;
   if (goal && (!B.path || B.repathT <= 0 || !B.pathGoal || Math.hypot(B.pathGoal.x - goal.x, B.pathGoal.z - goal.z) > 4)) {
-    const found = findPath(map, p.x, p.z, goal.x, goal.z);
+    // flankers with fight sense walk round an enemy's sightline instead of straight down it
+    const flank = (kind === 'hunt' || kind === 'chase') && B.iq >= 0.55 && B.temper === 0;
+    const found = findPath(map, p.x, p.z, goal.x, goal.z, flank ? sightGrid(map, goal.x, goal.y || 0, goal.z) : null);
     B.path = found || [];
     B.pathI = 0; B.pathGoal = { x: goal.x, z: goal.z }; B.repathT = 1.2 + Math.random() * 0.6;
     if (!found && kind === 'roam') B.roam = null; // can't get there (a pickup up on a roof): pick somewhere else next time
@@ -204,7 +265,12 @@ export function thinkBot(game, p, dt) {
     const px = -dz / (dist || 1), pz = dx / (dist || 1);
     const pref = RANGE[p.weapon] || 15;
     let fwd = dist > pref * 1.15 ? 1 : dist < pref * 0.6 ? -0.8 : 0;
-    if (kind === 'health' || kind === 'hill' || kind === 'follow') { // keep moving toward the goal while shooting
+    if (B.temper > 0 && T.hp < 50 && dist > pref * 0.4) fwd = 1; // smell blood: push
+    if (kind === 'retreat') { // backing off to cover: just go, shooting if the aim is there
+      wishX = moveX; wishZ = moveZ;
+    } else if (kind === 'cover' || (B.temper < 0 && B.iq >= 0.3 && dist > 7 && kind !== 'chase' && kind !== 'hill' && kind !== 'health' && kind !== 'follow')) { // anchors hold their spot and peek, they don't dance
+      wishX = px * B.strafe * 0.35; wishZ = pz * B.strafe * 0.35; crouch = B.iq > 0.5 && Math.random() < 0.6;
+    } else if (kind === 'health' || kind === 'hill' || kind === 'follow') { // keep moving toward the goal while shooting
       wishX = moveX + px * B.strafe * 0.7; wishZ = moveZ + pz * B.strafe * 0.7;
     } else if (kind === 'chase' && B.path && B.path.length) {
       wishX = moveX * 0.8 + px * B.strafe * 0.6; wishZ = moveZ * 0.8 + pz * B.strafe * 0.6;
@@ -233,9 +299,13 @@ export function thinkBot(game, p, dt) {
     wishX = moveX; wishZ = moveZ;
     // look where we're going, or toward the last place we heard something
     let lyaw = moveX || moveZ ? Math.atan2(-moveX, -moveZ) : B.aimYaw;
+    // closing in on someone heard nearby: smart bots crouch-walk so their own steps make no sound
+    if (kind === 'hunt' && B.iq >= 0.55 && goal && Math.hypot(goal.x - p.x, goal.z - p.z) < 14 && B.temper <= 0) crouch = true;
+    if (kind === 'hold' && B.hold) { lyaw = B.hold.yaw + Math.sin(now * 0.7 + p.id) * 0.22; crouch = B.iq > 0.5; wishX = wishZ = 0; }
+    if (kind === 'cover' && B.retreat) { lyaw = Math.atan2(-(B.retreat.fx - p.x), -(B.retreat.fz - p.z)); crouch = true; wishX = wishZ = 0; if (p.ammo < w.mag && p.reloadT <= 0) reload = true; }
     let recent = null;
     for (const s of B.seen.values()) if (game.time - s.t < 3 && (!recent || s.t > recent.t)) recent = s;
-    if (recent) lyaw = Math.atan2(-(recent.x - p.x), -(recent.z - p.z));
+    if (recent && kind !== 'cover') lyaw = Math.atan2(-(recent.x - p.x), -(recent.z - p.z));
     const d = angDiff(lyaw, B.aimYaw);
     B.aimYaw += d * Math.min(1, dt * 6);
     B.aimPitch *= Math.max(0, 1 - dt * 4);
@@ -287,4 +357,41 @@ function lob(from, to) {
   const t = Math.max(0.55, Math.min(1.25, d / 15));
   const sp = (d * 0.92) / t;
   return [dx / (d || 1) * sp, (dy + 0.5 * 20 * t * t) / t, dz / (d || 1) * sp];
+}
+
+// the nearest spot (a few cells away, never toward them) that none of these enemies can see
+function findCover(game, p, threats) {
+  const map = game.map, W = map.W, cx = Math.floor(p.x / CELL), cz = Math.floor(p.z / CELL);
+  const eyes = threats.slice(0, 3).map((o) => ({ x: o.x, y: o.y + 1.6, z: o.z }));
+  if (!eyes.length) return null;
+  let best = null, bs = 1e9;
+  const q = { x: 0, y: 0, z: 0 };
+  for (let dz = -6; dz <= 6; dz++) for (let dx = -6; dx <= 6; dx++) {
+    const d = Math.hypot(dx, dz);
+    if (d < 1.4 || d > 6.5) continue;
+    const ax = cx + dx, az = cz + dz;
+    if (ax <= 0 || az <= 0 || ax >= W - 1 || az >= map.D - 1) continue;
+    const i = az * W + ax;
+    if (!map.navOk[i] || map.pad[i] || Math.abs(map.h[i] - p.y) > 1.3) continue;
+    const sc = d + Math.random() * 0.6;
+    if (sc >= bs) continue;
+    q.x = (ax + 0.5) * CELL; q.z = (az + 0.5) * CELL; q.y = map.h[i] + 1.5;
+    let bad = false;
+    for (const e of eyes) if (Math.hypot(q.x - e.x, q.z - e.z) < Math.hypot(p.x - e.x, p.z - e.z) - 1 || canSee(map, e, q)) { bad = true; break; }
+    if (bad) continue;
+    best = { x: q.x, y: map.h[i], z: q.z }; bs = sc;
+  }
+  return best;
+}
+
+// the direction with the longest clear view from here (the angle worth holding), leaning toward `pref`
+function openYaw(map, p, pref) {
+  let best = pref, bs = -1;
+  for (let k = 0; k < 12; k++) {
+    const a = pref + (k / 12) * Math.PI * 2;
+    const d = Math.min(30, rayMap(map, p.x, p.y + 1.5, p.z, -Math.sin(a), 0, -Math.cos(a), 30).d);
+    const sc = d + 3 * Math.cos(a - pref);
+    if (sc > bs) { bs = sc; best = a; }
+  }
+  return best;
 }

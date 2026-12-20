@@ -9,11 +9,17 @@
 // minute, so a new lock takes over within about a minute instead of waiting for a reload.
 (function () {
   if (/[?&]dev\b/.test(location.search)) return;
+  const src = document.currentScript && document.currentScript.src;
+  const hubHref = src ? new URL('../', src).href : '../';
+  // games.json sits next to shared/ in the site root (works for nested pages like turbo-goal/side/ too)
+  const listURL = () => (src ? new URL('../games.json', src).href : '../games.json') + '?t=' + Date.now();
   const folder = location.pathname.replace(/\/index\.html$/, '/').replace(/\/$/, '').split('/').pop();
-  const URL_ = () => '../games.json?t=' + Date.now();
   const entry = (text) => {
     const list = JSON.parse(text);
-    return Array.isArray(list) ? list.find((e) => e && e.path && e.path.replace(/\/$/, '') === folder) : null;
+    if (!Array.isArray(list)) return null;
+    // a page inside a game's folder (e.g. turbo-goal/side/) follows that game's lock
+    const parts = location.pathname.split('/').filter(Boolean);
+    return list.find((e) => e && e.path && e.path.replace(/\/$/, '') === folder) || list.find((e) => e && e.path && parts.includes(e.path.replace(/\/$/, '')));
   };
   const show = (g) => {
     if (document.getElementById('fe-lock')) return;
@@ -25,14 +31,14 @@
       <div style="font-size:64px;line-height:1">🔧</div>
       <h1 style="font-size:34px;margin:16px 0 8px">${String(g.title).replace(/[<>&]/g, '')} is being upgraded</h1>
       <p style="font-size:18px;opacity:.8;margin:0 0 24px">It's locked while the new version is finished and tested. Back soon!</p>
-      <a href="../" style="display:inline-block;padding:12px 26px;border-radius:12px;background:#ff3d6e;color:#fff;font-weight:700;text-decoration:none;font-size:18px">← All games</a></div>`;
+      <a href="${hubHref}" style="display:inline-block;padding:12px 26px;border-radius:12px;background:#ff3d6e;color:#fff;font-weight:700;text-decoration:none;font-size:18px">← All games</a></div>`;
     const add = () => { document.body.appendChild(el); document.getElementById('fe-boot')?.remove(); };
     if (document.body) add(); else addEventListener('DOMContentLoaded', add);
   };
   // synchronous so the notice is up before the game's module code runs
   try {
     const x = new XMLHttpRequest();
-    x.open('GET', URL_(), false);
+    x.open('GET', listURL(), false);
     x.send();
     if (x.status === 200) { const g = entry(x.responseText); if (g && g.locked) show(g); }
   } catch { /* no games list: let the game load */ }
@@ -45,7 +51,7 @@
     if (busy || window.__gameLocked || document.visibilityState === 'hidden') return;
     busy = true;
     try {
-      const r = await fetch(URL_(), { cache: 'no-store' });
+      const r = await fetch(listURL(), { cache: 'no-store' });
       if (r.ok) {
         const g = entry(await r.text());
         if (g && g.locked) { show(g); setTimeout(() => location.reload(), 50); }

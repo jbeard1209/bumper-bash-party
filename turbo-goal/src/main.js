@@ -404,6 +404,67 @@ function frame(now) {
   if (document.body.classList.contains('tg-upright') && (!S || !S.game || S.game.phase === 'ended')) checkUpright(); // match over: let the results show
 }
 
+// ------------------------------------------------------------------ touch driving
+// On a phone the stick says WHERE TO GO on the screen, not "turn left/right": push it up and the
+// car drives into the screen, push it right and the car turns until it faces screen-right, then
+// drives straight. Steering eases off as the nose lines up, so it never overshoots, and a stick
+// that ends up past the car's side or rear makes a forward U-turn instead of flipping into reverse.
+// Reverse only on a deliberate pull straight back while slow (stuck against a wall, backing out).
+const touchMem = { rev: false, side: 0 };
+const _tn = new THREE.Vector3(), _tcf = new THREE.Vector3(), _tcr = new THREE.Vector3(), _tt = new THREE.Vector3();
+const _tf = new THREE.Vector3(), _tr = new THREE.Vector3(), _tY = new THREE.Vector3(0, 1, 0);
+const TOUCH_FULL_LOCK = 0.55; // radians off target (~32 deg) for full lock; less turns proportionally
+const TOUCH_FULL_LOCK_CAR = 1.0; // car cam: stick ~57 deg off straight = full lock, so small thumb wobbles stay small
+function touchDriveCalc(sx, sy, car, camDir, mem, carRel) {
+  const mag = Math.hypot(sx, sy);
+  if (mag < 0.2) { mem.rev = false; mem.side = 0; return null; }
+  const n = car.grounded ? _tn.set(0, 1, 0).applyQuaternion(car.quat) : _tn.copy(_tY);
+  const cf = _tcf.copy(camDir).addScaledVector(n, -camDir.dot(n));
+  const fwd = _tf.set(0, 0, 1).applyQuaternion(car.quat); fwd.addScaledVector(n, -fwd.dot(n));
+  if (cf.lengthSq() < 1e-4) cf.copy(fwd);
+  cf.normalize(); fwd.normalize();
+  const cr = _tcr.crossVectors(cf, n).normalize(); // screen right on the surface
+  const rt = _tr.crossVectors(fwd, n).normalize(); // car's right on the surface
+  const t = _tt.copy(cf).multiplyScalar(sy).addScaledVector(cr, sx).normalize(); // where the stick points
+  // ball cam: the stick points on the screen (up = toward the ball). Car cam sits behind the car
+  // but trails it in turns, so there the stick is read against the car's nose instead; otherwise
+  // letting the stick back to "up" after a turn would steer the car back to where the camera lags.
+  const ang = carRel ? Math.atan2(sx, sy) : Math.atan2(t.dot(rt), t.dot(fwd)); // + = target is to the car's right
+  if (carRel) { t.copy(fwd).multiplyScalar(Math.cos(ang)).addScaledVector(rt, Math.sin(ang)); }
+  const speedF = car.vel.dot(fwd);
+  // deliberate pull back: stick within ~30 deg of straight down
+  const backA = Math.atan2(Math.abs(sx), -sy);
+  const pullBack = sy < -0.45 && backA < 0.5 && Math.abs(ang) > 2.2;
+  if (mem.rev) mem.rev = sy < -0.3 && backA < 0.9 && Math.abs(ang) > 1.4;
+  else mem.rev = pullBack && speedF < 4;
+  const out = { throttle: 1, steer: 0, dashX: t.dot(rt), dashY: t.dot(fwd) };
+  // pulled straight back while still rolling forward: brake first (then it reverses)
+  if (pullBack && !mem.rev && car.grounded) { out.throttle = -1; mem.side = 0; return out; }
+  if (mem.rev) {
+    out.throttle = -1;
+    const angR = Math.atan2(t.dot(rt), -t.dot(fwd)); // turn the tail toward the target
+    out.steer = Math.max(-1, Math.min(1, angR / TOUCH_FULL_LOCK));
+    mem.side = 0;
+    return out;
+  }
+  // target right behind: keep turning the way we started (no left-right dithering)
+  let a = ang;
+  if (Math.abs(a) > 2.6 && mem.side) a = mem.side * Math.abs(a);
+  else if (Math.abs(a) < 2.4) mem.side = 0;
+  if (Math.abs(a) > 2.2 && !mem.side) mem.side = Math.sign(a) || 1;
+  out.steer = Math.abs(a) < 0.03 ? 0 : Math.max(-1, Math.min(1, a / (carRel ? TOUCH_FULL_LOCK_CAR : TOUCH_FULL_LOCK)));
+  return out;
+}
+const _cd = new THREE.Vector3();
+function touchDrive(inp, car, cam, mem) {
+  if (!touch.enabled) return;
+  if (!touch.sx && !touch.sy) { mem.rev = false; mem.side = 0; return; }
+  const o = touchDriveCalc(touch.sx, touch.sy, car, cam.getWorldDirection(_cd), mem, !rigs[0].ballCam);
+  if (!o) { inp.steer = inp.yaw = 0; inp.throttle = 0; return; }
+  inp.steer = inp.yaw = o.steer; inp.throttle = o.throttle;
+  inp.dashX = o.dashX; inp.dashY = o.dashY; // a second jump dashes toward where the stick points
+}
+
 function step(dt) {
   if (S && S.kind === 'client') { clientStep(dt); return; }
   if (S && S.watch && spec.skipping && !S.paused && !watchSkipping) {
@@ -430,6 +491,7 @@ function step(dt) {
   if (local) {
     sess.localCars.forEach((c, i) => {
       const inp = readInput(i, sess.localCars.length);
+      if (i === 0) touchDrive(inp, c, rigs[0].camera, touchMem);
       rigs[i].lookYaw = inp.look || 0;
       if (inp.cam) { rigs[i].ballCam = !rigs[i].ballCam; if (i === 0) { cfg.ballCam = rigs[0].ballCam; saveCfg(); } toast(rigs[i].ballCam ? 'Ball cam ON' : 'Ball cam OFF', i); }
       if (inp.drill && game.mode === 'practice') { const k = game.serve(c.id); if (k) toast(`🏋️ ${k.name}: ${k.tip}`, i); }
@@ -975,6 +1037,7 @@ function titleScreen() {
         <button class="btn big" data-a="custom">🏟️ Custom Match</button>
         <button class="btn big" data-a="ranked">🏆 Ranked <small class="rk">${(() => { const r = rankOf(ladderStore().pts); return r.icon + ' ' + r.full; })()}</small></button>
         <button class="btn big" data-a="online">🌐 Play Online</button>
+        <button class="btn big" data-a="side">↔️ Side Kick <small class="rk">2D side view</small></button>
         <div class="row">
           <button class="btn" data-a="practice">🏋️ Free Play</button>
           <button class="btn" data-a="training">🎯 Training</button>
@@ -996,6 +1059,7 @@ function titleScreen() {
     stats: () => statsScreen(),
     surprise: () => { cfg.mode = pickNew(Object.keys(MODES).filter((m) => m !== 'practice'), cfg.mode); cfg.arena = pickNew(Object.keys(ARENAS), cfg.arena); saveCfg(); startLocal(); },
     online: () => onlineScreen(),
+    side: () => { location.href = 'side/'; },
     help: () => helpScreen(titleScreen),
     settings: () => settingsScreen(),
   });
@@ -1111,7 +1175,7 @@ function setupScreen(forHost = false) {
 
 function helpScreen(back, tab = 'kb') {
   const rows = (list) => list.map(([a, k]) => `<tr><td>${a}</td><td>${k.split(' or ').map((x) => `<kbd>${x}</kbd>`).join(' or ')}</td></tr>`).join('');
-  const TOUCH = [['Drive and steer: thumb anywhere on the left, push to go, pull back to reverse (in the air: pull back to climb)', 'Left side'], ['Look around (let go to snap back)', 'Drag right side'], ['Jump (tap again with a direction = dash)', 'JUMP'], ['Boost (also drives forward)', 'BOOST'], ['Powerslide', 'SLIDE'], ['Ball cam on/off', 'CAM'], ['Pause', 'II (top left)']];
+  const TOUCH = [['Drive: thumb anywhere on the left, push toward where you want to go and the car turns there (ball cam: up = toward the ball). Pull straight back to brake and reverse (in the air: climb)', 'Left side'], ['Look around (let go to snap back)', 'Drag right side'], ['Jump (tap again with a direction = dash)', 'JUMP'], ['Boost (also drives forward)', 'BOOST'], ['Powerslide', 'SLIDE'], ['Ball cam on/off', 'CAM'], ['Pause', 'II (top left)']];
   const tabs = { kb: ['Keyboard', HELP[0]], kb2: ['Player 2 keyboard', HELP[1]], pad: ['Controller', PAD_HELP], touch: ['Phone / tablet', TOUCH] };
   const step = (n, title, keys, text) => `<div class="hstep"><div class="hn">${n}</div><div><div class="ht">${title} <span class="hk">${keys}</span></div><div class="hd">${text}</div></div></div>`;
   openScreen(`
@@ -1327,6 +1391,7 @@ function clientStep(dt) {
   const s = S;
   if (!s.roster || !s.frame) { view.render(); return; }
   const inp = readInput(0, 1);
+  { const mc = s.frame.cars[views[0].carIndex]; if (mc) touchDrive(inp, mc, rigs[0].camera, touchMem); }
   rigs[0].lookYaw = inp.look || 0;
   if (inp.cam) { rigs[0].ballCam = !rigs[0].ballCam; toast(rigs[0].ballCam ? 'Ball cam ON' : 'Ball cam OFF'); }
   if (keyPressedAny(['Escape', 'KeyP']) || touchPausePressed()) { if (screen.classList.contains('show')) closeScreen(); else clientMenu(); }
@@ -1462,7 +1527,7 @@ function runTips(sess, src, car, f) {
   const goalName = myTeam === 0 ? '<b class="t1">ORANGE</b>' : '<b class="t0">BLUE</b>';
   tip('goal', el2 > 0.5, sess.pack === 'keeper'
     ? `🧤 Keep the ball out of <b class="t0">your</b> goal: get between it and the net, or knock it away. Steer with ${hasTouch ? 'the stick' : '<kbd>A</kbd> <kbd>D</kbd>'}.`
-    : `🎯 Hit the ball into the ${goalName} goal. ${hasTouch ? 'Push the stick (put your thumb anywhere on the left) to drive and steer, pull it back to reverse. Drag on the right to look around.' : `Hold ${K('fwd')} to drive, steer with <kbd>A</kbd> <kbd>D</kbd>.`}`);
+    : `🎯 Hit the ball into the ${goalName} goal. ${hasTouch ? 'Put your thumb anywhere on the left and push toward where you want to go: the car turns there by itself. Pull straight back to brake or reverse. Drag on the right to look around.' : `Hold ${K('fwd')} to drive, steer with <kbd>A</kbd> <kbd>D</kbd>.`}`);
   tip('boost', el2 > 8 && !T.boosted, `🚀 Hold ${K('boost')} to boost. You go way faster, and you can fly with it.`);
   tip('pads', car.boost < 15 && el2 > 12, `⚡ Out of boost? Drive over the glowing pads. Big orange orbs refill it all the way.`);
   tip('jump', ball.pos.y > 4 && car.pos.distanceTo(ball.pos) < 18 && !T.jumped, `🦘 Ball in the air? Tap ${K('jump')} to jump. Tap it again in the air to jump higher.`);

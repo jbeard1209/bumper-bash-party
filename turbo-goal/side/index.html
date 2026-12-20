@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../../shared/lock.js"></script>
+  <script src="../../shared/safety.js"></script>
+  <script src="../../shared/nozoom.js"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Side Kick · Turbo Goal</title>
+  <meta name="claude:search" content="Side Kick: Turbo Goal's 2D side-view rocket-car soccer mode. The camera sits outside the stadium and follows the play; goals sit above curved ramps at each end. Drive, jump, double jump, flip and boost; drive up walls and across the ceiling. 1v1, 2v2 or 3v3 against bots, two players on one computer, or online with a room code. 2-minute matches with golden-goal overtime.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚽</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@600;700&family=Russo+One&display=swap">
+  <link rel="stylesheet" href="../style.css">
+  <link rel="stylesheet" href="side.css">
+  <link rel="stylesheet" href="../../shared/frontend.css">
+  <script type="importmap">
+    { "imports": { "three": "../../vendor/three.module.js", "three/addons/": "../../vendor/addons/" } }
+  </script>
+</head>
+<body class="sidekick">
+  <script src="../../shared/brand.js"></script><script src="../../shared/boot.js"></script>
+  <div id="game"></div>
+  <div id="hud" class="hidden"></div>
+  <div id="rotate" role="status"><b aria-hidden="true">📱</b><span>Turn your phone sideways</span><small>Side Kick is played with the phone held sideways.</small></div>
+  <div id="screen"></div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

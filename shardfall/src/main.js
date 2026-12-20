@@ -24,6 +24,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const hypot = Math.hypot;
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const BOT_NAMES = ['Sprocket', 'Rusty', 'Widget', 'Cogsworth', 'Byte', 'Servo', 'Zappy', 'Gearbox', 'Pixel', 'Bolt', 'Ratchet', 'Fuse', 'Turbo', 'Dynamo'];
 const TEAM_NAMES = ['Blue', 'Red'];
 const TEAM_HEX = ['#3d8bff', '#ff4d5e'];
@@ -270,6 +271,20 @@ function toSimInput(raw, p) {
   return inp;
 }
 
+// How far a shot really travels along angle a before a wall stops it (walls that stop bolts: # X C;
+// Nova's lance breaks plain walls so only X and C stop it).
+const SHOT_STOP = new Set(['#', 'X', 'C']), LANCE_STOP = new Set(['X', 'C']);
+function shotReach(g, p, a, len, stop) {
+  if (!g || !g.grid) return len;
+  const c = Math.cos(a), s = Math.sin(a);
+  for (let d = 0.35; d < len; d += 0.12) if (stop.has(g.grid.at(p.x + c * d, p.y + s * d))) return Math.max(0.4, d);
+  return len;
+}
+
+// The aim preview is built from the same attack data the sim fires with, so it always shows what
+// really comes out: one line as wide as the bolt, a fan with one ray per pellet for spread shots,
+// a wedge for slashes, a lane for charges and lances, a landing circle (and its path) for lobs and
+// placed supers, a ring around you for Ember's super. Rays stop where walls would stop the shot.
 function guideFor(raw, p) {
   if (!raw.guide || !p.alive) return null;
   const h = HEROES[p.hero], sup = raw.guide === 'sup';
@@ -277,18 +292,35 @@ function guideFor(raw, p) {
   const inp = toSimInput({ ...raw, sup }, p);
   if (inp.tx == null) return null;
   const g = match && match.g;
-  if (g && g.ball && g.ball.carrier === p.id) return { kind: 'line', x: p.x, y: p.y, a: Math.atan2(inp.ty - p.y, inp.tx - p.x), len: sup ? 11 : 7, width: 0.6, sup };
-  const spec = sup ? h.super : h.attack;
   const a = Math.atan2(inp.ty - p.y, inp.tx - p.x);
+  const out = { sup, x: p.x, y: p.y, parts: [] };
+  const P = out.parts;
+  if (g && g.ball && g.ball.carrier === p.id) { P.push({ t: 'rect', a, len: sup ? 11 : 7, w: 0.6 }); return out; }
+  const spec = sup ? h.super : h.attack;
   const range = spec.range || spec.radius;
   const t = spec.type;
-  if (['bolt', 'cone', 'slash', 'lance', 'charge'].includes(t)) {
-    const width = t === 'cone' || t === 'slash' ? 1.2 : t === 'lance' ? 1.0 : t === 'charge' ? 0.9 : (spec.count > 1 ? 0.9 : Math.max(0.35, (spec.width || 0.2) * 2));
-    return { kind: 'line', x: p.x, y: p.y, a, len: range, width, sup };
+  if (t === 'bolt' || t === 'cone' || t === 'lance') {
+    const n = spec.count || 1, spread = spec.burst ? 0 : (spec.spread || 0);
+    const reach = (spec.range || 6) + 0.35, w = Math.max(0.3, (spec.width || 0.2) * 2);
+    const stop = t === 'lance' && p.hero === 'nova' ? LANCE_STOP : SHOT_STOP;
+    if (n > 1 && spread > 0.15) {
+      // spray: the whole fan the pellets cover, plus each pellet's own path
+      P.push({ t: 'sector', a, r: reach, half: spread / 2 + Math.atan2(spec.width || 0.2, reach) });
+      for (let i = 0; i < n; i++) { const ai = a + (i / (n - 1) - 0.5) * spread; P.push({ t: 'rect', a: ai, len: shotReach(g, p, ai, reach, stop), w: Math.min(w, 0.3), ray: true }); }
+    } else P.push({ t: 'rect', a, len: shotReach(g, p, a, reach, stop), w: n > 1 ? w + 0.12 : w });
+    return out;
   }
-  if (t === 'ring') return { kind: 'circle', tx: p.x, ty: p.y, r: spec.radius, sup };
-  const d = Math.min(range, hypot(inp.tx - p.x, inp.ty - p.y));
-  return { kind: 'circle', tx: p.x + Math.cos(a) * d, ty: p.y + Math.sin(a) * d, r: spec.radius || 0.6, sup };
+  if (t === 'slash') { P.push({ t: 'sector', a, r: spec.range + 0.45, half: spec.arc / 2 }); return out; }
+  if (t === 'charge') { P.push({ t: 'rect', a, len: spec.range, w: RULES.radius * 2 + 0.2 }); return out; }
+  if (t === 'ring') { P.push({ t: 'circle', x: p.x, y: p.y, r: spec.radius }); return out; }
+  // thrown or placed: lobs, Pip's big bomb, Moss's totem, Tide's whirlpool, Vex's leap, Gizmo's turret
+  const min = t === 'turret' ? 0.8 : 1;
+  const d = clamp(hypot(inp.tx - p.x, inp.ty - p.y), min, range);
+  const tx = p.x + Math.cos(a) * d, ty = p.y + Math.sin(a) * d;
+  P.push({ t: 'rect', a, len: d, w: 0.1, ray: true });
+  if (t === 'turret') { P.push({ t: 'circle', x: tx, y: ty, r: 0.6 }); P.push({ t: 'circle', x: tx, y: ty, r: spec.reach, faint: true }); }
+  else P.push({ t: 'circle', x: tx, y: ty, r: spec.radius || 0.6 });
+  return out;
 }
 
 const STEP = 1 / 60;
@@ -1157,7 +1189,7 @@ function showHow() {
   scr.innerHTML = `<div class="panel howp">
     <div class="ptitle">How to play</div>
     <div class="howsteps">
-      <div><b>1 · Move and aim</b>${isTouch ? 'Left stick moves. Drag the right stick to aim and let go to shoot.' : 'WASD moves, the mouse aims, click attacks (or hold F to shoot the nearest enemy, no aiming). Shift dodges.'}</div>
+      <div><b>1 · Move and aim</b>${isTouch ? 'Left stick moves. Tap the attack button to shoot the nearest enemy, or drag it to aim and let go to shoot.' : 'WASD moves, the mouse aims, click attacks (or hold F to shoot the nearest enemy, no aiming). Shift dodges.'}</div>
       <div><b>2 · Charge your ★ Super</b>Every hit fills your Super bar. When it glows, press ${isTouch ? 'the ★ button' : 'Space'} for your hero's big move.</div>
       <div><b>3 · Win the mode</b>Each mode has its own goal, shown at the top of the screen and when the match starts.</div>
     </div>

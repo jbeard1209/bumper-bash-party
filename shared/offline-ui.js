@@ -37,7 +37,7 @@ const CSS = `
 #offpill{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(18px, env(safe-area-inset-top)) + 52px);z-index:6;display:flex;align-items:center;gap:8px;height:38px;padding:0 6px 0 14px;border-radius:999px;border:0;cursor:pointer;color:#120a2a;
   background:linear-gradient(160deg,#fff3a8,#ffd23f);box-shadow:0 6px 18px rgba(0,0,0,.35);font:900 14px 'Nunito',sans-serif;white-space:nowrap}
 #offpill i{font-style:normal;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:rgba(18,10,42,.14);font-size:13px}
-@media (max-width:760px) and (orientation:portrait){#offpill{position:fixed;top:auto;bottom:calc(16px + env(safe-area-inset-bottom));z-index:15}}
+@media (max-width:760px) and (orientation:portrait){#offpill{top:calc(max(14px, env(safe-area-inset-top)) + 58px);height:30px;gap:6px;padding:0 4px 0 11px;font-size:12.5px}#offpill i{width:22px;height:22px;font-size:11px}}
 @media (max-height:460px) and (orientation:landscape){#offpill{top:auto;bottom:10px;left:auto;right:12px;transform:none;height:32px;font-size:12.5px}}
 @media (max-width:480px){#offbox ul{grid-template-columns:1fr}#offbox .pn{padding:18px 16px}}
 `;
@@ -176,7 +176,10 @@ export function mountOffline({ games = [], sound = () => {}, onStatus = () => {}
   const PILL_KEY = 'gn.offpill.hide';
   const showPill = () => {
     let hidden = false; try { hidden = localStorage.getItem(PILL_KEY) === '1'; } catch (e) { /* ignore */ }
-    pill.hidden = hidden || off.standalone() || !off.supported() || !!(stat && stat.ready) || navigator.onLine === false;
+    // installed or downloaded once = done for good on this device (no nagging after an update
+    // briefly makes the stored copy incomplete)
+    if (!hidden && (off.standalone() || (stat && stat.ready))) { hidden = true; try { localStorage.setItem(PILL_KEY, '1'); } catch (e) { /* ignore */ } }
+    pill.hidden = hidden || !off.supported() || navigator.onLine === false;
   };
   pill.addEventListener('click', (e) => {
     if (e.target.tagName === 'I') { try { localStorage.setItem(PILL_KEY, '1'); } catch (x) { /* ignore */ } pill.hidden = true; return; }
