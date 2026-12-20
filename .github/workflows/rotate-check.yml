@@ -6,10 +6,17 @@ on:
   pull_request:
   push:
     branches: [main]
+    # lock flips and the bot's offline list change no game code: don't make the site deploy wait behind these
+    paths-ignore: ['games.json', 'offline.json']
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# a newer commit replaces this run, so old runs don't hold the runners the site deploy needs
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   rotate:
