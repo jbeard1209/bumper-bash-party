@@ -753,7 +753,7 @@ function renderHudFrame() {
   const tl = S.timeLeft;
   const mm = Math.floor(tl / 60), ss = Math.floor(tl % 60);
   const showTimer = S.phase === 'play' && Rd.type !== 'lobby';
-  const roundTag = S.totalRounds === 1 ? 'Single round · win it!' : S.lastRound && S.R.type !== 'final' ? 'FINAL · last one standing wins' : S.cutNext ? `Round ${S.roundNo + 1}/6 · bottom ${S.cutNext} cut after this` : S.totalRounds ? `Round ${S.roundNo + 1}/${S.totalRounds}` : `Round ${S.roundNo + 1}`;
+  const roundTag = S.totalRounds === 1 ? 'Single round · win it!' : S.lastRound && S.R.type !== 'final' ? 'FINAL · last one standing wins' : S.cutNext ? `Round ${S.roundNo + 1}${S.totalRounds ? "/" + S.totalRounds : ""} · bottom ${S.cutNext} cut after this` : S.totalRounds ? `Round ${S.roundNo + 1}/${S.totalRounds}` : `Round ${S.roundNo + 1}`;
   setHTML('#hud-round', `<span class="ic">${Rd.icon}</span>${esc(Rd.name)}<small>${roundTag}</small>`);
   setHTML('#hud-timer', showTimer ? `${mm}:${String(ss).padStart(2, '0')}` : '');
   $('#hud-timer').classList.toggle('low', showTimer && tl < 10);
