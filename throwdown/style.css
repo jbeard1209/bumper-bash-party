@@ -405,6 +405,8 @@ body.td-onground .pausebtn { transform: translateX(calc(-50% + 130px)); } /* cle
 
 /* tutorial */
 body.td-tut #hud .train, body.td-tut #hud .bars { display: none; }
+/* the lesson card sits top centre, where the pause button is in a fight: move the button to the corner */
+body.td-tut #hud .pausebtn { top: max(10px, env(safe-area-inset-top)); left: auto; right: max(10px, env(safe-area-inset-right)); transform: none; }
 .tutdone { position: fixed; inset: 0; z-index: 30; display: grid; place-items: center; overflow: auto; padding: 14px; background: rgba(6, 7, 12, .84); }
 .tutdone .panel { max-width: 560px; }
 /* sideways phone: the free-sparring checklist stops above the move buttons and scrolls */

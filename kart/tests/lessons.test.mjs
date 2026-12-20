@@ -1,7 +1,7 @@
 // The tutorial's road (course.js lessonChunk): each lesson puts on the road exactly the thing its
 // card asks for, and nothing that needs a move the player has not been taught yet.
 //   node kart/tests/lessons.test.mjs
-import { LESSONS, LESSON_ROW, lessonChunk, rng, LANES, CHUNK, BASE_MAX } from '../src/course.js';
+import { LESSONS, LESSON_ROW, lessonChunk, rng, LANES, CHUNK, BASE_MAX, OBST, ACCEL, GRAVITY, JUMP_V, KART_FRONT, KART_BACK, hopClearsWall, FLIP_TIME, FLIP_GRACE } from '../src/course.js';
 
 let pass = 0, fail = 0;
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('  FAIL', msg); } };
@@ -40,6 +40,35 @@ for (const lesson of LESSONS) {
       }
     }
   }
+}
+
+// A kart parked against a low wall (the learner who drove into it) must be able to hop over.
+// Fly a standing hop: the kart is held at the wall's face until it is above the wall, then drives.
+{
+  const wallZ = 100, face = wallZ - OBST.wall.hd, dt = 1 / 120;
+  for (const jump of [0.95, 1, 1.1]) { // every ride's jump stat
+    let z = face - KART_FRONT - 0.01, y = 0, vy = JUMP_V * jump, v = 0, cleared = false, carried = false;
+    while (y >= 0) {
+      vy -= GRAVITY * dt; y += vy * dt; v += ACCEL * dt; z += v * dt;
+      if (hopClearsWall(y, z + KART_FRONT, wallZ)) cleared = true;
+      if (!cleared && y < OBST.wall.h - 0.05 && z + KART_FRONT > face) { z = face - KART_FRONT - 0.01; v = 0; } // stopped at the face
+      if (y >= OBST.wall.h - 0.05 && z - KART_BACK >= wallZ + OBST.wall.hd) carried = true;
+    }
+    ok(cleared, `a standing hop (jump x${jump}) clears a low wall`);
+    ok(!carried, `a standing hop (jump x${jump}) cannot carry the whole kart past in the air: the old rule left it stuck`);
+  }
+  ok(!hopClearsWall(OBST.wall.h - 0.2, face + 1, wallZ), 'too low is not a clear: driving into a wall still stops you');
+  ok(!hopClearsWall(OBST.wall.h + 0.5, face - 0.5, wallZ), 'high but not yet at the wall is not a clear');
+  ok(OBST.block.h > JUMP_V * 1.1 * JUMP_V * 1.1 / (2 * GRAVITY), 'crate towers stay too tall to hop');
+}
+// The flip: the second tap has to fit a real double-tap. From take-off, the flip can start once
+// the kart is 0.6 m up and must have no more than FLIP_GRACE left at touchdown.
+for (const jump of [0.95, 1, 1.1]) {
+  const v = JUMP_V * jump, air = 2 * v / GRAVITY;
+  const earliest = (v - Math.sqrt(v * v - 2 * GRAVITY * 0.6)) / GRAVITY, latest = air - FLIP_TIME + FLIP_GRACE;
+  ok(earliest < 0.08, `flip (jump x${jump}): the second tap can come ${earliest.toFixed(2)} s after the first`);
+  ok(latest >= 0.35, `flip (jump x${jump}): and as late as ${latest.toFixed(2)} s after it (0.35 s or more)`);
+  ok(FLIP_GRACE <= FLIP_TIME * 0.3, 'a flip less than 70% done at touchdown is still a stumble');
 }
 console.log(`${pass}/${pass + fail} passed`);
 process.exit(fail ? 1 : 0);

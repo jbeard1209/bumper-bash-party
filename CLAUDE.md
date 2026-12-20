@@ -22,7 +22,7 @@ Run what covers your change, and paste the output in the PR, not just "tests pas
 - Rule tests (seconds, no browser):
   `node longshot/test/match.test.mjs`, `node longshot/test/tiebreak.test.mjs`, `node popoff/tests/match.mjs`, `node popoff/tests/teams.mjs`, `node popoff/tests/tutorial.mjs`,
   `node shardfall/test/autoaim.test.mjs`, `node shardfall/test/nodraw.test.mjs`, `node shardfall/test/tutorial.test.mjs`,
-  `node shardfall/test/highlight.test.mjs`, `node throwdown/tests/sim-test.mjs`, `node throwdown/tests/tutorial.mjs`,
+  `node shardfall/test/highlight.test.mjs`, `node throwdown/tests/sim-test.mjs`, `node throwdown/tests/tutorial.mjs`, `node throwdown/tests/input.mjs`,
   `node crown/tests/checkpuzzles.mjs`, `node crown/tests/rules.mjs`, `node wobble-rush/tests/rules.mjs`, `node wobble-rush/tests/school.mjs`, `node turbo-goal/tests/tutorial.test.mjs`, `node turbo-goal/tests/bots.test.mjs` (no goalie, no camping, bots as fast as a person), `node turbo-goal/side/tests/tutorial.mjs`, `node kart/tests/flyover.test.mjs`,
   `node boxfire/tests/arena-size.test.mjs`, `node boxfire/tests/team-play.test.mjs`, `node boxfire/tests/tutorial.test.mjs`,
   `node kart/tests/lessons.test.mjs` (the tutorial's road),
