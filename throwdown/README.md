@@ -50,3 +50,9 @@ after round 1 shows the cards as they stood. `tests/sim-test.mjs` checks that th
 Training > Practice > Escape drills (`ESC_DRILLS` in `src/main.js`): every position from underneath, stopping a
 pass, every submission from the position it really comes from, then mounted all the way back to the feet. Each
 is done twice: the partner lets you, then resists. Progress is kept in `localStorage` (`td-drills`).
+
+## No draws
+
+A fight that is level on the judges' cards after the last round goes to one sudden-victory round (`sudden` in
+`src/sim.js`). That round alone decides it: every judge has to pick a winner for it (any edge counts; dead even
+goes to whoever did more over the whole fight). `tests/sim-test.mjs` checks that no fight ends tied.

@@ -13,6 +13,7 @@ for (const [a, b] of [['normal', 'normal'], ['hard', 'easy'], ['pro', 'pro'], ['
       for (const e of F.events) counts[e.type] = (counts[e.type] || 0) + 1; F.events.length = 0;
     }
     ok(F.phase === 'over', `${a} v ${b} finished`);
+    ok(F.winner === 0 || F.winner === 1, `${a} v ${b} has a winner`);
     ok((counts.hit || 0) > 10 && (counts.block || 0) > 0, `${a} v ${b} has hits and blocks`);
     console.log(`${a} v ${b} #${seed}: ${F.winner < 0 ? 'draw' : 'winner P' + (F.winner + 1)} by ${F.result.detail} in round ${F.result.round} (${(ticks / 60).toFixed(0)}s)`, JSON.stringify(counts));
   }
@@ -149,7 +150,7 @@ for (const [name, presses] of [['One-Two', ['punch', 'punch']], ['Jab-Kick', ['p
   ok(F.phase === 'over' && F.result.how === 'ko' && F.round === 1 && F.winner === 0, 'a knockout ends the fight in round 1');
   const G = new Fight({ introTicks: 1 }); let t = 0;
   while (G.phase !== 'over' && t < 60 * 60 * 8) { G.step([{}, {}]); t++; }
-  ok(G.phase === 'over' && G.round === 3 && G.result.how === 'draw', `nobody does anything: a draw after 3 rounds (${G.result && G.result.detail})`);
+  ok(G.phase === 'over' && G.round === 4 && G.sudden && G.result.how === 'dec' && G.winner >= 0, `nobody does anything: level after 3, a sudden-victory round still names a winner (${G.result && G.result.detail})`);
   const H = new Fight({ introTicks: 1, rounds: 5, roundTime: 10 }); t = 0;
   while (H.phase !== 'over' && t < 60 * 60 * 8) { H.step([t % 40 === 0 ? { punch: true } : {}, {}]); H.f[1].x = H.f[0].x + 0.9; t++; }
   ok(H.round === 5 && H.result.how === 'dec' && H.winner === 0 && H.result.detail === 'Unanimous decision', `5-round fight goes to the cards (${H.result.detail} ${JSON.stringify(H.result.totals)})`);
@@ -193,5 +194,32 @@ for (const [name, presses] of [['One-Two', ['punch', 'punch']], ['Jab-Kick', ['p
   const K = new Fight({ introTicks: 1 }); K.applySnapshot(JSON.parse(JSON.stringify(H.snapshot())));
   ok(H.result.how === 'dec' && JSON.stringify(K.notes) === JSON.stringify(H.notes) && JSON.stringify(K.roundLog) === JSON.stringify(H.roundLog) && K.notes[0].length === 2, 'guest sees the same scorecard reasons');
   console.log('scorecard: split round ' + F.cards.map((x, j) => `${JUDGES[j].name} ${x[0].join('-')} (${F.notes[j][0].why.join('+')})`).join(', '));
+}
+{ // no draws: a fight level on the cards goes to one sudden-victory round, and that round alone decides it
+  const mk = () => { const F = new Fight({ introTicks: 1, roundTime: 4 }); F.step([{}, {}]); F.step([{}, {}]); return F; };
+  const run = (F, fn) => { let t = 0; while (F.phase !== 'over' && t < 60 * 120) { F.step([{}, {}]); if (fn) fn(F); t++; } return F; };
+  // level after three quiet rounds; in the extra round the second fighter does a little more
+  const A = run(mk(), (F) => { if (F.sudden && F.phase === 'fight' && F.time < 2 && !F._d) { F._d = 1; F.f[1].stats.landed += 1; F.f[1].stats.dmg += 0.3; } });
+  ok(A.round === 4 && A.rounds === 4 && A.winner === 1 && A.result.how === 'dec' && A.result.sudden && /Sudden victory/.test(A.result.detail), `a small edge in the sudden-victory round wins the fight (${JSON.stringify(A.result)})`);
+  ok(A.cards.every((c) => c.length === 4 && c[3][1] === 10 && c[3][0] === 9) && A.notes.every((n) => n[3].w === 1), 'every judge picks a winner for the extra round');
+  // dead even in the extra round too: whoever did more over the whole fight
+  const B = mk(); B.f[0].stats.landed = 3; B.f[0].stats.dmg = 2; B.roundStats[0].landed = 3; B.roundStats[0].dmg = 2; // work the judges saw but could not split a round on
+  run(B);
+  ok(B.sudden && B.winner === 0 && B.notes.every((n) => n[3].why[0] === 'fight'), `a dead-even extra round goes to the one who did more all fight (${JSON.stringify(B.result)})`);
+  // a normal decision does not get an extra round
+  const C = run(mk(), (F) => { if (F.phase === 'fight' && F.time < 2 && F.round === 1 && !F._d) { F._d = 1; F.f[0].stats.landed += 9; F.f[0].stats.dmg += 12; } });
+  ok(!C.sudden && C.round === 3 && C.winner === 0 && C.result.how === 'dec', `a won fight ends after three rounds (${C.result.detail})`);
+  // one extra round only, and the guest online sees it
+  const K = new Fight({ introTicks: 1 }); K.applySnapshot(JSON.parse(JSON.stringify(A.snapshot())));
+  ok(K.sudden && K.rounds === 4 && K.result.sudden && K.winner === 1, 'guest sees the sudden-victory result');
+  // 300 fights with random scoring in every round: none ends without a winner, none goes past one extra round
+  let tied = 0, extra = 0, over = 0;
+  for (let seed = 1; seed <= 300; seed++) {
+    let r = seed * 7919; const rnd = () => ((r = (r * 9301 + 49297) % 233280) / 233280);
+    const F = run(mk(), (F) => { if (F.phase === 'fight' && F.time < 1 && F._r !== F.round) { F._r = F.round; for (const f of F.f) if (rnd() < 0.5) { f.stats.landed += Math.floor(rnd() * 3); f.stats.dmg += Math.floor(rnd() * 3); } } });
+    if (F.winner !== 0 && F.winner !== 1) tied++; if (F.sudden) extra++; if (F.round > 4) over++;
+  }
+  ok(tied === 0 && over === 0 && extra > 10, `300 close fights: ${tied} ended tied, ${extra} went to sudden victory, ${over} went past one extra round`);
+  console.log(`no draws: 300 close fights, ${tied} tied, ${extra} settled by a sudden-victory round`);
 }
 console.log(fails ? `${fails} FAILED` : 'all passed'); process.exit(fails ? 1 : 0);
