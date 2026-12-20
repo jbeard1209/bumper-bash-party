@@ -62,6 +62,9 @@ input:focus { border-color: var(--teal); }
 .map-frost::before { background: linear-gradient(#e6f0f7, #3fb6e8); }
 .map-neon::before { background: linear-gradient(#ff4fd8, #33e1ff); }
 .map-canopy::before { background: linear-gradient(#a9d67a, #4fa58a); }
+.map-killhouse::before { background: linear-gradient(#cfd6dc, #4a6c98); }
+.map-alleys::before { background: linear-gradient(#41376e, #ff4fd8); }
+.map-quarter::before { background: linear-gradient(#efe3cb, #d9a684); }
 .map-remix::before { background: linear-gradient(#ffcc33, #ff5d8f, #33d1ff, #7dff6a); }
 .opt { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; font-weight: 700; }
 .seg { display: flex; background: rgba(255,255,255,0.06); border-radius: 12px; padding: 3px; }
@@ -170,6 +173,12 @@ input[type=range] { padding: 0; accent-color: var(--yellow); }
 .badge small { display: block; font-size: 11px; font-weight: 700; letter-spacing: 0; opacity: 0.85; }
 .badge.under { background: rgba(51,209,255,0.9); color: var(--ink); }
 .badge.leader { background: rgba(255,204,51,0.92); color: var(--ink); }
+.badge.bounty { background: linear-gradient(90deg, #ffcc33, #ff9f1a); color: var(--ink); box-shadow: 0 0 0 2px rgba(60,30,0,0.6); }
+#topbar .sub.storm { background: rgba(150,50,230,0.92); color: #fff; animation: pulse .5s infinite alternate; }
+body.bf-storm #hud { box-shadow: inset 0 0 140px 50px rgba(160,60,255,0.55); }
+body.bf-spec #death { bottom: 18px; padding: 8px 14px; cursor: pointer; }
+body.bf-spec #death-loadout { display: none; }
+body.bf-spec #death-title { font-size: 16px; }
 .badge.od { background: linear-gradient(90deg, #ff8a3d, #ffcc33); color: var(--ink); animation: pulse .6s infinite alternate; }
 @keyframes pulse { to { transform: scale(1.05); } }
 /* always-on control reference, top right; the kill feed sits under it */

@@ -242,6 +242,25 @@ export class Renderer {
     this.warm = 3; // compile shaders on the next frames, before the action starts (avatars arrive a frame later)
   }
 
+  // Showdown storm: a tall violet wall at the edge of the safe circle (one cheap open cylinder)
+  setStorm(st) {
+    if (!st) { if (this.storm) this.storm.visible = false; return; }
+    if (!this.storm || this.storm.parent !== this.world) {
+      const c = document.createElement('canvas'); c.width = 4; c.height = 128;
+      const x = c.getContext('2d'), gr = x.createLinearGradient(0, 0, 0, 128);
+      gr.addColorStop(0, 'rgba(190,90,255,0)'); gr.addColorStop(0.55, 'rgba(190,90,255,0.35)'); gr.addColorStop(1, 'rgba(230,140,255,0.75)');
+      x.fillStyle = gr; x.fillRect(0, 0, 4, 128);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+      const m = new THREE.MeshBasicMaterial({ map: t, transparent: true, side: THREE.DoubleSide, depthWrite: false, toneMapped: false, forceSinglePass: true, fog: false });
+      this.storm = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 24, 96, 1, true), m);
+      this.storm.renderOrder = 5;
+      this.world.add(this.storm);
+    }
+    this.storm.visible = st.r > 0.5;
+    this.storm.position.set(st.x, 10, st.z);
+    this.storm.scale.set(Math.max(0.5, st.r), 1, Math.max(0.5, st.r));
+  }
+
   setHill(h, color) {
     if (!h) { this.hill.visible = false; return; }
     this.hill.visible = true;
@@ -278,7 +297,7 @@ export class Renderer {
       a.g.visible = true;
       a.g.rotation.set(-ease * 1.45 * (a.fallDir > 0 ? 1 : 0.9), a.fallYaw, ease * 0.25 * a.fallDir, 'YXZ');
       a.g.position.y = (a.baseY ?? p.y) + ease * 0.05 - Math.max(0, a.deadT - 2.2) * 0.9;
-      a.crown.visible = false; a.tag.visible = false; a.boost.visible = false; if (a.shieldM) a.shieldM.visible = false; if (a.mark) a.mark.visible = false;
+      a.crown.visible = false; a.tag.visible = false; if (a.bounty) a.bounty.visible = false; a.boost.visible = false; if (a.shieldM) a.shieldM.visible = false; if (a.mark) a.mark.visible = false;
       return;
     }
     a.g.visible = !mine;
@@ -335,6 +354,11 @@ export class Renderer {
     a.tag.visible = showTag && !this.endCam;
     a.tag.position.y = 2.2 - a.crouchK * 0.5;
     if (a.mark) { a.mark.visible = !!p.enemyOfMe && !this.endCam; a.mark.position.y = 1.98 - a.crouchK * 0.52; }
+    if (a.bounty) {
+      const n = p.bounty || 1;
+      a.bounty.visible = n >= 2 && !this.endCam;
+      if (a.bounty.visible) { if (a.bountyN !== n) { a.bountyN = n; a.bounty.material = bountyMat(n); } a.bounty.position.y = (p.leader ? 2.78 : 2.5) - a.crouchK * 0.52; }
+    }
     if (a.teamColor !== p.color) { a.teamColor = p.color; a.setColor(p.color); }
     const f0 = a.flash;
     a.flash = Math.max(0, a.flash - dt * 6);
@@ -854,7 +878,29 @@ function crownAndTag(g, p, y = 2.45) {
   const mark = new THREE.Sprite(markMat());
   mark.center.set(0.5, 0); mark.scale.set(0.026, 0.026, 1); mark.position.y = 2.0; mark.visible = false; mark.renderOrder = 6;
   g.add(mark);
-  return { crown, boost, tag, shieldM, mark };
+  // bounty: a big gold star badge with the number, a fixed size on screen. From 3 up it shows through walls.
+  const bounty = new THREE.Sprite(bountyMat(2));
+  bounty.center.set(0.5, 0); bounty.scale.set(0.1, 0.05, 1); bounty.position.y = 2.5; bounty.visible = false; bounty.renderOrder = 11;
+  g.add(bounty);
+  return { crown, boost, tag, shieldM, mark, bounty };
+}
+const BOUNTY_MATS = {};
+function bountyMat(n) {
+  if (BOUNTY_MATS[n]) return BOUNTY_MATS[n];
+  const c = document.createElement('canvas'); c.width = 128; c.height = 64;
+  const x = c.getContext('2d');
+  roundRect(x, 4, 6, 120, 52, 26);
+  x.fillStyle = n >= 4 ? '#ff9f1a' : '#ffcc33'; x.fill(); x.lineWidth = 6; x.strokeStyle = 'rgba(40,24,0,0.9)'; x.stroke();
+  // a drawn star (emoji fonts differ between devices)
+  x.beginPath();
+  for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, r = k % 2 ? 9 : 21; x.lineTo(38 + Math.cos(a) * r, 32 + Math.sin(a) * r); }
+  x.closePath(); x.fillStyle = '#fff6d0'; x.fill(); x.lineWidth = 3; x.strokeStyle = '#6b4300'; x.stroke();
+  x.fillStyle = '#2a1700'; x.font = '900 40px system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText(String(n), 84, 34);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.userData = { shared: true };
+  const m = new THREE.SpriteMaterial({ map: t, sizeAttenuation: false, depthWrite: false, depthTest: n < 3, transparent: true, toneMapped: false });
+  m.userData.shared = true;
+  return (BOUNTY_MATS[n] = m);
 }
 let MARK_MAT = null;
 function markMat() {
