@@ -2,6 +2,7 @@
 // You are a commander: you choose what to drop, where, and which way it faces. Pieces act on their own.
 import { Match, CARDS, CARD_IDS, ALL_CARDS, HAND, EN_MAX, RULES, DIRS, dirTo, makeBoard, makePuzzleBoard, canBreach } from './sim.js';
 import { LEVELS, makeCpu } from './ai.js';
+import { showReview, closeReview } from './reviewui.js';
 import { buildPuzzle, place, judge, goalText, PUZ_START, rate, pickNext, PUZ_DT } from './puzzles.js';
 import { PUZZLES } from './puzzledata.js';
 import { View, TEAM, KIND_ICON, KIND_CSS, ROLE_TAG } from './render.js';
@@ -730,6 +731,7 @@ function flashHand(l, msg) {
 
 // ---------------------------------------------------------------- starting matches
 function stopMatch() {
+  closeReview(); S.reviewing = false;
   if (S.host) { S.host.close(); S.host = null; }
   if (S.client) { S.client.close(); S.client = null; }
   spec.stop(); S.watching = false;
@@ -755,6 +757,7 @@ function startLocal(opts = {}) {
   let ci = 0; for (let i = 0; i < total; i++) if (!players[i]) players[i] = { name: names[ci++], cpu: true };
   const L = LENGTHS[opts.len || S.len];
   const m = new Match(players, { seed: opts.seed || ((Math.random() * 1e9) | 0), time: L.time, teams, opening: !opts.tutorial, recall: S.fallback && !opts.tutorial });
+  if (!opts.tutorial) m.rec = []; // a board copy per play, for the game review after the match
   S.role = 'local'; S.m = m; S.players = players;
   S.locals = watch ? [] : binds.map((b, i) => mkLocal(m, seats[i], b));
   S.watching = watch;
@@ -822,6 +825,7 @@ async function startHost() {
   try { const code = await S.host.start(); if (S.role === 'host' && !S.m) draw(code); } catch (e) { draw(null, (e && e.message) || 'Could not open a room. Check your connection.'); }
 }
 function hostStart() {
+  closeReview(); S.reviewing = false;
   const guests = [...S.host.clients.values()].filter((c) => c.ready).slice(0, MAX_GUESTS);
   if (!guests.length) return;
   const seats = Math.max(S.seats, guests.length + 1);
@@ -833,6 +837,7 @@ function hostStart() {
   const seen = {}; for (const p of players) { const k = p.name; seen[k] = (seen[k] || 0) + 1; if (seen[k] > 1) p.name = `${k} ${seen[k]}`; }
   const L = LENGTHS[S.len];
   const m = new Match(players, { seed: (Math.random() * 1e9) | 0, time: L.time, teams, recall: S.fallback });
+  m.rec = [];
   S.m = m; S.players = players; S.role = 'host';
   guests.forEach((g, i) => { g.seat = sp.seats[i + 1]; });
   S.locals = [mkLocal(m, sp.seats[0], padIndices().length ? 'solo+pad' + padIndices()[0] : 'solo')];
@@ -948,6 +953,7 @@ function endMatch(w, why) {
     hud(false);
     spec.hideBar(true);
     const can = S.role !== 'guest';
+    const canRev = can && !S.tut && m.rec && m.rec.length >= 2;
     const wn = w < 0 ? '' : m.teams ? `${esc(teamNames(m, m.key[w]))} win` : `${esc(m.p[w].name)} wins`;
     const title = w < 0 ? 'Draw!' : S.locals.length === 1 || (m.teams && S.locals.every((l) => teamOf(m, l.seat) === teamOf(m, S.locals[0].seat))) ? (won ? (m.teams ? 'Your team wins!' : 'You win!') : `${wn}!`) : `${wn}!`;
     screen(`<div class="panel results">
@@ -956,9 +962,14 @@ function endMatch(w, why) {
       <p class="sub">${w >= 0 ? esc(WHY[why] || '') : 'Dead even.'}</p>
       <div class="podium">${order.map((p) => { const i = p.side; return `<div class="pr ${w >= 0 && teamOf(m, i) === teamOf(m, w) ? 'win' : ''}" style="--tc:${TEAM[i].css}"><b>${p.place || '–'}</b><span class="pn">${esc(p.name)}${m.teams ? ` <small>${TEAM_NAME[TEAMS4[i]]}</small>` : ''}</span><span class="pp">${Math.round(gc[teamOf(m, i)] / m.floorN * 100)}%</span><span class="ps"><span>${p.out ? 'king taken' : 'king standing'}</span><span>${st[i] ? st[i].played : 0} pieces</span><span>${p.kills} takedowns</span></span></div>`; }).join('')}</div>
       <div class="rv-wrap">${watched ? spec.tallyHTML('CPU matches watched this session') : S.role !== 'guest' ? rivalryHTML('crown', humans.length >= 2 ? humans.map((h) => h.name) : [S.name || 'You']) : ''}</div>
-      <div class="row">${can ? `<button class="btn go big" id="again">${watched ? 'Watch another' : 'Rematch'}</button>` : '<p class="sub">Waiting for the host…</p>'}<button class="btn ghost" id="menu">Menu</button></div></div>`);
-    if (can) $('#again').addEventListener('click', () => { sfx('click'); if (S.role === 'host') hostStart(); else startLocal(); });
-    $('#menu').addEventListener('click', () => { sfx('click'); showTitle(); });
+      <div class="row">${can ? `<button class="btn go big" id="again">${watched ? 'Watch another' : 'Rematch'}</button>` : '<p class="sub">Waiting for the host…</p>'}${canRev ? '<button class="btn ghost" id="rev">Game review</button>' : ''}<button class="btn ghost" id="menu">Menu</button></div></div>`);
+    const bindResults = () => {
+      if (canRev) $('#rev').addEventListener('click', () => { sfx('click'); const html = $('#screen').innerHTML; S.reviewing = true; const seat = S.locals.length ? S.locals[0].seat : 0;
+        showReview({ m, view: seat, won: w >= 0 && teamOf(m, seat) === teamOf(m, w), screen, sfx, solo: S.locals.length === 1, onBack: () => { S.reviewing = false; screen(html); bindResults(); } }); });
+      if (can) $('#again').addEventListener('click', () => { sfx('click'); if (S.role === 'host') hostStart(); else startLocal(); });
+      $('#menu').addEventListener('click', () => { sfx('click'); showTitle(); });
+    };
+    bindResults();
   }, 1800);
 }
 
@@ -1233,6 +1244,7 @@ function frame(now) {
       ui = { cursors: cursorsFor(m), turn: tl ? tl.turn : null, hover: S.hoverU, pick: pl ? { x: pl.pick.x, y: pl.pick.y, f: pl.f, side: pl.seat } : null };
     }
   }
+  if (S.reviewing) return; // the game review is open: the 3D board rests so the grading gets the whole device
   view.update(S.role === 'menu' ? attract() : m, dt, ui);
   gov.tick(now);
 }
