@@ -2,8 +2,8 @@
 import { Renderer, isTouch, QUALITY, botSub } from './render.js';
 import { BOT_STYLES } from './bots.js';
 import { loadAll } from './assets.js';
-import { loadMap, MAP_LIST, CELL, remixCode, remixSeed, newRemixSeed } from './maps.js';
-import { Game, MODES, TEAM_COLORS, TEAM_NAMES, bountyOf } from './game.js';
+import { loadMap, MAP_LIST, CELL, remixCode, remixSeed, newRemixSeed, arenaScale, sizeName } from './maps.js';
+import { Game, MODES, TEAM_COLORS, TEAM_NAMES, bountyOf, pickMvp } from './game.js';
 import { WEAPONS, LOADOUTS, LADDER, NADE, DASH } from './weapons.js';
 import { knockback } from './game.js';
 import { canSee, rayMap } from './maps.js';
@@ -97,8 +97,10 @@ function chaseRoom(g, p) {
 // Out for the rest of a round (Showdown, Defuse): after a moment the camera follows whoever took you
 // out (or another player still in), and shoot / jump switches to the next one
 function spectateCheck(g, me, inp, dt) {
-  const out = !!me && !me.alive && !g.over && !S.watch && (g.mode.br || g.mode.rounds) && (g.mode.br ? !(g.sdEndT > 0) : !(g.roundEndT > 0)) && me.life > 0;
-  document.body.classList.toggle('bf-spec', out && !!S.specOn);
+  const out = !!me && !me.alive && !g.over && !S.watch && !!(g.mode.br || g.mode.rounds) && (g.mode.br ? !(g.sdEndT > 0) : !(g.roundEndT > 0)) && me.life > 0;
+  // must be a real true / false: classList.toggle with undefined flips the class on every frame, which made
+  // the knocked-out card jump between two places (it looked doubled and flickering) in every non-round mode
+  document.body.classList.toggle('bf-spec', !!(out && S.specOn));
   if (!out) { S.specT = 0; S.specOn = false; S.specNext = false; return false; }
   S.specT = (S.specT || 0) + dt;
   if (S.specT < 2.2) return false;
@@ -147,8 +149,19 @@ function startDemo() {
 }
 
 // ------------------------------------------------------------------ starting a match
+// How many players the match starts with (people + bots), the way the game fills it: team modes
+// top an odd count up to even teams, and nothing goes over 10.
+function headCount(setup, humans) {
+  const watch = S.role !== 'host' && setup.watch && canWatch();
+  let n = watch ? Math.max(2, setup.bots) : humans + setup.bots;
+  if (MODES[setup.mode].teams && n % 2 && n < 10) n++;
+  return Math.max(2, Math.min(10, n));
+}
+// arena size for this match: fitted to the head count unless the setup asks for the full arena
+const sizeFor = (setup, humans) => (setup.arena === 'full' ? 1 : arenaScale(headCount(setup, humans), setup.mode));
+
 function makeGame(setup, seed, authority) {
-  const map = loadMap(setup.map, seed);
+  const map = loadMap(setup.map, seed, setup.scale || 1);
   const g = new Game(map, { ...setup }, { authority, onEvent: (e) => handleEvent(e, false) });
   g.nextId = 100;
   S.orderChip = false; S.replay = null; S.rec = null;
@@ -194,7 +207,7 @@ function saveRemix(code, name) {
 function startSolo() {
   S.role = 'solo'; S.myId = 1;
   S.seed = matchSeed();
-  const g = makeGame(S.setup, S.seed, true);
+  const g = makeGame({ ...S.setup, scale: sizeFor(S.setup, 1) }, S.seed, true);
   if (S.setup.watch && canWatch()) { S.myId = -1; g.fillBots(Math.max(2, S.setup.bots)); }
   else { g.addPlayer({ id: 1, name: settings.name || 'You', kind: 'local', loadout: S.loadout }); g.fillBots(1 + S.setup.bots); }
   beginPlay(g);
@@ -202,7 +215,7 @@ function startSolo() {
 
 function startHosted() {
   const seed = matchSeed();
-  const g = makeGame(S.setup, seed, true);
+  const g = makeGame({ ...S.setup, scale: sizeFor(S.setup, 1 + [...S.host.clients.values()].filter((c) => c.id).length) }, seed, true);
   g.addPlayer({ id: 1, name: settings.name || 'Host', kind: 'local', loadout: S.loadout });
   for (const c of S.host.clients.values()) if (c.id) { const p = g.addPlayer({ id: c.id, name: c.name, kind: 'remote', loadout: c.loadout || 'rifle' }); p.level = c.level || 1; }
   g.fillBots(g.players.length + S.setup.bots);
@@ -275,6 +288,7 @@ function onHostData(c, d) {
   if (!g) return;
   const p = g.byId(c.id);
   if (!p) return;
+  if (d.t === 'ping') { const o = g.byId(d.id); if (o && canSee(g.map, { x: p.x, y: p.y + 1.6, z: p.z }, { x: o.x, y: o.y + 1.3, z: o.z })) g.pingEnemy(p, o); return; }
   if (d.t === 'order') { g.setOrder(p, ['follow', 'hold'].includes(d.k) ? d.k : null); return; }
   if (d.t === 'st' && p.alive && (d.li === undefined || d.li === p.life)) {
     if (d.w && p.slots.includes(d.w) && p.weapon !== d.w) { p.weapon = d.w; p.slot = p.slots.indexOf(d.w); }
@@ -361,7 +375,7 @@ function applySnap(d) {
     let p = g.byId(s.id);
     if (!p) p = g.addPlayer({ id: s.id, name: s.n, kind: s.id === S.myId ? 'local' : s.k === 'b' ? 'remoteBot' : 'remote' });
     p.name = s.n; p.color = s.c; p.team = s.tm; if (s.bs) { p.style = s.bs; p.skill = s.bl; }
-    p.score = s.s; p.kills = s.ki; p.deaths = s.de; p.tier = s.ti; p.leader = !!s.l; p.overdriveT = s.od ? 1 : 0;
+    p.score = s.s; p.kills = s.ki; p.deaths = s.de; p.dmg = s.dm || 0; p.assists = s.as || 0; p.markT = s.mk ? 1 : 0; p.markTeam = s.mk ? s.mk - 2 : -1; p.tier = s.ti; p.leader = !!s.l; p.overdriveT = s.od ? 1 : 0;
     p.respawnT = s.rs; p.rung = s.rg; p.rungKills = s.rk;
     p.spawnShield = s.ss ? 1 : 0; p.shield = s.sh || 0; p.streak = s.sk || 0; p.nades = s.nd ?? p.nades; p.radarT = s.rd ? 1 : 0; p.pingT = s.pg ? 1 : 0; p.level = s.lv || 1;
     if (p.id === S.myId) {
@@ -397,6 +411,16 @@ function handleEvent(e, demo) {
   if (!demo && S.watch && e.e === 'kill' && e.vic === S.watchId) { S.watchKiller = e.att; S.watchDeadT = performance.now(); }
   if (!demo) recordFx(g, e);
   switch (e.e) {
+    case 'assist': if (!demo && e.id === S.myId) { const v = g.byId(e.vic); centerPop(`ASSIST<small>${esc(v ? v.name : '')}</small>`, 'teal'); sfx.ui(); } break;
+    case 'ping': if (!demo) {
+      const meP = g.byId(S.myId), who = g.byId(e.id), v = g.byId(e.vic);
+      if (v) { v.markT = 5; v.markTeam = who && g.mode.teams ? who.team : -1; }
+      if (meP && who && v && (who === meP || (g.mode.teams && who.team === meP.team))) { callout(`📍 <b>${who === meP ? 'You' : esc(who.name)}</b> pinged <em>${esc(v.name)}</em>${who === meP && e.n ? ' · bots are on it' : ''}`); sfx.ui(); }
+    } break;
+    case 'call': if (!demo) {
+      const meP = g.byId(S.myId), who = g.byId(e.id);
+      if (meP && who && who !== meP && g.mode.teams && who.team === meP.team && meP.alive) callout(`<b>${esc(who.name)}</b>: enemy <em>${sideWord(meP, S.cam.yaw, e.x, e.z)}</em>`);
+    } break;
     case 'order': if (!demo) {
       const meP = g.byId(S.myId), who = g.byId(e.id);
       if (who) who.orderKind = e.k;
@@ -460,7 +484,7 @@ function handleEvent(e, demo) {
         e.bounty ? sfx.bounty() : sfx.kill();
         rumble(e.head ? 0.7 : 0.55, 130);
         if (S.role === 'solo') stop.trigger(e.head ? 0.09 : 0.06, 0.2); // Vlambeer-style "sleep" on the kill
-        const words = e.bounty ? `★ BOUNTY CLAIMED ${g.mode.br ? '· HEALED' : g.s.mode === 'ladder' ? '· NEXT GUN' : g.s.mode === 'hill' ? `+${5 * (e.bounty - 1)} PTS` : `+${e.bounty}`}` : e.w === 'nade' ? 'BOOM' : e.head ? 'HEADSHOT' : 'ELIMINATED';
+        const words = e.bounty ? `★ BOUNTY CLAIMED ${g.mode.br ? '· HEALED' : g.s.mode === 'ladder' ? '· NEXT GUN' : g.s.mode === 'hill' ? `+${5 * (e.bounty - 1)} PTS` : `+${e.bounty}`}` : e.w === 'nade' ? 'BOOM · KNOCKOUT' : e.head ? 'HEADSHOT KNOCKOUT' : 'KNOCKOUT';
         centerPop(`${words}<small>${esc(v ? v.name : '')}</small>`, e.bounty ? 'gold' : '');
       }
       if (e.vic === S.myId) { S.killer = a && a !== v ? a.name : null; sfx.death(); rumble(1, 280); if (me) me.alive = false; }
@@ -665,13 +689,14 @@ function runGame(dt, t) {
   if (S.replay && (g.over || (skipNow && !S.skipHeld))) endReplay();
   S.skipHeld = skipNow;
   const rview = S.replay ? replayFrame(g, dt, t) : null;
-  if (!rview) { const me = g.byId(S.myId); for (const p of g.players) { p.isMe = p.id === S.myId; p.enemyOfMe = !!me && p !== me && g.enemies(me, p); p.bounty = g.bountyOn ? bountyOf(p) : 1; R.updateAvatar(p, dt, t, true); } }
+  if (!rview) { const me = g.byId(S.myId); for (const p of g.players) { p.isMe = p.id === S.myId; p.enemyOfMe = !!me && p !== me && g.enemies(me, p); p.mateOfMe = !!me && p !== me && g.mode.teams && p.team === me.team && p.alive; p.markedForMe = p.enemyOfMe && p.markT > 0 && p.alive && (g.mode.teams ? p.markTeam === me.team : false); p.bounty = g.bountyOn ? bountyOf(p) : 1; R.updateAvatar(p, dt, t, true); } }
   recordFrame(g);
   if (!S.orderChip && S.view === 'play' && !S.watch) { // show the squad order chip once there are bot teammates
     const meP = g.byId(S.myId);
     if (meP) S.orderChip = true;
     const squad = !!(meP && g.mode.teams && g.players.some((q) => q.kind === 'bot' && q.team === meP.team));
     document.body.classList.toggle('bf-squad', squad);
+    document.body.classList.toggle('bf-team', !!(meP && g.mode.teams && !g.mode.coop));
     if (squad) setOrderChip(meP.orderKind || 'go');
   }
   { const me = g.byId(S.myId); if (me && me.alive) otherFootsteps(g, me, dt); }
@@ -695,23 +720,62 @@ onLeave(() => { if (S.view === 'play' && S.role === 'solo' && S.game && !S.game.
 
 // a phone held upright leaves a shooter too narrow to play: ask to turn it (a solo match pauses meanwhile)
 const uprightPhone = matchMedia('(orientation: portrait) and (pointer: coarse) and (max-width: 600px)');
+let uprightPaused = false; // true while the match is paused only because the phone is upright
 function checkUpright() {
   const on = uprightPhone.matches && S.view === 'play' && !S.watch && !!S.game && !S.game.over;
   document.body.classList.toggle('bf-upright', on);
-  if (!on) return;
+  if (!on) {
+    // turned sideways again: a pause that only the upright phone caused ends by itself, so a match
+    // started with the phone upright just starts instead of sitting on the pause menu
+    if (uprightPaused && !uprightPhone.matches && S.paused && S.view === 'play') setPaused(false);
+    return;
+  }
   $('#rotate small').textContent = S.role === 'solo' ? 'Boxfire plays in landscape. Your match is paused.' : 'Boxfire plays in landscape. The online match keeps going.';
-  if (S.role === 'solo') setPaused(true);
+  if (S.role === 'solo' && !S.paused) { setPaused(true); uprightPaused = true; }
 }
 uprightPhone.addEventListener?.('change', checkUpright);
 
 function setPaused(v) {
   if (S.paused === v) return;
   S.paused = v;
+  uprightPaused = false;
   $('#pause').classList.toggle('hidden', !v);
   $('#pause-restart').style.display = S.role === 'solo' ? '' : 'none';
   const pa = $('#pause-arena');
   if (pa) pa.textContent = S.game && S.game.map.id === 'remix' && S.seed ? `Arena code ${remixCode(S.seed)}` : '';
   if (v) releaseLock();
+}
+
+// short team line under the top bar ("Viper: enemy left", "You pinged Ghost")
+let calloutTimer = null;
+function callout(html) {
+  let el = $('#callout');
+  if (!el) { el = document.createElement('div'); el.id = 'callout'; hud.appendChild(el); }
+  el.innerHTML = html; el.classList.add('show');
+  clearTimeout(calloutTimer); calloutTimer = setTimeout(() => el.classList.remove('show'), 2400);
+}
+// where a spot is from where you are looking: ahead / left / right / behind you
+function sideWord(me, yaw, x, z) {
+  let d = Math.atan2(-(x - me.x), -(z - me.z)) - yaw;
+  while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+  return Math.abs(d) < 0.6 ? 'ahead' : Math.abs(d) > 2.4 ? 'behind you' : d > 0 ? 'left' : 'right';
+}
+// ping (T / d-pad down / 📍): mark the enemy you are looking at for your team
+function pingSight(g, me) {
+  if (!g.mode.teams || g.mode.coop) return;
+  const C = S.cam, eye = { x: me.x, y: me.y + 1.6, z: me.z };
+  const fx = -Math.sin(C.yaw) * Math.cos(C.pitch), fy = Math.sin(C.pitch), fz = -Math.cos(C.yaw) * Math.cos(C.pitch);
+  let best = null, bestA = 0.16; // a generous cone (about 9 degrees): no pixel hunting, least of all on a phone
+  for (const o of g.players) {
+    if (!o.alive || !g.enemies(me, o)) continue;
+    const dx = o.x - eye.x, dy = o.y + 1.1 - eye.y, dz = o.z - eye.z, d = Math.hypot(dx, dy, dz);
+    if (d < 0.5 || d > 90) continue;
+    const a = Math.acos(Math.max(-1, Math.min(1, (dx * fx + dy * fy + dz * fz) / d)));
+    if (a < bestA && canSee(g.map, eye, { x: o.x, y: o.y + 1.3, z: o.z })) { bestA = a; best = o; }
+  }
+  if (!best) { callout('📍 No enemy in your sights'); return; }
+  if (S.client) S.client.send({ t: 'ping', id: best.id });
+  else g.pingEnemy(me, best);
 }
 
 // squad order (V / d-pad up / 📣): go -> follow me -> hold here -> go
@@ -726,6 +790,7 @@ function giveOrder(g, me) {
 function controlMe(g, me, inp, dt) {
   const C = S.cam;
   if (inp && inp.order) giveOrder(g, me);
+  if (inp && inp.ping && me.alive) pingSight(g, me);
   const w = WEAPONS[me.weapon];
   // aim down sights: tap/hold Q (or LT / AIM). Every gun has sights; the rail has a 6x scope.
   // sprinting or reloading lowers the sights (aim is a toggle on Q, so drop it for real)
@@ -974,8 +1039,8 @@ const CONTROL_CHIPS = isTouch
   ? [['Left thumb', 'move'], ['Drag right side', 'look'], ['FIRE', 'shoot'], ['AIM', 'tap: sights on / off'], ['R', 'reload'], ['💣', 'grenade'], ['»', 'dash']]
   : [['WASD', 'move'], ['Mouse', 'look'], ['Click', 'shoot'], ['Q', 'aim / scope'], ['R', 'reload'], ['Shift', 'sprint'], ['C', 'crouch'], ['Z / X', 'lean'], ['Space', 'jump'], ['G', 'grenade'], ['E', 'dash'], ['F', 'swap gun'], ['Tab', 'scores']];
 // always-on reference card, top right (H hides it; the choice is remembered)
-const KEY_ROWS = [['Click', 'shoot'], ['Q (tap or hold)', 'aim / scope'], ['R', 'reload'], ['F or 1 / 2', 'swap gun'], ['W A S D', 'move'], ['Shift (hold)', 'sprint'], ['C (hold)', 'crouch'], ['Z / X (hold)', 'lean left / right'], ['Space', 'jump'], ['G', 'grenade'], ['E', 'dash'], ['V', 'order bot teammates'], ['Tab (hold)', 'scores'], ['Esc', 'pause']];
-const PAD_ROWS = [['RT', 'shoot'], ['LT', 'aim / scope'], ['D-pad ← →', 'lean'], ['X', 'reload'], ['Y', 'swap gun'], ['L3 click', 'sprint'], ['B', 'crouch'], ['A', 'jump'], ['RB', 'grenade'], ['LB', 'dash'], ['D-pad ↑', 'order bots']];
+const KEY_ROWS = [['Click', 'shoot'], ['Q (tap or hold)', 'aim / scope'], ['R', 'reload'], ['F or 1 / 2', 'swap gun'], ['W A S D', 'move'], ['Shift (hold)', 'sprint'], ['C (hold)', 'crouch'], ['Z / X (hold)', 'lean left / right'], ['Space', 'jump'], ['G', 'grenade'], ['E', 'dash'], ['V', 'order bot teammates'], ['T', 'ping enemy for team'], ['Tab (hold)', 'scores'], ['Esc', 'pause']];
+const PAD_ROWS = [['RT', 'shoot'], ['LT', 'aim / scope'], ['D-pad ← →', 'lean'], ['X', 'reload'], ['Y', 'swap gun'], ['L3 click', 'sprint'], ['B', 'crouch'], ['A', 'jump'], ['RB', 'grenade'], ['LB', 'dash'], ['D-pad ↑', 'order bots'], ['D-pad ↓', 'ping enemy']];
 const keysEl = $('#keys');
 let keysPad = null;
 function updateKeys(show) {
@@ -1156,7 +1221,7 @@ function updateHUD(g, me, dt, inp) {
     const first = !me.deaths && !S.killer && !me.life;
     setText(deathTitle, first ? 'Get ready' : S.killer ? `Taken out by ${S.killer}` : 'You fell!');
     const who = S.specOn && S.watchId != null ? g.byId(S.watchId) : null;
-    setText(deathTimer, who ? `Watching ${who.name} · shoot or jump for the next player` : g.mode.br ? 'Out until the next round.' : g.mode.rounds ? 'Out until the next round. Your team can still win it.' : me.respawnT > 0 ? `Back in ${Math.max(0, me.respawnT).toFixed(1)}s` : 'Respawning…');
+    setText(deathTimer, who ? `Watching ${who.name} · shoot or jump for the next player` : g.mode.br ? 'Out until the next round.' : g.mode.rounds ? 'Out until the next round. Your team can still win it.' : first ? 'Dropping in…' : me.respawnT > 0 ? `Back in ${Math.max(0, me.respawnT).toFixed(1)}s` : 'Respawning…');
     renderLoadoutPicker($('#death-loadout'), g);
   } else death.classList.toggle('hidden', true);
 
@@ -1254,14 +1319,16 @@ function hillColor(g) {
 function ordinal(n) { const t = n % 100, u = n % 10; return n + (t >= 11 && t <= 13 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th'); }
 
 function scoreboardHTML(g) {
-  const rows = [...g.players].sort((a, b) => b.score - a.score || b.kills - a.kills);
+  const rows = [...g.players].sort((a, b) => b.score - a.score || b.kills - a.kills || (b.dmg || 0) - (a.dmg || 0));
   const scoreName = g.s.mode === 'hill' ? 'Points' : g.s.mode === 'ladder' ? 'Progress' : 'Score';
-  const row = (p) => `<tr class="${p.id === S.myId ? 'me' : ''}"><td><i style="background:${p.color}"></i>${p.leader ? '♛ ' : ''}${esc(p.name)}${p.kind === 'bot' || p.kind === 'remoteBot' ? ` <em>${botSub(p) ? botSub(p).text : 'bot'}</em>` : ''}</td><td>${p.score}</td><td>${p.kills}</td><td>${p.deaths}</td></tr>`;
+  // once the match is over the MVP (best player on either team) gets a star
+  const mvp = g.over ? pickMvp(g, S.endInfo || {}) : null;
+  const row = (p) => `<tr class="${p.id === S.myId ? 'me' : ''}"><td><i style="background:${p.color}"></i>${mvp && mvp.p === p ? '<span class="mvpstar">★ MVP </span>' : ''}${p.leader ? '♛ ' : ''}${esc(p.name)}${p.kind === 'bot' || p.kind === 'remoteBot' ? ` <em>${botSub(p) ? botSub(p).text : 'bot'}</em>` : ''}</td><td>${p.score}</td><td>${p.kills}</td><td>${p.assists || 0}</td><td>${p.deaths}</td><td>${Math.round(p.dmg || 0)}</td></tr>`;
   let body = '';
   if (g.mode.teams) {
-    for (const t of [0, 1]) body += `<tr class="th"><td colspan="4" style="color:${TEAM_COLORS[t]}">${TEAM_NAMES[t]} · ${g.teamScore[t]}</td></tr>` + rows.filter((p) => p.team === t).map(row).join('');
+    for (const t of [0, 1]) body += `<tr class="th"><td colspan="6" style="color:${TEAM_COLORS[t]}">${TEAM_NAMES[t]} · ${g.teamScore[t]}</td></tr>` + rows.filter((p) => p.team === t).map(row).join('');
   } else body = rows.map(row).join('');
-  return `<table><thead><tr><th>Player</th><th>${scoreName}</th><th>Kills</th><th>Deaths</th></tr></thead><tbody>${body}</tbody></table>`;
+  return `<table><thead><tr><th>Player</th><th>${scoreName}</th><th>Kills</th><th>Assists</th><th>Deaths</th><th>Damage</th></tr></thead><tbody>${body}</tbody></table>`;
 }
 
 function addFeed(a, v, e) {
@@ -1446,6 +1513,11 @@ function setupHTML(busy) {
   const map = MAP_LIST.find((m) => m.id === S.setup.map);
   const diff = { rookie: 'Rookie', chill: 'Easy', normal: 'Normal', sharp: 'Hard', elite: 'Elite', mixed: 'Mixed' }[S.setup.difficulty] || '';
   const maxBots = watch ? 10 : 9;
+  if (S.setup.arena !== 'full') S.setup.arena = 'auto';
+  const humans = host && S.host ? 1 + [...S.host.clients.values()].filter((c) => c.id).length : 1;
+  const heads = headCount(S.setup, humans), scale = sizeFor(S.setup, humans);
+  // 1 v 1: two players in any mode. 2 v 2: four players in a team mode.
+  const quick = watch || S.setup.mode === 'siege' ? 0 : humans + S.setup.bots === 2 ? 2 : humans + S.setup.bots === 4 && MODES[S.setup.mode].teams ? 4 : 0;
   return `<div class="gs" style="--acc:${window.BRAND ? window.BRAND.games.boxfire.accent : '#ff922b'}">
     <header class="gs-head"><h2>${host ? 'Online room' : 'Play vs bots'}</h2>${code ? `<p class="gs-sub">Code <b>${code}</b></p>` : ''}</header>
     <div class="gs-body">
@@ -1459,9 +1531,12 @@ function setupHTML(busy) {
         ${!host && canWatch() ? gRow('Who plays', 'watch', [[false, 'You + bots'], [true, '👀 Watch bots']]) : ''}
         ${watch ? '<p class="gs-tip">Bots only: watch them play it out from a chase camera, then see the results. Speed it up or skip to the end.</p>' : ''}
         ${S.setup.mode === 'siege' ? '<p class="gs-tip">Bots come in waves: a few easy ones first, then bigger, smarter, tougher groups. Invite a friend with Host online room to play together.</p>' : `
+          ${watch ? '' : `<div class="gs-row"><span class="gs-l">Quick match</span><div class="gs-seg"><button class="gs-opt${quick === 2 ? ' on' : ''}" data-act="q1v1">1 v 1</button><button class="gs-opt${quick === 4 ? ' on' : ''}" data-act="q2v2">2 v 2</button></div></div>`}
           ${gRow('Bots', 'bots', Array.from({ length: maxBots + 1 }, (_, n) => [n, String(n)]))}
           ${gRow('Bot skill', 'difficulty', [['rookie', 'Rookie'], ['chill', 'Easy'], ['normal', 'Normal'], ['sharp', 'Hard'], ['elite', 'Elite'], ['mixed', 'Mixed']])}`}
         ${gRow('Length', 'goalScale', [[0.5, 'Short'], [1, 'Normal'], [1.6, 'Long']])}
+        ${S.setup.mode === 'siege' ? '' : `${gRow('Arena size', 'arena', [['auto', 'Fits the players'], ['full', 'Full size']])}
+        <p class="gs-tip">${S.setup.arena === 'full' ? 'The whole arena, however few players.' : scale >= 0.99 ? `${heads} players: the whole arena.` : `${heads} players: a ${sizeName(scale).toLowerCase()} arena (the middle of the map, walled in), so you find each other fast.`}</p>`}
         ${S.setup.mode === 'squad' ? gRow('Humans', 'sameTeam', [[true, 'Same team'], [false, 'Split up']]) : ''}
       </section>
       ${watch ? '' : `<section class="gs-sec"><h3>Your gun</h3>
@@ -1476,7 +1551,7 @@ function setupHTML(busy) {
       </details>
     </div>
     <footer class="gs-foot">
-      <div class="gs-sum"><b>${MODES[S.setup.mode].name}</b> · ${map ? esc(map.name) : ''}${S.setup.mode === 'siege' ? ' · waves' : ` · ${S.setup.bots} bots · ${diff}`}</div>
+      <div class="gs-sum"><b>${MODES[S.setup.mode].name}</b> · ${map ? esc(map.name) : ''}${S.setup.mode === 'siege' ? ' · waves' : ` · ${quick === 2 ? '1 v 1' : quick === 4 ? '2 v 2' : `${S.setup.bots} bots`} · ${diff}${scale < 0.99 ? ` · ${sizeName(scale).toLowerCase()} arena` : ''}`}</div>
       <div class="gs-btns"><button class="gs-back" data-act="back">Back</button><button class="gs-go" data-act="start" ${host && !code ? 'disabled' : ''}>${watch ? 'Watch match 👀' : 'Start match'}</button></div>
     </footer>
   </div>`;
@@ -1523,6 +1598,11 @@ function endAwards(g, mine) {
   const ps = g.players;
   const col = (p) => (p.team !== undefined && TEAM_COLORS[p.team]) || '#ffd23f';
   const list = [];
+  // MVP: best player in the whole match, either team (damage + knockouts + assists - deaths, +15% for winning)
+  const mvp = pickMvp(g, S.endInfo || {});
+  if (mvp) list.push({ title: `★ MVP${g.mode.teams ? mvp.won ? ' · winning team' : ' · losing team' : ''}`, name: mvp.p.name, value: `${Math.round(mvp.p.dmg || 0)} damage · ${mvp.p.kills} KOs${mvp.p.assists ? ` · ${mvp.p.assists} assists` : ''}`, color: '#ffd23d' });
+  const dmgTop = best(ps.filter((p) => !mvp || p !== mvp.p), (p) => Math.round(p.dmg || 0));
+  if (dmgTop && dmgTop.v > 0) list.push({ title: 'Most damage', name: dmgTop.p.name, value: `${dmgTop.v}`, color: col(dmgTop.p) });
   const top = best(ps, (p) => p.kills);
   if (top && top.v > 0) list.push({ title: 'Most eliminations', name: top.p.name, value: `${top.v} KOs`, color: col(top.p) });
   const kd = best(ps.filter((p) => p.kills >= 3 && p !== top?.p), (p) => p.kills / Math.max(1, p.deaths));
@@ -1587,6 +1667,14 @@ function act(a) {
   if (a === 'join') { const c = ($('#code').value || '').trim(); if (c.length >= 4) joinRoom(c); else alertBox('Type the 5-letter room code first.'); }
   if (a === 'back') { if (S.host) { S.host.close(); S.host = null; } S.role = 'solo'; S.view = 'menu'; renderScreen(); }
   if (a === 'leave' || a === 'tomenu') leaveMatch();
+  // quick sizes: 1 v 1 is you and one opponent in any mode; 2 v 2 is two teams of two (Squad Clash unless a team mode is picked)
+  if (a === 'q1v1' || a === 'q2v2') {
+    const humans = S.role === 'host' && S.host ? 1 + [...S.host.clients.values()].filter((c) => c.id).length : 1;
+    const want = a === 'q1v1' ? 2 : 4;
+    S.setup.bots = Math.max(0, want - humans); S.setup.watch = false;
+    if (S.setup.mode === 'siege' || (want === 4 && !MODES[S.setup.mode].teams)) S.setup.mode = want === 4 ? 'squad' : 'frenzy';
+    saveSetup(); renderScreen(); sendLobby();
+  }
   if (a === 'bots-') { S.setup.bots = Math.max(0, S.setup.bots - 1); saveSetup(); renderScreen(); sendLobby(); }
   if (a === 'bots+') { S.setup.bots = Math.min(S.setup.watch && S.role !== 'host' ? 10 : 9, S.setup.bots + 1); saveSetup(); renderScreen(); sendLobby(); }
   if (a === 'start') { if (S.role === 'host') startHosted(); else startSolo(); }
