@@ -4,6 +4,8 @@
 //   3. no safe lanes: no race has a walk-through strip of floor that its hazards never reach
 //   4. best-run ghost: a stored run fits the course again however it comes back (mirrored, pieces
 //      reordered), takes the same time, ends at the finish and stays over the course
+//   5. no draws: level at the buzzer means overtime until someone is ahead; two finishing or
+//      falling in the same instant are still placed one before the other
 // Exits 1 if any rule is broken.
 import { Show } from '../src/game.js';
 import { World, overlaps, eulerM } from '../src/sim.js';
@@ -123,6 +125,40 @@ globalThis.__wrMirror = undefined;
     }
     check(id.padEnd(10), ok, note || `${g.t} s run, ${mem.get('wr_ghost_' + id).length} bytes, ${kinds.size} course versions`);
   }
+}
+
+console.log('5. no draws');
+{
+  const mk = (n, id, mode = 'party', seed = 4242) => {
+    const roster = Array.from({ length: n }, (_, i) => ({ id: i, name: 'B' + i, human: false, bot: 'normal', color: i, hat: 0, owner: 'host' }));
+    const S = new Show({ roster, mode, seed }); S.plan = [id]; S.startRound(); S.setPhase('play'); return S;
+  };
+  const play = (S, max = 400) => { let t = 0, ot = false; while (S.phase === 'play' && t < max) { S.tick(1 / 60); t += 1 / 60; S.world.events.length = 0; ot = ot || S.overtime; } return { t, ot }; };
+  // Egg Heist, full games: never level at the end
+  let games = 0, ots = 0, bad = 0;
+  for (let seed = 1; seed <= 12; seed++) for (const n of [4, 8]) {
+    const S = mk(n, 'eggs', 'party', seed * 7919), o = play(S), tm = S.results && S.results.teams;
+    games++; if (o.ot) ots++;
+    if (!tm || tm.win < 0 || tm.s[0] === tm.s[1] || (tm.s[tm.win] < tm.s[1 - tm.win])) bad++;
+  }
+  check('Egg Heist: a team always wins', bad === 0, `${games} games, ${ots} went to overtime, ${bad} draws`);
+  // Egg Heist, buzzer at 0-0: must play on, and end the moment a team is ahead
+  { const S = mk(6, 'eggs'); S.R.timeLimit = 0.5; const o = play(S), tm = S.results && S.results.teams;
+    check('Egg Heist: level at the buzzer goes to overtime', o.ot && tm && tm.win >= 0 && tm.s[tm.win] > tm.s[1 - tm.win], `ended ${tm ? tm.s.join('-') : '?'} after ${o.t.toFixed(1)} s`); }
+  // last one standing: the clock running out with several standing does not end it
+  for (const id of POOL.survival) {
+    const S = mk(6, id); S.R.timeLimit = 1; const o = play(S), left = S.world.players.filter((p) => !p.out).length;
+    check(`${id.padEnd(8)} plays on until one is left`, o.ot && left <= 1 && S.results && S.results.champ !== null, `${left} standing after ${o.t.toFixed(0)} s`);
+  }
+  // two in the goo in the same instant: the one further down fell first
+  { const S = mk(2, POOL.survival[0]); const [a, b] = S.world.players; S.tick(1 / 60);
+    a.y = S.R.killY - 3; b.y = S.R.killY - 0.5; a.vy = b.vy = 0; S.hostRules();
+    check('same-instant falls are still ranked', S.results && S.results.champ === b.id && S.results.res[0].id === b.id); }
+  // two over the line in the same instant: the one further past it is first
+  { const S = mk(3, 'doors'); const [a, b] = S.world.players; S.tick(1 / 60);
+    for (const [p, d] of [[a, 0.3], [b, 0.9]]) { p.z = S.R.finishZ + d; p.y = S.R.finishMinY + 1.2; p.respawnT = 0; }
+    S.hostRules();
+    check('same-instant finishes are still ranked', b.rank === 1 && a.rank === 2, `ranks ${a.rank}, ${b.rank}`); }
 }
 
 console.log(failed ? 'WOBBLE RULES FAILED' : 'WOBBLE RULES PASSED');

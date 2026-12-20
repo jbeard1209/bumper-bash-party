@@ -371,7 +371,7 @@ function onRoundStart(msg) {
   for (let i = 0; i < nViews; i++) app.views.push({ x: 0, y: 0, z: 0, yaw: 0, pitch: S.R.cam.pitch, dist: S.R.cam.dist, fov: 62, shake: 0, user: 0, target: app.locals[i] || null });
   app.lastPhase = null; app.spect = [0, 0];
   // your best run on this course, replayed as a golden ghost, and a recorder for this run
-  app.rec = null; app.best = null; app.bestT = 0; R.setBest(null);
+  app.rec = null; app.best = null; app.bestT = 0; R.setBest(null); app.otShown = false;
   if (canGhost(S.R) && app.locals.length && !app.watch) {
     app.rec = app.locals.map(() => new GhostRec(S.R));
     const g = loadGhost(S.R.id), fit = fitGhost(g, S.R);
@@ -489,6 +489,8 @@ function stepGame(dt) {
   const before = S.phase;
   S.tick(dt);
   if (app.rec && S.phase === 'play') app.locals.forEach((p, i) => { if (!p.done && !p.ghost) app.rec[i].add(S.world.t, p); });
+  // level when the clock ran out: say so once (host and guests both see the flag)
+  if (S.overtime && !app.otShown && S.phase === 'play') { app.otShown = true; sfx('qualify'); app.views.forEach((v, i) => viewMsg(i, 'OVERTIME!', 'good', 2.4)); feed(S.R.type === 'team' ? '⏱ Level! Next score wins' : '⏱ Time is up: last one standing wins'); }
   if (app.best) app.best.at(S.phase === 'play' || S.phase === 'over' ? S.world.t : 0);
   for (const e of S.world.events) { handleEvent(e, false); if (S.authority && app.net && ['finish', 'out', 'smash', 'thud', 'steal', 'crown', 'splash', 'whack', 'boing', 'tile', 'jump', 'eggpick', 'eggsteal', 'eggnest', 'eggraid'].includes(e.type)) S.netEvents.push({ type: e.type, id: e.id, x: +e.x.toFixed(1), y: +e.y.toFixed(1), z: +e.z.toFixed(1), rank: e.rank, from: e.from, side: e.side, gold: e.gold }); }
   S.world.events.length = 0;
@@ -768,9 +770,9 @@ function renderHudFrame() {
   const showTimer = S.phase === 'play' && Rd.type !== 'lobby';
   const roundTag = S.totalRounds === 1 ? 'Single round · win it!' : S.lastRound && S.R.type !== 'final' ? 'FINAL · last one standing wins' : S.cutNext ? `Round ${S.roundNo + 1}${S.totalRounds ? "/" + S.totalRounds : ""} · bottom ${S.cutNext} cut after this` : S.totalRounds ? `Round ${S.roundNo + 1}/${S.totalRounds}` : `Round ${S.roundNo + 1}`;
   setHTML('#hud-round', `<span class="ic">${Rd.icon}</span>${esc(Rd.name)}<small>${roundTag}</small>`);
-  setHTML('#hud-timer', showTimer ? `${mm}:${String(ss).padStart(2, '0')}` : '');
-  $('#hud-timer').classList.toggle('low', showTimer && tl < 10);
-  tension.update(tl, showTimer);
+  setHTML('#hud-timer', showTimer ? (S.overtime ? 'OT' : `${mm}:${String(ss).padStart(2, '0')}`) : '');
+  $('#hud-timer').classList.toggle('low', showTimer && (tl < 10 || S.overtime));
+  tension.update(S.overtime ? 99 : tl, showTimer);
   const P = W.players, act = P.filter((p) => !p.out);
   let info = '';
   // counts players over the line (it read like "levels completed" before, so it says players)
@@ -781,7 +783,8 @@ function renderHudFrame() {
   else if (Rd.type === 'final') info = `👑 Grab the crown!`;
   else if (Rd.type === 'team' && Rd.teamScores) { const ts = Rd.teamScores(); info = `🥚 <b style="color:${SIDES[0].css}">${SIDES[0].name} ${ts[0]}</b> · <b style="color:${SIDES[1].css}">${SIDES[1].name} ${ts[1]}</b>`; }
   // Beat Bounce: the bar as four dots (the fourth is the drop), and the tempo
-  if (Rd.sudden && S.phase === 'play' && W.t > Rd.sudden) info += ' <b class="sudden">⚡ SUDDEN DEATH</b>';
+  if (S.overtime && S.phase === 'play') info += ' <b class="sudden">⏱ OVERTIME</b>';
+  else if (Rd.sudden && S.phase === 'play' && W.t > Rd.sudden) info += ' <b class="sudden">⚡ SUDDEN DEATH</b>';
   if (Rd.beatAt && S.phase === 'play') { const b = Rd.beatAt(W.t), k = b.bt >= 0 ? ((b.n % 4) + 4) % 4 : -1; info += ` <span class="beatdots">${[0, 1, 2, 3].map((i) => `<i class="${i <= k ? 'on' : ''}${i === 3 ? ' drop' : ''}"></i>`).join('')}</span> ${Math.round(b.bpm)} bpm`; }
   setHTML('#hud-info', info);
   // standings (party)
@@ -899,7 +902,7 @@ function showResults() {
   }
   const nextTxt = S.results.last ? 'Crowning the champion…' : 'Next round soon…';
   const tm = S.results.teams;
-  const teamLine = tm ? `<div class="teamres">${tm.win < 0 ? 'A draw!' : `<b style="color:${SIDES[tm.win].css}">${SIDES[tm.win].name}</b> wins the eggs`} <span>${SIDES[0].name} ${tm.s[0]} · ${tm.s[1]} ${SIDES[1].name}</span></div>` : '';
+  const teamLine = tm ? `<div class="teamres">${tm.win < 0 ? '' : `<b style="color:${SIDES[tm.win].css}">${SIDES[tm.win].name}</b> wins the eggs`} <span>${SIDES[0].name} ${tm.s[0]} · ${tm.s[1]} ${SIDES[1].name}</span></div>` : '';
   show(`<div class="panel results"><h2>${esc(S.R.name)} · results</h2>${teamLine}<div class="cols"><div class="rlist">${rows}</div><div>${standings}</div></div>
     <div class="row">${S.authority ? `<button class="btn primary" data-go="next">${S.results.last ? 'See the champion' : 'Next round'}</button>` : `<span class="muted">${nextTxt}</span>`}</div></div>`);
   screen.classList.add('overlay');
