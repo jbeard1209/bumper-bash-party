@@ -25,6 +25,7 @@ Run what covers your change, and paste the output in the PR, not just "tests pas
   `node shardfall/test/highlight.test.mjs`, `node throwdown/tests/sim-test.mjs`,
   `node crown/tests/checkpuzzles.mjs`, `node wobble-rush/tests/rules.mjs`, `node kart/tests/flyover.test.mjs`,
   `node boxfire/tests/arena-size.test.mjs`, `node boxfire/tests/team-play.test.mjs`,
+  `node kart/tests/dodge.test.mjs` (every Bumper Bash hazard dodgeable with 0.3 s reactions; run it after any change to speeds or what is on the road, both live in `kart/src/course.js`),
   `node tests/lock-guard.test.mjs`, `node tests/static-check.mjs` (merge leftovers, missing files,
   broken imports, a game missing from the check lists)
 - Browser checks (need Playwright; each serves the repo itself):

@@ -1,28 +1,15 @@
 // The lane track: built in chunks ahead of the pack from a seed, so every player's
 // computer builds the exact same course. Holds obstacles, energy sparks, pads and scenery.
 import * as THREE from 'three';
-import { LANES, LANE_W, laneX } from './kart.js';
+import { LANES, LANE_W, laneX, CHUNK, OBST, rng, pickLanes, weighted, hazardRow, sparkLine } from './course.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { mesh, toon, patternTexture, patternMat, speckleTexture } from './world.js';
 
 export const ROAD_W = LANES * LANE_W;
-export const CHUNK = 40;
-
-export function rng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6D2B79F5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+export { CHUNK, OBST, rng, pickLanes, weighted, hazardRow, sparkLine }; // rules with no graphics live in course.js
 
 // ---------------------------------------------------------------- shared meshes
-// solid obstacle sizes: half depth and height
-export const OBST = { wall: { hd: 0.45, h: 1.15 }, block: { hd: 0.95, h: 3.1 } };
 const G = {};
 const shared = (geo) => { geo.userData.shared = true; return geo; };
 function geos() {
@@ -34,7 +21,6 @@ function geos() {
   G.blockBand = shared(new THREE.BoxGeometry(LANE_W, 0.14, OBST.block.hd * 2 + 0.1));
   G.pad = shared(new THREE.PlaneGeometry(LANE_W - 0.6, 5));
   G.ramp = shared(new RoundedBoxGeometry(LANE_W - 0.4, 0.3, 4.4, 2, 0.1));
-  G.oil = shared(new THREE.CircleGeometry(1.5, 24));
   G.spark = shared(new THREE.OctahedronGeometry(0.5, 0));
   G.box = shared(new RoundedBoxGeometry(1.5, 1.5, 1.5, 3, 0.25));
   G.ball = shared(new THREE.SphereGeometry(1.3, 24, 16));
@@ -67,7 +53,6 @@ function geos() {
   }), transparent: true, color: 0xffffff });
   G.padMat.color.multiplyScalar(1.6);
   G.rampMat = new THREE.MeshStandardMaterial({ map: patternTexture((c, s) => { for (let i = 0; i < 6; i++) { c.fillStyle = i % 2 ? '#3d9bff' : '#ffc61a'; c.fillRect(0, (i * s) / 6, s, s / 6); } }), roughness: 0.55 });
-  G.oilMat = new THREE.MeshPhysicalMaterial({ color: 0x7b2ff7, roughness: 0.02, metalness: 0.2, clearcoat: 1, transparent: true, opacity: 0.9, emissive: 0x3b0b8f, emissiveIntensity: 0.5 });
   G.sparkMat = new THREE.MeshStandardMaterial({ color: 0x9ff3ff, emissive: 0x22d3ff, emissiveIntensity: 1.8, roughness: 0.2 });
   G.boxMat = new THREE.MeshStandardMaterial({ map: patternTexture((c, s) => {
     const cols = ['#ff6b6b', '#ffd43b', '#63e6be', '#74c0fc', '#b197fc'];
@@ -256,7 +241,7 @@ export class Track {
 export function itemShowcase() {
   geos();
   const g = new THREE.Group();
-  for (const type of ['wall', 'block', 'boost', 'ramp', 'oil', 'spark', 'item', 'roller']) g.add(itemMesh({ type, x: 0, z: 0 }));
+  for (const type of ['wall', 'block', 'boost', 'ramp', 'spark', 'item', 'roller']) g.add(itemMesh({ type, x: 0, z: 0 }));
   return g;
 }
 
@@ -279,13 +264,12 @@ function itemMesh(it) {
     }
     case 'boost': m = new THREE.Mesh(G.pad, G.padMat); m.rotation.x = -Math.PI / 2; m.position.set(it.x, 0.03, it.z); break;
     case 'ramp': m = new THREE.Mesh(G.ramp, G.rampMat); m.rotation.x = -0.32; m.position.set(it.x, 0.55, it.z); break;
-    case 'oil': m = new THREE.Mesh(G.oil, G.oilMat); m.rotation.x = -Math.PI / 2; m.position.set(it.x, 0.03, it.z); m.scale.set(1, 1.3, 1); break;
     case 'spark': m = new THREE.Mesh(G.spark, G.sparkMat); m.scale.set(0.8, 1.2, 0.8); m.position.set(it.x, 1.1 + (it.h || 0), it.z); break;
     case 'item': m = new THREE.Mesh(G.box, G.boxMat); m.position.set(it.x, 1.5, it.z); break;
     case 'roller': m = new THREE.Mesh(G.ball, it.mat || G.ballMat); m.position.set(it.x, 1.3, it.z); m.castShadow = true; break;
     default: return null;
   }
-  if (m.isMesh) m.castShadow = !['boost', 'oil', 'spark'].includes(it.type);
+  if (m.isMesh) m.castShadow = !['boost', 'spark'].includes(it.type);
   return m;
 }
 
@@ -305,26 +289,4 @@ function finishArch(z, text) {
     }) }), toon(0xff3d6e)]);
   banner.position.set(0, 8, z); g.add(banner);
   return g;
-}
-
-// ---------------------------------------------------------------- pattern helpers for modes
-export function pickLanes(r, n) {
-  const lanes = [0, 1, 2, 3, 4].sort(() => r() - 0.5);
-  return lanes.slice(0, Math.min(n, LANES - 1));
-}
-export function weighted(r, table) {
-  const total = Object.values(table).reduce((a, b) => a + b, 0);
-  let p = r() * total;
-  for (const [k, v] of Object.entries(table)) { p -= v; if (p <= 0) return k; }
-  return Object.keys(table)[0];
-}
-// a row of hazards across the track that always leaves at least one lane open
-export function hazardRow(r, z, { blocked = [1, 3], types = { wall: 3, block: 2, oil: 1 } } = {}) {
-  const n = blocked[0] + Math.floor(r() * (blocked[1] - blocked[0] + 1));
-  return pickLanes(r, n).map((lane) => ({ type: weighted(r, types), lane, z }));
-}
-export function sparkLine(lane, z, count, gap = 3, extra = {}) {
-  const out = [];
-  for (let i = 0; i < count; i++) out.push({ type: 'spark', lane, z: z + i * gap, ...extra });
-  return out;
 }
