@@ -34,6 +34,9 @@ export function safeRespawn(R, W, p, rr) {
 }
 
 export const SUDDEN_T = 35, FINAL_CAP = 90;
+// No draws: a round that is level when the clock runs out plays on (overtime) until someone is ahead.
+// OT_CAP is only a safety net; if it is ever reached the tie-breaks in endRound still name a winner.
+export const OT_CAP = 120;
 const warp = (t) => (t <= SUDDEN_T ? t : t + 0.025 * (t - SUDDEN_T) * (t - SUDDEN_T));
 export const warpRate = (t) => (t <= SUDDEN_T ? 1 : 1 + 0.05 * (t - SUDDEN_T));
 function suddenDeath(R, W) {
@@ -173,7 +176,7 @@ export class Show {
       if (d.bot && d.owner === this.me) p.brain = makeBot(p, d.bot, msg.seed);
       return p;
     });
-    this.finishCount = 0; this.outOrder = []; this.winner = null; this.endTimer = null; this.results = null;
+    this.finishCount = 0; this.outOrder = []; this.winner = null; this.endTimer = null; this.results = null; this.overtime = false; this.otEnd = 0; this.lastScorer = -1; this.prevTs = null;
     this.setPhase('intro');
   }
   setPhase(ph) { this.phase = ph; this.phaseT = 0; }
@@ -273,7 +276,9 @@ export class Show {
     const active = P.filter((p) => !p.out);
     if (R.type === 'race') {
       // a remote player is drawn a moment behind: judge the finish on where they last said they were
-      for (const p of P) if (!p.done && !p.out && Math.max(p.z, p.local ? p.z : p.tz ?? p.z) > R.finishZ && Math.max(p.y, p.local ? p.y : p.ty ?? p.y) > R.finishMinY && p.respawnT <= 0) {
+      // two over the line in the same instant: whoever is further past it was first
+      const zOf = (p) => Math.max(p.z, p.local ? p.z : p.tz ?? p.z);
+      for (const p of [...P].sort((a, b) => zOf(b) - zOf(a))) if (!p.done && !p.out && zOf(p) > R.finishZ && Math.max(p.y, p.local ? p.y : p.ty ?? p.y) > R.finishMinY && p.respawnT <= 0) {
         p.done = true; p.ghost = true; p.rank = ++this.finishCount; p.finishT = W.t; W.ev('finish', p, { rank: p.rank });
       }
       if (this.mode === 'knockout' && this.finishCount >= this.Q) return this.endRound();
@@ -289,7 +294,8 @@ export class Show {
         else if (p.fell && p.y > R.killY + 2) p.fell = false;
       }
     } else if (R.type === 'survival') {
-      for (const p of P) if (!p.out && p.y < R.killY) { p.out = true; p.hidden = true; this.outOrder.push(p.id); W.ev('out', p); }
+      // two falling in at the same instant: the one further down fell first, so the other outlasted them
+      for (const p of [...P].sort((a, b) => a.y - b.y)) if (!p.out && p.y < R.killY) { p.out = true; p.hidden = true; this.outOrder.push(p.id); W.ev('out', p); }
       const left = P.filter((p) => !p.out);
       const oneTeam = left.length > 1 && left.every((p) => this.mates(left[0].id).includes(p.id));
       if (this.mode === 'knockout' ? left.length <= this.Q : left.length <= 1 || oneTeam) return this.endRound();
@@ -299,7 +305,29 @@ export class Show {
         this.winner = p.id; p.done = true; W.ev('crown', p); return this.endRound();
       }
     }
-    if (W.t >= (this.endTimer !== null ? this.endTimer : R.timeLimit)) this.endRound();
+    // which team scored last (a tie-break of last resort)
+    if (R.type === 'team' && R.teamScores) { const ts = R.teamScores(); if (this.prevTs) for (const k of [0, 1]) if (ts[k] > this.prevTs[k]) this.lastScorer = k; this.prevTs = ts; }
+    if (this.overtime) {
+      // overtime: the first team to get ahead wins (a last-one-standing round ends above, when one is left)
+      if (R.type === 'team') { const ts = R.teamScores(); if (ts[0] !== ts[1]) return this.endRound(); }
+      if (W.t >= this.otEnd) this.endRound();
+      return;
+    }
+    if (W.t >= (this.endTimer !== null ? this.endTimer : R.timeLimit)) {
+      if (this.level()) { this.overtime = true; this.otEnd = W.t + OT_CAP; return; }
+      this.endRound();
+    }
+  }
+  // is the round level right now, so that ending it would be a draw?
+  level() {
+    const R = this.R, P = this.world.players;
+    if (R.type === 'team' && R.teamScores) { const ts = R.teamScores(); return ts[0] === ts[1]; }
+    if (R.type === 'survival' && !R.respawnFalls && this.mode !== 'knockout') {
+      const left = P.filter((p) => !p.out);
+      return left.length > 1 && !left.every((p) => this.mates(left[0].id).includes(p.id));
+    }
+    if (R.type === 'survival' && !R.respawnFalls && this.lastRound) return P.filter((p) => !p.out).length > 1;
+    return false;
   }
 
   scoreOf(p) { const r = this.roster.find((x) => x.id === p.id); return r ? r.score : 0; }
@@ -316,12 +344,20 @@ export class Show {
     if (R.type === 'race' || R.type === 'final') order = [...P].sort((a, b) => (b.id === this.winner) - (a.id === this.winner) || this.progress(b) - this.progress(a));
     else if (R.type === 'survival' && R.respawnFalls) order = [...P].sort((a, b) => ((a.falls || 0) - (b.falls || 0)) || ((b.lastFall || 0) - (a.lastFall || 0)));
     else if (R.type === 'survival') {
-      const alive = P.filter((p) => !p.out).sort((a, b) => this.scoreOf(b) - this.scoreOf(a));
+      const wins = (p) => { const r = this.roster.find((x) => x.id === p.id); return r ? r.wins : 0; };
+      const coin = new Map(P.map((p) => [p.id, this.r()])); // only if everything else is level
+      const alive = P.filter((p) => !p.out).sort((a, b) => this.scoreOf(b) - this.scoreOf(a) || wins(b) - wins(a) || coin.get(b.id) - coin.get(a.id));
       const outs = [...this.outOrder].reverse().map((id) => P.find((p) => p.id === id));
       order = [...alive, ...outs];
     } else if (R.type === 'team') {
       // the winning team first (best egg-getters first within each team); a tie goes by eggs alone
-      const ts = R.teamScores(), win = ts[0] === ts[1] ? -1 : ts[0] > ts[1] ? 0 : 1;
+      // never a draw: overtime normally settles it; if even that ran out, eggs in hand, then eggs
+      // carried home this round, then whoever scored last
+      const ts = R.teamScores();
+      const sum = (f) => [0, 1].map((k) => P.reduce((a, p) => a + (p.side === k ? f(p) : 0), 0));
+      let win = ts[0] > ts[1] ? 0 : ts[1] > ts[0] ? 1 : -1;
+      for (const f of [(p) => (p.egg ? 1 : 0), (p) => p.eggs || 0]) if (win < 0) { const v = sum(f); if (v[0] !== v[1]) win = v[0] > v[1] ? 0 : 1; }
+      if (win < 0) win = this.lastScorer >= 0 ? this.lastScorer : this.r() < 0.5 ? 0 : 1;
       this.teamWin = win; this.teamScores = ts;
       order = [...P].sort((a, b) => ((b.side === win) - (a.side === win)) || ((b.eggs || 0) - (a.eggs || 0)));
     } else order = [...P].sort((a, b) => (b.tail - a.tail) || ((b.tailTime || 0) - (a.tailTime || 0)));
@@ -387,7 +423,7 @@ export class Show {
   // ---- network ----
   snapshot() {
     const W = this.world;
-    return { t: 's', ph: this.phase, pt: +this.phaseT.toFixed(2), rt: +W.t.toFixed(3), et: this.endTimer,
+    return { t: 's', ph: this.phase, pt: +this.phaseT.toFixed(2), rt: +W.t.toFixed(3), et: this.endTimer, ot: this.overtime ? 1 : 0,
       P: W.players.map((p) => [p.id, +p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2), +p.yaw.toFixed(2), STATES.indexOf(p.state),
         (p.out ? 1 : 0) | (p.done ? 2 : 0) | (p.tail ? 4 : 0) | (p.hidden ? 8 : 0) | (p.ground ? 16 : 0) | (p.egg ? 32 : 0), +p.vx.toFixed(1), +p.vz.toFixed(1), p.rank, p.tailCd > 0 ? 1 : 0, p.emoteT > 0 ? p.emote : 0]),
       D: this.R && this.R.getDyn ? this.R.getDyn() : null,
@@ -396,7 +432,7 @@ export class Show {
   applySnapshot(s, lag = 0.06) {
     const W = this.world;
     if (s.ph !== this.phase) this.setPhase(s.ph);
-    this.phaseT = s.pt; this.endTimer = s.et;
+    this.phaseT = s.pt; this.endTimer = s.et; this.overtime = !!s.ot;
     const target = s.rt + lag;
     if (Math.abs(W.t - target) > 0.3) W.t = target; else W.t += (target - W.t) * 0.1;
     for (const a of s.P) {
