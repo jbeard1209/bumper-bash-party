@@ -216,6 +216,9 @@ for (const engine of process.argv.slice(2).length ? process.argv.slice(2) : ['we
     // 4b. a page left open (like the iPhone app in the background): connection comes back /
     //     app returns -> it checks again, finds the newer version and says so
     const m2 = bump('resume');
+    // safety.js skips the check while navigator.onLine is still false, and WebKit can take a moment
+    // to flip it back after setOffline(false): wait for it, or the 'online' below does nothing
+    await p.waitForFunction(() => navigator.onLine !== false, null, { timeout: 15000 }).catch(() => {});
     const seen = p.evaluate(() => new Promise((res) => {
       addEventListener('gn-sync', (e) => { if (e.detail.final && e.detail.state === 'updated') res(e.detail); });
       setTimeout(() => res(null), 60000);
