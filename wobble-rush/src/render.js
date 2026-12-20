@@ -349,6 +349,12 @@ export class Renderer {
     }
   }
 
+  // ---------- your best-run ghost (a picture only: not a player) ----------
+  setBest(p) {
+    if (this.bestW) { this.scene.remove(this.bestW.root); this.bestW.dispose(); this.bestW = null; }
+    this.bestP = p || null;
+    if (p) { this.bestW = makeWobbler(p.color, p.hat, p.name); this.scene.add(this.bestW.root); this.bestW.root.visible = false; }
+  }
   // ---------- players ----------
   syncPlayers(players, localIds) {
     const seen = new Set();
@@ -422,6 +428,7 @@ export class Renderer {
         im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
       }
       if (this.eggMeshes.length) this.updateEggs(W, W.t);
+      if (this.bestW) animateWobbler(this.bestW, this.bestP, dt, t, { celebrate: this.bestP.done, showTag: opts.tags !== false });
       for (const p of W.players) {
         const w = this.chars.get(p.id); if (!w) continue;
         if (this.ringTpl && p.side >= 0) {
@@ -475,6 +482,7 @@ export class Renderer {
   // hide floors above whoever this view follows (multi-layer rounds)
   fadeLayers(v) {
     // faces are 9 tiny meshes per Wobbler; past ~45 m they are a few pixels, so skip them
+    if (this.bestW) { const p = this.bestW.root.position, dx = p.x - v.x, dy = p.y - v.y, dz = p.z - v.z, d2 = dx * dx + dy * dy + dz * dz; this.bestW.face.visible = d2 < 45 * 45; }
     for (const w of this.chars.values()) {
       const p = w.root.position, dx = p.x - v.x, dy = p.y - v.y, dz = p.z - v.z;
       w.face.visible = dx * dx + dy * dy + dz * dz < 45 * 45;
