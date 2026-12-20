@@ -1,5 +1,5 @@
 // node throwdown/tests/sim-test.mjs : CPU vs CPU matches must finish, with real fighting in them.
-import { Fight, MOVES, SUBS, groundMoves } from '../src/sim.js';
+import { Fight, MOVES, SUBS, groundMoves, JUDGES, judgePoints } from '../src/sim.js';
 import { makeCPU } from '../src/ai.js';
 let fails = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log('FAIL', m); } };
@@ -161,5 +161,37 @@ for (const [name, presses] of [['One-Two', ['punch', 'punch']], ['Jab-Kick', ['p
   ok(G.f[0].stats.landed === 0, 'stats stay off the wire mid-fight');
   F.finish(0, 'ko', 'Knockout'); G.applySnapshot(F.snapshot());
   ok(G.f[0].stats.landed === 9 && G.f[1].stats.td === 2 && G.result.how === 'ko', 'guest sees the final stats');
+}
+{ // the judges' scorecard: every card comes with the reasons, and the reasons are true
+  const F = new Fight({ introTicks: 1 }); F.step([{}, {}]); F.step([{}, {}]);
+  // a split round: the striker does a little more damage, the grappler gets two takedowns and 50 s on top
+  Object.assign(F.f[0].stats, { dmg: 16, landed: 12 }); Object.assign(F.f[1].stats, { dmg: 9, landed: 6, td: 2, ctl: 50 * 60 });
+  F.scoreRound();
+  const c = F.cards.map((x) => x[0]), n = F.notes.map((x) => x[0]);
+  ok(c[1][1] === 10 && c[1][0] === 9 && n[1].w === 1 && n[1].why.includes('ctl') && n[1].why.includes('td'), `the grappling judge gives it to the grappler for control and takedowns (${JSON.stringify([c[1], n[1]])})`);
+  ok(c[2][0] === 10 && c[2][1] === 9 && n[2].w === 0 && n[2].why[0] === 'dmg', `the damage judge gives it to the striker for damage (${JSON.stringify([c[2], n[2]])})`);
+  ok(F.roundLog.length === 1 && F.roundLog[0][1].td === 2 && F.roundLog[0][0].landed === 12, 'the round log keeps what each fighter did');
+  // an even round has no winner and no reasons; a one-sided beating is 10-8 and says so by the card
+  F.resetRound(); F.scoreRound();
+  ok(F.cards.every((x) => x[1][0] === 10 && x[1][1] === 10) && F.notes.every((x) => x[1].w === -1 && !x[1].why.length), 'an even round is 10-10 with no reasons');
+  F.resetRound(); Object.assign(F.f[0].stats, { dmg: F.f[0].stats.dmg + 60, landed: F.f[0].stats.landed + 30, kd: 2 }); F.scoreRound();
+  ok(F.cards.every((x) => x[2][0] === 10 && x[2][1] === 8), `a one-sided round is 10-8 (${JSON.stringify(F.cards.map((x) => x[2]))})`);
+  // in any scored round: the reasons favour the card's winner, with that judge's own weights
+  for (let seed = 1; seed <= 40; seed++) {
+    const G = new Fight({ introTicks: 1 }); let r = seed * 9301 + 49297; const rnd = () => ((r = (r * 9301 + 49297) % 233280) / 233280);
+    for (const f of G.f) Object.assign(f.stats, { dmg: rnd() * 30, landed: Math.floor(rnd() * 20), kd: rnd() < 0.2 ? 1 : 0, td: Math.floor(rnd() * 3), ctl: Math.floor(rnd() * 3000), sub: Math.floor(rnd() * 3), sweep: Math.floor(rnd() * 2) });
+    G.scoreRound();
+    JUDGES.forEach((J, j) => {
+      const card = G.cards[j][0], note = G.notes[j][0], pts = G.roundLog[0].map((x) => judgePoints(J, x));
+      const w = card[0] > card[1] ? 0 : card[1] > card[0] ? 1 : -1;
+      ok(note.w === w && (w < 0 ? !note.why.length : note.why.length >= 1 && note.why.length <= 2 && note.why.every((k) => pts[w][k] > pts[1 - w][k])), `seed ${seed} judge ${j}: reasons match the card (${JSON.stringify([card, note])})`);
+    });
+  }
+  // the guest online gets the same cards, reasons and round log as the host
+  const H = new Fight({ introTicks: 1, rounds: 2, roundTime: 5 }); let t = 0;
+  while (H.phase !== 'over' && t < 60 * 60) { H.step([t % 40 === 0 ? { punch: true } : {}, {}]); H.f[1].x = H.f[0].x + 0.9; t++; }
+  const K = new Fight({ introTicks: 1 }); K.applySnapshot(JSON.parse(JSON.stringify(H.snapshot())));
+  ok(H.result.how === 'dec' && JSON.stringify(K.notes) === JSON.stringify(H.notes) && JSON.stringify(K.roundLog) === JSON.stringify(H.roundLog) && K.notes[0].length === 2, 'guest sees the same scorecard reasons');
+  console.log('scorecard: split round ' + F.cards.map((x, j) => `${JUDGES[j].name} ${x[0].join('-')} (${F.notes[j][0].why.join('+')})`).join(', '));
 }
 console.log(fails ? `${fails} FAILED` : 'all passed'); process.exit(fails ? 1 : 0);

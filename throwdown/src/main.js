@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Renderer, ARENAS, isTouch } from './render.js';
 import { FighterView, SKIN_TONES, HAIR_COLORS, GEAR_COLORS, HAIR_STYLES, OUTFITS, loadBody, loadClipSet } from './fighter.js';
 const CLOTH_COLORS = ['#b4b6b8', '#2b2d31', '#f2f0ea', '#dedbd2', '#e6dfcc', '#f8b4cd', '#2f4a7a', '#b23a3a'];
-import { Fight, TICK, ROUND_TIME, ROUNDS, POSITIONS, SUBS, groundMoves, MOVES, STYLES, TRAITS, WALL } from './sim.js';
+import { Fight, TICK, ROUND_TIME, ROUNDS, POSITIONS, SUBS, groundMoves, MOVES, STYLES, TRAITS, WALL, JUDGES } from './sim.js';
 import { DEF_WIN } from './grapple.js';
 import { makeCPU, LEVELS } from './ai.js';
 import { readPlayer, endFrame, keyPressed, touch, KEY_HELP, MOVE_HELP, PAD_HELP, padCount } from './input.js';
@@ -92,7 +92,7 @@ function buildHUD() {
     ${app.kind === 'training' ? '<div class="train" data-h="train"></div>' : ''}
     ${app.ladder ? `<div class="ladtag">Arcade ladder · fight ${app.ladder.stage + 1} of ${app.ladder.opps.length}</div>` : ''}${app.career ? `<div class="ladtag">Career · ${esc(careerCard(app.career).title)}</div>` : ''}`;
   const tr = hud.querySelector('[data-h=train]');
-  if (tr) tr.addEventListener('click', (e) => { const b = e.target.closest('[data-dm]'); if (b) { app.train.dummy = b.dataset.dm; drawTraining(); } });
+  if (tr) tr.addEventListener('click', (e) => { const b = e.target.closest('[data-dm]'); if (b) { app.train.dummy = b.dataset.dm; drawTraining(); } const d = e.target.closest('[data-dr]'); if (d) drillGo(+d.dataset.dr); });
   hud.querySelector('[data-h=pausebtn]').addEventListener('click', () => togglePause(true));
   applyHudScale(hud);
 }
@@ -202,7 +202,7 @@ function relabelTouch(F) {
       // their move: everything but DEFEND is off; it glows green in the zone
       for (const k of ['punch', 'kick', 'grab', 'surge']) dim.add(k);
       const k01 = A.t / A.len; green = !A.tried && k01 >= DEF_WIN[0] && k01 <= DEF_WIN[1];
-      lab.block = A.tried ? 'MISSED' : 'DEFEND'; cue = A.tried ? '' : 'block';
+      lab.block = A.forced ? 'GET READY' : A.tried ? 'MISSED' : 'DEFEND'; cue = A.tried ? '' : 'block';
     } else if (A) for (const k of ['punch', 'kick', 'grab', 'surge', 'block']) if (!(top && k === 'punch' && A.kind !== 'sub')) dim.add(k);
   }
   // on the feet with your back on the ropes: the arrow away from them becomes CIRCLE OUT (one tap)
@@ -219,7 +219,8 @@ function relabelTouch(F) {
 }
 const nameOf = (i) => esc(app.looks[i].name);
 // on the mat meter: YOU / CPU when one person plays (the same tags as over the fighters' heads)
-const tagOf = (i) => soloMe() ? (isMe(i) ? 'YOU' : app.net ? 'THEM' : 'CPU') : nameOf(i);
+const inDrill = () => !!(app.train && app.train.drill);
+const tagOf = (i) => inDrill() ? (i === 0 ? 'YOU' : 'PARTNER') : soloMe() ? (isMe(i) ? 'YOU' : app.net ? 'THEM' : 'CPU') : nameOf(i);
 function updateGround(F) {
   const g = F.ground;
   relabelTouch(F);
@@ -264,10 +265,11 @@ function updateGround(F) {
   const at = [];
   for (const i of [0, 1]) {
     const el = H('ft' + i), v = app.views && app.views[i]; if (!el) continue;
-    const show = !!(g && g.t >= 20 && v && v.ready && app.kind !== 'training');
+    const drill = inDrill();
+    const show = !!(g && g.t >= 20 && v && v.ready && (app.kind !== 'training' || drill));
     el.classList.toggle('on', show);
     if (!show) continue;
-    const txt = soloMe() ? (isMe(i) ? 'YOU' : app.net ? 'THEM' : 'CPU') : app.kind === 'local' ? 'P' + (i + 1) : app.looks[i].name.split(' ')[0];
+    const txt = drill ? (i === 0 ? 'YOU' : 'PARTNER') : soloMe() ? (isMe(i) ? 'YOU' : app.net ? 'THEM' : 'CPU') : app.kind === 'local' ? 'P' + (i + 1) : app.looks[i].name.split(' ')[0];
     if (el.textContent !== txt) el.textContent = txt;
     const ch = v.bones && v.bones.spine_03, p = (ch ? ch.getWorldPosition(tagV) : v.headPos(tagV)).add(tagUp).project(R.cam);
     at.push([el, (p.x + 1) / 2 * innerWidth, (1 - p.y) / 2 * innerHeight]);
@@ -300,7 +302,7 @@ function updateMeter(F, el) {
       const what = A.kind === 'sub' ? `${esc(A.name)} <small>${S.kind === 'choke' ? 'choke' : S.kind === 'leg' ? 'leg lock' : 'arm lock'}</small>` : esc(A.name);
       head = `<div class="mt"><span class="who t${by}">${tagOf(by)}</span>${what}</div>`;
       body = `<div class="mbar"><i class="zone" style="left:${DEF_WIN[0] * 100}%;width:${(DEF_WIN[1] - DEF_WIN[0]) * 100}%"></i><b class="needle"></b></div>`;
-      if (isMe(def)) prompt = A.tried ? `<div class="mp miss">Missed: it's coming${A.kind === 'sub' ? '. Get ready to escape' : ''}</div>` : `<div class="mp">Tap ${cap(def, 'block', fd)} in the <span class="gz">green</span> to defend</div>`;
+      if (isMe(def)) prompt = A.forced ? '<div class="mp">Here it comes. Get ready to escape</div>' : A.tried ? `<div class="mp miss">Missed: it's coming${A.kind === 'sub' ? '. Get ready to escape' : ''}</div>` : `<div class="mp">Tap ${cap(def, 'block', fd)} in the <span class="gz">green</span> to defend</div>`;
       else if (isMe(by)) prompt = `<div class="mp dim">${A.kind === 'sub' ? 'Setting it up…' : 'Working…'} they can defend it in the green</div>`;
     } else {
       const steps = S.esc.map((s, k) => `<li class="${k < A.step ? 'done' : k === A.step ? 'now' : ''}">${esc(s[1])}</li>`).join('');
@@ -316,7 +318,7 @@ function updateMeter(F, el) {
   // per frame: the needle, the danger bar, the pips
   if (!lock) {
     const k = Math.min(1, A.t / A.len), n = el.querySelector('.needle'); if (n) n.style.left = k * 100 + '%';
-    el.classList.toggle('inzone', !A.tried && k >= DEF_WIN[0] && k <= DEF_WIN[1]);
+    el.classList.toggle('inzone', !A.tried && k >= DEF_WIN[0] && k <= DEF_WIN[1]); el.classList.toggle('forced', !!A.forced);
   } else {
     const d = el.querySelector('.mdanger i'); if (d) d.style.width = Math.min(100, A.danger) + '%';
     el.classList.toggle('deep', A.danger > 70);
@@ -327,7 +329,7 @@ let callT = 0, call2T = 0;
 function callout(text, cls = '', t = 1.1) { const c = H('call'); if (!c) return; c.textContent = text; c.className = 'callout show ' + cls; void c.offsetWidth; callT = t; }
 // small callouts: the common ones (counter, slip, stopped) don't talk over one that's still showing
 // a ground call says who did it: "CPU: MOUNT!", "YOU: ESCAPES THE ARMBAR!"
-const whoTag = (i) => soloMe() ? (isMe(i) ? 'YOU' : app.net ? 'THEM' : 'CPU') : app.kind === 'local' ? 'P' + (i + 1) : app.looks[i].name.split(' ')[0].toUpperCase();
+const whoTag = (i) => inDrill() ? (i === 0 ? 'YOU' : 'PARTNER') : soloMe() ? (isMe(i) ? 'YOU' : app.net ? 'THEM' : 'CPU') : app.kind === 'local' ? 'P' + (i + 1) : app.looks[i].name.split(' ')[0].toUpperCase();
 function gcall(text, side, t) { callout2(whoTag(side) + ': ' + text, side, t); }
 function callout2(text, side, t = 0.9, low = false) { const c = H('call2'); if (!c) return; if (low && call2T > 0.15) return; c.textContent = text; c.className = 'sub-call show side' + side; callT; call2T = t; }
 
@@ -337,6 +339,7 @@ const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
 function crowd(level, t) { crowdSound(level, t); if (level > 0.6) R.hype = Math.max(R.hype || 0, level); }
 function handleEvents(events) {
   for (const e of events) {
+    drillEvent(e);
     const V = app.views;
     switch (e.type) {
       case 'round':
@@ -422,6 +425,7 @@ const DRILLS = [
 ];
 const DUMMY = { stand: 'Stands still', block: 'Blocks', duck: 'Ducks', fight: 'Fights back (easy)', mat: 'Ground drill (easy)' };
 function trainDummy(F, f) {
+  if (app.train.drill) return drillPartner(F, f);
   const d = app.train.dummy;
   if (d === 'fight' || d === 'mat') return app.train.cpu(F, f);
   return d === 'block' ? { block: true } : d === 'duck' ? { duck: true } : {};
@@ -437,8 +441,9 @@ function trainTick(F) {
     F.phase = 'fight'; F.phaseT = 0; F.result = null; F.winner = -1; F.roundWinner = -1; F.ground = null;
     for (const f of F.f) { f.st = 'idle'; f.sf = 0; f.hp = 100; f.guard = 100; f.x = f.i === 0 ? -1.3 : 1.3; f.face = f.i === 0 ? 1 : -1; }
   }
-  // ground drill: every few seconds on the feet, they start on the mat (taking turns on top)
   const T = app.train;
+  if (T.drill) { drillTick(F); return; }
+  // ground drill: every few seconds on the feet, they start on the mat (taking turns on top)
   if (T.dummy === 'mat' && F.phase === 'fight' && !F.ground && F.f.every((f) => f.st === 'idle' || f.st === 'walk')) {
     if ((T.matT = (T.matT || 0) + 1) > 50) { T.matT = 0; T.matTop = 1 - (T.matTop || 0); const a = F.f[T.matTop], b = F.f[1 - T.matTop]; b.x = Math.max(-2, Math.min(2, b.x)); F.goGround(a, b, T.matTop ? 0 : 0, 27 - 12); }
   } else T.matT = 0;
@@ -450,12 +455,100 @@ function trainMark(id) {
 }
 function drawTraining() {
   const T = app.train, el = hud.querySelector('[data-h=train]'); if (!T || !el) return;
+  if (T.drill) { drawDrill(el); return; }
   const n = DRILLS.filter((d) => T.done.has(d[0])).length;
   el.innerHTML = `<h4>Training <span>${n}/${DRILLS.length}</span></h4>
     <ul>${DRILLS.map(([id, name, keys]) => `<li class="${T.done.has(id) ? 'ok' : ''}${id.startsWith('combo') ? ' cb' : ''}"><b>${name}</b><kbd>${keys}</kbd></li>`).join('')}</ul>
     <div class="dm"><small>Partner <kbd>T</kbd></small>${Object.entries(DUMMY).map(([k, v]) => `<button data-dm="${k}" class="${T.dummy === k ? 'on' : ''}">${v}</button>`).join('')}</div>`;
 }
 function cycleDummy() { const k = Object.keys(DUMMY); app.train.dummy = k[(k.indexOf(app.train.dummy) + 1) % k.length]; drawTraining(); callout2('PARTNER: ' + DUMMY[app.train.dummy].toUpperCase(), 1, 0.8); }
+
+// ---------------------------------------------------------------- escape drills: one bad spot at a time, until getting out is a habit
+// Every position from underneath, stopping a pass, every submission from where it really happens, then the whole way up.
+// Each drill is done twice: first the partner lets you, then the partner resists.
+const SUB_ORDER = ['rnc', 'armbar', 'triangle', 'guillotine', 'kimura', 'americana', 'armTriangle', 'ankleLock', 'heelHook'];
+const ESC_DRILLS = (() => {
+  const L = [['Get up from guard', 0], ['Get out of half guard', 1], ['Escape side control', 2], ['Escape the mount', 3], ['Escape back control', 4]]
+    .map(([title, pos]) => ({ id: 'pos' + pos, kind: 'pos', pos, title, reps: 2 }));
+  L.push({ id: 'defend', kind: 'defend', pos: 1, title: 'Stop the pass', reps: 2 });
+  const subs = {};
+  for (const role of ['top', 'bot']) for (let pos = 0; pos < 5; pos++) for (const m of groundMoves(role, pos)) if (m.kind === 'sub' && !subs[m.sub]) subs[m.sub] = { id: 'sub-' + m.sub, kind: 'sub', role, pos, sub: m.sub, title: 'Escape the ' + SUBS[m.sub].name.toLowerCase(), reps: 2 };
+  for (const k of SUB_ORDER) if (subs[k]) L.push(subs[k]);
+  L.push({ id: 'ladder', kind: 'ladder', pos: 3, title: 'Mounted: all the way back to your feet', reps: 1 });
+  return L;
+})();
+const drillsDone = () => { try { return new Set(JSON.parse(localStorage.getItem('td-drills') || '[]')); } catch { return new Set(); } };
+function newDrill() { const done = drillsDone(), i = ESC_DRILLS.findIndex((d) => !done.has(d.id)); return { i: Math.max(0, i), rep: 0, wait: 30, msg: '', sig: '' }; }
+function drillGo(dir) {
+  const D = app.train && app.train.drill; if (!D) return;
+  D.i = (D.i + dir + ESC_DRILLS.length) % ESC_DRILLS.length; D.rep = 0; D.wait = 20; D.msg = ''; drawTraining();
+}
+// put the two of them in the drill's spot
+function drillSetup(F) {
+  const D = app.train.drill, d = ESC_DRILLS[D.i], me = F.f[0], cp = F.f[1];
+  const mid = Math.max(-1.5, Math.min(1.5, (me.x + cp.x) / 2));
+  F.ground = null;
+  for (const f of F.f) Object.assign(f, { st: 'idle', sf: 0, move: null, hp: 100, guard: 100, stun: 0, vx: 0, nudge: 0, x: mid + (f.i === 0 ? -0.2 : 0.2), face: f.i === 0 ? 1 : -1 });
+  const meTop = d.kind === 'sub' && d.role === 'bot'; // caught from underneath: you are the one on top
+  F.goGround(meTop ? me : cp, meTop ? cp : me, d.pos, 15);
+  D.live = d.kind === 'ladder' || (d.kind !== 'defend' && D.rep >= 1); D.subbed = false;
+}
+function drillTick(F) {
+  const D = app.train.drill, d = ESC_DRILLS[D.i], g = F.ground;
+  if (F.phase === 'fight') {
+    if (D.wait > 0) { if (--D.wait === 0) drillSetup(F); }
+    else if (!g) { if (F.f.every((f) => f.st === 'idle' || f.st === 'walk')) D.wait = 25; } // stood up without finishing it: set it again
+    else if (d.kind === 'sub' && !D.subbed && !g.act && g.t >= 60) {
+      // the partner sets the submission; this drill is the escape, so it always gets locked in
+      const m = groundMoves(g.top === 1 ? 'top' : 'bot', g.pos).find((x) => x.sub === d.sub);
+      if (m) { g.act = { who: 1, key: m.key, down: !!m.down, kind: 'sub', name: m.name, t: 0, len: m.t, base: m.t, to: m.to, sub: m.sub, esc: m.esc, phase: 'set', tried: true, forced: true }; F.emit({ type: 'gStart', who: 1, kind: 'sub', name: m.name, key: m.key, sub: m.sub, len: m.t }); }
+      D.subbed = true;
+    }
+  }
+  const sig = [D.i, D.rep, D.msg, D.wait > 0, !!F.ground, F.ground && F.ground.pos, D.all].join('|');
+  if (sig !== D.sig) { D.sig = sig; drawTraining(); }
+}
+function drillPartner(F, f) {
+  const D = app.train.drill, d = ESC_DRILLS[D.i], g = F.ground;
+  if (D.wait > 0 || !g || F.phase !== 'fight') return {};
+  if (d.kind === 'defend') return !g.act && g.top === 1 && g.t % 120 === 70 ? { kick: true } : {}; // tries the pass on a steady beat
+  if (d.kind === 'sub') return D.live && g.act && g.act.phase === 'lock' && g.act.who === 1 ? app.train.cpu(F, f) : {}; // second time: they squeeze
+  return D.live ? app.train.cpu(F, f) : {};
+}
+function drillEvent(e) {
+  const T = app.train, D = T && T.drill; if (!D || D.wait > 0) return;
+  const d = ESC_DRILLS[D.i];
+  let win = false, miss = '';
+  const out = (e.type === 'gPos' && e.kind === 'escape' && e.who === 0) || (e.type === 'standUp' && e.who === 0 && e.escaped) || (e.type === 'sweep' && e.by === 0);
+  if (d.kind === 'pos') win = out;
+  else if (d.kind === 'defend') { win = e.type === 'gDefend' && e.who === 0; if (e.type === 'gPos' && e.who === 1) miss = 'They got past. Watch the bar and tap when it is in the green.'; }
+  else if (d.kind === 'sub') { win = e.type === 'gEscape' && e.who === 0; if (e.type === 'tap' && e.who === 0) miss = 'Tapped. Press the glowing button, one step at a time.'; if (e.type === 'gWrong' && e.who === 0) D.msg = 'Wrong button: that tightens it. Only press the one that glows.'; }
+  else if (d.kind === 'ladder') { win = e.type === 'standUp' && ((e.who === 0 && (e.escaped || e.why === 'scramble')) || (e.who === 1 && e.why === 'leave')); if (e.type === 'tap' && e.who === 0) miss = 'Tapped. Go again.'; }
+  if (e.type === 'standUp' && e.why === 'ref' && !win) miss = 'The referee stood you up. Go again, and keep working.';
+  if (miss) { D.msg = miss; if (d.kind === 'defend') D.wait = 70; return; }
+  if (!win) return;
+  D.rep++; D.msg = ''; sfx('surge', 0.5);
+  if (D.rep < d.reps) { callout2(d.kind === 'defend' ? '✓ STOPPED IT. ONCE MORE' : '✓ GOOD. NOW THEY RESIST', 0, 1.2); D.wait = 85; return; }
+  const done = drillsDone(); done.add(d.id); try { localStorage.setItem('td-drills', JSON.stringify([...done])); } catch { /* private mode */ }
+  D.rep = 0; D.wait = 110;
+  if (ESC_DRILLS.every((x) => done.has(x.id)) && !D.all) { D.all = true; callout('ALL ESCAPE DRILLS DONE', 'small', 2.2); }
+  else callout2('✓ ' + d.title.toUpperCase(), 0, 1.2);
+  D.i = (D.i + 1) % ESC_DRILLS.length;
+}
+function drawDrill(el) {
+  const D = app.train.drill, d = ESC_DRILLS[D.i], F = app.fight, f = F.f[0], done = drillsDone();
+  const M = groundMoves('bot', d.pos), e = M.find((m) => m.kind === 'escape'), s = M.find((m) => m.kind === 'sweep');
+  const how = d.kind === 'pos' ? `Press ${cap(0, 'kick', f)} for the ${esc(e.name.toLowerCase())}${s ? `, or ${cap(0, 'punch', f)} for the ${esc(s.name.toLowerCase())}` : ''}.`
+    : d.kind === 'defend' ? `Your partner tries to pass. Tap ${cap(0, 'block', f)} while the bar is in the <span class="gz">green</span>.`
+    : d.kind === 'sub' ? `Press the button that glows, step by step: ${SUBS[d.sub].esc.map((x) => esc(x[1].toLowerCase())).join(' → ')}.`
+    : `Escape one step at a time with ${cap(0, 'kick', f)} or sweep with ${cap(0, 'punch', f)}, then get up. ${cap(0, 'block', f)} in the green stops their moves.`;
+  const live = d.kind === 'ladder' || (d.kind !== 'defend' && D.rep >= 1);
+  el.className = 'train drill';
+  el.innerHTML = `<h4><i>Escape drill ${D.i + 1}/${ESC_DRILLS.length}${done.has(d.id) ? ' ✓' : ''}</i> <span>${Array.from({ length: d.reps }, (_, k) => (k < D.rep ? '●' : '○')).join('')}</span></h4>
+    <b class="dt">${esc(d.title)}</b><p>${how}</p>
+    ${D.msg ? `<p class="dmsg">${esc(D.msg)}</p>` : `<small>${d.kind === 'defend' ? 'Stop it twice' : live ? 'Your partner resists' : 'Your partner lets you'}${D.all ? ' · all ' + ESC_DRILLS.length + ' done' : ` · ${done.size}/${ESC_DRILLS.length} done`}</small>`}
+    <div class="dm"><button data-dr="-1" aria-label="Previous drill">‹ Back</button><button data-dr="1" aria-label="Next drill">Skip ›</button></div>`;
+}
 
 // ---------------------------------------------------------------- career: a fight calendar against the pros; points between fights
 const CAREER = [
@@ -515,7 +608,7 @@ function startFight({ kind, cpu = [false, true], net = null, role = null, level 
   app.cpu = cpu.map((c, i) => (c ? makeCPU(lv(i), 1 + i * 17 + (Date.now() & 255)) : null));
   if (kind === 'watch') spec.start(); else spec.stop();
   document.body.classList.toggle('td-watch', kind === 'watch');
-  app.train = kind === 'training' ? { done: new Set(), dummy: app.train ? app.train.dummy : 'stand', cpu: makeCPU('easy', 99), last: '' } : null;
+  app.train = kind === 'training' ? { done: new Set(), dummy: app.train ? app.train.dummy : 'stand', cpu: makeCPU('easy', 99), last: '', drill: app.tmode === 'drills' ? newDrill() : null } : null;
   app.fight = new Fight({ p1: { name: app.looks[0].name, cpu: cpu[0], style: app.looks[0].style, moves: app.looks[0].moves, boost: app.career ? app.career.boost : undefined }, p2: { name: app.looks[1].name, cpu: cpu[1], style: app.looks[1].style, moves: app.looks[1].moves }, rounds, roundTime: roundTime() });
   replayBuf.length = 0; app.replayAt = 0; if (app.replay) endReplay();
   app.mode = 'fight'; app.paused = false; app.camMode = 'intro'; R.camT = 0; app.acc = 0; trails[0] = trails[1] = 100;
@@ -561,7 +654,7 @@ function frame(now) {
     else if (app.replay && !document.hidden) replayFrame(dt);
     else if (!app.paused && !document.hidden) {
       if (keyPressed('Escape') || keyPressed('KeyP')) togglePause(true);
-      if (app.train && keyPressed('KeyT')) cycleDummy();
+      if (app.train && !app.train.drill && keyPressed('KeyT')) cycleDummy();
       let sdt = dt;
       if (app.slowT > 0) { app.slowT -= dt; sdt *= app.slow; } // slow motion on knockdowns and KOs
       const F = app.fight;
@@ -684,6 +777,23 @@ function methodHTML(F) {
   }
   return `by ${esc(r.detail)} <small>Round ${r.round}, ${clock(r.time)}</small>`;
 }
+// the judges' scorecard: every round, every judge, and what won them over
+const WHY = { dmg: 'damage', landed: 'clean strikes', kd: 'knockdowns', td: 'takedowns', ctl: 'control', sub: 'sub attempts' };
+function scorecardHTML(F) {
+  const n = F.cards[0].length; if (!n) return '';
+  const first = [0, 1].map((i) => app.looks[i].name.split(' ')[0]), nm = (i) => esc(first[0] === first[1] ? app.looks[i].name : first[i]);
+  const cell = (c, note) => `<td><b class="sc${note.w}"><i>${c[0]}</i>-<i>${c[1]}</i></b><small>${note.w < 0 ? 'even round' : `${nm(note.w)}: ${c[1 - note.w] === 8 ? 'dominant, ' : ''}${note.why.map((k) => WHY[k]).join(', ')}`}</small></td>`;
+  const facts = (r) => { const d = F.roundLog[r]; if (!d) return ''; const out = [];
+    const add = (l, a, b, fmt = (x) => x) => { if (a || b) out.push(`${l} ${fmt(a)}-${fmt(b)}`); };
+    add('Strikes', d[0].landed, d[1].landed); add('Knockdowns', d[0].kd, d[1].kd); add('Takedowns', d[0].td + d[0].sweep, d[1].td + d[1].sweep); add('Control', d[0].ctl, d[1].ctl, ctlTime); add('Sub attempts', d[0].sub, d[1].sub);
+    return out.join(' · ') || 'Nothing landed'; };
+  const tot = F.cards.map((c) => c.reduce((a, r) => [a[0] + r[0], a[1] + r[1]], [0, 0]));
+  const stopped = F.result && !['dec', 'draw'].includes(F.result.how);
+  return `<div class="scard"><div class="sc-key"><span class="sc0">${nm(0)}</span> - <span class="sc1">${nm(1)}</span>${stopped ? ' · the cards when it was stopped' : ''}</div>
+    <table><tr><th></th>${JUDGES.map((J) => `<th>${J.name}<small>${J.likes}</small></th>`).join('')}</tr>
+    ${Array.from({ length: n }, (_, r) => `<tr><th>R${r + 1}</th>${F.cards.map((c, j) => cell(c[r], (F.notes[j] && F.notes[j][r]) || { w: -1, why: [] })).join('')}</tr><tr class="fx"><td colspan="4">${facts(r)}</td></tr>`).join('')}
+    <tr class="tot"><th>Total</th>${tot.map((t) => `<td><b class="sc${t[0] > t[1] ? 0 : t[1] > t[0] ? 1 : -1}"><i>${t[0]}</i>-<i>${t[1]}</i></b></td>`).join('')}</tr></table></div>`;
+}
 function showResults(w) {
   const F = app.fight; if (!F) return;
   app.mode = 'results'; ctl.show(false); touchUI(false);
@@ -695,9 +805,11 @@ function showResults(w) {
   if (watching) { spec.skipping = false; spec.hideBar(true); spec.record(w < 0 ? 'Draw' : app.looks[w].name); }
   if (app.kind !== 'training') recordResult('throwdown', humans, { mode: app.career ? 'career' : app.ladder ? 'ladder' : app.kind });
   const row = (k, l) => `<tr><td>${F.f[0].stats[k]}</td><th>${l}</th><td>${F.f[1].stats[k]}</td></tr>`;
-  show(`<div class="panel results">
+  const card = app.kind !== 'training' ? scorecardHTML(F) : '', byCards = card && F.result && ['dec', 'draw'].includes(F.result.how);
+  show(`<div class="panel results${card ? ' has-sc' : ''}${byCards ? ' sc-on' : ''}">
     ${w < 0 ? '<div class="winner draw">Draw</div>' : `<div class="winner" style="--c:${app.looks[w].gloves}">${esc(app.looks[w].name)} wins!</div>`}
     <div class="method">${methodHTML(F)}</div>
+    ${card ? `<div class="rtabs"><button data-a="rtab" data-v="cards" class="t-cards">Judges' scorecard</button><button data-a="rtab" data-v="stats" class="t-stats">Fight stats</button></div>${card}` : ''}
     <table class="stats"><tr><td>${esc(app.looks[0].name)}</td><th></th><td>${esc(app.looks[1].name)}</td></tr>
       ${row('landed', 'Strikes landed')}${row('blocked', 'Blocked')}${row('dodged', 'Slipped')}${row('kd', 'Knockdowns scored')}${row('td', 'Takedowns')}<tr><td>${ctlTime(F.f[0].stats.ctl)}</td><th>Control time</th><td>${ctlTime(F.f[1].stats.ctl)}</td></tr>${row('sub', 'Submission attempts')}${row('maxCombo', 'Best combo')}</table>
     ${watching ? spec.tallyHTML('CPU fights watched this session') : rivalryHTML('throwdown', humans.map((h) => h.name))}
@@ -792,6 +904,7 @@ const GO = {
     const row = (l, h) => `<div class="gs-row"><span class="gs-l">${l}</span>${h}</div>`;
     const title = kind === 'cpu' ? 'Fight the computer' : kind === 'training' ? 'Training' : kind === 'watch' ? 'Watch CPU vs CPU' : 'Two players';
     const tip = kind === 'watch' ? 'The computer fights both corners with each fighter\'s own recorded moves and style. Change the speed with <kbd>1</kbd>–<kbd>4</kbd>, or press <kbd>K</kbd> to skip to the result.'
+      : kind === 'training' && app.tmode === 'drills' ? 'Start in every bad spot on the mat and get out: each position, stopping a pass, every submission, then all the way back to your feet. Each one twice: first your partner lets you, then they resist.'
       : kind === 'training' ? 'Your partner never goes down and the clock never runs out. Tick off every move and combo on the list. Press <kbd>T</kbd> to make your partner stand, block, duck or fight back.'
       : kind === 'cpu' ? '' : `Player 1: <kbd>A</kbd><kbd>D</kbd> <kbd>W</kbd><kbd>S</kbd> <kbd>F</kbd> <kbd>G</kbd> <kbd>E</kbd> <kbd>R</kbd> · Player 2: arrows <kbd>K</kbd> <kbd>L</kbd> <kbd>I</kbd> <kbd>J</kbd>${pads ? ` · ${pads} controller${pads > 1 ? 's' : ''} found: controller 1 is Player 1, controller 2 is Player 2` : ' · Controllers work too'}`;
     const lv = (k) => (LEVELS[k] || LEVELS.normal || {}).label || k;
@@ -805,10 +918,11 @@ const GO = {
       </div></section>
       <section class="gs-sec"><h3>Match</h3>
         ${kind === 'watch' ? row('Left skill', lvSeg('level', app.level)) + row('Right skill', lvSeg('level2', app.level2 || app.level)) : kind === 'cpu' ? row('Difficulty', lvSeg('level', app.level)) : ''}
+        ${kind === 'training' ? row('Practice', `<div class="gs-seg">${opt('tmode', 'free', app.tmode || 'free', 'Free sparring')}${opt('tmode', 'drills', app.tmode || 'free', `Escape drills · ${drillsDone().size}/${ESC_DRILLS.length}`)}</div>`) : ''}
         ${row('Arena', `<div class="gs-seg">${Object.entries(ARENAS).map(([k, v]) => opt('arena', k, app.arena, v.name)).join('')}</div>`)}
         ${tip ? `<p class="gs-tip">${tip}</p>` : ''}
       </section></div>
-      <div class="gs-foot"><div class="gs-sum">${sum}</div><div class="gs-btns"><button class="gs-back" data-go="title">Back</button><button class="gs-go" data-a="go">${kind === 'training' ? 'Start training' : kind === 'watch' ? 'Watch the fight 👀' : 'Fight!'}</button></div></div></div>`);
+      <div class="gs-foot"><div class="gs-sum">${sum}</div><div class="gs-btns"><button class="gs-back" data-go="title">Back</button><button class="gs-go" data-a="go">${kind === 'training' ? (app.tmode === 'drills' ? 'Start drills' : 'Start training') : kind === 'watch' ? 'Watch the fight 👀' : 'Fight!'}</button></div></div></div>`);
     const bd = screen.querySelector('.gs-body'); if (bd) bd.scrollTop = keep;
   },
 
@@ -896,6 +1010,8 @@ const ACT = {
   swap() { app.picks = [app.picks[1], app.picks[0]]; GO.setup(); },
   cycle(el) { const n = allFighters().length, i = +el.dataset.i; app.picks[i] = (app.picks[i] + +el.dataset.d + n) % n; GO.setup(); },
   level(el) { app.level = el.dataset.v; localStorage.setItem('td-level', app.level); GO.setup(); },
+  tmode(el) { app.tmode = el.dataset.v; GO.setup(); },
+  rtab(el) { const p = el.closest('.results'); if (p) { p.classList.toggle('sc-on', el.dataset.v === 'cards'); p.scrollTop = 0; } },
   level2(el) { app.level2 = el.dataset.v; GO.setup(); },
   async arena(el) { app.arena = el.dataset.v; localStorage.setItem('td-arena', app.arena); R.buildArena(app.arena); GO.setup(); },
   go() { startFight({ kind: app.kind, cpu: app.kind === 'cpu' ? [false, true] : [false, false] }); },
@@ -1042,6 +1158,6 @@ async function boot() {
   await GO.title();
   requestAnimationFrame(frame);
   // test hook (playwright): window.__td
-  window.__td = { app, R, ACT, GO, updateHUD, startReplay, replayFrame, endReplay, replayBuf, startFight, setLooks, allFighters, step: (n = 1, inp) => { for (let k = 0; k < n; k++) { app.fight.step(inp || inputsFor(app.fight)); trainTick(app.fight); replayBuf.push(app.fight.snapshot()); if (replayBuf.length > 320) replayBuf.shift(); handleEvents(app.fight.events.splice(0)); } } };
+  window.__td = { app, R, ACT, GO, updateHUD, trainDummy, ESC_DRILLS, showResults, startReplay, replayFrame, endReplay, replayBuf, startFight, setLooks, allFighters, step: (n = 1, inp) => { for (let k = 0; k < n; k++) { app.fight.step(inp || inputsFor(app.fight)); trainTick(app.fight); replayBuf.push(app.fight.snapshot()); if (replayBuf.length > 320) replayBuf.shift(); handleEvents(app.fight.events.splice(0)); } } };
 }
 boot().catch((e) => { console.error(e); const l = document.getElementById('loading'); if (l) l.textContent = 'Could not load the game: ' + e.message; });

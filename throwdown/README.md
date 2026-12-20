@@ -37,3 +37,16 @@ Raw videos are never committed (see `.gitignore`); only the joint motion is.
 - Bodies: Universal Base Characters by Quaternius (CC0).
 - Fallback falls and get-ups: Universal Animation Library by Quaternius (CC0).
 - Stand-in strikes and kicks: hand-authored keyframes (`tools/author.mjs`).
+
+## Judges' scorecard
+
+When a fight goes the distance the results screen opens on the scorecard: every round, each of the three
+judges (`JUDGES` in `src/sim.js`, each with a visible leaning), the score, and the one or two things that won
+them over (`notes`, from `judgePoints`), plus what each fighter did that round (`roundLog`). A fight stopped
+after round 1 shows the cards as they stood. `tests/sim-test.mjs` checks that the reasons always match the card.
+
+## Escape drills
+
+Training > Practice > Escape drills (`ESC_DRILLS` in `src/main.js`): every position from underneath, stopping a
+pass, every submission from the position it really comes from, then mounted all the way back to the feet. Each
+is done twice: the partner lets you, then resists. Progress is kept in `localStorage` (`td-drills`).
