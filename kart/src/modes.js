@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { LANES, LANE_W, laneX, ZAP_COST, DASH_COST } from './kart.js';
 import { Track, OBST } from './track.js';
-import { genChunk, lessonChunk, LESSONS, LESSON_ROW, COURSES, KART_FRONT, KART_BACK, KART_HALF_W, RAMP_V, BOOST_TIME } from './course.js';
+import { genChunk, lessonChunk, LESSONS, LESSON_ROW, COURSES, KART_FRONT, KART_BACK, KART_HALF_W, RAMP_V, BOOST_TIME, hopClearsWall } from './course.js';
 import { mesh } from './world.js';
 import { sfx } from './audio.js';
 
@@ -207,6 +207,8 @@ class Mode {
     const overlapZ = front > it.z - o.hd && back < it.z + o.hd;
     // close calls fill your energy: hop a wall, or skim past one at speed
     if (overlapZ && (k.y >= o.h - 0.05 ? px > 0 : px > -1.1 && px <= 0 && k.speed > 26)) this.closeCall(k, it, k.y >= o.h - 0.05);
+    // a hop that gets the nose over a low wall clears it, even from a standstill (course.js hopClearsWall)
+    if (it.type === 'wall' && overlapZ && px > 0 && hopClearsWall(k.y, front, it.z)) it.hits.add(k);
     if (k.y >= o.h - 0.05 || px <= 0 || !overlapZ) return;
     const g = this.game;
     if (k.mega > 0 || k.comet > 0) {
@@ -1131,13 +1133,15 @@ export class PracticeMode extends RaceMode {
     const p = this.player;
     this.lesson = id; this.passed = false; this.touch = !!touch; this.stuckT = 0;
     this.n = { lanes: 0, clean: 0, hops: 0, tricks: 0 };
-    this.sawFast = false; this.dirty = false; this.zapped = false;
+    this.sawFast = false; this.dirty = false; this.zapped = false; this.brakeT = 0;
     if (!p) return;
     if (id === 'finish') this.finAt = (Math.floor((p.z + 40) / 40) + 1) * 40 + TUT_FINISH;
     this.track.finishZ = this.finAt ?? null;
     // new road from the next stretch on; clear what is left of the old lesson in between
     this.roadFrom = this.track.rebuildFrom(p.z + 28);
-    for (const it of this.track.allItems()) if (it.z > p.z + 5 && (it.type === 'wall' || it.type === 'block')) this.track.take(it);
+    // (from the kart's own nose on: a learner parked against the last lesson's row must not stay
+    // walled in while the card asks for something else)
+    for (const it of this.track.allItems()) if (it.z > p.z && (it.type === 'wall' || it.type === 'block')) this.track.take(it);
     this.rowAt = this.roadFrom + LESSON_ROW;
     const bots = this.game.karts.filter((k) => k.isBot);
     if (id === 'dash') p.energy = Math.max(p.energy, DASH_COST + 10);
@@ -1186,7 +1190,10 @@ export class PracticeMode extends RaceMode {
     switch (this.lesson) {
       case 'go':
         if (p.speed > 18) this.sawFast = true;
-        ok = this.touch ? this.sawFast && p.speed < 12 : p.speed > 14;
+        // on a phone the kart drives itself, so the lesson is the brake: slow down from speed, or
+        // (for a player who grabs BRAKE before the kart has got going) just hold it for a second
+        if (this.touch && p.braking) this.brakeT = (this.brakeT || 0) + dt;
+        ok = this.touch ? (this.sawFast && p.speed < 12) || this.brakeT > 1 : p.speed > 14;
         break;
       case 'lane': ok = this.n.lanes >= 2; break;
       case 'dodge': ok = this.n.clean >= 2; break;

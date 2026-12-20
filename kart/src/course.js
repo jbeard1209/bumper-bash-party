@@ -22,6 +22,18 @@ export const BOOST_MUL = 1.4, BOOST_TIME = 1.1;
 export const KART_FRONT = 2.35, KART_BACK = 2.0, KART_HALF_W = 1.3;
 // solid obstacle sizes: half depth and height
 export const OBST = { wall: { hd: 0.45, h: 1.15 }, block: { hd: 0.95, h: 3.1 } };
+export const ACCEL = 16; // m/s² a kart gains under its own power
+// The air flip. It takes FLIP_TIME; touching down with no more than FLIP_GRACE of it left still
+// counts as landed (a phone double-tap is 0.2 to 0.3 s, and the old all-or-nothing rule gave the
+// second tap only 0.28 s after take-off before the flip could no longer finish: a stumble).
+export const FLIP_TIME = 0.42, FLIP_GRACE = 0.12;
+// A low wall counts as cleared the moment a hop has the kart above the wall with its nose over
+// the wall's near face. (It used to need the whole kart carried past while still above it, which a
+// kart parked against a wall can never do: no run-up, so it came down on the wall and was put
+// back in front of it, for ever.) y: kart height, front: z of its nose.
+export function hopClearsWall(y, front, wallZ) {
+  return y >= OBST.wall.h - 0.05 && front > wallZ - OBST.wall.hd;
+}
 export const ROLLER_V = 10; // snowballs roll toward the start line at this speed
 // the most the catch-up rules can add to top speed: fastest ride x last place in the round x furthest behind in the match
 export const CATCHUP_MAX = 1.025 * 1.08 * 1.14;

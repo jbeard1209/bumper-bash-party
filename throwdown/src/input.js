@@ -15,16 +15,23 @@ export const MOVE_HELP = [['Punch, Punch', 'One-Two combo'], ['Punch, Back + Pun
 export const PAD_HELP = [['Stick / D-pad', 'move'], ['A', 'punch'], ['B', 'kick'], ['X', 'takedown'], ['RB / RT', 'block'], ['Down', 'duck'], ['Y', 'Surge']];
 
 const down = new Set(), pressed = new Set();
+// Taps for the fight (punch, kick, takedown, surge, a quick block) wait here until a fight tick
+// reads them, exactly once. `pressed` is emptied every drawn frame, which does not line up with
+// the 60-a-second fight clock: on a 120 Hz screen half the frames run no tick (the tap was lost),
+// and on a slow frame two ticks ran with the same tap (one press came out as a two-hit combo).
+const taps = new Map(); // key code -> when it went down
+const TAP_KEEP = 250;   // ms a tap waits for a tick (a tap made on a menu must not swing in the fight)
+const takeTap = (c) => { const t = taps.get(c); if (t === undefined) return false; taps.delete(c); return performance.now() - t < TAP_KEEP; };
 const isTyping = (e) => e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
 addEventListener('keydown', (e) => {
   if (isTyping(e)) return;
   if (e.metaKey) return; // leave Cmd shortcuts to the browser
-  if (!down.has(e.code)) pressed.add(e.code);
+  if (!down.has(e.code)) { pressed.add(e.code); taps.set(e.code, performance.now()); }
   down.add(e.code);
   if (/^Arrow|^Space$/.test(e.code)) e.preventDefault();
 });
 addEventListener('keyup', (e) => { down.delete(e.code); if (e.key === 'Meta') down.clear(); }); // macOS drops keyups while Cmd is held
-addEventListener('blur', () => down.clear());
+addEventListener('blur', () => { down.clear(); taps.clear(); });
 
 export const keyDown = (c) => down.has(c);
 export const keyPressed = (c) => pressed.has(c);
@@ -53,15 +60,15 @@ export function readPlayer({ slot = 0, pad = -1, solo = false, useTouch = false 
   const sets = solo ? KEYS : [KEYS[slot]];
   const i = { l: false, r: false, block: false, duck: false, punch: false, kick: false, grab: false, surge: false };
   for (const K of sets) for (const k of Object.keys(i)) {
-    const held = K[k].some((c) => down.has(c)), tap = K[k].some((c) => pressed.has(c));
-    if (k === 'punch' || k === 'kick' || k === 'grab' || k === 'surge') i[k] = i[k] || tap; else i[k] = i[k] || held;
+    if (k === 'punch' || k === 'kick' || k === 'grab' || k === 'surge') { for (const c of K[k]) if (takeTap(c)) i[k] = true; }
+    else i[k] = i[k] || K[k].some((c) => down.has(c));
   }
   const pads = pad >= 0 ? [pad] : solo ? [0, 1, 2, 3] : [];
   for (const pi of pads) { const p = readPad(pi); if (p) for (const k in i) i[k] = i[k] || p[k]; }
   // block: a tap that started and ended between two ticks still counts once (the ground's DEFEND is a tap)
-  for (const K of sets) if (K.block.some((c) => pressed.has(c))) i.block = true;
+  for (const K of sets) for (const c of K.block) if (takeTap(c)) i.block = true;
   // circle out off the ropes: Q (or U for the second player), or the touch button that appears at the ropes
-  for (const K of sets) if (K.circle && K.circle.some((c) => pressed.has(c))) i.circle = true;
+  for (const K of sets) for (const c of K.circle || []) if (takeTap(c)) i.circle = true;
   if (useTouch) {
     for (const k in i) i[k] = i[k] || touch[k];
     if (touch.blockTap) i.block = true;
