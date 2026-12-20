@@ -115,6 +115,12 @@ export class Bot {
     const j = Math.min(n - 1, 90);
     const lx = p[j * 4] ?? b.x;
     const wrong = (c.x - lx) * d > -2;
+    // ball rolling low towards our goal with us on its far side: shadow it (stay behind it on its
+    // goal-side... no: stay on OUR side of it, never run through it), it pops up off the ramp later
+    if (wrong && b.y < 3.8 && b.vx * d < -3 && (b.x - c.x) * -d > 0) {
+      this.plan = { kind: 'pos', x: clamp(b.x + d * 5, -W + 3, W - 3), t: 0.4 };
+      return;
+    }
     this.plan = { kind: wrong ? 'back' : 'pos', x: clamp(lx - d * (wrong ? 8 : 4), -W + 3, W - 3), t: 1.2 };
   }
   isClosest() {
