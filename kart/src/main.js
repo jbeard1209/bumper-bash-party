@@ -645,7 +645,16 @@ function showHowTo() {
 function optButtons(key, vals, labels, rerender) {
   return `<div class="gs-seg">${vals.map((v, i) => `<button class="gs-opt${settings[key] === v ? ' on' : ''}" data-k="${key}" data-v="${v}">${labels[i]}</button>`).join('')}</div>`;
 }
+// a compact  −  5  +  counter instead of a long row of numbers
+function stepper(key, min, max) {
+  const v = settings[key];
+  return `<div class="gs-seg gs-step"><button class="gs-opt" data-step="${key}" data-d="-1" data-min="${min}" data-max="${max}" aria-label="Fewer"${v <= min ? ' disabled' : ''}>−</button><b class="gs-num">${v}</b><button class="gs-opt" data-step="${key}" data-d="1" data-min="${min}" data-max="${max}" aria-label="More"${v >= max ? ' disabled' : ''}>+</button></div>`;
+}
+const padsNow = () => { try { return [...(navigator.getGamepads ? navigator.getGamepads() : [])].some(Boolean); } catch { return false; } };
 function bindOpts(rerender) {
+  screenEl.querySelectorAll('button[data-step]').forEach((b) => {
+    b.onclick = () => { const k = b.dataset.step; settings[k] = Math.max(+b.dataset.min, Math.min(+b.dataset.max, settings[k] + +b.dataset.d)); rerender(); };
+  });
   screenEl.querySelectorAll('button[data-k]').forEach((b) => {
     b.onclick = () => { const v = b.dataset.v; settings[b.dataset.k] = isNaN(+v) ? v : +v; rerender(); };
   });
@@ -669,8 +678,8 @@ function renderSetup() {
       <div class="gs-body">
         <section class="gs-sec"><h3>Match</h3>
           ${row('Who plays', optButtons('watch', [0, 1], ['You + CPUs', '👀 Watch CPUs']))}
-          ${watch ? '' : row('Players', optButtons('humans', [1, 2, 3, 4], ['1', '2', '3', '4']))}
-          ${row('CPU karts', optButtons('cpus', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter((n) => n <= maxCpu), ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10']))}
+          ${watch || (PHONE && settings.humans === 1 && !padsNow()) ? '' : row('Players', optButtons('humans', [1, 2, 3, 4], ['1', '2', '3', '4']))}
+          ${row('CPU karts', stepper('cpus', 0, maxCpu))}
           ${row('CPU skill', optButtons('bots', ['easy', 'normal', 'hard'], ['Chill', 'Normal', 'Spicy']))}
           ${row('Length', optButtons('length', ['quick', 'normal', 'long'], ['Quick', 'Normal', 'Marathon']))}
           <p class="gs-tip">${watch ? 'CPU karts only: watch a whole match, then see who wins. Speed it up or skip to the winner.' : total < 2 ? 'Add a CPU kart or another player to start.' : total === 2 ? 'Just the two of you? It works as a tense 1v1 chase. Add CPU karts for more chaos.' : 'CPU karts turn every round into a real free-for-all.'}</p>
@@ -768,20 +777,26 @@ function standingsHTML(gains) {
   }).join('') + `<div class="tip" style="text-align:right">White line = match point (${game.target})</div></div>`;
 }
 
+// round cards and results use the same sheet as the setup screen: title bar, scrolling middle, solid button bar
+function sheet(title, body, foot, sum = '') {
+  return `<div class="gs kart-card" style="--acc:${window.BRAND ? window.BRAND.games.kart.accent : '#ff3d6e'}">
+      <header class="gs-head"><h2>${title}</h2></header>
+      <div class="gs-body">${body}</div>
+      <footer class="gs-foot">${sum ? `<div class="gs-sum">${sum}</div>` : ''}<div class="gs-btns">${foot}</div></footer>
+    </div>`;
+}
+
 function showIntro(M) {
   const info = M.info, mult = multiplier(game.round), mp = game.matchPoint;
-  screenEl.className = 'clear';
-  screenEl.innerHTML = `
-    <div class="panel">
-      <div class="tip">${game.practice ? 'Practice' : `Round ${game.round}`}${mult > 1 ? ` · <b style="color:#ffd43b">×${mult} points!</b>` : ''}</div>
-      <div class="modeicon">${info.icon}</div>
-      <h2>${info.name}</h2>
-      <div class="howto">${info.howto}</div>
-      <div class="tip">💡 ${info.tip}</div>
-      ${mp.length ? `<div class="mpinfo">🔥 <b>${mp.map((k) => esc(k.name)).join(' & ')}</b> ${mp.length > 1 ? 'are' : 'is'} on MATCH POINT: win this round to win it all!${game.karts.length > mp.length ? ' Everyone else: stop them!' : ''}</div>` : ''}
-      ${game.round > 1 ? standingsHTML() : ''}
-      <button id="b-ready">Ready!</button>
-    </div>`;
+  screenEl.className = 'gs-host';
+  screenEl.innerHTML = sheet(`${info.icon} ${info.name}`, `
+      <section class="gs-sec"><h3>${game.practice ? 'Practice' : `Round ${game.round}`}${mult > 1 ? ` · <b style="color:#ffd43b">×${mult} points!</b>` : ''}</h3>
+        <div class="howto">${info.howto}</div>
+        <p class="gs-tip">💡 ${info.tip}</p>
+        ${mp.length ? `<div class="mpinfo">🔥 <b>${mp.map((k) => esc(k.name)).join(' & ')}</b> ${mp.length > 1 ? 'are' : 'is'} on MATCH POINT: win this round to win it all!${game.karts.length > mp.length ? ' Everyone else: stop them!' : ''}</div>` : ''}
+      </section>
+      ${game.round > 1 ? `<section class="gs-sec"><h3>Standings</h3>${standingsHTML()}</section>` : ''}`,
+    '<button class="gs-go" id="b-ready">Ready!</button>');
   $('b-ready').onclick = beginCountdown;
   if (game.watch) { const r = game.round; setTimeout(() => { if (game.watch && game.round === r && game.state === 'intro') beginCountdown(); }, 3000 / spec.speed); }
 }
@@ -799,23 +814,19 @@ function showResults(res) {
   if (res.winner) { showWinner(res.winner); return; }
   const gains = new Map(res.rows.map((r) => [r.k, r.pts + r.bonus]));
   const ord = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'];
-  const rowsH = res.rows.map((r) => `<div style="font-size:20px;font-weight:700;color:${r.k.css}">${ord[r.place]} · ${esc(r.k.name)} <span class="gain">+${r.pts}</span>${r.bonus ? ` <span class="tag under">COMEBACK +${r.bonus}</span>` : ''}</div>`).join('');
+  const rowsH = res.rows.map((r) => `<div style="font-size:15px;font-weight:800;color:${r.k.css}">${ord[r.place]} · ${esc(r.k.name)} <span class="gain">+${r.pts}</span>${r.bonus ? ` <span class="tag under">COMEBACK +${r.bonus}</span>` : ''}</div>`).join('');
   setHandicaps();
   const missed = game.matchPoint.filter((k) => res.rows.find((r) => r.k === k).place !== 0);
   game.vote = null;
   if (settings.vote && !game.watch && game.karts.some((k) => !k.isBot)) startVote();
-  screenEl.className = '';
-  screenEl.innerHTML = `
-    <div class="panel">
-      <h2>${esc(res.rows[0].k.name)} wins the round!</h2>
-      ${rowsH}
-      ${missed.length ? `<div class="mpinfo">${missed.map((k) => esc(k.name)).join(' & ')} didn't close it out. The match goes on!</div>` : ''}
-      <div id="podium" class="podium"></div>
-      ${standingsHTML(gains)}
-      ${game.vote ? voteHTML() : ''}
-      <button id="b-next">Next round</button>
-      <button class="alt" id="b-quit">Quit</button>
-    </div>`;
+  screenEl.className = 'gs-host';
+  screenEl.innerHTML = sheet(`${esc(res.rows[0].k.name)} wins the round!`, `
+      <section class="gs-sec"><h3>This round</h3>${rowsH}
+        ${missed.length ? `<div class="mpinfo">${missed.map((k) => esc(k.name)).join(' & ')} didn't close it out. The match goes on!</div>` : ''}
+        <div id="podium" class="podium"></div></section>
+      <section class="gs-sec"><h3>Standings</h3>${standingsHTML(gains)}</section>
+      ${game.vote ? `<section class="gs-sec">${voteHTML()}</section>` : ''}`,
+    '<button class="gs-back" id="b-quit">Quit</button><button class="gs-go" id="b-next">Next round</button>');
   celebrate(res.rows[0].k);
   bindVote();
   $('b-next').onclick = () => { if (game.state === 'results') { resolveVote(); nextRound(); } };
@@ -837,19 +848,14 @@ function showWinner(k) {
     recordResult('kart', humans.map((q) => ({ name: q.name, won: q === k, local: mine.includes(q) })));
   }
   const rivalry = humans.length ? rivalryHTML('kart', humans.map((q) => q.name)) : '';
-  screenEl.className = 'clear';
-  screenEl.innerHTML = `
-    <div class="panel">
-      <div class="modeicon">🏆</div>
-      <h1 class="logo" style="font-size:64px">${esc(k.name)} WINS!</h1>
-      <div class="sub">after ${game.round} rounds of chaos</div>
-      ${rivalry}
-      <div id="podium" class="podium"></div>
-      ${standingsHTML()}
-      <button id="b-again">${game.watch ? 'Watch another' : 'Rematch'}</button>
-      <button class="alt" id="b-menu">Main menu</button>
-      ${game.watch ? spec.tallyHTML() : ''}
-    </div>`;
+  screenEl.className = 'gs-host';
+  screenEl.innerHTML = sheet(`🏆 ${esc(k.name)} wins!`, `
+      <section class="gs-sec"><h3>Final standings · ${game.round} rounds</h3>
+        <div id="podium" class="podium"></div>
+        ${standingsHTML()}</section>
+      ${rivalry ? `<section class="gs-sec">${rivalry}</section>` : ''}
+      ${game.watch ? `<section class="gs-sec">${spec.tallyHTML()}</section>` : ''}`,
+    `<button class="gs-back" id="b-menu">Main menu</button><button class="gs-go" id="b-again">${game.watch ? 'Watch another' : 'Rematch'}</button>`);
   celebrate(k);
   $('b-again').onclick = () => startMatch();
   $('b-menu').onclick = () => { startMusic('menu'); showMenu(); };
@@ -1284,7 +1290,7 @@ function renderHostLobby() {
         </section>
         <section class="gs-sec"><h3>Match</h3>
           ${row('Players here', optButtons('humans', [1, 2], ['1', '2']))}
-          ${row('CPU karts', optButtons('cpus', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter((n) => n <= maxCpu), ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']))}
+          ${row('CPU karts', stepper('cpus', 0, maxCpu))}
           ${row('CPU skill', optButtons('bots', ['easy', 'normal', 'hard'], ['Chill', 'Normal', 'Spicy']))}
           ${row('Length', optButtons('length', ['quick', 'normal', 'long'], ['Quick', 'Normal', 'Marathon']))}
         </section>

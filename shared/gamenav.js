@@ -28,14 +28,16 @@
 #gn-home:hover{background:rgba(30,26,60,.85)}
 #gn-home:active{transform:scale(.94)}
 #gn-home:focus-visible{outline:3px solid var(--gn-acc,#ffd23f);outline-offset:2px}
-#gn-home.off{opacity:0;pointer-events:none;transform:scale(.85)}
+#gn-home.off{opacity:0;pointer-events:none}
+/* same spot in every game, whatever the game's own button styles say */
+#gn-home{margin:0!important;transform-origin:0 0}
 #gn-home.ask{background:#e8264f;box-shadow:inset 0 0 0 2px rgba(255,255,255,.5),0 4px 18px rgba(232,38,79,.5)}
 @media (max-width:420px),(max-height:420px){#gn-home{height:40px;padding:0 12px 0 9px;font-size:14px}}
 #gn-home.mini{width:40px;min-width:40px;padding:0;justify-content:center}#gn-home.mini span{display:none}#gn-home.mini.ask{width:auto;padding:0 12px 0 9px}#gn-home.mini.ask span{display:inline}
 /* the games' own small "All games" links are replaced by this one button */
 a.fe-back[href="../"],.foot>a[href="../"]:only-child,a.hub[href="../"],a.chip.back[href="../"]{display:none!important}
 /* title screens: the logo column starts below the button */
-.fe-tl{top:calc(50% + 26px)}
+@media not all and (max-width:760px) and (orientation:portrait){.fe-tl{top:calc(50% + 26px)}}
 @media (max-height:520px) and (orientation:landscape){.fe-tl{max-height:calc(100% - 70px)!important}}
 `;
   (document.head || document.documentElement).appendChild(css);
@@ -134,7 +136,37 @@ a.fe-back[href="../"],.foot>a[href="../"]:only-child,a.hub[href="../"],a.chip.ba
     btn.classList.toggle('mini', [...document.querySelectorAll('[data-gn-nudge="mini"]')].some(vis));  };
 
   let played = false, askT = 0;
+  // title logos never run off the right edge (long names on phones)
+  const fitLogo = () => {
+    const l = document.querySelector('.fe-title .fe-logo');
+    if (!l || !window.BRAND || !l.offsetWidth) return;
+    const r = l.getBoundingClientRect();
+    if (r.right > innerWidth - 6 || (l.style.fontSize && l.dataset.gnW !== String(innerWidth))) { l.dataset.gnW = String(innerWidth); window.BRAND.fit(l); }
+  };
+  // title menu labels are never cut off: a side note that doesn't fit is dropped, then the label shrinks a little
+  const fitItems = () => {
+    const key = String(innerWidth) + 'x' + innerHeight;
+    for (const it of document.querySelectorAll('.fe-title .fe-item')) {
+      if (it.dataset.gnFit === key || !it.offsetWidth) continue;
+      it.dataset.gnFit = key;
+      const sm = it.querySelector('small');
+      it.style.fontSize = ''; if (sm) sm.style.display = '';
+      if (sm && (sm.scrollWidth > sm.clientWidth + 1 || it.scrollWidth > it.clientWidth + 1)) sm.style.display = 'none';
+      // the label's ink against the button's slanted right edge
+      const tight = () => {
+        if (it.scrollWidth > it.clientWidth + 1) return true;
+        const r = document.createRange(); r.selectNodeContents(it);
+        if (sm && sm.style.display !== 'none') r.setEndBefore(sm);
+        return r.getBoundingClientRect().right > it.getBoundingClientRect().right - 12;
+      };
+      if (tight()) {
+        const base = parseFloat(getComputedStyle(it).fontSize);
+        for (let f = 0.94; f >= 0.6 && tight(); f -= 0.06) it.style.fontSize = (base * f).toFixed(1) + 'px';
+      }
+    }
+  };
   const update = () => {
+    fitLogo(); fitItems();
     if (document.getElementById('fe-lock')) { btn.classList.add('off'); return; }
     const p = playing(), m = !p && menuUp();
     // a match has started once no menu is up; back on the title screen it's over
