@@ -108,7 +108,8 @@
       '#lb-start', '#b-go', '#go', '#hgo', '#ready'].join(',');
     const st = document.createElement('style');
     st.textContent = '.gn-stick{position:sticky!important;bottom:0;z-index:6;margin-bottom:0!important;padding-top:14px!important;' +
-      'padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))!important;background:linear-gradient(to bottom,transparent,var(--gn-stick,rgba(14,12,30,.94)) 14px)}';
+      'padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))!important;background:linear-gradient(to bottom,transparent,var(--gn-stick,rgba(14,12,30,.94)) 14px)}' +
+      '.gn-stick-solo{position:sticky!important;bottom:calc(10px + env(safe-area-inset-bottom,0px));z-index:6;box-shadow:0 6px 24px rgba(0,0,0,.55)}';
     const bgOf = (el) => {
       for (let e = el; e && e !== document.documentElement; e = e.parentElement) {
         const c = getComputedStyle(e).backgroundColor;
@@ -120,11 +121,14 @@
     };
     const scan = () => {
       for (const b of document.querySelectorAll(GO)) {
-        if (b.dataset.gnStick || b.closest('#hud, .hud, #touch, #spec-bar')) continue;
+        // the standard setup screen (.gs) has its own solid footer: nothing to pin
+        if (b.dataset.gnStick || b.closest('#hud, .hud, #touch, #spec-bar, .gs-foot')) continue;
         b.dataset.gnStick = '1';
         // the button's own row (Back + Start), or the button alone when its parent is the whole panel
         const par = b.parentElement;
         const row = par && par !== document.body && par.children.length <= 4 && par.getBoundingClientRect().height <= Math.max(140, b.getBoundingClientRect().height * 2.6) ? par : b;
+        // a button pinned on its own keeps its own look (the solid strip would paint over it)
+        if (row === b) { row.classList.add('gn-stick-solo'); continue; }
         row.classList.add('gn-stick');
         const c = bgOf(row.parentElement); if (c) row.style.setProperty('--gn-stick', c);
       }

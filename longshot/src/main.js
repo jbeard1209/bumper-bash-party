@@ -274,19 +274,44 @@ function partySetup() {
   showGauge(false);
   const saved = (() => { try { return JSON.parse(localStorage.getItem('longshot.party')) || null; } catch { return null; } })();
   const names = saved && saved.length >= 2 ? saved : [sharedName() || 'Player 1', 'Player 2'];
+  let daily = false, more = false;
+  const seg = (k, opts, cur) => `<div class="gs-seg">${opts.map(([v, l]) => `<button class="gs-opt${v === cur ? ' on' : ''}" data-${k}="${v}">${l}</button>`).join('')}</div>`;
+  const row = (l, h) => `<div class="gs-row"><span class="gs-l">${l}</span>${h}</div>`;
   const draw = () => {
-    render(`<div class="panel setup">
-      <h2>Pass &amp; play</h2>
-      <p class="sub">Everyone gets the same ${PROMPTS} prompts and takes turns on this device. Answers stay hidden from the others until the end. Whoever is in last place gets <b>+${UNDERDOG_S} seconds</b> on their turn.</p>
-      <div class="names">${names.map((n, k) => `<div class="nm" style="--pc:${PCOL[k]}"><span class="dot"></span><input value="${esc(n)}" maxlength="14" data-k="${k}" aria-label="Player ${k + 1} name" autocomplete="off" autocapitalize="words" spellcheck="false">${names.length > 2 ? `<button class="x" data-k="${k}" aria-label="Remove">✕</button>` : ''}</div>`).join('')}</div>
-      <div class="row">${names.length < 8 ? '<button class="btn ghost" id="add">+ Add player</button>' : ''}<label class="chk"><input type="checkbox" id="pdaily"> Use today’s prompts</label></div>
-      <div class="row">${topicSelect('ptopic')}</div>
-      <div class="opts">${hardBox('phard')}${stealBox('psteal')}</div>
-      <div class="row"><button class="btn ghost" id="back">Back</button><button class="btn go" id="go">Start</button></div>
+    const body = screen.querySelector('.gs-body'), y = body ? body.scrollTop : 0;
+    render(`<div class="gs" style="--acc:${window.BRAND ? window.BRAND.games.longshot.accent : '#ff4f9a'}">
+      <header class="gs-head"><h2>Pass &amp; play</h2></header>
+      <div class="gs-body">
+        <section class="gs-sec"><h3>Players</h3>
+          ${names.map((n, k) => row(`<span style="color:${PCOL[k]}">●</span> Player ${k + 1}`, `<div class="gs-seg"><input class="gs-in" value="${esc(n)}" maxlength="14" data-k="${k}" aria-label="Player ${k + 1} name" autocomplete="off" autocapitalize="words" spellcheck="false">${names.length > 2 ? `<button class="gs-opt x" data-k="${k}" aria-label="Remove">✕</button>` : ''}</div>`)).join('')}
+          ${names.length < 8 ? '<div class="gs-seg" style="margin-top:6px"><button class="gs-opt" id="add">+ Add player</button></div>' : ''}
+          <p class="gs-tip">Everyone gets the same ${PROMPTS} prompts and takes turns on this device. Answers stay hidden until the end. Whoever is in last place gets <b>+${UNDERDOG_S} seconds</b> on their turn.</p>
+        </section>
+        <section class="gs-sec"><h3>Prompts</h3>
+          ${row('Prompts', seg('daily', [['0', '🎲 Pick a topic'], ['1', '📅 Today’s launch']], daily ? '1' : '0'))}
+          ${daily ? '' : row('Topic', `<select id="ptopic" class="gs-in"><option value="">🎲 Mixed: everything</option>${TOPICS.map((t) => `<option value="${t.id}" ${t.id === topicPref ? 'selected' : ''}>${t.icon} ${esc(t.name)}</option>`).join('')}</select>`)}
+        </section>
+        <details class="gs-sec gs-more"${more ? ' open' : ''}><summary>More options</summary>
+          ${row('🔥 Hard mode', seg('hard', [['0', 'Off'], ['1', 'On']], hardPref ? '1' : '0'))}
+          <p class="gs-tip">Hard: Liftoff answers don’t count.</p>
+          ${row('🦝 Steal mode', seg('steal', [['0', 'Off'], ['1', 'On']], stealPref ? '1' : '0'))}
+          <p class="gs-tip">Steal: an answer someone used is gone for everyone after.</p>
+        </details>
+      </div>
+      <footer class="gs-foot">
+        <div class="gs-sum"><b>${names.length} players</b> · ${daily ? 'Today’s launch' : esc(topicName(topicPref))}${hardPref ? ' · Hard' : ''}${stealPref ? ' · Steal' : ''}</div>
+        <div class="gs-btns"><button class="gs-back" id="back">Back</button><button class="gs-go" id="go">Start</button></div>
+      </footer>
     </div>`, 'scr-panel');
-    screen.querySelectorAll('.nm input').forEach((i) => i.addEventListener('input', () => { names[+i.dataset.k] = i.value; }));
-    screen.querySelectorAll('.nm .x').forEach((b) => b.onclick = () => { names.splice(+b.dataset.k, 1); draw(); });
-    const add = $('#add'); if (add) add.onclick = () => { names.push('Player ' + (names.length + 1)); draw(); screen.querySelector(`.nm input[data-k="${names.length - 1}"]`).select(); };
+    const nb = screen.querySelector('.gs-body'); if (nb) nb.scrollTop = y;
+    const md = screen.querySelector('.gs-more'); if (md) md.addEventListener('toggle', () => { more = md.open; });
+    screen.querySelectorAll('input[data-k]').forEach((i) => i.addEventListener('input', () => { names[+i.dataset.k] = i.value; }));
+    screen.querySelectorAll('.x[data-k]').forEach((b) => b.onclick = () => { names.splice(+b.dataset.k, 1); draw(); });
+    screen.querySelectorAll('[data-daily]').forEach((b) => b.onclick = () => { daily = b.dataset.daily === '1'; draw(); });
+    screen.querySelectorAll('[data-hard]').forEach((b) => b.onclick = () => { setHard(b.dataset.hard === '1'); draw(); });
+    screen.querySelectorAll('[data-steal]').forEach((b) => b.onclick = () => { setSteal(b.dataset.steal === '1'); draw(); });
+    const ts = $('#ptopic'); if (ts) ts.onchange = () => { setTopic(ts.value); draw(); };
+    const add = $('#add'); if (add) add.onclick = () => { names.push('Player ' + (names.length + 1)); draw(); screen.querySelector(`input[data-k="${names.length - 1}"]`).select(); };
     $('#back').onclick = title;
     $('#go').onclick = () => {
       const list = names.map((n, k) => String(n).trim() || 'Player ' + (k + 1));
@@ -294,8 +319,7 @@ function partySetup() {
       const seen = {}; for (let k = 0; k < list.length; k++) { const b = list[k]; let c = 2; while (seen[list[k].toLowerCase()]) list[k] = b + ' ' + c++; seen[list[k].toLowerCase()] = 1; }
       try { localStorage.setItem('longshot.party', JSON.stringify(list)); } catch { /* */ }
       if (list[0] && !/^player \d+$/i.test(list[0])) setSharedName(list[0]);
-      setTopic($('#ptopic').value); setHard($('#phard').checked); setSteal($('#psteal').checked);
-      const prompts = $('#pdaily').checked ? dailyFor(dkey()) : pickFresh(PROMPTS, topicPref);
+      const prompts = daily ? dailyFor(dkey()) : pickFresh(PROMPTS, topicPref);
       begin({ mode: 'party', prompts, players: list.map((name) => ({ name })), opts: { hard: hardPref, steal: stealPref } });
     };
   };

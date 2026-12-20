@@ -334,3 +334,12 @@ kbd.k-surge { background: #ff3df0; color: #fff; } kbd.k-block { background: #36e
 }
 body.td-onground .combo { display: none; }
 body.td-onground .pausebtn { transform: translateX(calc(-50% + 130px)); } /* clear of the position name */
+/* setup screen on the shared .gs layout */
+.td-setup .vs { margin: 0; }
+.td-setup .corner { min-width: 0; padding: 10px 12px; }
+.td-setup .corner b { font-size: 24px; }
+.td-setup .swap { flex: none; }
+@media (max-width: 600px) {
+  .td-setup .vs { flex-direction: column; align-items: stretch; gap: 8px; }
+  .td-setup .swap { align-self: center; }
+}

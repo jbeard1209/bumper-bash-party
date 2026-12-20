@@ -523,6 +523,27 @@
       setTimeout(() => { location.href = g.path; }, reduced ? 120 : 720);
     }
     $('#play').addEventListener('click', (e) => { e.preventDefault(); launch(); });
+    // Locks change while the hub stays open (a Home Screen app can sit in the background for
+    // hours): re-read the list on return, when the connection comes back and every minute, so a
+    // game locked a moment ago shows UPGRADING without a reload.
+    async function refreshLocks() {
+      let list;
+      try { const r = await fetch('games.json?t=' + Date.now(), { cache: 'no-store' }); if (!r.ok) return; list = await r.json(); } catch { return; }
+      if (!Array.isArray(list)) return;
+      let changed = false;
+      for (const g of games) {
+        const e = list.find((x) => x && x.id === g.id); if (!e) continue;
+        if (!!e.locked !== !!g.locked) { changed = true; if (e.locked) g.locked = true; else delete g.locked; }
+      }
+      if (!changed) return;
+      games.forEach((g, i) => { const nm = cards[i] && cards[i].querySelector('.nm'); if (nm) nm.textContent = (g.locked ? '🔒 ' : '') + g.title.replace(/ Party$/, ''); });
+      select(sel, { first: true });
+    }
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshLocks(); });
+    addEventListener('pageshow', (e) => { if (e.persisted) refreshLocks(); });
+    addEventListener('online', refreshLocks);
+    setInterval(() => { if (document.visibilityState === 'visible') refreshLocks(); }, 60000);
+    window.__gnRefreshLocks = refreshLocks;
     // coming back with the browser's back button: clear the transition screen
     addEventListener('pageshow', (e) => { if (e.persisted) { launching = false; const b = document.getElementById('fe-boot'); if (b) b.remove(); } });
 
