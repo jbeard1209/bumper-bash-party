@@ -9,9 +9,13 @@ import { sharedName } from './profile.js';
 
 const KEY = 'gn.stats.v1';
 const OLD_KEY = 'bbp.rivalry.v1';
+const TIME_KEY = 'gn.time.v1'; // play time, written by shared/gamenav.js on every game page
+// Matches and play time from before anyone signed in on this device are kept under this key and
+// handed to the first name that signs in, so nothing played is lost.
+export const GUEST = '~guest';
 export const GAME_NAMES = {
   kart: 'Bumper Bash Party', boxfire: 'Boxfire', 'turbo-goal': 'Turbo Goal', shardfall: 'Bolt Brawl', 'wobble-rush': 'Wobble Rush',
-  crown: 'Crown Snatch', longshot: 'Long Shot', popoff: 'Pop Off', throwdown: 'Throwdown', bonkfall: 'Bonkfall',
+  crown: 'Crown Snatch', longshot: 'Long Shot', popoff: 'Pop Off', throwdown: 'Throwdown', bonkfall: 'Bonkfall', tbc: 'TBC Study',
 };
 export const gameName = (g) => GAME_NAMES[g] || g;
 export const keyOf = (n) => String(n || '').trim().slice(0, 14).trim().toLowerCase(); // names are kept to 14 characters everywhere (profile, stats, Game Night)
@@ -26,6 +30,7 @@ export function load() {
   try { d = JSON.parse(localStorage.getItem(KEY)); } catch (e) { d = null; }
   if (!d || d.v !== 1) { d = blank(); migrate(d); save(d); }
   cache = d;
+  claimGuest(d);
   return d;
 }
 function save(d) { cache = d; try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) { /* private mode or full */ } }
@@ -66,6 +71,55 @@ function pairRec(d, a, b) {
   return d.pairs[k] || (d.pairs[k] = { a: String(x).trim(), b: String(y).trim(), all: [0, 0], g: {}, streak: null, last: null });
 }
 
+// ---------------------------------------------------------------- signed out, then signed in
+function claimGuest(d) {
+  const me = sharedName(); if (!me) return;
+  const g = d.players[GUEST];
+  if (g) {
+    delete d.players[GUEST];
+    const p = player(d, me); p.local = true;
+    const add = (dst, src) => { dst.p += src.p || 0; dst.w += src.w || 0; dst.best = Math.max(dst.best || 0, src.best || 0); if (src.p) dst.streak = src.streak || 0; };
+    add(p, g); add(p.cpu, g.cpu || {});
+    p.last = Math.max(p.last || 0, g.last || 0);
+    for (const [id, s] of Object.entries(g.games || {})) {
+      const gs = p.games[id] || (p.games[id] = { p: 0, w: 0, streak: 0, best: 0, modes: {}, s: {} });
+      add(gs, s); gs.last = Math.max(gs.last || 0, s.last || 0);
+      for (const [m, v] of Object.entries(s.modes || {})) { const t = gs.modes[m] || (gs.modes[m] = [0, 0]); t[0] += v[0] || 0; t[1] += v[1] || 0; }
+      for (const [k, v] of Object.entries(s.s || {})) gs.s[k] = (gs.s[k] || 0) + v;
+    }
+    save(d);
+  }
+  const t = loadTime(), tg = t[GUEST];
+  if (tg) {
+    delete t[GUEST];
+    const k = keyOf(me), mine = t[k] || (t[k] = {});
+    for (const [id, v] of Object.entries(tg)) mine[id] = (mine[id] || 0) + (+v || 0);
+    saveTime(t);
+  }
+}
+// matches played on this device before anyone signed in (0 once somebody has)
+export function guestMatches() { const g = load().players[GUEST]; return g ? g.p : 0; }
+
+// ---------------------------------------------------------------- play time
+// { nameKey: { gameId: seconds } }. gamenav.js adds to it while a game is open and being played.
+function loadTime() { try { return JSON.parse(localStorage.getItem(TIME_KEY)) || {}; } catch (e) { return {}; } }
+function saveTime(t) { try { localStorage.setItem(TIME_KEY, JSON.stringify(t)); } catch (e) { /* private mode or full */ } }
+// seconds played by this name: { total, games: { id: seconds } }
+export function timeFor(name) {
+  claimGuest(load()); // hands over anything played signed out
+  const g = loadTime()[name === GUEST ? GUEST : keyOf(name)] || {};
+  const games = {}; let total = 0;
+  for (const [id, v] of Object.entries(g)) { const n = +v || 0; if (n > 0) { games[id] = n; total += n; } }
+  return { total, games };
+}
+// "3 h 20 min", "45 min", "under a minute"
+export function timeText(secs) {
+  const m = Math.floor((secs || 0) / 60);
+  if (m < 1) return 'under a minute';
+  const h = Math.floor(m / 60);
+  return h ? `${h} h ${m % 60} min` : `${m} min`;
+}
+
 // ---------------------------------------------------------------- recording a match
 const listeners = new Set();
 export function onRecord(fn) { listeners.add(fn); return () => listeners.delete(fn); }
@@ -76,16 +130,19 @@ export function onRecord(fn) { listeners.add(fn); return () => listeners.delete(
 // opts: { mode, twist, night }
 export function record(game, people, opts = {}) {
   const d = load();
+  claimGuest(d);
   // placeholder names ("Player 2", "You") don't get a record, except the one person on this
-  // device, who is filed under the shared name when there is one
+  // device, who is filed under the shared name when there is one. With nobody signed in yet the
+  // match is kept for whoever signs in first (GUEST).
   const lone = people.filter((x) => x && x.local !== false).length === 1;
-  const ps = people.filter((h) => h && h.name).map((h) => (isDefault(h.name) && h.local !== false && lone && sharedName() ? { ...h, name: sharedName() } : h)).filter((h) => !isDefault(h.name));
+  const ps = people.filter((h) => h && h.name).map((h) => (isDefault(h.name) && h.local !== false && lone ? { ...h, name: sharedName() || GUEST } : h)).filter((h) => !isDefault(h.name));
   const now = Date.now();
   const res = { game, at: now, people: [], opts };
   for (const h of ps) {
     const p = player(d, h.name); if (!p) continue;
     const loc = h.local !== false;
-    if (loc) p.local = true;
+    const guest = h.name === GUEST;
+    if (loc && !guest) p.local = true;
     p.name = String(h.name).trim().slice(0, 14);
     const gs = p.games[game] || (p.games[game] = { p: 0, w: 0, streak: 0, best: 0, modes: {}, s: {} });
     gs.p++; p.p++;
@@ -96,12 +153,12 @@ export function record(game, people, opts = {}) {
     const out = { name: p.name, won: !!h.won, local: loc };
     // vs the computer: only when one person on this device played and nobody online
     if (loc && lone && ps.length === 1) { const c = p.cpu; c.p++; if (h.won) { c.w++; c.streak++; c.best = Math.max(c.best, c.streak); } else c.streak = 0; }
-    res.people.push(out);
+    if (!guest) res.people.push(out);
   }
   // head to head: every pair with one winner and one loser between them
   for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
     const A = ps[i], Bp = ps[j];
-    if (!!A.won === !!Bp.won) continue;
+    if (!!A.won === !!Bp.won || A.name === GUEST || Bp.name === GUEST) continue;
     const r = pairRec(d, A.name, Bp.name); if (!r) continue;
     const winner = A.won ? A.name : Bp.name;
     const wi = keyOf(r.a) === keyOf(winner) ? 0 : 1;
@@ -109,7 +166,7 @@ export function record(game, people, opts = {}) {
     r.streak = r.streak && r.streak.w === wi ? { w: wi, n: r.streak.n + 1 } : { w: wi, n: 1 };
     r.last = { g: game, w: wi, at: now };
   }
-  d.log.unshift({ g: game, at: now, w: ps.filter((h) => h.won).map((h) => h.name), l: ps.filter((h) => !h.won).map((h) => h.name), t: opts.twist || undefined });
+  d.log.unshift({ g: game, at: now, w: ps.filter((h) => h.won && h.name !== GUEST).map((h) => h.name), l: ps.filter((h) => !h.won && h.name !== GUEST).map((h) => h.name), t: opts.twist || undefined });
   if (d.log.length > 40) d.log.length = 40;
   save(d);
   for (const fn of listeners) { try { fn(res); } catch (e) { /* a listener's problem stays its own */ } }
@@ -117,7 +174,7 @@ export function record(game, people, opts = {}) {
 }
 
 // ---------------------------------------------------------------- reading
-export function profile(name) { return load().players[keyOf(name)] || null; }
+export function profile(name) { const k = keyOf(name); return (k !== GUEST && load().players[k]) || null; }
 export function localPlayers() { return Object.values(load().players).filter((p) => p.local).sort((a, b) => (b.last || 0) - (a.last || 0)); }
 export function pairsFor(name) {
   const k = keyOf(name);
@@ -137,7 +194,7 @@ export function exportCode(name) {
   const d = load(); const k = keyOf(name); const p = d.players[k];
   if (!p) return '';
   const pairs = Object.values(d.pairs).filter((r) => keyOf(r.a) === k || keyOf(r.b) === k);
-  return 'GN1.' + b64(JSON.stringify({ p, pairs }));
+  return 'GN1.' + b64(JSON.stringify({ p, pairs, t: loadTime()[k] || undefined }));
 }
 export function importCode(code) {
   let o;
@@ -166,5 +223,10 @@ export function importCode(code) {
     for (const n of [r.a, r.b]) player(d, n);
   }
   save(d);
+  if (o.t && typeof o.t === 'object') {
+    const t = loadTime(), k = keyOf(p.name), mine = t[k] || (t[k] = {});
+    for (const [id, v] of Object.entries(o.t)) if (typeof v === 'number' && isFinite(v)) mine[id] = mx(mine[id], v);
+    saveTime(t);
+  }
   return p.name;
 }

@@ -203,5 +203,37 @@ a.fe-back[href="../"],.foot>a[href="../"]:only-child,a.hub[href="../"],a.chip.ba
     setInterval(update, 500);
   };
   if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
+
+  // ---- play time. Seconds this game is open and in use are added to the signed-in name
+  // (shared/profile.js), or kept as '~guest' until someone signs in (shared/stats.js hands them
+  // over). Counted only while the page is showing and something was pressed, moved or tapped in
+  // the last 5 minutes, so a tab left open does not log hours. One small write every 15 seconds.
+  const T_KEY = 'gn.time.v1', P_KEY = 'bbp.profile.v1', TICK = 15, IDLE = 300000;
+  let lastInput = Date.now(), lastTick = Date.now(), padStamp = 0;
+  const poke = () => { lastInput = Date.now(); };
+  for (const ev of ['pointerdown', 'pointermove', 'keydown', 'touchstart', 'wheel']) addEventListener(ev, poke, { passive: true, capture: true });
+  const padUsed = () => {
+    let t = 0;
+    try { for (const g of (navigator.getGamepads ? navigator.getGamepads() : [])) if (g) t += g.timestamp || 0; } catch (e) { /* no pads */ }
+    if (t !== padStamp) { padStamp = t; return true; }
+    return false;
+  };
+  const who = () => {
+    try { const n = String((JSON.parse(localStorage.getItem(P_KEY)) || {}).name || '').trim().slice(0, 14).trim().toLowerCase(); return n || '~guest'; } catch (e) { return '~guest'; }
+  };
+  const bank = () => {
+    const now = Date.now(), dt = Math.min((now - lastTick) / 1000, TICK * 2); // a sleeping laptop is not play time
+    lastTick = now;
+    if (padUsed()) poke();
+    if (!id || dt <= 0 || document.visibilityState !== 'visible' || now - lastInput > IDLE) return;
+    try {
+      const t = JSON.parse(localStorage.getItem(T_KEY)) || {}, k = who(), mine = t[k] || (t[k] = {});
+      mine[id] = Math.round(((+mine[id] || 0) + dt) * 10) / 10;
+      localStorage.setItem(T_KEY, JSON.stringify(t));
+    } catch (e) { /* private mode or full */ }
+  };
+  setInterval(bank, TICK * 1000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') bank(); else lastTick = Date.now(); });
+  addEventListener('pagehide', bank);
   window.GNHome = { go, update };
 })();

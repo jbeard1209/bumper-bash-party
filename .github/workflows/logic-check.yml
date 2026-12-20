@@ -58,3 +58,4 @@ jobs:
           node kart/tests/dodge.test.mjs
           node kart/tests/lessons.test.mjs
           node tests/lock-guard.test.mjs
+          node tests/profile.test.mjs
