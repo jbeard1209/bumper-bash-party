@@ -50,6 +50,51 @@ export function newBrain(level, style = 'flanker') {
   return b;
 }
 
+// which way the enemy end of the arena is, for a team with a side (Squad Clash): +1 or -1 along the long axis
+function enemyDir(game, p) { return p.team === 0 ? 1 : -1; }
+// spots in this bot's lane, at the depth its temper likes (cached per map, lane and depth band)
+export function laneSpots(game, p, B) {
+  const map = game.map, alongX = map.width > map.depth, len = alongX ? map.width : map.depth, wid = alongX ? map.depth : map.width;
+  if (B.lane === undefined) { // lanes are dealt out across the team's bots: 0 left, 1 middle, 2 right
+    const team = game.players.filter((q) => q.team === p.team && q.brain);
+    const n = team.length, i = Math.max(0, team.indexOf(p));
+    B.lane = n <= 1 ? 1 : n === 2 ? (i ? 2 : 0) : i % 3;
+  }
+  const depth = B.temper < 0 ? [0.3, 0.52] : B.temper > 0 ? [0.5, 0.86] : [0.4, 0.68]; // share of the way to the enemy end
+  const key = `${p.team}|${B.lane}|${B.temper}`;
+  const cache = map.laneCache || (map.laneCache = {});
+  if (!cache[key]) {
+    const lo = wid * (B.lane / 3) - wid * 0.04, hi = wid * ((B.lane + 1) / 3) + wid * 0.04;
+    cache[key] = map.spawns.filter((c) => {
+      const a = alongX ? c.x : c.z, w = alongX ? c.z : c.x, f = p.team === 0 ? a / len : 1 - a / len;
+      return w >= lo && w <= hi && f >= depth[0] && f <= depth[1];
+    });
+  }
+  return cache[key];
+}
+// what a bot holding an angle should watch: toward the enemy end (people don't stare at their own spawn)
+function holdPref(game, p, B) {
+  if (!(game.teamSide && game.teamSide(p))) return B.aimYaw;
+  const alongX = game.map.width > game.map.depth, d = enemyDir(game, p);
+  return alongX ? Math.atan2(-d, 0) : Math.atan2(0, -d);
+}
+// crossfire: two teammates holding near each other never watch the same line; the second one takes the
+// next most open view, so whoever walks in is shot from two directions
+function crossYaw(game, map, p, B, yaw) {
+  if (B.iq < 0.55 || !B.mates) return yaw;
+  for (const m of B.mates) {
+    const h = m.brain && m.brain.hold;
+    if (!h || Math.hypot(m.x - p.x, m.z - p.z) > 14 || Math.abs(angDiff(h.yaw, yaw)) > 0.6) continue;
+    let best = yaw, bs = -1;
+    for (const off of [-1.3, -0.9, 0.9, 1.3]) {
+      const a = h.yaw + off, d = Math.min(30, rayMap(map, p.x, p.y + 1.5, p.z, -Math.sin(a), 0, -Math.cos(a), 30).d);
+      if (d > bs) { bs = d; best = a; }
+    }
+    return bs >= 7 ? best : yaw;
+  }
+  return yaw;
+}
+
 // a walkable spot off to one side of a target, for coming at it from a different angle than teammates
 function sideSpot(map, p, target, mates) {
   let ahead = 0;
@@ -223,7 +268,7 @@ export function thinkBot(game, p, dt) {
     if (B.roam && Math.hypot(B.roam.x - p.x, B.roam.z - p.z) < 3 && B.iq >= 0.3 && B.temper <= 0 && Math.random() < (B.temper < 0 ? 0.85 : 0.3)) {
       // got there: hold an angle for a while (crouched, aiming down the longest view) before moving on
       B.roam = null;
-      B.hold = { t0: now, until: now + (2.5 + Math.random() * 3) * (B.temper < 0 ? 2 : 1), yaw: openYaw(map, p, B.aimYaw) };
+      B.hold = { t0: now, until: now + (2.5 + Math.random() * 3) * (B.temper < 0 ? 2 : 1), yaw: crossYaw(game, map, p, B, openYaw(map, p, holdPref(game, p, B))) };
       kind = 'hold';
     }
   }
@@ -234,6 +279,11 @@ export function thinkBot(game, p, dt) {
       let opts = [...game.pickups.filter((q) => q.up), ...map.spawns.filter((c) => Math.random() < 0.05 && (B.temper >= 0 || c.exp <= map.expCut))];
       if (game.storm) { const safe = opts.filter((q) => !game.inStorm(q, 8)); opts = safe.length ? safe : [game.storm]; } // Showdown: stay out of the storm
       B.roam = opts[(Math.random() * opts.length) | 0] || map.spawns[0];
+      // Squad Clash: a team works the arena in lanes (left, middle, right), like people calling "I'll go left".
+      // Each bot keeps to its lane and pushes as far up it as its temper says: cautious bots hold their own
+      // half, tactical ones the middle ground, aggressive ones press into the enemy half.
+      const lane = B.iq >= 0.3 && game.teamSide && game.teamSide(p) ? laneSpots(game, p, B) : null;
+      if (lane && lane.length) { opts = lane; B.roam = opts[(Math.random() * opts.length) | 0]; }
       // teams spread out: of a few picks, take the one furthest from where teammates are and are heading
       if (B.mates && B.mates.length && opts.length > 1) {
         let bestD = -1;
@@ -248,12 +298,36 @@ export function thinkBot(game, p, dt) {
     goal = B.roam; kind = 'roam';
   }
 
+  // ---------------------------------------------------------- push together
+  // People don't walk into the enemy half one at a time: if this bot is out in front on its own and a
+  // teammate is on the way up, it stops at the halfway line, watches the enemy side and waits a few
+  // seconds for them, so the team arrives as two or three guns instead of a queue. Aggressive bots don't wait.
+  if (!T && goal && (kind === 'roam' || kind === 'hunt') && B.iq >= 0.55 && B.temper <= 0 && B.mates && B.mates.length && game.teamSide && game.teamSide(p)) {
+    const alongX = map.width > map.depth, len = alongX ? map.width : map.depth;
+    const prog = (q) => { const a = alongX ? q.x : q.z; return p.team === 0 ? a / len : 1 - a / len; };
+    const mine = prog(p);
+    if (mine > 0.42 && mine < 0.62 && prog(goal) > mine && now > (B.waitCd || 0)) {
+      let near = false, coming = false;
+      for (const m of B.mates) { const d = Math.hypot(m.x - p.x, m.z - p.z); if (d < 16) near = true; else if (prog(m) < mine - 0.08 && d < 45) coming = true; }
+      if (!near && coming) {
+        if (!B.waitT) B.waitT = now + 3.5;
+        if (now < B.waitT) { goal = null; kind = 'hold'; if (!B.hold) B.hold = { t0: now, until: B.waitT, yaw: openYaw(map, p, holdPref(game, p, B)) }; }
+        else { B.waitT = 0; B.waitCd = now + 12; }
+      } else if (B.waitT) { B.waitT = 0; B.waitCd = now + 6; }
+    }
+  }
+
   // ---------------------------------------------------------- follow path
   B.repathT -= dt;
   if (goal && (!B.path || B.repathT <= 0 || !B.pathGoal || Math.hypot(B.pathGoal.x - goal.x, B.pathGoal.z - goal.z) > 4)) {
     // flankers with fight sense walk round an enemy's sightline instead of straight down it
-    const flank = (kind === 'hunt' || kind === 'chase') && B.iq >= 0.55 && B.temper === 0;
-    const found = findPath(map, p.x, p.z, goal.x, goal.z, flank ? sightGrid(map, goal.x, goal.y || 0, goal.z) : null);
+    const flank = (kind === 'hunt' || kind === 'chase') && B.iq >= 0.55 && (B.temper === 0 || (B.temper < 0 && goal.call)); // tactical bots, and cautious ones warned by a teammate, go round the sight line
+    // a known held angle (it just knocked out this bot or a teammate): stay out of its sight lines on the way
+    // anywhere, which brings the team in from the sides instead of down the same corridor one by one
+    if (B.danger && now > B.danger.until) B.danger = null;
+    const D = B.danger && kind !== 'retreat' && kind !== 'health' ? B.danger : null;
+    const found = D ? findPath(map, p.x, p.z, goal.x, goal.z, sightGrid(map, D.x, D.y || 0, D.z), B.temper > 0 ? 1.5 : 4)
+      : findPath(map, p.x, p.z, goal.x, goal.z, flank ? sightGrid(map, goal.x, goal.y || 0, goal.z) : null);
     B.path = found || [];
     B.pathI = 0; B.pathGoal = { x: goal.x, z: goal.z }; B.repathT = 1.2 + Math.random() * 0.6;
     if (!found && kind === 'roam') B.roam = null; // can't get there (a pickup up on a roof): pick somewhere else next time
@@ -366,7 +440,8 @@ export function thinkBot(game, p, dt) {
       for (const [id, sn] of B.seen) {
         const age = game.time - sn.t, d = Math.hypot(sn.x - p.x, sn.z - p.z);
         const o = game.byId(id);
-        if (o && o.alive && age > 0.4 && age < 2.5 && !sn.heard && d > 6 && d < 20 && Math.random() < L.jumpy * 0.6) {
+        // (also at a spot a teammate just called out: people grenade the angle that dropped their friend)
+        if (o && o.alive && age > 0.4 && age < (sn.call ? 4 : 2.5) && (!sn.heard || (sn.call && B.iq >= 0.55)) && d > 6 && d < 22 && Math.random() < Math.max(L.jumpy, sn.call ? 0.5 : 0) * 0.6) {
           nadeVel = lob(eye, sn); B.nadeT = 8 + Math.random() * 6; break;
         }
       }

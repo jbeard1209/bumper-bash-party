@@ -22,6 +22,10 @@ export const MODES = {
   siege: { name: 'Bot Siege', blurb: 'Co-op: survive 10 waves of bots together. They get bigger and smarter.', goal: 10, teams: true, coop: true },
 };
 
+// Kill cam (see your knockout through the other player's eyes): only where you have one life per round,
+// so it never keeps you out of a match you could be back in (the person's rule, Dec 20).
+export const hasKillCam = (mode) => { const m = MODES[mode]; return !!m && !!(m.br || m.rounds) && !m.coop; };
+
 // Bounty: a streak makes you worth more. Two kills in a row and you carry a gold star badge everyone can
 // see; it grows every two kills. Whoever takes you down claims it (extra points, or a heal in Showdown).
 export const BOUNTY_MODES = { frenzy: 1, squad: 1, hill: 1, ladder: 1, showdown: 1 };
@@ -38,6 +42,7 @@ const BOT_NAMES = ['Viper', 'Ghost', 'Havoc', 'Rook', 'Nomad', 'Specter', 'Bisho
 export const ASSIST = { dmg: 25, window: 8 };
 export const PING = { time: 5, cooldown: 1.5 };
 const CALL_GAP = 6;
+const DANGER_T = 12; // seconds a bot keeps avoiding the sight lines of a spot that knocked it (or a teammate) out
 export const SPAWN_SHIELD = 3; // seconds of spawn protection (ends early if you shoot)
 const RESPAWN = 3.0, REGEN_DELAY = 4.5, REGEN_RATE = 18;
 const PICKUP_RESPAWN = { health: 14, overdrive: 35 };
@@ -188,7 +193,7 @@ export class Game {
     // Fair spawns: never put someone where a living enemy can already see them (or is about to,
     // from where they're running), and prefer sheltered spots over open corners. Every spawn spot is
     // checked, so the hard rule only bends when the whole arena is covered.
-    const map = this.map, sp = this.teamSide(p) || map.spawns;
+    const map = this.map, side = this.teamSide(p), sided = !!side, sp = side || map.spawns;
     const foes = [], mates = [];
     for (const o of this.players) {
       if (!o.alive || o === p) continue;
@@ -221,6 +226,8 @@ export class Game {
       let m = 0;
       for (const o of mates) if (Math.hypot(c.x - o.x, c.z - o.z) < 25) m++;
       c._s = Math.min(minD, 60) - (c.exp || 0) * 60 + Math.min(m, 2) * 5 + Math.random() * 8;
+      // a team with its own end comes back spread along it, not stacked on one spot
+      if (sided) for (const o of mates) if (Math.hypot(c.x - o.x, c.z - o.z) < 9) c._s -= 9;
       c._d = minD;
       if (guarded) { if (minD > 18) late.push(c); continue; } // not right behind someone who just spawned
       if (minD > 18 && (c.exp || 0) <= map.expCut) good.push(c);
@@ -587,7 +594,9 @@ export class Game {
     vic.alive = false; vic.hp = 0; vic.deaths++; vic.streak = 0;
     vic.respawnT = Math.max(1.4, RESPAWN - 0.6 * vic.tier);
     if (this.mode.coop && vic.kind !== 'bot') { this.lives--; vic.respawnT = this.lives >= 0 ? 4 : 1e9; } // shared team lives
-    if (this.mode.teams && att && att !== vic) teamCall(this, vic, att, 45, 0.3); // the team knows where a teammate went down from
+    if (this.mode.teams && att && att !== vic) teamCall(this, vic, att, 45, 0.3, true); // the team knows where a teammate went down from
+    // ...and the bot who just went down remembers the angle that got them, like anyone would
+    if (att && att !== vic && vic.brain && vic.brain.iq >= 0.3) vic.brain.danger = { x: att.x, y: att.y, z: att.z, until: this.time + DANGER_T };
     // assists: anyone else who did real damage to them shortly before the knockout (teammates of the
     // finisher in team modes, anyone in free-for-all)
     if (att && att !== vic && vic.hurtBy) for (const id in vic.hurtBy) {
@@ -1002,12 +1011,14 @@ const r2 = (v) => Math.round(v * 100) / 100;
 
 // Bots tell their team what they know, the way people on voice chat do: where the enemy who hit or
 // dropped a teammate is. Only bots with enough fight sense listen (Rookies never do).
-function teamCall(game, vic, att, range, minIq) {
+function teamCall(game, vic, att, range, minIq, down = false) {
   for (const m of game.players) {
     if (m === vic || !m.alive || !m.brain || m.team !== vic.team || m.brain.iq < minIq) continue;
     if (Math.hypot(m.x - vic.x, m.z - vic.z) > range) continue;
     const old = m.brain.seen.get(att.id);
     if (!old || game.time - old.t > 0.5) m.brain.seen.set(att.id, { x: att.x, y: att.y, z: att.z, t: game.time, heard: true, call: true });
+    // a teammate was knocked out from there: for a while, smart bots keep out of that spot's sight lines and come round it
+    if (down && m.brain.iq >= 0.55) m.brain.danger = { x: att.x, y: att.y, z: att.z, until: game.time + DANGER_T };
   }
 }
 
