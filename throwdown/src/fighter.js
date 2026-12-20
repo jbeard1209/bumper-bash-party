@@ -195,7 +195,7 @@ function mergeGeoms(list) {
 }
 
 // ---------------------------------------------------------------- fighter
-const WORLD_UP = new THREE.Vector3(0, 1, 0);
+const WORLD_UP = new THREE.Vector3(0, 1, 0), _v = new THREE.Vector3();
 export class FighterView {
   constructor(scene, i) { this.scene = scene; this.i = i; this.root = new THREE.Group(); scene.add(this.root); this.ready = false; }
 
@@ -353,7 +353,7 @@ export class FighterView {
     else if (this.rw) {
       const R = this.rw;
       if (!onMat || f.st !== R.st || !g || g.pos !== R.pos || A) this.rw = null;
-      else if ((R.u -= dt * 2.6) <= 0) this.rw = null;
+      else if ((R.u -= dt * 1.7) <= 0) this.rw = null;
       else { tClip = R.name; p = R.u; }
     }
     const ss = (a, b, x) => { const u = Math.min(1, Math.max(0, (x - a) / (b - a || 1))); return u * u * (3 - 2 * u); };
@@ -377,10 +377,21 @@ export class FighterView {
     // circling off the ropes: an arc out toward the camera and back (the sim only moves along x)
     const cz = f.st === 'circle' ? Math.sin(Math.min(1, f.sf / 24) * Math.PI) * 0.6 : 0;
     this.cz = (this.cz || 0) + (cz - (this.cz || 0)) * Math.min(1, dt * 18);
-    this.root.position.set(f.x + f.face * this.gOff, this.gY, this.cz);
+    // side control: the one on top kneels beside the chest and lies across (clips are keyed that way, see
+    // SIDE_AT in tools/author-grapple.mjs); getting there and leaving swings them round over a moment
+    const across = f.st === 'top' && onMat && GP === 2 ? 1 : 0;
+    this.sideT = (this.sideT || 0) + (across - (this.sideT || 0)) * Math.min(1, dt * 5);
+    const sT = this.sideT, sK = sT * sT * (3 - 2 * sT);
+    this.root.position.set(f.x + f.face * (this.gOff * (1 - sK) + 0.7 * sK), this.gY, this.cz - 0.46 * sK);
+    // always on the far side, facing the camera, so the fighter underneath stays in view: when the pair
+    // faces the other way both bodies are mirrored left-to-right for as long as side control lasts
+    // (the one on top stays mirrored until they have swung back off the side)
+    if (g && GP === 2 && onMat) this.mir = f.st === 'top' ? f.face < 0 : f.face > 0;
+    else if (!(f.st !== 'bottom' && sK > 0.03)) this.mir = false;
+    this.root.scale.x = this.mir ? -1 : 1;
     // turn to face the opponent (+X world when face = 1); models face +Z
     // in back control the fighter underneath sits facing away from the one behind them
-    const want = (f.face > 0 ? Math.PI / 2 : -Math.PI / 2) + Math.PI * this.flipT;
+    const want = (f.face > 0 ? Math.PI / 2 : -Math.PI / 2) + Math.PI * this.flipT - f.face * Math.PI / 2 * sK;
     let d = want - this.root.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
     this.root.rotation.y += d * (tMeta && tMeta.turn ? 1 : Math.min(1, dt * 14));
     const st = f.st;
@@ -449,6 +460,16 @@ export class FighterView {
     else if (driven === 'dizzy') { a.paused = true; a.time = Math.min(a.getClip().duration * 0.5, 0.2 + 0.05 * Math.sin(f.sf * 0.2)); }
     else { a.paused = false; a.setEffectiveTimeScale(st === 'walk' ? 1.1 : 1); }
     this.mixer.update(dt);
+    // getting up: the recorded and stand-in get-ups dip a foot under the mat part-way; keep the motion as it
+    // is and lift the whole body by however much the lowest foot is under (eased back down afterwards)
+    let lift = 0;
+    if (st === 'getup' || (st === 'win' && this.riseWin > 0)) {
+      this.root.position.y = this.gY; this.root.updateMatrixWorld(true);
+      let low = 1; for (const n of ['foot_l', 'foot_r', 'ball_l', 'ball_r']) { const b = this.bones[n]; if (b) low = Math.min(low, b.getWorldPosition(_v).y); }
+      lift = Math.max(0, 0.02 - low);
+    }
+    this.lift = lift > (this.lift || 0) ? lift : (this.lift || 0) + (lift - (this.lift || 0)) * Math.min(1, dt * 10);
+    if (this.lift > 1e-4) this.root.position.y = this.gY + this.lift;
   }
 
   // world position of a hand or foot (for hit sparks)
