@@ -123,6 +123,7 @@ export class Renderer {
 
   resize() {
     const w = innerWidth, h = innerHeight;
+    this.compact = Math.min(w, h) < 500;
     this.r.setSize(w, h);
     if (this.composer) this.composer.setSize(w, h);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
@@ -798,7 +799,8 @@ export class Renderer {
     this.vm.position.set(x - (st.slide || 0) * 0.05 * hip + ox, y + (st.air || 0) * 0.02 * hip - (st.throwT || 0) * 0.3 + oy, z + oz);
     this.vm.rotation.set(rx, ry, rz);
     // a slightly narrower view-model lens while aiming, like a real eye focusing on the sight
-    const vf = 58 - ads * 12;
+    // (on a short phone screen the sight would fill a third of the height, so there the lens widens instead)
+    const vf = this.compact ? 58 + ads * 4 : 58 - ads * 12;
     if (Math.abs(this.vmCamera.fov - vf) > 0.05) { this.vmCamera.fov = vf; this.vmCamera.updateProjectionMatrix(); }
     const fl = u.flash;
     if (fl) { fl.visible = st.flash > 0; fl.rotation.z = Math.random() * 3; fl.scale.setScalar(0.8 + Math.random() * 0.6); }

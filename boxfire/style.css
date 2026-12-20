@@ -6,6 +6,8 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); color: #fff; font-family: var(--font); -webkit-user-select: none; user-select: none; touch-action: none; }
 #game canvas { display: block; position: fixed; inset: 0; }
+/* always cover the whole screen, even for the moment before a rotation's new size is known */
+#game canvas { width: 100% !important; height: 100% !important; }
 .hidden { display: none !important; }
 button { font: inherit; color: inherit; cursor: pointer; }
 kbd { display: inline-block; min-width: 1.7em; padding: 2px 7px; margin: 0 2px; border-radius: 7px; background: #fff; color: var(--ink); font: 700 13px var(--font); text-align: center; box-shadow: 0 2px 0 #b7bccd; }
