@@ -65,7 +65,8 @@ export const RULES = {
   capture: 3, capDecay: 0.5, ownSpeed: 0.85, foeSpeed: 1.25,
   time: 300,                       // 5 min: then the most ground wins
   spellReach: 2,
-  yard: 3,                         // no drops within 3 of an enemy king (closer, and 2-player games became 75 s rushes)
+  yard: 1,                         // drop on any square of your colour except the ones touching an enemy king (walk the last step)
+  warn: 3,                         // danger flag goes up black when enemy fighters are this close to the king
   // Fall back: every piece of yours turns for home and walks there for a while (then faces back)
   recall: { cost: 2, cd: 25, dur: 6, on: true },
   spellAnywhere: true,
