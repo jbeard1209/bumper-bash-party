@@ -17,6 +17,7 @@ import { startPadMenu } from '../../shared/padmenu.js';
 import { awardsHTML, best, recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
 import { makeTension } from '../../shared/tension.js';
 import { makeSpectator, runFor } from '../../shared/spectate.js';
+import { touchPause } from '../../shared/touchpause.js';
 
 const $ = (s) => document.querySelector(s);
 const screen = $('#screen');
@@ -1644,3 +1645,6 @@ applyHudScale('#hud', { skip: '#dmg, #scope, #hurtdir, #crosshair, #hitmarker' }
 continueKey({ active: () => S.view === 'end', root: () => screen });
 continueKey({ active: () => S.view === 'play' && !!S.paused, root: () => $('#pause') });
 const resGov = makeResGovernor({ renderer: () => R.r, composer: () => R.composer, bloom: () => R.bloom, shadows: false }); // Boxfire schedules its own shadow refreshes
+
+// phones have no Esc key: a pause button while you play (the minimap is top left)
+touchPause({ show: () => S.view === 'play' && !!S.game && !S.game.over && !S.paused && !S.watch, press: () => setPaused(true), at: { top: '10px', right: '10px' } });
