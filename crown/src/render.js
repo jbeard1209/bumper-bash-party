@@ -962,6 +962,12 @@ export class View {
         bx += bw + pad * 2;
         if (dmT) { g.fillStyle = '#ffd34d'; g.fillText(dmT, bx, y + 0.5); }
         g.textAlign = 'center';
+        // the piece's name, always, right above its health (white with a dark edge, so it reads on any ground)
+        if (this.showNames !== false) {
+          const nf = (hov ? 12.5 : 11.5) * sc; g.font = `900 ${nf}px system-ui`; const ny = by - nf * 0.62;
+          g.lineWidth = 3 * sc; g.strokeStyle = 'rgba(18,10,38,.92)'; g.lineJoin = 'round'; g.strokeText(C.name, x, ny);
+          g.fillStyle = '#fff'; g.fillText(C.name, x, ny);
+        }
         const rt = hov && (this.roleTxt[u.card] || (this.roleTxt[u.card] = ROLE_TAG(u.card, C)));
         if (rt) {
           const rf = 9.5 * sc; g.font = `800 ${rf}px system-ui`; const rw = g.measureText(rt).width + 8 * sc, rh = 12 * sc, ry = by + H + 1.5 * sc;
