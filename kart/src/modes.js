@@ -30,6 +30,7 @@ class Mode {
     this.dashMul = 1;
     this.regenMul = 1;
     this.bolts = [];
+    this.keepZ = 0; // road is always built at least this far (a hazard the flyover shows may sit past the usual 210)
     this.track = new Track(this.root, { seed: this.seed, gen: (r, ci, z0) => this.gen(r, ci, z0), theme: this.constructor.info.theme, finishZ: this.finishZ ?? null });
   }
   get timeLeft() { return Math.max(0, this.duration - this.time); }
@@ -73,15 +74,18 @@ class Mode {
   spawn(karts) {
     const order = [2, 1, 3, 0, 4];
     karts.forEach((k, i) => k.place(order[i % 5], -Math.floor(i / 5) * 6));
-    this.track.ensure(-40, 210);
+    this.track.ensure(-40, Math.max(210, this.keepZ));
   }
+
+  // where the pre-round flyover starts: the z of the thing this round is about (see flyover.js)
+  flyFocus() { return 95; }
 
   frontZ(karts) { let m = -1e9; for (const k of karts) if (!k.out) m = Math.max(m, k.z); return m; }
   backZ(karts) { let m = 1e9; for (const k of karts) if (!k.out) m = Math.min(m, k.z); return m === 1e9 ? 0 : m; }
 
   update(dt, karts, t) {
     this.time += dt;
-    this.track.ensure(this.backZ(karts) - 40, this.frontZ(karts) + 210);
+    this.track.ensure(this.backZ(karts) - 40, Math.max(this.frontZ(karts) + 210, this.keepZ));
     for (const k of karts) {
       if (k.out) continue;
       this.collideItems(k);
@@ -390,7 +394,7 @@ class Mode {
   netState() { return {}; }
   applyNet() {}
   clientUpdate(dt, t, karts) {
-    if (karts.length) this.track.ensure(this.backZ(karts) - 40, this.frontZ(karts) + 210);
+    if (karts.length) this.track.ensure(this.backZ(karts) - 40, Math.max(this.frontZ(karts) + 210, this.keepZ));
     this.track.animate(t, dt);
     this.animRollers(dt);
     this.updateBolts(dt);
@@ -415,6 +419,7 @@ function starShape() {
 
 export class StarMode extends Mode {
   static info = {
+    fly: '⭐ Grab the star. Barriers block whole lanes',
     id: 'star', name: 'Star Chase', icon: '⭐',
     howto: 'Grab the glowing star and hold on! You score every second you carry it. Everyone else steals it by ramming you from behind, side-bashing you, or Zapping you. Crash into a barrier and the star flies away.',
     tip: 'The star is heavy: whoever holds it is a little slower. Points count double in the last 10 seconds!',
@@ -685,6 +690,7 @@ export class StarMode extends Mode {
 // ---- Frosty Star: icy road, dashing between lanes is slow, snowballs roll at you
 export class FrostStarMode extends StarMode {
   static info = {
+    fly: '❄️ Ice, and giant snowballs rolling at you',
     id: 'frost', name: 'Frosty Star', icon: '❄️',
     howto: 'Star Chase on ice! Changing lanes is slow and slidey, and giant snowballs roll straight at you. Hold the star to score.',
     tip: 'Plan your lane changes early. Dash (Action) blasts you straight through a snowball.',
@@ -694,7 +700,13 @@ export class FrostStarMode extends StarMode {
       curb: [0x3d9bff, 0xffffff], rail: 0xdbe9ff, neon: 0x4dabf7, hills: 0xf1f6ff,
     },
   };
-  constructor(game, seed) { super(game, seed); this.dashMul = 0.5; }
+  constructor(game, seed) { super(game, seed); this.dashMul = 0.5; this.keepZ = 380; }
+  // start on the first snowball (they begin far up the road and roll toward the start line)
+  flyFocus() {
+    let z = 1e9;
+    for (const it of this.track.allItems()) if (it.type === 'roller') z = Math.min(z, this.rollerZ(it));
+    return z <= this.keepZ - 10 ? z : super.flyFocus();
+  }
   gen(r, ci, z0) {
     const out = super.gen(r, ci, z0);
     if (r() < 0.6) out.push({ type: 'roller', lane: Math.floor(r() * 5), z: z0 + 30 + 220, v: 10 });
@@ -705,6 +717,7 @@ export class FrostStarMode extends StarMode {
 // ---- Sky Star: a road in the sky with holes. Fall with the star and it's up for grabs.
 export class SkyStarMode extends StarMode {
   static info = {
+    fly: '☁️ Holes in the road: hop them',
     id: 'skystar', name: 'Sky Star', icon: '☁️',
     howto: 'Star Chase on a road in the clouds, full of holes! Hop the gaps or dash around them. Fall off while holding the star and you lose it.',
     tip: 'Going faster means longer jumps. Bump the holder toward a gap!',
@@ -733,6 +746,7 @@ export class SkyStarMode extends StarMode {
 // ---- Neon Night: two stars at once on a glowing night track
 export class NeonStarMode extends StarMode {
   static info = {
+    fly: '🌃 Two stars tonight',
     id: 'neon', name: 'Neon Night', icon: '🌃',
     howto: 'Two stars at once on a glowing night track! Hold either one to score. You can only carry one at a time.',
     tip: 'Zap reaches farther than you think. Watch for the light beams to find the stars.',
@@ -748,6 +762,7 @@ export class NeonStarMode extends StarMode {
 // ---- Star Royale: the lowest scorer is knocked out every few seconds. Last kart standing wins.
 export class RoyaleStarMode extends StarMode {
   static info = {
+    fly: '👑 Lowest score gets knocked out',
     id: 'royale', name: 'Star Royale', icon: '👑', minKarts: 3,
     howto: 'Star Chase with knockouts! Every few seconds whoever has the fewest star points is OUT. Keep scoring to survive. Last kart driving wins the round.',
     tip: 'Watch the knockout timer. If you\'re at the bottom, you need the star NOW.',
@@ -799,6 +814,7 @@ export class RoyaleStarMode extends StarMode {
 // =====================================================================
 export class LavaMode extends Mode {
   static info = {
+    fly: '🌋 The lava wall is right behind you',
     id: 'lava', name: 'Lava Escape', icon: '🌋',
     howto: 'A wall of lava is chasing you and it keeps speeding up! Get caught and you\'re out. Last kart driving wins.',
     tip: 'Save energy: a Dash blasts you through barriers when you\'re boxed in. Zap the kart ahead to slow them down.',
@@ -824,7 +840,9 @@ export class LavaMode extends Mode {
     glow.color.set(0xff6b00); glow.intensity = 300; glow.distance = 40; glow.decay = 2;
     this.glow = glow;
     this.lava = lava; this.root.add(lava);
+    lava.position.z = this.lavaZ; glow.position.set(0, 4, this.lavaZ + 4); // in place before the round starts, for the flyover
   }
+  flyFocus() { return this.lavaZ; }
   lavaSpeed() { return Math.min(37, 12 + this.time * 0.45); }
   gen(r, ci, z0) {
     const out = [];
@@ -868,6 +886,7 @@ export class LavaMode extends Mode {
 // =====================================================================
 export class BombMode extends Mode {
   static info = {
+    fly: '💣 Barriers and oil while you pass the bomb',
     id: 'bomb', name: 'Hot Potato', icon: '💣',
     howto: 'One kart carries a bomb. Bump into anyone, or Zap them, to pass it on before it blows! Whoever gets blown up the fewest times wins.',
     tip: 'Carrying the bomb makes you faster. Hit the brakes to let someone run into you!',
@@ -989,6 +1008,7 @@ export class BombMode extends Mode {
 const TEAM_COLORS = [0x3d9bff, 0xff8a1f], TEAM_ICONS = ['🔵', '🟠'], TEAM_NAMES = ['Blue', 'Orange'];
 export class TeamStarMode extends StarMode {
   static info = {
+    fly: '🤝 Two teams, one star',
     id: 'team', name: 'Team Star', icon: '🤝', minKarts: 4,
     howto: 'Two teams, one star. Every second anyone on your team holds the star scores for the whole team. You can\'t steal from a teammate: block for them, bash the other team, and Zap their holder.',
     tip: 'Blue and orange markers show the teams. When a teammate has the star, ride beside them and bump hunters away.',

@@ -262,6 +262,12 @@ body.kart-watch #touch { display: none !important; }
 .replaybars::before, .replaybars::after { content: ''; position: fixed; left: 0; right: 0; height: 7vh; background: #000; z-index: -1; }
 .replaybars::before { top: 0; } .replaybars::after { bottom: 0; }
 @keyframes repblink { 50% { opacity: .2; } }
+
+/* ---------- Hazard flyover (the label before the 3-2-1; no animation on purpose) ---------- */
+#screen.flyover { background: none; pointer-events: none; place-items: start center; padding: 0; overflow: hidden; }
+.flytag { margin-top: max(14px, env(safe-area-inset-top)); max-width: calc(100vw - 150px); display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 20px; border-radius: 22px; background: rgba(20,10,50,.78); border: 3px solid #fff; font-weight: 800; font-size: 20px; text-align: center; }
+.flytag i { font-style: normal; font-weight: 700; font-size: 13px; opacity: .8; }
+@media (max-height: 520px), (max-width: 520px) { .flytag { font-size: 16px; padding: 6px 14px; border-width: 2px; } .flytag i { font-size: 12px; } }
 .vopt { cursor: pointer; user-select: none; }
 .vopt .vc i { display: inline-block; width: 20px; height: 20px; border-radius: 50%; margin: 0 2px; font-style: normal; font-size: 12px; line-height: 20px; font-weight: 800; color: #1e103c; letter-spacing: 0; box-shadow: 0 0 0 2px rgba(255,255,255,.6); }
 @media (max-width: 560px) { .vopts { grid-template-columns: repeat(3, 1fr); gap: 6px; } .vopt { padding: 8px 4px; } .vopt b { font-size: 13px; } .vopt .vi { font-size: 24px; } .reptag { font-size: 13px; padding: 6px 12px; gap: 8px; top: 10px; } }
