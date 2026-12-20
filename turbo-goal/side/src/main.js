@@ -10,6 +10,7 @@ import { touchPause } from '../../../shared/touchpause.js';
 import { syncName, setSharedName } from '../../../shared/profile.js';
 import { onLeave, rumble } from '../../../shared/feel.js';
 import { Host, Client } from './net.js';
+import { makeResGovernor } from '../../../shared/perf.js';
 
 // ------------------------------------------------------------------ settings
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -146,8 +147,11 @@ function stateFrom(game, prev, alpha) {
 
 // ------------------------------------------------------------------ main loop
 let last = performance.now();
+// keeps frames smooth on slower phones: drops resolution (then shadow refresh) only while frames run slow
+const resGov = makeResGovernor({ renderer: () => view.renderer, shadows: true });
 function frame(now) {
   requestAnimationFrame(frame);
+  resGov.tick(now);
   let dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   if (pausePressed()) { if (S && S.paused) resume(); else if (S && S.kind !== 'attract' && S.kind !== 'watch' && !screen.classList.contains('show')) pauseMenu(); }

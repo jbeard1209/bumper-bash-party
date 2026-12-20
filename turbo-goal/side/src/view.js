@@ -145,8 +145,8 @@ export class View {
   constructor(container, quality = 'medium') {
     this.quality = quality;
     const lo = quality === 'low', hi = quality === 'high';
-    const r = new THREE.WebGLRenderer({ antialias: !lo, powerPreference: 'high-performance' });
-    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, hi ? 2 : lo ? 1.25 : 1.6));
+    const r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); // MSAA is cheap for this simple scene and keeps the 2D edges crisp on phones
+    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, hi ? 2 : lo ? 1.5 : 1.75));
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.ACESFilmicToneMapping;
     r.shadowMap.enabled = !lo;
@@ -461,6 +461,8 @@ export class View {
   // st: { cars: [{x,y,vx,vy,th,f,grounded,boosting,turnT,flipT}], ball: {x,y,vx,vy,ang,team}, phase, focus: [x...] }
   render(dt, st) {
     this.time += dt;
+    const ps = window.innerHeight * this.renderer.getPixelRatio() * 0.9; // follows the resolution governor
+    if (this.sparks.uni.uScale.value !== ps) { this.sparks.uni.uScale.value = ps; this.smoke.uni.uScale.value = ps; this.confetti.uni.uScale.value = ps; }
     const lo = this.quality === 'low';
     // cars
     st.cars.forEach((c, i) => {
