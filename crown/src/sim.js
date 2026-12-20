@@ -26,8 +26,8 @@ export const CARDS = {
               blurb: 'Fast land-grabber. Never fights. Runs on, painting every square it crosses; turns aside at edges and pieces. Lasts 15 s.' },
   wall:     { name: 'Wall',     cost: 3, kind: 'unit', hp: 9, dmg: 0, cd: 0,   step: 0,   move: 'stay', zone: 'none', life: 20, thorns: 2,
               blurb: 'The one piece that stands still. Blocks its square, paths and lines of fire for 20 s. Bites anything that hits it from next door.' },
-  pike:     { name: 'Pikeman',  cost: 2, kind: 'unit', hp: 4,  dmg: 1, cd: 1.2, step: 1.5, move: 'walk', zone: 'arc', vs: { lancer: 3, ram: 3 }, brace: true,
-              blurb: 'Cheap line-holder. Jabs the 3 squares in front. Triple damage to chargers: Lancer and Ram, and a Lancer can’t charge it.' },
+  pike:     { name: 'Pikeman',  cost: 2, kind: 'unit', hp: 4,  dmg: 1, cd: 1.2, step: 1.5, move: 'walk', zone: 'arc', vs: { lancer: 3, ram: 3 },
+              blurb: 'Cheap line-holder. Jabs the 3 squares in front. Triple damage to chargers: Lancer and Ram.' },
   archer:   { name: 'Archer',   cost: 3, kind: 'unit', hp: 4,  dmg: 2, cd: 1.4, step: 1.3, move: 'walk', zone: 'line:4', kite: true,
               blurb: 'Shoots the first enemy in its line, up to 4 squares. Keeps its distance: steps aside from anything next to it. Fragile.' },
   hopper:   { name: 'Hopper',   cost: 3, kind: 'unit', hp: 7,  dmg: 2, cd: 1.1, step: 1.6, move: 'hop',  zone: 'x',
@@ -433,8 +433,7 @@ export class Match {
     const c = CARDS[u.card];
     u.cd = c.cd;
     let d = dmgVs(c, tgt.card);
-    // a Pikeman's braced pike stops a charge cold (no charge damage, no knockback)
-    const charged = c.charge && this.t - u.moved < 1.2 && !CARDS[tgt.card]?.brace;
+    const charged = c.charge && this.t - u.moved < 1.2;
     if (charged) d = Math.max(d, c.charge);
     const fl = this.flanked(u, tgt); if (fl) d += RULES.flank;
     this.ev.push({ e: 'hit', id: u.id, side: u.side, to: tgt.id, x: tgt.x, y: tgt.y, dmg: d, big: charged || d > c.dmg, flank: fl ? 1 : 0 });

@@ -116,7 +116,7 @@ const MATCH = {
 const TIP = {
   scout: 'Fast, never fights. Paints every square it runs over.',
   wall: 'Stands still for 20 s and blocks. Bites whatever hits it.',
-  pike: 'Jabs the 3 squares in front. Stops Lancer charges.',
+  pike: 'Jabs the 3 squares in front. Triple damage to Lancer and Ram.',
   archer: 'Shoots the first enemy up to 4 squares ahead. Fragile.',
   hopper: 'Jumps 2 squares over anything. Hits its 4 corners.',
   lancer: 'Fast. First hit after a run-up is a 6-damage charge.',
