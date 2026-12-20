@@ -1432,33 +1432,64 @@ export class Renderer {
     this.rings.push({ m, t: 0, T, r0: 0.2, r1: r, a: 0.9 });
   }
 
-  // aim guides for local players
+  // aim guides for local players: each guide is a list of parts (see guideFor in main.js):
+  // rect = a lane from the robot (bolts, lances, charges, pellet rays, lob paths), sector = a fan or
+  // wedge (spray shots, slashes), circle = a landing / blast area. Meshes are pooled; no per-frame allocation.
   setAimGuides(guides) {
-    if (!this.guides) this.guides = [];
-    while (this.guides.length < guides.length) {
-      const line = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: '#fff', transparent: true, opacity: 0.22, depthWrite: false }));
-      line.rotation.x = -Math.PI / 2; line.renderOrder = 2;
-      const circ = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 40), new THREE.MeshBasicMaterial({ color: '#fff', transparent: true, opacity: 0.45, depthWrite: false })); circ.rotation.x = -Math.PI / 2;
-      const fill = new THREE.Mesh(new THREE.CircleGeometry(1, 40), new THREE.MeshBasicMaterial({ color: '#fff', transparent: true, opacity: 0.12, depthWrite: false })); fill.rotation.x = -Math.PI / 2;
-      this.scene.add(line, circ, fill); this.guides.push({ line, circ, fill });
+    if (!this.guidePool) {
+      const mat = (o) => new THREE.MeshBasicMaterial({ color: '#fff', transparent: true, opacity: o, depthWrite: false });
+      const unitRect = new THREE.PlaneGeometry(1, 1); unitRect.translate(0.5, 0, 0);
+      const ring = new THREE.RingGeometry(0.93, 1, 48), disc = new THREE.CircleGeometry(1, 48);
+      this.guideGeo = { unitRect, ring, disc, sectors: new Map() };
+      const mk = (geo, o, order) => { const m = new THREE.Mesh(geo, mat(o)); m.rotation.x = -Math.PI / 2; m.renderOrder = order; m.visible = false; this.scene.add(m); return m; };
+      this.guidePool = { rect: [], sector: [], circle: [], mk };
     }
-    this.guides.forEach((g, i) => {
-      const d = guides[i];
-      const vis = !!d;
-      g.line.visible = vis && d.kind === 'line'; g.circ.visible = vis && d.kind !== 'line'; g.fill.visible = vis && d.kind !== 'line';
-      if (!vis) return;
-      const col = d.sup ? '#ffd43b' : '#ffffff';
-      g.line.material.color.set(col); g.circ.material.color.set(col); g.fill.material.color.set(col);
-      if (d.kind === 'line') {
-        const x0 = this.wx(d.x), z0 = this.wz(d.y);
-        g.line.scale.set(d.len, d.width, 1);
-        g.line.position.set(x0 + Math.cos(d.a) * d.len / 2, 0.05, z0 + Math.sin(d.a) * d.len / 2);
-        g.line.rotation.z = -d.a;
-      } else {
-        g.circ.position.set(this.wx(d.tx), 0.05, this.wz(d.ty)); g.circ.scale.setScalar(d.r);
-        g.fill.position.set(this.wx(d.tx), 0.045, this.wz(d.ty)); g.fill.scale.setScalar(d.r);
+    const P = this.guidePool, G = this.guideGeo;
+    const used = { rect: 0, sector: 0, circle: 0 };
+    const take = (kind) => {
+      const list = P[kind];
+      if (used[kind] >= list.length) {
+        if (kind === 'rect') list.push({ m: P.mk(G.unitRect, 0.22, 2) });
+        else if (kind === 'sector') list.push({ m: P.mk(G.disc, 0.16, 2), edge: P.mk(G.disc, 0.3, 2) });
+        else list.push({ m: P.mk(G.disc, 0.12, 2), edge: P.mk(G.ring, 0.45, 2) });
       }
-    });
+      return list[used[kind]++];
+    };
+    const sectorGeo = (half) => {
+      const k = Math.round(half * 100);
+      let geo = G.sectors.get(k);
+      if (!geo) {
+        const h = k / 100;
+        geo = { fill: new THREE.CircleGeometry(1, 28, -h, h * 2), rim: new THREE.RingGeometry(0.95, 1, 28, 1, -h, h * 2) };
+        G.sectors.set(k, geo);
+      }
+      return geo;
+    };
+    for (const d of guides) {
+      if (!d) continue;
+      const col = d.sup ? '#ffd43b' : '#ffffff';
+      const x0 = this.wx(d.x), z0 = this.wz(d.y);
+      for (const q of d.parts) {
+        if (q.t === 'rect') {
+          const o = take('rect'), m = o.m;
+          m.visible = true; m.material.color.set(col); m.material.opacity = q.ray ? 0.5 : 0.36;
+          m.scale.set(q.len, q.w, 1); m.position.set(x0, q.ray ? 0.055 : 0.05, z0); m.rotation.z = -q.a;
+        } else if (q.t === 'sector') {
+          const o = take('sector'), geo = sectorGeo(q.half);
+          for (const [m, g, op] of [[o.m, geo.fill, 0.24], [o.edge, geo.rim, 0.75]]) {
+            m.geometry = g; m.visible = true; m.material.color.set(col); m.material.opacity = op;
+            m.scale.setScalar(q.r); m.position.set(x0, 0.045, z0); m.rotation.z = -q.a;
+          }
+        } else {
+          const o = take('circle');
+          for (const [m, op] of [[o.m, q.faint ? 0.05 : 0.18], [o.edge, q.faint ? 0.25 : 0.7]]) {
+            m.visible = true; m.material.color.set(col); m.material.opacity = op;
+            m.scale.setScalar(q.r); m.position.set(this.wx(q.x), 0.045, this.wz(q.y));
+          }
+        }
+      }
+    }
+    for (const kind of ['rect', 'sector', 'circle']) for (let i = used[kind]; i < P[kind].length; i++) { const o = P[kind][i]; o.m.visible = false; if (o.edge) o.edge.visible = false; }
   }
 
   // camera follows the local players (fits them all on screen)
