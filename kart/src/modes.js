@@ -671,7 +671,7 @@ export class FrostStarMode extends StarMode {
     fly: '❄️ Ice, and giant snowballs rolling at you',
     id: 'frost', name: 'Frosty Star', icon: '❄️',
     howto: 'Star Chase on ice! Changing lanes is slow and slidey, and giant snowballs roll straight at you. Hold the star to score.',
-    tip: 'Plan your lane changes early. Dash (Action) blasts you straight through a snowball.',
+    tip: 'Plan your lane changes early. Dash (⚡) blasts you straight through a snowball.',
     theme: {
       sky: [0x1d3b7a, 0x9fb7ff], fog: 0x9fb2e6, sun: 0xd0ebff, music: 220, night: false, hdri: 'dawn',
       road: '#7d9fd0', roadSpeck1: '#9bb8e2', roadSpeck2: '#6a8cc0', roadRough: 0.2, roadGloss: 0.5, ground: '#c9d9f2', groundDots: ['#d8e4f7', '#b8cbea', '#aabfe3'], sunI: 1.4, bloom: 0.08,
@@ -1028,7 +1028,7 @@ export class RaceMode extends Mode {
   static info = {
     fly: '🏁 Race to the finish. Barriers block whole lanes',
     id: 'race', name: 'Grand Prix', icon: '🏁',
-    howto: 'First across the finish line wins! Weave between the barriers, hop the low striped walls, and Dash (Action) straight through anything in your way. Hit a barrier and you lose all your speed.',
+    howto: 'First across the finish line wins! Weave between the barriers, hop the low striped walls, and Dash (⚡) straight through anything in your way. Hit a barrier and you lose all your speed.',
     tip: 'There is always an open lane right next to you. Blue sparks fill your energy: Zap the kart ahead to slow it down.',
     theme: StarMode.info.theme,
   };
@@ -1072,7 +1072,7 @@ export class FrostRaceMode extends RaceMode {
     fly: '❄️ Ice, and giant snowballs rolling at you',
     id: 'frostrace', name: 'Snowball Run', icon: '❄️',
     howto: 'A race on ice! Changing lanes is slow and slidey, and giant snowballs roll straight at you. First across the finish line wins.',
-    tip: 'Plan your lane changes early. Dash (Action) blasts you straight through a snowball.',
+    tip: 'Plan your lane changes early. Dash (⚡) blasts you straight through a snowball.',
     theme: FrostStarMode.info.theme,
   };
   constructor(game, seed) { super(game, seed); this.dashMul = COURSES.frostrace.laneMul; this.keepZ = 380; }

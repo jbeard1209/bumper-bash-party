@@ -468,3 +468,6 @@ body.bf-tut .tut.top { top: calc(env(safe-area-inset-top, 0px) + 8px); }
 @media (max-height: 520px) { body.bf-tut .tut.top { width: min(440px, calc(100vw - 340px)); } }
 body.bf-upright .tut { display: none !important; }
 .tutdone { max-width: 540px; }
+
+/* tutorial: no mode briefing and no weapon picker over the lesson card */
+body.bf-tut #brief, body.bf-tut #death-loadout { display: none !important; }

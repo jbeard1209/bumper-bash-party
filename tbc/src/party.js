@@ -8,6 +8,7 @@
 // with no humans at all (watch the bots).
 import { choicesFor, answerText, promptOf } from './deck.js';
 import { formatsFor, esc } from './ask.js';
+import { rankParty, tieLine } from './rank.js';
 import { sfx } from './audio.js';
 import { openRoom, joinRoom, keepAlive, isPing } from '../../shared/netkit.js';
 
@@ -28,7 +29,7 @@ const makeCode = () => { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let c = '
 class Match {
   constructor({ mode, players, cards, deckCards, total, onChange }) {
     Object.assign(this, { mode, cards, deckCards, total, onChange });
-    this.players = players.map((p) => ({ ...p, score: 0, hearts: SEAT_HEARTS, out: false, streak: 0, ans: null, right: 0 }));
+    this.players = players.map((p) => ({ ...p, score: 0, hearts: SEAT_HEARTS, out: false, streak: 0, ans: null, right: 0, time: 0 }));
     this.qi = 0; this.phase = 'q'; this.turn = 0; this.history = []; this.timers = []; this.round = 0;
     this.order = cards.slice().sort(() => Math.random() - 0.5);
   }
@@ -95,6 +96,8 @@ class Match {
     if (this.phase !== 'q') return;
     this.phase = 'reveal';
     const q = this.q;
+    // time spent on this question (the whole fuse if they never answered): settles a level finish
+    for (const p of this.mode === 'clash' ? this.players : [this.players[this.cur]]) p.time += p.ans != null && p.ansAt ? Math.max(0, Math.min(this.limit, p.ansAt - (this.endsAt - this.limit))) : this.limit;
     if (this.mode === 'clash') {
       for (const p of this.players) {
         p.gain = 0;
@@ -126,7 +129,7 @@ class Match {
       mode: this.mode, phase: this.phase, qi: this.qi, total: this.total, left: Math.max(0, (this.endsAt || 0) - Date.now()), limit: this.limit, bonus: this.bonus || 0,
       q: q && { prompt: q.prompt, opts: q.opts, topic: q.topic, right: this.phase === 'q' ? -1 : q.right, why: this.phase === 'q' ? '' : q.c.why || '' },
       cur: this.mode === 'seat' ? this.players[this.cur]?.id : null,
-      players: this.players.map((p) => ({ id: p.id, name: p.name, face: p.face, color: p.color, bot: !!p.bot, level: p.level, remote: !!p.remote, score: p.score, hearts: p.hearts, out: p.out, answered: p.ans != null, ans: this.phase === 'q' ? null : p.ans, gain: p.gain || 0, underdog: !!p.underdog, popped: !!p.popped, right: p.right })),
+      players: this.players.map((p) => ({ id: p.id, name: p.name, face: p.face, color: p.color, bot: !!p.bot, level: p.level, remote: !!p.remote, score: p.score, hearts: p.hearts, out: p.out, answered: p.ans != null, ans: this.phase === 'q' ? null : p.ans, gain: p.gain || 0, underdog: !!p.underdog, popped: !!p.popped, right: p.right, time: p.time || 0 })),
       history: this.phase === 'over' ? this.history : null,
     };
   }
@@ -271,13 +274,13 @@ let lastKey = '';
 function render(ctx, ui, s, answer, again) {
   const mine = ACTIVE ? ACTIVE.mine : new Set();
   ui.meta.textContent = s.mode === 'clash' ? `Q ${Math.min(s.qi, s.total)}/${s.total}` : `Q ${s.qi}`;
-  const sorted = s.players.slice().sort((a, b) => (s.mode === 'seat' ? (a.out - b.out) || b.hearts - a.hearts : 0) || b.score - a.score);
+  const { order: sorted, why } = rankParty(s.players, s.mode);
   if (s.phase === 'over') {
     if (lastKey === 'over') return; lastKey = 'over';
     sfx('win'); ctx.confetti(150);
     const top = sorted.slice(0, 3);
     const podium = [top[1], top[0], top[2]].filter(Boolean).map((p) => { const place = sorted.indexOf(p); return `<div><div class="av" style="--c:${p.color}">${esc(p.face)}</div><b>${esc(p.name)}</b><div class="blk" style="height:${[110, 80, 60][place]}px">${place + 1}</div></div>`; }).join('');
-    ui.body.innerHTML = `<div style="overflow-y:auto;flex:1"><div class="score"><div class="h" style="font-size:30px">${esc(sorted[0].name)} wins!</div><div class="podium">${podium}</div></div>
+    ui.body.innerHTML = `<div style="overflow-y:auto;flex:1"><div class="score"><div class="h" style="font-size:30px">${esc(sorted[0].name)} wins!</div>${tieLine(why, sorted[0].name, s.mode) ? `<p class="mute small" style="margin:2px 0 8px">${esc(tieLine(why, sorted[0].name, s.mode))}</p>` : ''}<div class="podium">${podium}</div></div>
       <div class="seats">${sorted.map((p, i) => `<div class="seat" style="--c:${p.color}"><div class="av">${esc(p.face)}</div><div style="min-width:0"><div class="nm">${i + 1}. ${esc(p.name)}</div><div class="sub">${p.right} right</div></div><div class="pts">${s.mode === 'clash' ? p.score : '♥'.repeat(Math.max(0, p.hearts))}</div></div>`).join('')}</div>
       ${s.history ? `<div class="sec"><div class="hd"><h3 class="h">Questions</h3></div><div class="review">${s.history.map((h) => `<div class="rv"><div class="qq">${esc(h.prompt)}</div><div class="aa">Answer: <b>${esc(h.right)}</b></div></div>`).join('')}</div></div>` : ''}
       <div class="row" style="justify-content:center;margin-top:12px"><button class="btn" data-k="home">Done</button>${again ? '<button class="btn pri big" data-k="again">Play again</button>' : ''}</div></div>`;
