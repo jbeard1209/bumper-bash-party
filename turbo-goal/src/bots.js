@@ -6,12 +6,18 @@
 import { Vector3, Quaternion } from 'three';
 import { Ball, G, RIDE, THROTTLE_MAX, BOOST_MAX } from './physics.js';
 
+// What separates the levels (all share the same car and top speed):
+//   read   how far along the ball's path they aim (1 = where it will be, lower = where it is about now)
+//   chase  how often a trailing car forgets its spot and goes for the ball too
+//   guard  how often they refuse a touch that would send the ball at their own net, and block a
+//          shot out on its path instead of dashing to the goal line
+//   pads   how big a detour (m) they will take for boost on the way to the ball
 export const SKILLS = {
-  beginner: { name: 'Beginner', shadow: 0, react: 0.65, aim: 7, aerial: false, dodge: 0, jumpH: 4.6, boostUse: 0.25, speed: 1, rotate: 0.3 },
-  rookie: { name: 'Rookie', shadow: 0, react: 0.42, aim: 4.5, aerial: false, dodge: 0.1, jumpH: 5.2, boostUse: 0.45, speed: 1, rotate: 0.5 },
-  pro: { name: 'Pro', shadow: 0.5, react: 0.3, aim: 2.8, aerial: true, aerialH: 10, dodge: 0.4, jumpH: 6.2, boostUse: 0.7, speed: 1, rotate: 0.85 },
-  allstar: { name: 'All-Star', shadow: 1, react: 0.05, aim: 0.5, aerial: true, aerialH: 20, dodge: 0.95, jumpH: 6.6, boostUse: 0.9, speed: 1, rotate: 1 },
-  legend: { name: 'Legend', shadow: 1, react: 0.03, aim: 0.35, aerial: true, aerialH: 22, dodge: 1, jumpH: 6.6, boostUse: 1, speed: 1, rotate: 1 },
+  beginner: { name: 'Beginner', shadow: 0, react: 0.65, aim: 7, aerial: false, dodge: 0, jumpH: 4.6, boostUse: 0.25, speed: 1, read: 0.4, chase: 0.7, rotate: 0.3 },
+  rookie: { name: 'Rookie', shadow: 0, react: 0.42, aim: 4.5, aerial: false, dodge: 0.1, jumpH: 5.2, boostUse: 0.45, speed: 1, read: 0.6, chase: 0.5, rotate: 0.5 },
+  pro: { name: 'Pro', shadow: 0.5, react: 0.3, aim: 2.8, aerial: true, aerialH: 10, dodge: 0.4, jumpH: 6.2, boostUse: 0.7, speed: 1, read: 0.7, chase: 0.3, rotate: 0.85 },
+  allstar: { name: 'All-Star', shadow: 1, react: 0.05, aim: 0.5, aerial: true, aerialH: 20, dodge: 0.95, jumpH: 6.6, boostUse: 0.9, speed: 1, read: 0.9, chase: 0.15, guard: 0.7, rotate: 1 },
+  legend: { name: 'Legend', shadow: 1, react: 0.03, aim: 0.35, aerial: true, aerialH: 22, dodge: 1, jumpH: 6.6, boostUse: 1, speed: 1, read: 1, chase: 0, guard: 1, pads: 6, rotate: 1 },
 };
 // the levels players pick from, weakest first ('ladder' is added at run time for ranked)
 export const LEVELS = ['beginner', 'rookie', 'pro', 'allstar', 'legend'];
@@ -88,6 +94,12 @@ export class BotBrain {
       if (!g.cars.some((o) => o !== c && o.team === c.team && o.alive && o.pos.distanceTo(ball.pos) < myD)) role = 'clear';
     }
 
+    // weaker levels forget their spot and chase the ball with the attacker for a couple of seconds
+    if (sk.chase && (role === 'cover' || role === 'support') && g.phase === 'play') {
+      this.chaseT = (this.chaseT || 0) - dt;
+      if (this.chaseT < -2.5) this.chaseT = Math.random() < sk.chase ? 2.5 : 0;
+      if (this.chaseT > 0) role = 'attack';
+    }
     // a shot is heading into our net: whoever can reach it goes for it, whatever their turn was
     if ((role === 'cover' || role === 'support') && g.phase === 'play' && this.threat(pred, ownZ, dirSign)) role = 'clear';
 
@@ -95,6 +107,7 @@ export class BotBrain {
     if (this.think <= 0 && !this.seq) {
       this.think = sk.react * (0.7 + Math.random() * 0.6);
       this.noise.set((Math.random() - 0.5) * sk.aim, 0, (Math.random() - 0.5) * sk.aim);
+      this.guardRoll = Math.random();
       this.plan(ball, pred, role, ownZ, oppZ, dirSign);
     }
 
@@ -177,23 +190,51 @@ export class BotBrain {
         let threat = null;
         for (const q of pred) if (Math.abs(q.p.z) > A.hz - 1) { if ((q.p.z - ownZ) * dirSign < 0 || Math.abs(q.p.z - ownZ) < 2) threat = q; break; }
         if (threat && Math.abs(threat.p.x) < A.goalW + 3) {
+          // smart levels block the shot out on its path, goal-side of the ball, so the touch sends it
+          // away from the net; the goal-line dash below is the last resort
+          if (sk.guard && (this.guardRoll ?? 0) < sk.guard) {
+            for (const q of pred) {
+              if (q === threat) break;
+              if (q.p.y > sk.jumpH) continue;
+              const bx = q.p.x, bz = q.p.z - dirSign * (ball.r * 0.7 + 0.8);
+              if ((bz - ownZ) * dirSign < 1.5) break;
+              if (Math.hypot(bx - c.pos.x, bz - c.pos.z) / maxSpeed + 0.12 <= q.t) {
+                this.target.set(bx, q.p.y, bz); this.face.copy(ball.pos); this.arrive = q.t; this.mode = 'clear'; this.hit = q; this.aimV = new Vector3(0, 0, dirSign);
+                return;
+              }
+            }
+          }
           this.target.set(clamp(threat.p.x * 0.8, -A.goalW * 0.8, A.goalW * 0.8), 0, ownZ + dirSign * 2.5);
           this.face.copy(ball.pos); this.arrive = 0; this.mode = 'save'; this.hit = null;
           return;
         }
       }
-      const s = pick || pred[Math.min(pred.length - 1, 45)];
+      let s = pick || pred[Math.min(pred.length - 1, 45)];
+      // reading the play: weaker levels head for where the ball is about now, so they arrive behind it
+      if (sk.read !== undefined && sk.read < 1 && pick) { const j = Math.round(pred.indexOf(pick) * sk.read); s = { t: pick.t, p: pred[j].p, v: pred[j].v }; }
       const aim = this.aimDir(s.p, role, oppZ, ownZ, dirSign);
       this.aimV = aim.clone();
       this.hit = s;
       this.target.copy(s.p).addScaledVector(aim, -(s.p.y < 3 ? ball.r + 0.9 : ball.r * 0.6)).add(this.noise);
       this.target.y = s.p.y;
       this.arrive = s.t;
+      // smart levels top up boost on the way: a pad that costs almost no detour, when the hit is not imminent
+      if (sk.pads && c.boost < 45 && this.arrive > 0.9 && g.phase === 'play') {
+        const direct = Math.hypot(this.target.x - c.pos.x, this.target.z - c.pos.z);
+        let best = null, bc = sk.pads;
+        for (const pd of A.pads) {
+          if (pd.t > 0.3) continue;
+          const d1 = Math.hypot(pd.x - c.pos.x, pd.z - c.pos.z);
+          const extra = d1 + Math.hypot(this.target.x - pd.x, this.target.z - pd.z) - direct - (pd.big ? 4 : 0);
+          if (extra < bc && d1 < direct) { bc = extra; best = pd; }
+        }
+        if (best) { this.target.set(best.x, 0, best.z); this.arrive = 0; this.mode = 'boost'; return; }
+      }
       // wrong side of the ball? go around it (via the far side, toward our goal)
       const behind = (c.pos.z - s.p.z) * dirSign; // >0 means we are past the ball
       if (behind > 2 && role !== 'clear') {
         const sx = c.pos.x > s.p.x ? 1 : -1;
-        this.target.set(clamp(s.p.x + sx * 7, -A.hx + 3, A.hx - 3), 0, clamp(s.p.z - dirSign * 8, -A.hz + 3, A.hz - 3));
+        this.target.set(clamp(s.p.x + sx * (sk.guard ? 10 : 7), -A.hx + 3, A.hx - 3), 0, clamp(s.p.z - dirSign * 8, -A.hz + 3, A.hz - 3));
         this.arrive = 0; this.mode = 'around';
       }
       return;
@@ -331,14 +372,15 @@ export class BotBrain {
     // goal-line save, a jump or flip into a ball on the wrong side is how own goals happen
     const ownZ2 = c.team === 0 ? -g.arena.hz : g.arena.hz;
     const sendZ = (b.pos.z - c.pos.z) * (c.team === 0 ? 1 : -1); // >0: the ball would go upfield
-    const safe = this.mode === 'attack' || this.mode === 'clear' ? sendZ > -1 : sendZ > 1.5 || Math.abs(b.pos.z - ownZ2) < 6;
+    const careful = (sk.guard ?? 0) > 0 && (this.guardRoll ?? (this.guardRoll = Math.random())) < sk.guard;
+    const safe = this.mode === 'attack' || this.mode === 'clear' ? sendZ > (careful ? 0.8 : -1) : sendZ > 1.5 || Math.abs(b.pos.z - ownZ2) < 6;
     if (Math.abs(facing) < 0.6 && tHit < 1.2 && safe) {
       if (h > 2.4 && h < sk.jumpH) {
         // time a jump so we meet it near the top
         const need = h > 4.2 ? 'djump' : 'jump';
         const tUp = need === 'djump' ? 0.55 : 0.38;
         if (tHit < tUp + 0.08) this.startSeq(need);
-      } else if (h < 2.4 && bd < 5 + c.vel.length() * 0.12 && Math.random() < sk.dodge * 0.25 && (this.mode === 'attack' || this.mode === 'clear')) {
+      } else if (h < 2.4 && bd < 5 + c.vel.length() * 0.12 && Math.random() < sk.dodge * 0.25 && (this.mode === 'attack' || this.mode === 'clear') && (!careful || sendZ > bd * 0.55)) {
         // power shot: dodge into the ball
         const lx2 = rel.dot(right), lz2 = rel.dot(fwd);
         this.startSeq('dodge', clamp(lx2 / 3, -1, 1), lz2 > 0 ? 1 : -1);
