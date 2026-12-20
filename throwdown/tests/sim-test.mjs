@@ -108,6 +108,29 @@ for (const [name, presses] of [['One-Two', ['punch', 'punch']], ['Jab-Kick', ['p
   ({ F } = run({ block: true }));
   ev = play(F, 70, () => 0, (i) => i === 12 && { punch: true });
   ok(ev.some((e) => e.type === 'sweep') && F.f[1].st === 'top' && F.f[0].st === 'bottom', 'sweep from guard puts the bottom fighter on top');
+  // nobody passes through anybody: a sweep right at the ropes keeps each fighter on their own side,
+  // the takedown slam closes the gap smoothly, and a stand-up backs off a step instead of teleporting
+  for (const side of [-1, 1]) {
+    ({ F } = run({ block: true }));
+    const shift = side * 3.4 - F.f[1].x; for (const f of F.f) f.x += shift;
+    let maxStep = 0, crossed = false; const s0 = Math.sign(F.f[1].x - F.f[0].x);
+    for (let i = 0; i < 160; i++) {
+      const px = F.f.map((f) => f.x); play(F, 1, () => 0, (k) => i === 12 && { punch: true });
+      maxStep = Math.max(maxStep, ...F.f.map((f, k) => Math.abs(f.x - px[k])));
+      if (Math.sign(F.f[1].x - F.f[0].x) !== s0) crossed = true;
+    }
+    ok(F.f[1].st === 'top', 'the sweep at the ropes happened');
+    ok(!crossed && maxStep < 0.07, `sweep at the ${side < 0 ? 'left' : 'right'} ropes: no side swap, biggest step ${maxStep.toFixed(3)} m`);
+  }
+  {
+    const T2 = new Fight({ introTicks: 1 }); T2.step([{}, {}]); T2.f[0].x = -0.5; T2.f[1].x = 0.5; T2.f[0].face = 1; T2.f[1].face = -1;
+    T2.goGround(T2.f[0], T2.f[1], 2, 0); let maxStep = 0;
+    for (let i = 0; i < 60; i++) { const px = T2.f[0].x; T2.step([{}, {}]); maxStep = Math.max(maxStep, Math.abs(T2.f[0].x - px)); }
+    ok(maxStep < 0.07 && Math.abs(T2.f[1].x - T2.f[0].x - 0.4) < 0.01, `the slam closes a 1 m gap smoothly (biggest step ${maxStep.toFixed(3)} m)`);
+    T2.standUp(T2.f[1], T2.f[0], 'ref'); maxStep = 0;
+    for (let i = 0; i < 40; i++) { const px = T2.f.map((f) => f.x); T2.step([{}, {}]); maxStep = Math.max(maxStep, ...T2.f.map((f, k) => Math.abs(f.x - px[k]))); }
+    ok(maxStep < 0.07 && T2.f[1].x - T2.f[0].x > 0.6, `a stand-up backs off smoothly (biggest step ${maxStep.toFixed(3)} m)`);
+  }
   // online: the ground state, a submission struggle included, survives a snapshot
   F = mountF(); play(F, 60, (i) => i === 2 && { grab: true });
   { const G2 = new Fight({ introTicks: 1 }); G2.applySnapshot(JSON.parse(JSON.stringify(F.snapshot())));

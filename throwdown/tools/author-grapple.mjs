@@ -15,7 +15,7 @@ const here = new URL('.', import.meta.url).pathname;
 const hinges = JSON.parse(fs.readFileSync(here + 'hinges.json'));
 const FPS = 30, LEN = 1.6; // every pair clip is LEN seconds; the game plays it by progress, not by time
 const v = (x, y, z) => new THREE.Vector3(x, y, z);
-const GO = [-0.15, -0.06, 0.12, 0.36, 0.1]; // where the fighter on top kneels in each position (see fighter.js)
+const GO = [-0.15, -0.06, 0.12, 0.36, 0.04]; // where the fighter on top kneels in each position (see fighter.js)
 const D0 = GO.map((g) => 0.4 - g);           // -> distance between the two roots
 // a point written in W, for the fighter on top (converted per key with that key's distance)
 const tw = (x, y, z) => ({ w: [x, y, z] });
@@ -25,7 +25,7 @@ const bw = (x, y, z) => ({ w: [x, y, z] });
 const toFlip = (o) => { const r = {}; for (const [k, val] of Object.entries(o)) r[k] = val && val.w ? v(-val.w[0], val.w[1], -val.w[2]) : val; return r; };
 
 // seated, facing away from the one behind (back control, underneath)
-const SEATB = with_(BOTTOM, { crouch: 0.72, lean: -0.15, side: 0, headPitch: 0.15, hipYaw: 0, shYaw: 0, headYaw: 0,
+const SEATB = with_(BOTTOM, { crouch: 0.8, lean: -0.22, side: 0, headPitch: 0.15, hipYaw: 0, shYaw: 0, headYaw: 0,
   la: v(0.18, 0.07, 0.72), ra: v(-0.18, 0.07, 0.7), lkPole: v(0.3, 1, 0.3), rkPole: v(-0.3, 1, 0.3), lToe: v(0, 0.6, 1), rToe: v(0, 0.6, 1),
   lw: v(0.2, 0.45, 0.2), rw: v(-0.2, 0.45, 0.2), lPole: v(1, -0.5, 0), rPole: v(-1, -0.5, 0) });
 // seated behind them, chest to their back, legs round the waist (hooks in)
@@ -212,7 +212,7 @@ P.armbar_t4 = { pos: 4, atk: 'top', d: 0.34, flip: true, tap: 'bot:l',
     tap: { rw: bw(-0.4, 0.55, -0.1) },
   } };
 // the back-control position itself (idle loops) and taking the back from mount (by progress)
-const BACK_T = with_(SEATT, { la: tw(0.24, 0.24, -0.36), ra: tw(-0.24, 0.24, -0.36), lw: tw(0.2, 0.72, -0.28), rw: tw(-0.16, 0.68, -0.25) });
+const BACK_T = with_(SEATT, { lean: 0.05, side: 0.15, headYaw: 0.45, la: tw(0.24, 0.24, -0.36), ra: tw(-0.24, 0.24, -0.36), lw: tw(0.2, 0.72, -0.28), rw: tw(-0.16, 0.68, -0.25) });
 const BACK_B = with_(SEATB, { lw: bw(0.22, 0.5, -0.25), rw: bw(-0.22, 0.5, -0.25) });
 
 const base = (pos, role) => role === 'top' ? [TOP, TOP, SIDE, MOUNT, BACK_T][pos] : [GUARD, HALF, FLAT, FLAT, BACK_B][pos];
@@ -247,7 +247,54 @@ function simple(keys, role, d, flip) {
   return out;
 }
 
+// a progress clip where each key also says how far apart the two roots are (dk, read by fighter.js), and
+// whether this body's root is turned round (back control, underneath) at that key
+function seq(keys, role) {
+  const T = 1.0, n = Math.round(T * FPS) + 1, out = [];
+  const pts = keys.map(([t, o, d, flip]) => { const full = { ...STANCE, ...o }; return [t, role === 'top' ? toTop(full, d) : flip ? toFlip(full) : full]; });
+  for (let f = 0; f < n; f++) {
+    const t = Math.min(T, f / FPS); let i = 0; while (i < pts.length - 2 && pts[i + 1][0] <= t) i++;
+    const [t0, p0] = pts[i], [t1, p1] = pts[i + 1], u = Math.min(1, Math.max(0, (t - t0) / (t1 - t0 || 1)));
+    out.push(landmarks(lerpP(p0, p1, u * u * (3 - 2 * u))));
+  }
+  return out;
+}
+const dk = (keys) => keys.map(([t, , d]) => [t, d]);
+// sitting up, knees hugged in: the compact shape the one underneath turns round in (own frame)
+const TUCK = with_(SEATB, { crouch: 0.74, lean: 0.3, headPitch: 0.35, la: v(0.16, 0.07, 0.36), ra: v(-0.16, 0.07, 0.34), lkPole: v(0.4, 1, 0.4), rkPole: v(-0.4, 1, 0.4),
+  lToe: v(0, 0, 1), rToe: v(0, 0, 1), lw: v(0.17, 0.5, 0.3), rw: v(-0.17, 0.5, 0.3), lPole: v(1, -0.3, 0), rPole: v(-1, -0.3, 0) });
+// up on the knees behind them, hands on their shoulders (on top, mid back-take)
+const KNEEL = with_(TOP, { lean: 0.3, crouch: 0.36, headPitch: 0.3, lw: tw(0.2, 0.66, 0.08), rw: tw(-0.2, 0.66, 0.08) });
+// unhooked, sitting back on the hands (on top, as the one in front turns in)
+const SITBACK = with_(SEATT, { lean: -0.75, crouch: 0.78, headPitch: -0.1, la: v(0.32, 0.25, 0.42), ra: v(-0.32, 0.25, 0.42), lkPole: v(1, 1, 0), rkPole: v(-1, 1, 0),
+  lw: v(0.26, 0.12, -0.3), rw: v(-0.26, 0.12, -0.3), lPole: v(0.5, 0.2, 0.6), rPole: v(-0.5, 0.2, 0.6) });
+const TRANS = {
+  // taking the back from mount: the one on top rises off the hips onto their knees, the one underneath sits up
+  // and turns away (the turn is the root, see fighter.js), then they settle in with the hooks
+  gBackT: { role: 'top', keys: [[0, MOUNT, D0[3]], [0.3, KNEEL, 0.66], [0.7, KNEEL, 0.66], [1, BACK_T, D0[4]]] },
+  gBackB: { role: 'bot', keys: [[0, FLAT], [0.3, TUCK], [0.7, TUCK, 0, true], [1, BACK_B, 0, true]], turn: [0.3, 0.7, 0, 1] },
+  // turning in from back control: the one behind unhooks and sits back, the one in front turns to face them
+  // and ends up kneeling in their guard (the roles swap when it completes)
+  gTurnT: { role: 'top', keys: [[0, BACK_T, D0[4]], [0.3, SITBACK, 0.5], [0.7, SITBACK, 0.5], [1, GUARD, 0.4]] },
+  gTurnB: { role: 'bot', keys: [[0, BACK_B, 0, true], [0.3, TUCK, 0, true], [0.7, TUCK], [1, TOP]], turn: [0.3, 0.7, 1, 0], off: [0.7, 1, 0, GO[0]] },
+};
+// sweeps: the one underneath rolls the other over and comes up on top (both bodies, by progress)
+for (const [pos, to, name] of [[0, 1, 'guard'], [1, 1, 'half'], [3, 0, 'mount']]) {
+  const b0 = [GUARD, HALF, FLAT, FLAT][pos], t0 = [TOP, TOP, SIDE, MOUNT][pos], b1 = [GUARD, HALF][to];
+  TRANS['gSweepA' + pos] = { role: 'bot', keys: [[0, b0], [0.4, with_(b0, { side: 0.65, crouch: 0.66, lean: -0.95, headPitch: -0.6 })], [0.72, with_(TOP, { side: 0.35, lean: 0.75, crouch: 0.52, headPitch: 0.3 })], [1, TOP]], off: [0.3, 1, 0, GO[to]] };
+  TRANS['gSweepD' + pos] = { role: 'bot', keys: [[0, t0], [0.4, with_(t0, { side: -0.65, lean: 0.2, crouch: 0.56 })], [0.72, with_(BOTTOM, { side: -0.4, crouch: 0.72, lean: -1.0 })], [1, b1]], off: [0, 0.7, GO[pos], 0] };
+}
+// ground strikes from each position on top: wind up, land on the head, back
+const gp = (base, hit, wind) => [[0, base], [0.1, with_(base, wind)], [0.2, with_(base, hit)], [0.4, base]];
+const STRIKES = {
+  gpMount: { keys: gp(MOUNT, { rw: tw(0.04, 0.32, -0.62), shYaw: 0.3, lean: 0.5, crouch: 0.5, rPole: v(-0.6, 0.2, -0.3) }, { rw: tw(-0.2, 1.15, 0.05), shYaw: -0.45, lean: 0.12, rPole: v(-0.6, 0.4, -0.4) }), d: D0[3] },
+  gpSide: { keys: gp(SIDE, { rw: tw(0.04, 0.3, -0.6), shYaw: 0.3, lean: 0.95 }, { rw: tw(-0.2, 0.95, -0.05), shYaw: -0.4, lean: 0.7, rPole: v(-0.6, 0.4, -0.4) }), d: D0[2] },
+  gpBack: { keys: gp(BACK_T, { rw: tw(-0.14, 0.92, -0.12), shYaw: 0.25, lean: 0.2, rPole: v(-0.6, 0.2, 0.3) }, { rw: tw(-0.32, 0.95, 0.12), shYaw: -0.35, rPole: v(-0.6, 0.4, -0.3) }), d: D0[4] },
+};
+const BACKHIT = [[0, BACK_B], [0.06, with_(BACK_B, { lean: 0.05, headYaw: 0.45, headPitch: 0.35, side: -0.12 })], [0.3, BACK_B]];
+
 export const PAIRS = P;
+export const POSES = { TUCK, KNEEL, SITBACK, BACK_B, BACK_T, MOUNT, SIDE, FLAT };
 export function build() {
   const rt = makeRetargeter({ rig: loadRig(), hinges });
   const out = { fps: FPS, bones: BONES, clips: {} };
@@ -261,6 +308,12 @@ export function build() {
   add('groundBackB', simple([[0, BACK_B], [0.7, with_(BACK_B, { lean: -0.2, headPitch: 0.05 })], [1.4, BACK_B]], 'bot', dB, true), { loop: true, flip: true });
   // taking the back from mount: the one on top slides round behind as the one underneath turns and sits up
   add('gBackT', simple([[0, MOUNT], [0.5, with_(MOUNT, { lean: 0.5, side: 0.3, lw: tw(0.3, 0.3, -0.3), rw: tw(-0.2, 0.4, -0.4) })], [1.0, BACK_T]], 'top', dB), {});
+  for (const [name, c] of Object.entries(TRANS)) {
+    const meta = { dk: c.role === 'top' ? dk(c.keys) : undefined, turn: c.turn, off: c.off };
+    add(name, seq(c.keys, c.role), meta);
+  }
+  for (const [name, c] of Object.entries(STRIKES)) add(name, simple(c.keys, 'top', c.d), { impact: 0.2, limb: 'hand_r' });
+  add('gBackHit', simple(BACKHIT, 'bot', dB, true), { flip: true });
   return out;
 }
 

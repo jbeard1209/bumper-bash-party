@@ -113,7 +113,7 @@ export const TRAITS = {
 };
 // Win-rate balance per fighter (moves:style), tuned with CPU-vs-CPU round robins at Normal, Hard and Pro: tests/balance.mjs.
 // pow scales all damage dealt so every fighter wins about as often as every other.
-export const BALANCE = {"p1:balanced":1.073,"p2:balanced":0.995,"standin:wrestler":0.695,"standin:muaythai":0.941,"standin-sp:boxer":1.18,"standin:balanced":1.116};
+export const BALANCE = {"p1:balanced":1.108,"p2:balanced":0.998,"standin:wrestler":0.772,"standin:muaythai":0.933,"standin-sp:boxer":1.084,"standin:balanced":1.106};
 const styleCache = {};
 export function movesFor(style = 'balanced', moves = '') {
   const key = style + '|' + moves;
@@ -188,7 +188,7 @@ export class Fight {
     for (const f of this.f) {
       // damage carries over between rounds; the corner gets back a third of what's missing
       const keepMeter = f.meter, hp = this.round === 1 ? 100 : Math.min(100, f.hp + (100 - f.hp) / 3);
-      Object.assign(f, { x: f.i === 0 ? -1.3 : 1.3, face: f.i === 0 ? 1 : -1, vx: 0, hp: Math.round(hp * 10) / 10, guard: GUARD_MAX, surge: 0, armor: 0, st: 'idle', sf: 0, move: null, combo: 0, comboDmg: 0, stun: 0, dashT: 0, kdCount: 0, gp: -1, gh: 0, covering: false, glock: 0, gq: null, gpRun: 0 });
+      Object.assign(f, { x: f.i === 0 ? -1.3 : 1.3, face: f.i === 0 ? 1 : -1, vx: 0, hp: Math.round(hp * 10) / 10, guard: GUARD_MAX, surge: 0, armor: 0, st: 'idle', sf: 0, move: null, combo: 0, comboDmg: 0, stun: 0, dashT: 0, kdCount: 0, gp: -1, gh: 0, covering: false, glock: 0, gq: null, gpRun: 0, nudge: 0 });
       f.meter = keepMeter;
     }
     // catch-up: whoever lost the last round starts this one with at least half a Surge bar
@@ -222,6 +222,8 @@ export class Fight {
     }
     const live = this.phase === 'fight';
     for (const f of this.f) f.px = f.x;
+    // a short step that isn't a walk (backing off after a stand-up or a tap): a few centimetres a tick
+    for (const f of this.f) if (f.nudge) { const s = Math.max(-0.035, Math.min(0.035, f.nudge)); f.x += s; f.nudge = Math.abs(f.nudge - s) < 1e-4 ? 0 : f.nudge - s; }
     for (const f of this.f) this.stepFighter(f, live ? inputs[f.i] || {} : {}, this.f[1 - f.i]);
     // whose hit resolves first on a frame where both connect alternates every tick, so neither corner wins every trade
     if (live) for (const i of (this.tick & 1 ? [1, 0] : [0, 1])) { const f = this.f[i]; if (f.st === 'attack') this.checkHit(f, this.f[1 - i]); }
@@ -463,7 +465,7 @@ export class Fight {
     const y = 0.9;
     if (d.st === 'duck') { // sprawl: the shot is stuffed and the shooter is left open
       this.setState(d, 'sprawl'); this.setState(a, 'stuffed'); a.stun = 46;
-      a.x -= a.face * 0.35; // the sprawl drives the shooter back
+      a.nudge = -a.face * 0.35; // the sprawl drives the shooter back (over a few ticks)
       d.stats.dodged++; if (this.comeback) d.meter = Math.min(100, d.meter + 6);
       this.hitstop = 6; this.emit({ type: 'sprawl', who: d.i, by: a.i, x: d.x, y: 0.7 });
       return;
@@ -476,8 +478,8 @@ export class Fight {
     // where they land: a wrestler's shot passes straight to half guard; catching someone hurt or off balance lands in side control
     const pos = ['dizzy', 'stuffed', 'hitstun'].includes(d.st) ? 2 : a.style === 'wrestler' ? 1 : 0;
     // the slam carries them forward a little
-    d.x += a.face * 0.25;
     this.goGround(a, d, pos, 0);
+    d.nudge = a.face * 0.25;
     this.hitstop = 8;
     this.emit({ type: 'takedown', who: d.i, by: a.i, x: d.x, y: 0.4, dmg, pos });
   }
@@ -487,7 +489,9 @@ export class Fight {
     this.emit({ type: 'pounce', who: d.i, by: a.i, x: d.x, y: 0.4, pos: 2 });
   }
   goGround(a, d, pos, sf) {
-    this.setState(a, 'top'); this.setState(d, 'bottom'); a.sf = sf;
+    this.setState(a, 'top'); this.setState(d, 'bottom'); a.sf = sf; a.nudge = d.nudge = 0;
+    if (Math.abs(d.x - a.x) > 1e-3) a.face = d.x >= a.x ? 1 : -1;
+    d.face = -a.face;
     a.gp = -1; a.gpQ = false; d.gh = 0; d.covering = false; a.glock = d.glock = 0; a.gq = d.gq = null; d.gpRun = 0;
     if (sf) d.sf = GROUND_IN; // already lying down: no fall
     this.ground = { top: a.i, bot: d.i, t: sf, pos, act: null, quiet: 0, done: 0 };
@@ -526,14 +530,19 @@ export class Fight {
     const g = this.ground, top = this.f[g.top], bot = this.f[g.bot];
     if (g.done) {
       // the tap: hold the finished submission on screen, then the winner gets up
-      if (++g.done >= TAP_HOLD) { this.ground = null; this.setState(this.f[this.winner], 'win'); const l = this.f[1 - this.winner]; this.setState(l, 'getup'); }
+      if (++g.done >= TAP_HOLD) { this.ground = null; const w = this.f[this.winner]; this.setState(w, 'win'); w.nudge = -w.face * 0.35; const l = this.f[1 - this.winner]; this.setState(l, 'getup'); }
       return;
     }
     if (top.st !== 'top' || bot.st !== 'bottom') { this.ground = null; return; }
     g.t++; g.quiet++; top.gpos = bot.gpos = g.pos;
-    bot.x = Math.max(-WALL + 0.5, Math.min(WALL - 0.5, bot.x));
-    top.face = bot.x >= top.x ? 1 : -1; bot.face = -top.face;
-    top.x = bot.x - top.face * GAP_GROUND;
+    // keep the pair off the ropes and the one on top kneeling at the other's hips. Sides never swap here
+    // (they're set when the ground game starts and on a reversal), and nothing teleports: the pair slides
+    // in from the ropes and the one on top closes the gap from wherever the takedown or pounce began.
+    const lim = WALL - 0.5, inside = Math.max(-lim, Math.min(lim, bot.x)) - bot.x;
+    bot.x += Math.max(-0.03, Math.min(0.03, inside));
+    bot.face = -top.face;
+    const tx = bot.x - top.face * GAP_GROUND, dx = tx - top.x;
+    top.x += Math.abs(dx) < 0.004 ? dx : Math.max(-0.06, Math.min(0.06, dx * (g.t < GROUND_IN ? 0.09 : 0.25))); // the slam drives in over its whole length
     for (const f of this.f) if (f.glock > 0) f.glock--;
     const P = this.f.map((f) => { const p = this.groundPresses(f, inputs[f.i] || {}, f.gq); f.gq = null; return p || {}; });
     if (this.phase !== 'fight' || g.t < GROUND_IN) {
@@ -641,8 +650,10 @@ export class Fight {
   swapRoles(nt, nb, pos) {
     const g = this.ground;
     this.setState(nt, 'top'); this.setState(nb, 'bottom'); nt.sf = nb.sf = GROUND_IN;
+    nt.face = Math.abs(nb.x - nt.x) > 1e-3 ? (nb.x >= nt.x ? 1 : -1) : -nb.face; nb.face = -nt.face;
     nt.gp = -1; nt.gpQ = false; nb.gh = 0; nb.covering = false; nb.gpRun = 0; nt.glock = nb.glock = 0;
     g.top = nt.i; g.bot = nb.i; g.pos = pos; g.t = GROUND_IN; g.act = null;
+    nt.gpos = nb.gpos = pos;
   }
 
   groundDone(A, top, bot) {
@@ -669,7 +680,7 @@ export class Fight {
     this.ground = null;
     // the fighter underneath gets up; the one on top was only kneeling, so they just rise
     this.setState(bot, 'getup'); this.setState(top, 'idle');
-    top.x = bot.x - top.face * 0.7; top.gp = -1;
+    top.nudge = -top.face * 0.3; top.gp = -1; // they back off a step (no teleport)
     this.emit({ type: 'standUp', who: bot.i, escaped: why === 'escape', why });
   }
 
@@ -684,7 +695,9 @@ export class Fight {
       const s = b.x >= a.x ? 1 : -1, over = MIN_GAP - gap;
       const ma = Math.max(0, (a.x - (a.px ?? a.x)) * s), mb = Math.max(0, ((b.px ?? b.x) - b.x) * s);
       const ka = ma + mb > 1e-6 ? ma / (ma + mb) : 0.5;
-      a.x -= s * over * ka; b.x += s * over * (1 - ka);
+      // nobody walked in (getting up, after a stand-up): ease apart over a few ticks instead of jumping
+      const push = ma + mb > 1e-6 ? over : Math.min(over, 0.05);
+      a.x -= s * push * ka; b.x += s * push * (1 - ka);
       // against a wall: the other fighter takes all of it
       for (const [f, o, dir] of [[a, b, -s], [b, a, s]]) {
         if (Math.abs(f.x) > WALL) { const over = Math.abs(f.x) - WALL; f.x = Math.sign(f.x) * WALL; o.x -= dir * over; }

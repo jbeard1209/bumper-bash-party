@@ -334,3 +334,14 @@ kbd.k-surge { background: #ff3df0; color: #fff; } kbd.k-block { background: #36e
 }
 body.td-onground .combo { display: none; }
 body.td-onground .pausebtn { transform: translateX(calc(-50% + 130px)); } /* clear of the position name */
+
+/* who's who on the mat */
+.ftag { position: absolute; left: 0; top: 0; display: none; pointer-events: none; font: 700 12px/1 'Oswald', sans-serif; letter-spacing: .06em; color: #fff; padding: 3px 7px; border-radius: 6px; box-shadow: 0 2px 0 rgba(0,0,0,.5); will-change: transform; }
+.ftag.on { display: block; }
+.ftag.t0 { background: #ff2e4d; } .ftag.t1 { background: #2fb8ff; }
+.ftag::after { content: ''; position: absolute; left: 50%; bottom: -5px; margin-left: -5px; border: 5px solid transparent; border-bottom: 0; border-top-color: inherit; }
+.ftag.t0::after { border-top-color: #ff2e4d; } .ftag.t1::after { border-top-color: #2fb8ff; }
+/* phones sideways: keep the one-line "what this position means" under the name */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+  .gpos span { display: block; font-size: 11px; margin-top: 1px; }
+}
