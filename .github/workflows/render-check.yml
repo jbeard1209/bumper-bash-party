@@ -9,6 +9,8 @@ on:
     # lock flips and the bot's offline list change no game code: don't make the site deploy wait behind these
     paths-ignore: ['games.json', 'offline.json']
   pull_request:
+    # this check renders Turbo Goal and Throwdown only
+    paths: ['turbo-goal/**', 'throwdown/**', 'shared/**', 'vendor/**', 'tests/render-check.mjs', '.github/workflows/render-check.yml']
   workflow_dispatch:
 
 permissions:
