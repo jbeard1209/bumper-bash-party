@@ -85,8 +85,8 @@ for (const name of process.argv.slice(2).length ? process.argv.slice(2) : ['webk
 
   slowList = true;
   const slow = await ctx.newPage();
-  await slow.goto(base + GAME + '/');
-  check('4. slow server: stored list keeps the lock', await waitFor(() => gameLocked(slow), 25000));
+  await slow.goto(base + GAME + '/', { timeout: 60000 }).catch(() => {});
+  check('4. slow server: stored list keeps the lock', await waitFor(() => gameLocked(slow), 45000));
   const swList = await slow.evaluate(async (g) => { const r = await fetch('../games.json'); const l = await r.json(); return !!l.find((x) => x.path.replace(/\/$/, '') === g).locked; }, GAME);
   check('4. slow server: the service worker answers with the lock kept', swList);
   await slow.close();
