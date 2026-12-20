@@ -8,6 +8,7 @@ import { DEMO, DEMO_ID } from './demo.js';
 import { PROMPT } from './prompt.js';
 import { startParty, joinParty } from './party.js';
 import { loadCommonWords } from '../../shared/answermatch.js';
+import { Tutor, tutorSeen, tutorEndHTML } from '../../shared/tutor.js';
 
 const $ = (q, el = document) => el.querySelector(q);
 const TOUCH = matchMedia('(pointer: coarse)').matches;
@@ -107,6 +108,7 @@ function home() {
     <div class="ticker" aria-hidden="true"><div class="tk">${tick}${tick}</div></div>
     <div class="deckbar"><button class="pick" data-act="decks"><small>Deck ▾</small><b>${esc(d.name)}</b></button><button class="btn" data-act="import">＋ Import</button></div>
     ${topics.length > 1 ? `<div class="sec"><div class="chips" id="topics"><button class="chip ${S.topics.size ? '' : 'on'}" data-topic="">All topics · ${d.cards.length}</button>${topics.map((t) => `<button class="chip ${S.topics.has(t.topic) ? 'on' : ''}" data-topic="${esc(t.topic)}">${esc(t.topic)} · ${t.n}</button>`).join('')}</div></div>` : ''}
+    ${tutorSeen('tbc') ? '' : '<button class="tutbar" data-act="tutorial"><span>🎓</span><b>New here? Take the 1-minute tour</b><small>Flip, sort and answer four sample cards</small></button>'}
     <div class="hero"><div class="nums"><div><b>${due}</b><small>due</small></div><div><b>${newN}</b><small>new</small></div><div><b>${pct(st.mastery)}</b><small>mastered</small></div><div><b>${st.acc == null ? '–' : pct(st.acc)}</b><small>accuracy</small></div></div>
       <h2 class="h">${due ? 'Study these next' : newN ? 'Start learning' : 'Keep it sharp'}</h2>
       <p>${cs.length} cards${S.topics.size ? ' in ' + S.topics.size + ' topic' + (S.topics.size > 1 ? 's' : '') : ''}. Learn picks the weakest and the ones you missed first.</p>
@@ -125,7 +127,7 @@ function home() {
       <div class="legend">${LEVELS.map((l) => `<span style="--c:${l.color}">${l.name} ${st.lv[l.id]}</span>`).join('')}</div>
       ${report.length > 1 ? `<div class="topics" style="margin-top:12px">${report.map(topicRow).join('')}</div>` : ''}
     </div></div>
-    <div class="sec links"><button class="btn" data-act="decks">📚 Decks</button><button class="btn" data-act="import">📥 Import</button><button class="btn" data-act="prompt">🤖 Prompt for another chat</button><button class="btn" data-act="settings">⚙️ Settings</button></div>
+    <div class="sec links"><button class="btn" data-act="decks">📚 Decks</button><button class="btn" data-act="import">📥 Import</button><button class="btn" data-act="prompt">🤖 Prompt for another chat</button><button class="btn" data-act="settings">⚙️ Settings</button><button class="btn" data-act="tutorial">🎓 Tutorial</button></div>
     <p class="mute small" style="margin-top:18px">Private: decks and progress are saved only in this browser. Export them from Decks to move to another device.</p>
   </div>`;
   B && B.fit && B.fit($('.fe-logo', screen));
@@ -147,7 +149,7 @@ screen.addEventListener('click', (e) => {
   }
   if (t.dataset.learnTopic != null) { S.topics = new Set([t.dataset.learnTopic]); saveTopics(); startLearn(); return; }
   const m = t.dataset.mode || t.dataset.act;
-  const go = { learn: startLearn, flash: startFlash, test: testSetup, match: startMatch, speed: startSpeed, pitch: pitchSetup, party: () => startParty(ctx()), decks: decksScreen, import: importScreen, prompt: promptScreen, settings: settingsScreen, stats: statsScreen, home }[m];
+  const go = { learn: startLearn, flash: startFlash, test: testSetup, match: startMatch, speed: startSpeed, pitch: pitchSetup, party: () => startParty(ctx()), decks: decksScreen, import: importScreen, prompt: promptScreen, settings: settingsScreen, stats: statsScreen, home, tutorial: startTutorial }[m];
   if (go) go();
 });
 
@@ -158,7 +160,7 @@ function openPlay(title, onClose) {
   $('[data-x]', play).onclick = () => { if (S.session && S.session.cancel) S.session.cancel(); S.session = null; (onClose || home)(); };
   return { body: $('.body', play), meta: $('.meta', play), prog: $('.prog i', play), head: $('.phead', play) };
 }
-function closePlay() { if (S.session && S.session.cancel) S.session.cancel(); S.session = null; play.classList.add('hidden'); play.innerHTML = ''; screen.classList.remove('hidden'); }
+function closePlay() { stopTutor(); if (S.session && S.session.cancel) S.session.cancel(); S.session = null; play.classList.add('hidden'); play.innerHTML = ''; screen.classList.remove('hidden'); }
 function needCards(n = 1) { const cs = pool(); if (cs.length < n) { toast(cs.length ? `This needs at least ${n} cards. Pick more topics.` : 'No cards yet. Import a deck first.'); return null; } return cs; }
 
 // ---------------------------------------------------------------- LEARN (Quizlet-style adaptive rounds)
@@ -166,9 +168,10 @@ function needCards(n = 1) { const cs = pool(); if (cs.length < n) { toast(cs.len
 // can be typed. A miss puts the card back a few questions later and drops its mastery.
 function startLearn(opts = {}) {
   let cs = opts.cards || needCards(1); if (!cs) return;
-  const deckCards = deck().cards;
-  const order = studyOrder(cs).slice(0, opts.limit || 999);
+  const deckCards = opts.sample ? cs : deck().cards;
+  const order = (opts.sample ? cs.slice() : studyOrder(cs)).slice(0, opts.limit || 999);
   const ui = openPlay(opts.title || 'Learn');
+  if (opts.onOpen) opts.onOpen();
   const ROUND = 7;
   let queue = [], roundCards = [], doneInRound = 0, total = 0, right = 0, missed = new Set(), roundNo = 0, cursor = 0, seed = Math.floor(Math.random() * 1e6);
   const phase = new Map(); // card id -> 0 recognise, 1 recall
@@ -177,7 +180,7 @@ function startLearn(opts = {}) {
     if (!roundCards.length) { cursor = 0; order.splice(0, order.length, ...studyOrder(cs)); roundCards = order.slice(0, ROUND); cursor = ROUND; }
     roundNo++; doneInRound = 0;
     queue = roundCards.map((c) => ({ c, tries: 0 }));
-    for (const c of roundCards) { const r = rec(c.id); phase.set(c.id, store.settings.typeFirst || (r && r.b >= 2) ? 1 : 0); }
+    for (const c of roundCards) { const r = opts.sample ? null : rec(c.id); phase.set(c.id, !opts.sample && (store.settings.typeFirst || (r && r.b >= 2)) ? 1 : 0); }
     step();
   }
   function fmtFor(c) {
@@ -197,16 +200,17 @@ function startLearn(opts = {}) {
     ui.prog.style.width = (doneInRound / roundCards.length) * 100 + '%';
     S.session = ask(ui.body, { card, deck: d, format, feedback: true, autoNext: store.settings.autoNext, seed: seed++, onAnswer: (res) => {
       total++;
+      if (opts.onAnswer) opts.onAnswer(res, c);
       const recall = res.how === 'typed';
       if (res.ok) {
         right++;
-        grade(c, true, recall ? 'typed' : res.how === 'flash' ? 'flash' : 'choice');
+        if (!opts.sample) grade(c, true, recall ? 'typed' : res.how === 'flash' ? 'flash' : 'choice');
         const f = formatsFor(c);
         const canRecall = f.includes('typed') || f.includes('typed-r') || f.includes('self');
         if (phase.get(c.id) === 0 && canRecall && !item.tries) { phase.set(c.id, 1); queue.splice(Math.min(queue.length, 2 + Math.floor(Math.random() * 2)), 0, { c, tries: 0 }); }
         else doneInRound++;
       } else {
-        grade(c, false, recall ? 'typed' : 'choice'); missed.add(c);
+        if (!opts.sample) grade(c, false, recall ? 'typed' : 'choice'); missed.add(c);
         item.tries++;
         phase.set(c.id, 0);
         queue.splice(Math.min(queue.length, 2 + Math.floor(Math.random() * 2)), 0, item);
@@ -215,6 +219,7 @@ function startLearn(opts = {}) {
     } });
   }
   function roundEnd() {
+    if (opts.onRoundEnd) return opts.onRoundEnd({ right, total });
     ui.prog.style.width = '100%';
     sfx('win'); confetti(60);
     const st = deckStats(cs);
@@ -237,7 +242,9 @@ function startLearn(opts = {}) {
 function startFlash(opts = {}) {
   const base = opts.cards || needCards(1); if (!base) return;
   let list = opts.keepOrder ? base.slice() : shuffle(base.slice());
-  const ui = openPlay('Flashcards');
+  const ui = openPlay(opts.title || 'Flashcards');
+  const tell = opts.on || {}; // the tutorial listens in (and its sample cards are never graded)
+  if (opts.onOpen) opts.onOpen();
   let i = 0, flipped = false, know = [], learning = [];
   const reverse = !!store.settings.reverse;
   const face = (c, back) => {
@@ -277,15 +284,18 @@ function startFlash(opts = {}) {
     $('[data-k=flip]', ui.body).onclick = flip;
     $('[data-k=back]', ui.body).onclick = () => { if (!i) return; i--; const c2 = list[i]; know = know.filter((x) => x !== c2); learning = learning.filter((x) => x !== c2); draw(); };
   }
-  function flip() { flipped = !flipped; sfx('flip'); const fc = $('.fc', ui.body); fc.classList.toggle('flip', flipped); $('.in', fc).style.transform = ''; }
+  function flip() { flipped = !flipped; if (tell.flip) tell.flip(flipped); sfx('flip'); const fc = $('.fc', ui.body); fc.classList.toggle('flip', flipped); $('.in', fc).style.transform = ''; }
   function sort(k, dx = k ? 1 : -1) {
     const c = list[i]; const inner = $('.in', ui.body);
     if (inner) { inner.style.transition = 'transform .25s ease-in'; inner.style.transform = `translateX(${(dx > 0 ? 1 : -1) * innerWidth}px) rotate(${dx > 0 ? 20 : -20}deg)${flipped ? ' rotateY(180deg)' : ''}`; }
     (k ? know : learning).push(c);
-    grade(c, k, 'flash'); sfx(k ? 'right' : 'tap');
+    if (!opts.sample) grade(c, k, 'flash');
+    if (tell.sort) tell.sort(k);
+    sfx(k ? 'right' : 'tap');
     i++; setTimeout(draw, 200);
   }
   function end() {
+    if (tell.end) { removeEventListener('keydown', key); return tell.end(); }
     ui.prog.style.width = '100%'; sfx('win'); if (know.length >= list.length * 0.8) confetti(80);
     ui.body.innerHTML = `<div class="score q"><div class="big">${know.length}/${list.length}</div><div class="grade">cards you know</div>
       <p class="mute">${learning.length ? `${learning.length} still learning. Go again with just those, or practise them in Learn.` : 'You knew every card. Try Test to prove it.'}</p>
@@ -303,6 +313,56 @@ function startFlash(opts = {}) {
   addEventListener('keydown', key);
   S.session = { cancel: () => removeEventListener('keydown', key) };
   draw();
+}
+
+// ---------------------------------------------------------------- TUTORIAL
+// Four made-up sample cards, five lessons, on the shared kit (shared/tutor.js). The samples are
+// not a deck: nothing is saved, graded or added to your progress, and none of your cards are used.
+const SAMPLE = [
+  { type: 'term', term: 'Largest planet in our solar system', def: 'Jupiter', topic: 'Sample' },
+  { type: 'term', term: 'Capital of Japan', def: 'Tokyo', topic: 'Sample' },
+  { type: 'term', term: 'Frozen water', def: 'Ice', topic: 'Sample' },
+  { type: 'term', term: 'Number of days in a week', def: 'Seven', topic: 'Sample' },
+];
+let TUT = null;
+function stopTutor() { if (TUT) { const t = TUT.t; TUT = null; t.stop('quit'); } }
+function startTutorial() {
+  stopTutor();
+  const cards = parseDeck(JSON.stringify({ deck: 'Sample cards', cards: SAMPLE })).cards.map((c, i) => ({ ...c, id: 'tut-sample-' + i }));
+  const T = { got: {}, t: null };
+  const dock = () => { const st = $('.stage', play); if (st && T.t) T.t.dockTo(st, $('.body', st)); };
+  const steps = [
+    { id: 'flip', say: { touch: 'Tap the card to flip it', keys: 'Press <kbd>Space</kbd> to flip the card' }, sub: 'Say the answer in your head first.', point: () => $('.fc', play), check: () => T.got.flip, ok: 'That’s the answer side' },
+    { id: 'know', say: { touch: 'Knew it? Swipe the card right', keys: 'Knew it? Press <kbd>→</kbd>' }, sub: 'Or tap <b>✓ Know it</b>.', point: () => $('[data-k=k]', play), check: () => T.got.know, help: 'Flip it first if you want to check.', helpAfter: 9, ok: 'Sorted as known' },
+    { id: 'learning', say: { touch: 'Not sure? Swipe the next one left', keys: 'Not sure? Press <kbd>←</kbd>' }, sub: 'Or tap <b>✗ Learning</b>. Those cards come back.', point: () => $('[data-k=l]', play), check: () => T.got.learning, ok: 'It will come back later', hold: 1.2, leave: () => { setTimeout(() => { if (TUT === T) toLearn(); }, 1100); } },
+    { id: 'answer', say: 'Learn mode: pick the right answer', sub: 'Learn quizzes you instead of showing the answer.', point: () => $('.body', play), check: () => false, hold: 1.2 },
+    { id: 'more', say: 'Two more. Misses come back.', sub: 'A card is mastered after a few right answers in a row.', check: () => T.got.answers >= 3, ok: 'That’s how every deck works' },
+  ];
+  const toLearn = () => startLearn({ cards, sample: true, title: 'Learn · sample cards', onOpen: dock,
+    onAnswer: (res) => { T.got.answers = (T.got.answers || 0) + 1; if (T.t.id === 'answer') T.t.done(res.ok ? 'Correct!' : 'Missed: that card comes back'); },
+    onRoundEnd: () => { T.got.answers = 99; toLearn(); } });
+  const on = {
+    flip: (f) => { if (f) T.got.flip = true; },
+    sort: (k) => {
+      const id = T.t.id;
+      if (id === 'flip') T.got.flip = true; // sorted without flipping: fine, they found the buttons
+      else if (id === 'know') { if (k) T.got.know = true; else T.t.help('That one went to “still learning”. Send one right.'); }
+      else if (id === 'learning') { if (!k) T.got.learning = true; else T.t.help('That one is known. Send the next one left.'); }
+    },
+    end: () => { if (TUT === T && !['answer', 'more'].includes(T.t.id)) flash(); }, // ran out of sample cards mid-lesson: deal them again
+  };
+  const flash = () => startFlash({ cards, sample: true, keepOrder: true, title: 'Flashcards · sample cards', onOpen: dock, on });
+  TUT = T;
+  T.t = new Tutor({ game: 'tbc', accent: '#ffd23f', dock: 'top', steps, onEnd: (why) => { if (TUT !== T) return; TUT = null; if (why === 'done') tutorialEnd(); else home(); } });
+  T.t.start();
+  flash();
+}
+function tutorialEnd() {
+  closePlay();
+  sfx('win'); confetti(70);
+  screen.innerHTML = `<div class="wrap"><div class="panel tutdone">${tutorEndHTML({ title: 'You’ve got it!', icon: '🎓', points: [
+    ['🃏', 'Flashcards: flip, then sort known from learning'], ['🧠', 'Learn quizzes you and brings misses back'], ['📥', 'Import your own notes to make a deck'], ['📝', 'Test and Party use the same cards'],
+  ], buttons: [['▶ Start learning', 'data-act="learn"', 'btn gold big'], ['📥 Import a deck', 'data-act="import"', 'btn'], ['Again', 'data-act="tutorial"', 'btn'], ['Home', 'data-act="home"', 'btn ghost']] })}</div></div>`;
 }
 
 // ---------------------------------------------------------------- TEST
