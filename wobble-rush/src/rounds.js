@@ -258,7 +258,7 @@ function buildTilt(R, w, K, r) {
   R.update = (t, dt, W) => {
     for (const c of R.seesaws) {
       let tq = 0;
-      for (const p of W.players) if (!p.out && p.ground === c) tq += (p.x - c.x);
+      for (const p of W.players) if (!p.out && !p.ghost && p.ground === c) tq += (p.x - c.x);
       if (R.remoteDyn) continue;
       c.av += (-tq * 0.9 - c.ang * 5 - c.av * 2.2) * dt;
       c.ang = Math.max(-0.42, Math.min(0.42, c.ang + c.av * dt));

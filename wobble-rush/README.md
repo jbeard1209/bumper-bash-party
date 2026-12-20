@@ -11,7 +11,8 @@ A colorful 3D obstacle-course party game for 1 to 10 players: squishy gumdrop "W
 - **Final:** Summit Scramble (climb the spiral tower, grab the crown)
 
 ## Shows
-- **Party Points:** everyone plays 6 rounds and scores points. The final is worth double.
+- **Party Points:** everyone plays 6 rounds and scores points. Rounds 1-5 are races (with the odd Tail Grab or Egg Heist); the bottom fifth is cut after rounds 3, 4 and 5. The final is always a stay-on-the-floor round (Hex Drop, Beat Bounce, Tile Twister...), last one standing wins.
+- **Ghosts:** once you finish a race you're safe and turn into a see-through ghost of yourself. You pop back to the start and can run the course again for fun, but you can't touch anyone, break doors, crack tiles or tip seesaws.
 - **Knockout:** miss the cut and you're out.
 
 Catch-up: players who are behind get a speed boost and start at the front; the leader wears a crown that slows them slightly.

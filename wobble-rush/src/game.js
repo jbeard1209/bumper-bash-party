@@ -45,13 +45,13 @@ export class Show {
   }
   partyPlan() {
     const pick = (arr) => { const a = arr.filter((x) => !this.used.includes(x)); const v = (a.length ? a : arr)[Math.floor(this.r() * (a.length || arr.length))]; this.used.push(v); return v; };
-    // 6 rounds. Nobody is out during rounds 1-5 (falls cost points); the bottom fifth by total points
-    // is cut after rounds 3, 4 and 5, so about half the field reaches the final: a last-one-standing round.
-    // Hex Drop is the final every time: three floors of vanishing tiles make a great last-one-standing
-    // showdown, but as an early round it just drags (the person asked to save it for the end).
-    const surv = POOL.survival.filter((id) => id !== 'hex');
-    this.slotPools = [POOL.race, [...POOL.race, ...POOL.tag], surv, POOL.race, [...surv, ...POOL.tag]];
-    const plan = this.slotPools.map((pool) => pick(pool)).concat('hex');
+    // 6 rounds. Rounds 1-5 are obstacle-course races, with a Tail Grab or Egg Heist now and then; the
+    // bottom fifth by total points is cut after rounds 3, 4 and 5, so about half the field reaches the
+    // final. Stay-on-the-floor rounds (Hex Drop, Beat Bounce, Tile Twister...) are ONLY ever the final,
+    // played last one standing: the person found "fewest falls wins" early rounds no fun.
+    const mixed = [...POOL.race, ...POOL.tag];
+    this.slotPools = [POOL.race, mixed, POOL.race, mixed, POOL.race, POOL.survival];
+    const plan = this.slotPools.map((pool) => pick(pool));
     this.used = [];
     return plan;
   }
@@ -78,8 +78,9 @@ export class Show {
     if (this.plan) return this.plan[this.roundNo];
     const n = this.alive().length;
     if (n <= 4 || this.roundNo >= 5) return 'summit';
-    const types = [['race'], ['race', 'tag'], ['survival'], ['race', 'survival'], ['survival', 'tag']][this.roundNo] || ['race'];
-    const inPool = (t) => POOL[t].filter((id) => id !== 'hex'); // Hex Drop only works as a final
+    // Knockout: races and the odd tail/egg round; no stay-on-the-floor rounds before the final
+    const types = [['race'], ['race', 'tag'], ['race'], ['race', 'tag'], ['race']][this.roundNo] || ['race'];
+    const inPool = (t) => POOL[t];
     let pool = types.flatMap(inPool).filter((id) => !this.used.includes(id));
     if (!pool.length) pool = types.flatMap(inPool);
     const id = pool[Math.floor(this.r() * pool.length)]; this.used.push(id); return id;
@@ -141,17 +142,16 @@ export class Show {
     const R = this.R = buildRound(msg.id, msg.seed, W);
     R.authority = this.authority;
     R.remoteDyn = !this.authority;
-    // Party Points: nobody sits out before the final. In survival rounds a fall costs points
-    // (you respawn after a moment) and the round runs on the clock instead of to the last one standing.
-    R.respawnFalls = this.mode === 'party' && R.type === 'survival' && !!R.respawnAt && !this.lastRound;
-    if (R.respawnFalls) R.timeLimit = Math.min(R.timeLimit, 75);
+    // No "fewest falls wins" rounds any more: stay-on-the-floor rounds are only ever the final (or a
+    // One Round show), played last one standing. (respawnFalls is kept off; its HUD bits are unused.)
+    R.respawnFalls = false;
     const spawns = R.spawnsFor ? R.spawnsFor(msg.players.length) : R.spawns;
     const sideN = [0, 1].map((k) => msg.players.filter((d) => d.side === k).length), sideK = [0, 0];
     W.players = msg.players.map((d) => {
       const s = R.teamSpawn && d.side >= 0 ? R.teamSpawn(d.side, sideK[d.side]++, sideN[d.side]) : spawns[d.spawn % spawns.length];
       const p = mkPlayer({ id: d.id, name: d.name, human: d.human, color: d.color, hat: d.hat, owner: d.owner, slot: d.slot,
         local: d.owner === this.me, x: s.x, y: s.y, z: s.z, yaw: s.yaw, speedMul: d.mul, tail: d.tail, crown: d.crown, side: d.side ?? -1, egg: 0, eggs: 0 });
-      p.tx = p.x; p.ty = p.y; p.tz = p.z; p.tyaw = p.yaw;
+      p.tx = p.x; p.ty = p.y; p.tz = p.z; p.tyaw = p.yaw; p.home = s;
       if (d.bot && d.owner === this.me) p.brain = makeBot(p, d.bot, msg.seed);
       return p;
     });
@@ -203,6 +203,7 @@ export class Show {
     for (const p of W.players) {
       if (!p.local || p.out) continue;
       if (R.cpFor) p.cp = Math.max(p.cp, R.cpFor(p));
+      if (p.ghost && !p.brain && R.type === 'race' && p.respawnT <= 0) this.ghostRun(p, dt);
       if (p.respawnT > 0) {
         p.respawnT -= dt;
         if (p.respawnT <= 0) {
@@ -223,10 +224,25 @@ export class Show {
     }
   }
 
+  // Ghosts: once you're over the line you are safe, and you turn into a see-through ghost of yourself.
+  // After a moment you're popped back to the start to run the course again just for fun. Ghosts still
+  // get knocked about by the course, but they can't touch other players, break doors, crack tiles or
+  // tip seesaws, and nothing they do counts.
+  ghostRun(p, dt) {
+    const W = this.world, R = this.R;
+    const back = () => {
+      const s = p.home || R.spawns[0];
+      Object.assign(p, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, vx: 0, vy: 0, vz: 0, state: 'run', ground: null, cp: 0, ghostRun: true, ghostT0: W.t });
+      W.ev('ghostrun', p);
+    };
+    if (!p.ghostRun) { p.ghostWait = (p.ghostWait || 0) + dt; if (p.ghostWait > 2.2 && this.phase === 'play') back(); return; }
+    if (p.z > R.finishZ && p.y > R.finishMinY) { W.ev('ghostlap', p, { tm: W.t - p.ghostT0 }); p.ghostRun = false; p.ghostWait = 0.6; }
+  }
+
   remoteTriggers() {
     const W = this.world, R = this.R;
     for (const p of W.players) {
-      if (p.local || p.out) continue;
+      if (p.local || p.out || p.ghost) continue;
       const g = p.groundId >= 0 ? W.cols[p.groundId] : null;
       p.ground = g || null;
       if (g && R.onTouch) R.onTouch(p, g, true, W);
@@ -240,7 +256,7 @@ export class Show {
     if (R.type === 'race') {
       // a remote player is drawn a moment behind: judge the finish on where they last said they were
       for (const p of P) if (!p.done && !p.out && Math.max(p.z, p.local ? p.z : p.tz ?? p.z) > R.finishZ && Math.max(p.y, p.local ? p.y : p.ty ?? p.y) > R.finishMinY && p.respawnT <= 0) {
-        p.done = true; p.rank = ++this.finishCount; p.finishT = W.t; W.ev('finish', p, { rank: p.rank });
+        p.done = true; p.ghost = true; p.rank = ++this.finishCount; p.finishT = W.t; W.ev('finish', p, { rank: p.rank });
       }
       if (this.mode === 'knockout' && this.finishCount >= this.Q) return this.endRound();
       if (this.finishCount >= active.length) return this.endRound();
@@ -368,7 +384,7 @@ export class Show {
     for (const a of s.P) {
       const p = W.players.find((q) => q.id === a[0]); if (!p) continue;
       const f = a[6];
-      p.out = !!(f & 1); p.done = !!(f & 2); p.tail = !!(f & 4); p.rank = a[9]; p.tailCd = a[10] ? 1 : 0; p.egg = f & 32 ? (p.egg || 1) : 0;
+      p.out = !!(f & 1); p.done = !!(f & 2); p.ghost = p.done && !!this.R && this.R.type === 'race'; p.tail = !!(f & 4); p.rank = a[9]; p.tailCd = a[10] ? 1 : 0; p.egg = f & 32 ? (p.egg || 1) : 0;
       if (p.local) continue;
       p.tx = a[1]; p.ty = a[2]; p.tz = a[3]; p.tyaw = a[4]; p.state = STATES[a[5]] || 'run'; p.hidden = !!(f & 8);
       pushSample(p, s.rt, a[1], a[2], a[3], a[4], a[7], a[8]);
