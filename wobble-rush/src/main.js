@@ -717,6 +717,16 @@ function edgeMarks(S) {
   marks.update(items);
 }
 
+// your own way along a race course: a bar from start to finish with a notch per checkpoint
+function courseBar(Rd, p) {
+  const end = Rd.finishZ || 100, f = (z) => Math.max(0, Math.min(1, z / end));
+  const cps = (Rd.checkpoints || []).filter((c) => c.i > 0);
+  const got = cps.filter((c) => (p.cp || 0) >= c.i).length;
+  const ticks = cps.map((c) => `<i class="${(p.cp || 0) >= c.i ? 'on' : ''}" style="left:${(f(c.z) * 100).toFixed(1)}%"></i>`).join('');
+  const label = cps.length ? `Checkpoints ${got} / ${cps.length}` : 'Course';
+  return `<div class="course"><div class="trk"><b style="width:${(f(p.z) * 100).toFixed(1)}%"></b>${ticks}<em>🏁</em></div><small>${label}</small></div>`;
+}
+
 // ---------------- HUD ----------------
 function renderHudFrame() {
   const S = app.show; if (!S || !S.R) return;
@@ -734,7 +744,8 @@ function renderHudFrame() {
   tension.update(tl, showTimer);
   const P = W.players, act = P.filter((p) => !p.out);
   let info = '';
-  if (Rd.type === 'race') info = S.mode === 'knockout' ? `🏁 Qualified <b>${S.finishCount || P.filter((p) => p.done).length}</b> / ${S.Q}` : `🏁 Finished <b>${P.filter((p) => p.done).length}</b> / ${P.length}`;
+  // counts players over the line (it read like "levels completed" before, so it says players)
+  if (Rd.type === 'race') info = S.mode === 'knockout' ? `🏁 <b>${S.finishCount || P.filter((p) => p.done).length}</b> of ${S.Q} spots taken` : `🏁 <b>${P.filter((p) => p.done).length}</b> of ${P.length} players finished`;
   else if (Rd.type === 'survival' && Rd.respawnFalls) info = `💪 Don't fall! <b>${P.filter((p) => !p.falls).length}</b> still spotless`;
   else if (Rd.type === 'survival') info = `💪 Still standing <b>${act.length}</b>${S.mode === 'knockout' ? ` · top ${S.Q} go through` : ''}`;
   else if (Rd.type === 'tag') info = `🦊 Tails <b>${P.filter((p) => p.tail).length}</b> / ${P.length}`;
@@ -758,7 +769,9 @@ function renderHudFrame() {
     if (Rd.type === 'race' && S.phase === 'play') {
       const order = [...P].sort((a, b) => S.progress(b) - S.progress(a));
       const pos = order.indexOf(p) + 1; s += `<div class="pos">${ordinal(pos)}</div>`;
+      if (!p.done) s += courseBar(Rd, p);
     }
+    if (Rd.type === 'race' && p.done && (S.phase === 'play' || S.phase === 'over')) s += `<div class="boost done">🏁 You finished ${ordinal(p.rank || 1)}!</div>`;
     if (p.speedMul > 1.005) s += `<div class="boost">⚡ Underdog boost +${Math.round((p.speedMul - 1) * 100)}%</div>`;
     else if (p.speedMul < 0.995) s += `<div class="boost crown">👑 Leader's crown −${Math.round((1 - p.speedMul) * 100)}%</div>`;
     if (Rd.type === 'tag') s += `<div class="boost ${p.tail ? '' : 'bad'}">${p.tail ? '🦊 You have a tail! Run!' : '🎯 Steal a tail!'}</div>`;

@@ -126,6 +126,14 @@ input[type=range] { flex: 1; accent-color: var(--pink); }
 .vbadge .pos { font-size: 46px; color: #fff; -webkit-text-stroke: 8px var(--ink); paint-order: stroke fill; line-height: 1; }
 .vbadge .boost { background: linear-gradient(90deg, #ffd23f, #ff9f1c); color: var(--ink); border-radius: 99px; padding: 4px 14px; font-size: 14px; box-shadow: 0 3px 0 rgba(43, 29, 74, 0.2); }
 .vbadge .boost.crown { background: #fff; } .vbadge .boost.bad { background: rgba(43, 29, 74, 0.75); color: #fff; }
+.vbadge .boost.done { background: linear-gradient(90deg, #7ee8a2, #3fd18a); }
+.vbadge .course { display: flex; flex-direction: column; align-items: center; gap: 3px; background: rgba(43, 29, 74, 0.72); border-radius: 14px; padding: 7px 14px 5px; backdrop-filter: blur(6px); }
+.vbadge .course .trk { position: relative; width: 190px; height: 10px; border-radius: 99px; background: rgba(255, 255, 255, 0.22); margin-right: 14px; }
+.vbadge .course .trk b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; background: linear-gradient(90deg, #ff5fa2, #ffd23f); transition: width 0.15s linear; }
+.vbadge .course .trk i { position: absolute; top: -3px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px; background: rgba(255, 255, 255, 0.55); }
+.vbadge .course .trk i.on { background: #ffd23f; box-shadow: 0 0 6px #ffd23f; }
+.vbadge .course .trk em { position: absolute; right: -18px; top: -5px; font-style: normal; font-size: 14px; }
+.vbadge .course small { color: #fff; font-size: 12px; opacity: 0.9; }
 #hud-center { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 .bigtxt { font-size: clamp(90px, 20vw, 220px); color: #fff; -webkit-text-stroke: 16px var(--ink); paint-order: stroke fill; animation: bigpop 0.9s ease-out forwards; }
 .bigtxt.go { color: var(--sun); }
@@ -287,3 +295,6 @@ body.wr-touch .rtip { font-size: 12px; margin-top: 4px; padding: 4px 10px; line-
 @media (orientation: portrait) { body.wr-touch #intro .card { max-width: 90vw; } body.wr-touch #intro { padding-bottom: calc(24px + env(safe-area-inset-bottom)); } }
 /* the controls card would sit on top of the flyover too: it comes back for the countdown */
 body.wr-touch.wr-intro #ctl-panel { display: none; }
+/* race course bar: smaller on phones and in split screen */
+@media (max-height: 500px), (max-width: 560px) { .vbadge .course { padding: 5px 10px 4px; } .vbadge .course .trk { width: 130px; height: 8px; } .vbadge .course small { font-size: 11px; } }
+#hud.split .vbadge .course .trk { width: 140px; }
