@@ -356,7 +356,7 @@ function showHow() {
     <p class="sub">You never move a piece by hand. You choose <b>what</b> to drop, <b>where</b>, and <b>which way it faces</b>. Then it walks and fights on its own.</p>
     <div class="steps">
       <div class="st"><b>1</b><h3>Take ground</h3><p>Squares your pieces walk over or cover turn your colour and <b>stay</b> yours. You can drop on any square of your colour, so ground is how you get close.</p></div>
-      <div class="st"><b>2</b><h3>Reach a king</h3><p>You can drop on any square you own except within ${RULES.yard} of an enemy king (those show a red dotted rim): the last steps you have to walk. Its flag goes up black when your fighters are close.</p></div>
+      <div class="st"><b>2</b><h3>Reach a king</h3><p>You can drop on any square in your colour, anywhere on the board, except the squares touching an enemy king (those show a red dotted rim): the last step you have to walk. Its flag goes up black when your fighters are close.</p></div>
       <div class="st"><b>3</b><h3>Hold the square</h3><p>A fighting piece standing next to an enemy king for <b>${RULES.breach} s</b> takes it (the flag turns red). A defending fighter right next to the attacker pauses the clock. The king hits back, weakly. Last king standing wins; at the bell, the most ground wins.</p></div>
     </div>
     <ul class="rules">
@@ -661,7 +661,7 @@ function canPlaceMsg(m, l, x, y) {
   if (C.kind === 'spell') return m.canAimAt(l.seat, x, y) ? '' : 'Too far from your ground';
   if (!m.floor(x, y)) return 'Not a floor square';
   if (m.occ[m.idx(x, y)] !== 0) return 'That square is taken';
-  if (!m.canDropAt(l.seat, x, y)) return m.own[m.idx(x, y)] === -2 ? 'Contested: nobody can drop there' : m.own[m.idx(x, y)] === teamOf(m, l.seat) && m.inYard(l.seat, x, y) ? `Too close to their king: walk in from ${RULES.yard + 1} squares out` : 'Only on your home or ground you own';
+  if (!m.canDropAt(l.seat, x, y)) return m.own[m.idx(x, y)] === -2 ? 'Contested: nobody can drop there' : m.own[m.idx(x, y)] === teamOf(m, l.seat) && m.inYard(l.seat, x, y) ? 'Touching their king: drop one square further out and walk in' : 'Only on your home or ground you own';
   return '';
 }
 function tryPlace(l, x, y, f = l.f) {
@@ -1103,7 +1103,7 @@ const TUT = [
   { h: 'Drop your first piece', p: () => `${T_GLYPH.Click} a card in your hand, then ${T_GLYPH.click} a glowing square next to your king.`, done: (m, p) => p.played >= 1 },
   { h: 'Take ground', p: () => 'After its 1 s load-up, your piece walks forward and paints the squares it covers. They STAY your colour. Now drop a piece on that new ground, outside your home.', done: (m, p, T) => T.away },
   { h: 'Choose a facing', p: () => 'Pieces walk the way they face. Click a square, then click one of the arrows round it to choose the way it starts walking: try sideways. (Or press and drag in one move.)', done: (m, p, T) => T.aimed },
-  { h: 'Take their king', p: () => `Win by holding a square next to the Rival’s king with a fighting piece for ${RULES.breach} s. You can’t drop within ${RULES.yard} squares of a king, so drop just outside and let your piece walk in. The king hits back, weakly.`, done: () => false },
+  { h: 'Take their king', p: () => `Win by holding a square next to the Rival’s king with a fighting piece for ${RULES.breach} s. You can drop on any square in your colour except the ones touching a king, so drop close and let your piece walk the last step. The king hits back, weakly.`, done: () => false },
 ];
 function startTutorial() {
   initAudio(); S.couch = false;
@@ -1146,7 +1146,7 @@ function coach(m) {
   if (!S.hintT || S.locals.length !== 1 || S.role === 'guest') return;
   const l = S.locals[0], p = m.p[l.seat];
   if (m.t > 2 && !S.said.a) { S.said.a = 1; hintOnce('drop', 'Click a card, then a square in your colour, then click an arrow to choose which way it walks (sideways works too).'); }
-  if (m.t > 25 && !S.said.b) { S.said.b = 1; hintOnce('ground', `Your pieces paint the squares they cover. You can drop on any square you own (not within ${RULES.yard} of an enemy king), so build a chain out toward theirs.`); }
+  if (m.t > 25 && !S.said.b) { S.said.b = 1; hintOnce('ground', `Your pieces paint the squares they cover. You can drop on any square in your colour, anywhere on the board (just not touching an enemy king), so paint a path toward theirs.`); }
   if (p.played > 3 && m.t > 60 && !S.said.c) { S.said.c = 1; hintOnce('hoverzone', 'Hover any piece to see the squares it strikes. Once a piece runs out of its starting way, it turns for the nearest enemy king by itself.'); }
 }
 

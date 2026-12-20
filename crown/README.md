@@ -12,8 +12,9 @@ share ground and fall together. At the bell (Quick 3 min, Standard 5, Long 8) th
 
 **Ground:** squares your pieces walk over or cover are painted your colour and **stay** yours.
 Neutral ground paints at once; enemy ground goes striped and flips after 3 s held alone. Home
-squares never change hands. You drop on any square of your own colour except within 3 squares of a
-live enemy king (outside your own home squares), so the last stretch is always walked.
+squares never change hands. You drop on any square of your own colour, anywhere on the board, except the 8 squares touching
+a live enemy king (RULES.yard 1), so the last step is always walked. (Dec 20: was 3; the person
+wanted "if it's my colour I can place there". Bot games went from ~83 s to ~63 s.)
 
 **Pace:** energy caps at 10, starts at 0, refills 1 per 2.4 s, twice as fast in the last minute,
 +15 % per gold well (shrine) you own and up to +30 % when you are behind on ground. Every card
@@ -34,7 +35,7 @@ reach and special rules. No hidden bonus damage: counters come from roles you ca
 slow melee, fast divers beat range, big tanks beat divers, splash beats cheap crowds, hoppers skip
 front lines). Each hand card shows them as rings: green = beats, red = weak to.
 
-**Danger flag:** each king's flag goes up black when enemy fighters are in its yard and red
+**Danger flag:** each king's flag goes up black when enemy fighters are within 3 squares (RULES.warn) and red
 while a breach countdown runs. No alarm sound.
 
 ## Pieces
