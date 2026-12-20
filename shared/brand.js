@@ -116,6 +116,17 @@
         'Pass and play: whoever is last gets 5 extra seconds on every turn.',
       ],
     },
+    tbc: {
+      title: 'TBC Study', lines: ['TBC', 'STUDY'], kicker: 'Study game',
+      tagline: 'Know your model cold.',
+      accent: '#3d8bff', a: ['#ffffff', '#bcd8ff'], b: ['#ffe27a', '#3d8bff'], ink: '#071233',
+      tips: [
+        'Learn mode asks the cards you miss again a few questions later.',
+        'Typed answers forgive typos, units and short forms: NPV, 12%, C$1.2bn.',
+        'Your decks never leave this device. Back them up from Decks.',
+        'Pitch Q&A: say the number, where it lives in the model, and why you chose it.',
+      ],
+    },
     popoff: {
       title: 'Pop Off', lines: ['POP', 'OFF!'], kicker: 'Word party',
       tagline: 'Name it before your balloon pops.',

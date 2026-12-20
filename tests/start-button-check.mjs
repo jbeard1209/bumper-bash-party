@@ -30,7 +30,7 @@ const VIEWS = { 'iPhone upright': [390, 844], 'iPhone sideways': [844, 390], 'SE
 const NAV = {
   kart: ['#b-play', '#b-go'], boxfire: ['[data-act=solo]', '[data-act=start]'], 'turbo-goal': ['[data-a=custom]', '[data-a=go]'],
   shardfall: ['#h-play', '#lb-start'], 'wobble-rush': ['[data-go=local]', '[data-go=start]'], crown: ['[data-act=cpu]', '#go'],
-  longshot: ['[data-mode=party]', '#go'], popoff: ['[data-act=play]', '[data-act=start],[data-act=go]'], throwdown: ['[data-go=setup][data-kind=cpu]', '[data-a=go]'],
+  longshot: ['[data-mode=party]', '#go'], tbc: ['[data-mode=test]', '[data-act=start]'], popoff: ['[data-act=play]', '[data-act=start],[data-act=go]'], throwdown: ['[data-go=setup][data-kind=cpu]', '[data-a=go]'],
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = false;
