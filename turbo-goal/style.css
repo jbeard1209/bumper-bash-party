@@ -323,3 +323,11 @@ body.tg-upright #rotate { display: flex; position: fixed; inset: 0; z-index: 80;
 @keyframes tgTurn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
 @media (prefers-reduced-motion: reduce) { #rotate b { animation: none; } }
 #screen:has(> .tg-setup) { padding: 0; overflow: hidden; }
+
+/* Watch bots: no player is driving, so no boost gauge; "Skip to result" shows a progress card */
+body.tg-watch .boost { display: none !important; }
+#skipcard { position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%); z-index: 55; min-width: 240px; padding: 16px 22px; border-radius: 16px; background: rgba(8, 10, 20, .88); border: 1px solid rgba(255, 255, 255, .16); color: #fff; font-family: var(--hd); text-align: center; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 10px 40px rgba(0, 0, 0, .5); pointer-events: none; }
+#skipcard b { font-size: 22px; }
+#skipcard .skc { font-size: 16px; opacity: .85; }
+#skipcard .skb { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .15); overflow: hidden; }
+#skipcard .skb i { display: block; height: 100%; width: 0; background: #ffb703; }
