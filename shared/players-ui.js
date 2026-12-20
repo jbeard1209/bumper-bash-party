@@ -1,7 +1,7 @@
 // The hub's player panel and rivalry card: switch who's playing, see your record in every game,
 // every head-to-head, and move a profile to another device with a transfer code.
 import { sharedName, setSharedName } from './profile.js';
-import { profile, localPlayers, pairsFor, gameName, exportCode, importCode, keyOf, reload } from './stats.js';
+import { profile, localPlayers, pairsFor, gameName, exportCode, importCode, keyOf, reload, timeFor, timeText, guestMatches, GUEST } from './stats.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pct = (w, p) => (p ? Math.round((w / p) * 100) + '%' : '–');
@@ -49,6 +49,8 @@ const CSS = `
 #plbox .pr .t span{color:var(--acc,#ffd23f)}
 #plbox .pr .d{font-weight:700;font-size:12.5px;opacity:.75;margin-top:3px}
 #plbox .x{float:right}
+#plbox h4 .in{display:inline-block;vertical-align:middle;margin-left:10px;padding:4px 10px;border-radius:999px;font:900 11px 'Nunito',sans-serif;letter-spacing:.12em;text-transform:uppercase;color:#0b2a14;background:#7be495}
+#plbox .kept{margin-top:10px;padding:9px 12px;border-radius:12px;font-weight:800;font-size:13.5px;color:#120a2a;background:var(--acc,#ffd23f)}
 #plbox .msg{font-weight:800;font-size:13px;margin-top:6px;min-height:1em;color:#9ff0b0}
 #plbox .msg.bad{color:#ff9db0}
 @media (max-width:760px) and (orientation:portrait){#rvcard{position:relative;right:auto;top:auto;width:auto;margin:16px 18px 0}}
@@ -107,18 +109,25 @@ export function mountPlayers({ onChange = () => {}, sound = () => {} } = {}) {
     const others = localPlayers().filter((x) => keyOf(x.name) !== keyOf(me));
     const games = p ? Object.entries(p.games).sort((a, b) => b[1].p - a[1].p) : [];
     const pairs = pairsFor(me);
-    box.innerHTML = `<div class="pn" role="dialog" aria-label="Players">
+    const time = timeFor(me || GUEST);
+    // games with play time but no finished match yet still get a row
+    for (const g of Object.keys(time.games)) if (me && !games.some(([id]) => id === g)) games.push([g, { p: 0, w: 0, best: 0 }]);
+    const kept = !me ? guestMatches() : 0;
+    const keptBits = [kept ? `${kept} match${kept === 1 ? '' : 'es'}` : '', !me && time.total >= 60 ? timeText(time.total) + ' of play time' : ''].filter(Boolean).join(' and ');
+    box.innerHTML = `<div class="pn" role="dialog" aria-label="${me ? 'Players' : 'Sign in'}">
       <button class="x" id="pl-x" aria-label="Close">✕</button>
-      <h4>${me ? esc(me) : 'Who’s playing?'}</h4>
-      <p class="s">${p ? `${p.p} match${p.p === 1 ? '' : 'es'} · ${p.w} win${p.w === 1 ? '' : 's'}${p.best >= 2 ? ` · best streak ${p.best}` : ''}` : 'Every game on this device uses this name, so you only type it once.'}</p>
-      <form id="pl-f" class="row" style="margin-top:12px"><input id="pl-n" maxlength="14" autocomplete="nickname" placeholder="Your name" value="${esc(me)}" style="flex:1;min-width:180px"><button class="go" id="pl-ok">${me ? 'Rename' : 'Save'}</button></form>
-      ${others.length ? `<h5>Switch player</h5><div class="row">${others.map((o) => `<button class="who" data-who="${esc(o.name)}">${esc(o.name)}${o.p ? ` <small style="opacity:.6">${o.p} played</small>` : ''}</button>`).join('')}</div>` : ''}
+      <h4>${me ? `${esc(me)}<span class="in">Signed in</span>` : 'Sign in'}</h4>
+      <p class="s">${me ? `${timeText(time.total)} played${p ? ` · ${p.p} match${p.p === 1 ? '' : 'es'} · ${p.w} win${p.w === 1 ? '' : 's'}${p.best >= 2 ? ` · best streak ${p.best}` : ''}` : ''}` : 'Type a username. No password. Your play time and wins in every game are saved under it on this device.'}</p>
+      ${keptBits ? `<div class="kept">${keptBits} already played here will go to your name.</div>` : ''}
+      ${me ? '' : `<form id="pl-f" class="row" style="margin-top:12px"><input id="pl-n" maxlength="14" autocomplete="nickname" autocapitalize="words" enterkeyhint="go" placeholder="Username" style="flex:1;min-width:180px"><button class="go" id="pl-ok">Sign in</button></form>`}
+      ${others.length ? `<h5>${me ? 'Switch player' : 'Played here before'}</h5><div class="row">${others.map((o) => `<button class="who" data-who="${esc(o.name)}">${esc(o.name)}${o.p ? ` <small style="opacity:.6">${o.p} played</small>` : ''}</button>`).join('')}</div>` : ''}
+      ${me ? `<h5>Someone else playing?</h5><form id="pl-f" class="row"><input id="pl-n" maxlength="14" autocomplete="off" autocapitalize="words" enterkeyhint="go" placeholder="Their username" style="flex:1;min-width:180px"><button id="pl-ok">Sign in</button></form>` : ''}
       ${pairs.length ? `<h5 id="pl-rv">Rivalries</h5>${pairs.map((r) => {
         const s = side(r, me);
         const gl = Object.entries(r.g).map(([g, v]) => { const x = s.gi(v); return `${esc(gameName(g))} ${x[0]}–${x[1]}`; }).join(' · ');
         return `<div class="pr"><div class="t">${esc(s.me)} vs ${esc(s.them)} <span>${s.mine} – ${s.theirs}</span></div><div class="d">${gl}</div><div class="d">${lastLine(r)}</div></div>`;
       }).join('')}` : `<h5>Rivalries</h5><p class="s">Play anyone, on this device or online, and your head-to-head record shows up here.</p>`}
-      ${games.length ? `<h5>Your games</h5><table><tr><th>Game</th><th>Played</th><th>Won</th><th>Win rate</th><th>Best streak</th></tr>${games.map(([g, s]) => `<tr><td>${esc(gameName(g))}</td><td>${s.p}</td><td>${s.w}</td><td>${pct(s.w, s.p)}</td><td>${s.best}</td></tr>`).join('')}</table>` : ''}
+      ${games.length ? `<h5>Your games</h5><table><tr><th>Game</th><th>Time</th><th>Played</th><th>Won</th><th>Win rate</th></tr>${games.map(([g, s]) => `<tr><td>${esc(gameName(g))}</td><td>${time.games[g] ? timeText(time.games[g]) : '–'}</td><td>${s.p}</td><td>${s.w}</td><td>${pct(s.w, s.p)}</td></tr>`).join('')}</table>` : ''}
       <h5>Move to another device</h5>
       <p class="s">Copy your code here, then paste it on the other device’s Players panel. Bringing a code over twice is safe.</p>
       <div class="row" style="margin-top:8px">${me && p ? '<button id="pl-copy">Copy my code</button>' : ''}<button id="pl-paste">Paste a code</button></div>
@@ -130,8 +139,11 @@ export function mountPlayers({ onChange = () => {}, sound = () => {} } = {}) {
     const say = (t, bad) => { const m = $('#pl-msg'); m.textContent = t; m.classList.toggle('bad', !!bad); };
     if (msg) { say(msg); msg = ''; }
     $('#pl-x').onclick = close;
-    $('#pl-f').onsubmit = (e) => { e.preventDefault(); const v = $('#pl-n').value.trim(); if (!v) return; setSharedName(v); sound(); changed(); open(); };
-    box.querySelectorAll('[data-who]').forEach((b) => b.addEventListener('click', () => { setSharedName(b.dataset.who); sound(); changed(); open(); }));
+    $('#pl-f').onsubmit = (e) => { e.preventDefault(); const v = $('#pl-n').value.trim(); if (!v) return;
+      setSharedName(v);
+      if (keyOf(sharedName()) !== keyOf(v)) { say('Pick a different username: that one is used for guests.', true); return; }
+      msg = `Signed in as ${sharedName()}.`; sound(); changed(); open(); };
+    box.querySelectorAll('[data-who]').forEach((b) => b.addEventListener('click', () => { setSharedName(b.dataset.who); msg = `Signed in as ${sharedName()}.`; sound(); changed(); open(); }));
     if ($('#pl-copy')) $('#pl-copy').onclick = async () => {
       const code = exportCode(me);
       try { await navigator.clipboard.writeText(code); say('Code copied. Paste it on your other device.'); }

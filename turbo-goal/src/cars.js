@@ -10,21 +10,21 @@ export const BODIES = [
     body: [[-1.32, 0.2], [1.3, 0.2], [1.42, 0.34], [1.32, 0.52], [0.6, 0.64], [-1.02, 0.68], [-1.3, 0.64], [-1.38, 0.38]],
     cabin: [[0.62, 0.6], [0.12, 1.02], [-0.55, 1.04], [-1.0, 0.64]],
     width: 1.78, cabinW: 1.36, wheelR: 0.42, wing: true,
-    sc: { len: 2.86, top: [[1, 0.56], [0.8, 0.64], [0.35, 0.68], [-0.5, 0.7], [-1, 0.68]], cab: [0.48, -0.7, 1.1, 0.72], stripe: true },
+    sc: { len: 2.86, top: [[1, 0.66], [0.8, 0.69], [0.35, 0.7], [-0.5, 0.7], [-1, 0.7]], cab: [0.48, -0.7, 1.1, 0.72], stripe: true },
   },
   {
     id: 'viper', name: 'Viper', blurb: 'Long and low',
     body: [[-1.36, 0.22], [1.36, 0.22], [1.5, 0.3], [1.42, 0.42], [0.45, 0.6], [-1.1, 0.64], [-1.36, 0.6], [-1.42, 0.36]],
     cabin: [[0.5, 0.58], [-0.02, 0.92], [-0.6, 0.93], [-1.05, 0.62]],
     width: 1.74, cabinW: 1.28, wheelR: 0.4, wing: true,
-    sc: { len: 3.0, top: [[1, 0.48], [0.75, 0.56], [0.2, 0.62], [-0.6, 0.66], [-1, 0.64]], cab: [0.3, -0.74, 1.0, 0.66], stripe: true },
+    sc: { len: 3.0, top: [[1, 0.6], [0.75, 0.63], [0.2, 0.65], [-0.6, 0.66], [-1, 0.66]], cab: [0.3, -0.74, 1.0, 0.66], stripe: true },
   },
   {
     id: 'brute', name: 'Brute', blurb: 'Tall and tough',
     body: [[-1.3, 0.24], [1.3, 0.24], [1.36, 0.4], [1.32, 0.7], [0.75, 0.76], [-1.2, 0.78], [-1.34, 0.72], [-1.36, 0.4]],
     cabin: [[0.72, 0.72], [0.35, 1.16], [-0.85, 1.18], [-1.1, 0.76]],
     width: 1.86, cabinW: 1.5, wheelR: 0.46, wing: false,
-    sc: { len: 2.8, top: [[1, 0.7], [0.85, 0.78], [0.45, 0.8], [-0.5, 0.82], [-1, 0.8]], cab: [0.55, -0.86, 1.24, 0.84], stripe: false },
+    sc: { len: 2.8, top: [[1, 0.8], [0.85, 0.82], [0.45, 0.82], [-0.5, 0.82], [-1, 0.82]], cab: [0.55, -0.86, 1.24, 0.84], stripe: false },
   },
 ];
 
@@ -93,28 +93,28 @@ export function sculptBody(def, paint, accent, glass) {
       if (s > sF + 0.02 || s < sR - 0.02) continue;
       const k = (s - sR) / (sF - sR); // 0 rear .. 1 front
       y0 = base - 0.06;
-      top = base + (roof - base) * Math.min(1, Math.sin(Math.min(1, Math.max(0, k)) * Math.PI) * 2.6) * (k > 0.5 ? 1 - Math.pow((k - 0.5) * 2, 2.2) * 0.85 : 1);
+      top = base + (roof - base) * Math.min(1, Math.sin(Math.min(1, Math.max(0, k)) * Math.PI) * 6) * (k > 0.5 ? 1 - Math.pow((k - 0.5) * 2, 5) * 0.55 : 1);
       a = def.cabinW / 2;
     }
-    const e = glass ? Math.pow(Math.max(0, 1 - Math.pow(Math.abs(((s - (sc.cab[0] + sc.cab[1]) / 2) / ((sc.cab[0] - sc.cab[1]) / 2 + 0.03))), 16)), 1 / 16) : Math.pow(Math.max(0, 1 - Math.pow(Math.abs(s), 18)), 1 / 18);
+    const e = glass ? Math.pow(Math.max(0, 1 - Math.pow(Math.abs(((s - (sc.cab[0] + sc.cab[1]) / 2) / ((sc.cab[0] - sc.cab[1]) / 2 + 0.03))), 40)), 1 / 40) : Math.pow(Math.max(0, 1 - Math.pow(Math.abs(s), 48)), 1 / 48);
     const ha = a * e, hb = (top - y0) / 2 * (glass ? 1 : Math.pow(e, 0.15)), cy = (top + y0) / 2;
     for (let i = 0; i < NT; i++) {
       const th = (i / NT) * Math.PI * 2;
       const ct = Math.cos(th), st = Math.sin(th);
-      const n = glass ? 6 : 8; // high superellipse power = boxy, flat-sided sections
+      const n = glass ? 14 : 22; // high superellipse power = boxy, flat-sided sections with tight corners
       let x = ha * Math.sign(ct) * Math.pow(Math.abs(ct), 2 / n);
       let y = cy + hb * Math.sign(st) * Math.pow(Math.abs(st), 2 / n);
       if (!glass) {
         // tumblehome: narrower toward the top
         const t01 = (y - y0) / Math.max(0.01, top - y0);
-        x *= 1 - Math.max(0, t01 - 0.8) * 0.12;
+        x *= 1 - Math.max(0, t01 - 0.8) * 0.03;
         // wheel arches
         let arch = 0;
         for (const ws of wheelS) arch += Math.exp(-Math.pow((s - ws) / 0.17, 2));
         x += Math.sign(x) * 0.07 * arch * Math.max(0, Math.min(1, (0.62 - y) / 0.25)) * e;
       } else {
         const t01 = (y - y0) / Math.max(0.01, top - y0);
-        x *= 1 - t01 * 0.12;
+        x *= 1 - t01 * 0.05;
       }
       pos.push(x, y - RIDE, s * halfL * (glass ? 1 : 1));
       if (glass) c.setRGB(1, 1, 1);

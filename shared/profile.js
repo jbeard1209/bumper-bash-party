@@ -1,7 +1,7 @@
 // One player name shared by every game on this device (and the hub), so you type it once.
 // Each game keeps its own name field; it reads the shared name on load and writes it back on save.
 const KEY = 'bbp.profile.v1';
-const isDefault = (n) => !n || /^(player( \d+)?|guest|you|host)$/i.test(String(n).trim());
+const isDefault = (n) => !n || /^(player( \d+)?|guest|you|host)$/i.test(String(n).trim()) || /^~/.test(String(n).trim()); // '~guest' is where signed-out play is kept (stats.js)
 
 function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } }
 

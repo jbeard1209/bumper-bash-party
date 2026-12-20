@@ -800,7 +800,7 @@ function runGame(dt, t) {
   if (S.replay && (g.over || (skipNow && !S.skipHeld))) endReplay();
   S.skipHeld = skipNow;
   const rview = S.replay ? replayFrame(g, dt, t) : null;
-  if (!rview) { const me = g.byId(S.myId); for (const p of g.players) { p.isMe = p.id === S.myId; p.enemyOfMe = !!me && p !== me && g.enemies(me, p); p.mateOfMe = !!me && p !== me && g.mode.teams && p.team === me.team && p.alive; p.markedForMe = p.enemyOfMe && p.markT > 0 && p.alive && (g.mode.teams ? p.markTeam === me.team : false); p.bounty = g.bountyOn ? bountyOf(p) : 1; R.updateAvatar(p, dt, t, true); } }
+  if (!rview) { const me = g.byId(S.myId); for (const p of g.players) { p.isMe = p.id === S.myId; p.enemyOfMe = !!me && p !== me && g.enemies(me, p); p.mateOfMe = !!me && p !== me && g.mode.teams && p.team === me.team && p.alive; p.markedForMe = p.enemyOfMe && p.markT > 0 && p.alive && (g.mode.teams ? p.markTeam === me.team : false); p.bounty = g.bountyOn ? bountyOf(p) : 1; R.updateAvatar(p, dt, t, !p.enemyOfMe || tagSeen(g, p, t)); } }
   recordFrame(g);
   if (!S.orderChip && S.view === 'play' && !S.watch) { // show the squad order chip once there are bot teammates
     const meP = g.byId(S.myId);
@@ -872,6 +872,19 @@ function sideWord(me, yaw, x, z) {
   while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
   return Math.abs(d) < 0.6 ? 'ahead' : Math.abs(d) > 2.4 ? 'behind you' : d > 0 ? 'left' : 'right';
 }
+// An enemy's name floats above their head, so it could poke over a wall that hides the head and give
+// them away. Show it only while the camera has a clear line to the head (checked 5 times a second,
+// each enemy on its own beat, so it costs next to nothing).
+function tagSeen(g, p, t) {
+  if (!p.alive) return false;
+  if (!(t < p.tagSeenAt)) {
+    p.tagSeenAt = t + 0.2 + (p.id % 5) * 0.01;
+    const c = R.camera.position;
+    p.tagSeen = canSee(g.map, c, { x: p.x, y: p.y + (p.crouch ? 1.15 : 1.7), z: p.z });
+  }
+  return p.tagSeen;
+}
+
 // ping (T / d-pad down / 📍): mark the enemy you are looking at for your team
 function pingSight(g, me) {
   if (!g.mode.teams || g.mode.coop) return;
