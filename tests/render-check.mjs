@@ -107,6 +107,34 @@ for (const name of engines) {
     if (res.error || errs.length || res.some((r) => r.nanOrInf > 0 || r.darkShare > 0.9)) { failed = true; console.error(`FAIL ${name}: Throwdown render check`); }
     await pg.close();
   }
+  // Side Kick (turbo-goal/side/): a 2v2 bot match on the side-on stadium, plus goal effects
+  {
+    const pg = await browser.newPage({ viewport: { width: 960, height: 540 } });
+    const errs = [];
+    pg.on('pageerror', (e) => errs.push(e.message));
+    await pg.goto(`${base}/turbo-goal/side/index.html?dev`);
+    await pg.waitForFunction(() => window.__sk && window.__sk.view, null, { timeout: 60000 });
+    const res = await pg.evaluate(async () => {
+      const K = window.__sk; document.getElementById('fe-boot')?.remove();
+      K.startMatch('watch', { size: 2 });
+      const out = [];
+      for (const secs of [1, 5, 9]) {
+        while (K.S.game.time < secs) K.S.game.update(1 / 60, (g) => K.S.bots.forEach((b, i) => b && g.setInput(i, b.think(1 / 120))));
+        if (secs === 5) K.view.goal(20, 8, 0);
+        const st = { cars: K.S.game.cars.map((c) => ({ ...c, x: c.x, y: c.y })), ball: { x: K.S.game.ball.x, y: K.S.game.ball.y, vx: 0, vy: 0, ang: 0, team: 0 } };
+        K.view.render(0.016, st);
+        const gl = K.view.renderer.getContext(), W = gl.drawingBufferWidth, H = gl.drawingBufferHeight;
+        const px = new Uint8Array(W * H * 4); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        let dark = 0;
+        for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] < 12) dark++;
+        out.push({ t: secs, darkShare: +(dark / (W * H)).toFixed(3) });
+      }
+      return out;
+    }).catch((e) => ({ error: e.message }));
+    console.log(name, 'side-kick', JSON.stringify(res), errs.length ? 'page errors: ' + errs.join(' | ') : '');
+    if (res.error || errs.length || res.some((r) => r.darkShare > 0.9)) { failed = true; console.error(`FAIL ${name}: Side Kick render check`); }
+    await pg.close();
+  }
   await browser.close();
 }
 server.close();
