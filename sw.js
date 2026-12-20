@@ -68,7 +68,7 @@ async function stored(url, res) {
 // must never reopen a game that was locked a minute ago. The stored copy (locks removed, see
 // stored()) is only for real offline: no connection, a failed request or a Wi-Fi login page.
 // A server that is merely slow gets the stored list with its last known locks kept.
-const LIST_MS = 15000;
+const LIST_MS = 7000; // under Safari's ~10 s limit on the blocking lock check in shared/lock.js
 async function gamesList(r, e) {
   const raw = await fromCache(r.url);
   if (self.navigator && self.navigator.onLine === false && raw) return stored(r.url, raw);
