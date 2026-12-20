@@ -107,6 +107,15 @@ for (const name of process.argv.slice(2).length ? process.argv.slice(2) : ['webk
   await slow.close();
   slowList = false;
 
+  // lifted lock: a page showing the notice opens the game by itself
+  lockOn = false;
+  const wait = await ctx.newPage();
+  lockOn = true; await wait.goto(base + GAME + '/'); const wasLocked = await waitFor(() => gameLocked(wait), 8000);
+  lockOn = false; await back(wait);
+  check('6. lock lifted: the notice goes away by itself', wasLocked && await waitFor(async () => !(await gameLocked(wait)), 15000));
+  await wait.close();
+  lockOn = true;
+
   await ctx.setOffline(true);
   const off = await ctx.newPage();
   await off.goto(base + GAME + '/').catch(() => {});
