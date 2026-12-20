@@ -17,6 +17,11 @@
 //    page opens, the app comes back to the foreground, or the connection returns (sw.js, end).
 //    Reports back as a 'gn-sync' window event (detail.final + detail.newer when the site has a
 //    newer version than this open page; the hub uses that to refresh itself between games).
+// 6. Screen size after turning the phone: iPhone Safari (and the Home Screen app) fires 'resize'
+//    while innerWidth still holds the old upright width, then settles with no further event, so a
+//    game sized its 3D view to the old width and the rest of the screen stayed empty. This
+//    watches for the size changing after the last 'resize' and fires one more, so every game's
+//    own resize handler runs again with the real size.
 (function () {
   const here = (document.currentScript && document.currentScript.src) || location.href;
   const root = new URL('../', here); // this file lives in <root>/shared/
@@ -175,6 +180,23 @@
     };
     if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
   } catch (e) { /* layout nicety only */ }
+
+  // resize watchdog (note 6 at the top)
+  try {
+    let lw = innerWidth, lh = innerHeight, own = false;
+    addEventListener('resize', () => { if (!own) { lw = innerWidth; lh = innerHeight; } }, true);
+    const check = () => {
+      if (innerWidth === lw && innerHeight === lh) return;
+      lw = innerWidth; lh = innerHeight;
+      own = true; try { dispatchEvent(new Event('resize')); } finally { own = false; }
+    };
+    const soon = () => { for (const ms of [60, 200, 450, 900, 1600]) setTimeout(check, ms); };
+    addEventListener('orientationchange', soon);
+    addEventListener('resize', () => { if (!own) soon(); });
+    if (window.visualViewport) visualViewport.addEventListener('resize', soon);
+    if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', soon);
+    setInterval(check, 1000); // last resort: two reads a second, no layout work
+  } catch (e) { /* ignore */ }
 
   // 4. install + offline note
   try {
