@@ -18,8 +18,16 @@ export const MODES = {
   hill: { name: 'Hill Hold', blurb: 'Stand in the zone alone to score. It moves every 40s.', goal: 75 },
   squad: { name: 'Squad Clash', blurb: 'Two teams. Humans team up by default.', goal: 30, teams: true },
   defuse: { name: 'Defuse', blurb: 'Siege-style rounds, one life each. Plant the charge or stop it. First to 4.', goal: 4, teams: true, rounds: true },
+  showdown: { name: 'Showdown', blurb: 'Last one standing. One life each round and the storm closes in. First to 3 round wins.', goal: 3, br: true },
   siege: { name: 'Bot Siege', blurb: 'Co-op: survive 10 waves of bots together. They get bigger and smarter.', goal: 10, teams: true, coop: true },
 };
+
+// Bounty: a streak makes you worth more. Two kills in a row and you carry a gold star badge everyone can
+// see; it grows every two kills. Whoever takes you down claims it (extra points, or a heal in Showdown).
+export const BOUNTY_MODES = { frenzy: 1, squad: 1, hill: 1, ladder: 1, showdown: 1 };
+export const bountyOf = (p) => { const s = p.streak || 0; return s < 2 ? 1 : Math.min(5, 1 + Math.floor(s / 2)); };
+// Showdown storm (seconds after the round starts / metres)
+export const STORM = { start: 20, end: 95, rEnd: 7, creep: 0.3, tick: 0.5, dmg: 8, ramp: 4 };
 
 export const PLAYER_COLORS = ['#ffcc33', '#33d1ff', '#ff5d8f', '#7dff6a', '#b28dff', '#ff8a3d', '#4df0d0', '#ff4d5e', '#f6f6f6', '#3d8bff'];
 export const TEAM_COLORS = ['#3d8bff', '#ff4d5e'];
@@ -54,7 +62,8 @@ export class Game {
     this.onEvent = onEvent;
     this.players = [];
     this.time = 0;
-    this.timeLimit = this.mode.rounds ? 1e9 : settings.timeLimit || 480; // Defuse runs on rounds, not a clock
+    this.timeLimit = this.mode.rounds || this.mode.br ? 1e9 : settings.timeLimit || 480; // Defuse and Showdown run on rounds, not a clock
+    this.bountyOn = !!BOUNTY_MODES[settings.mode] && settings.bounty !== false;
     this.over = false;
     this.teamScore = [0, 0];
     this.pickups = map.pickups.map((p) => ({ ...p, up: true, t: 0 }));
@@ -138,6 +147,7 @@ export class Game {
   // who can see the spot (more if they are looking toward it); one of the best few is chosen.
   spawnPoint(p) {
     if (this.mode.rounds && this.round) return this.roundSpawn(p);
+    if (this.mode.br && this.sdRound) return this.sdSpawn();
     // Fair spawns: never put someone where a living enemy can already see them (or is about to,
     // from where they're running), and prefer sheltered spots over open corners. Every spawn spot is
     // checked, so the hard rule only bends when the whole arena is covered.
@@ -233,6 +243,7 @@ export class Game {
     this.time += dt;
     if (this.countdown > 0) this.countdown -= dt;
     if (this.mode.rounds && this.authority) this.updateRounds(dt);
+    if (this.mode.br) this.updateShowdown(dt);
     this.updateTiers();
     for (const p of this.players) {
       p.fireCd = Math.max(0, p.fireCd - dt);
@@ -242,7 +253,7 @@ export class Game {
       p.radarT = Math.max(0, p.radarT - dt);
       p.pingT = Math.max(0, p.pingT - dt);
       if (!p.alive) {
-        if (this.authority && !this.over && !(this.mode.coop && p.kind === 'bot') && !this.mode.rounds) { // Defuse: one life per round
+        if (this.authority && !this.over && !(this.mode.coop && p.kind === 'bot') && !this.mode.rounds && !this.mode.br) { // Defuse, Showdown: one life per round
           p.respawnT -= dt;
           if (p.respawnT <= 0) this.respawn(p);
         }
@@ -525,12 +536,15 @@ export class Game {
 
   killed(vic, att, head, selfNade = false, nade = false) {
     if (!vic.alive) return;
+    const worth = this.bountyOn ? bountyOf(vic) : 1; // read before the streak resets
     vic.alive = false; vic.hp = 0; vic.deaths++; vic.streak = 0;
     vic.respawnT = Math.max(1.4, RESPAWN - 0.6 * vic.tier);
     if (this.mode.coop && vic.kind !== 'bot') { this.lives--; vic.respawnT = this.lives >= 0 ? 4 : 1e9; } // shared team lives
-    let bounty = false;
+    let bounty = 0;
     if (att && att !== vic) {
+      const before = this.bountyOn ? bountyOf(att) : 1;
       att.kills++; att.streak++;
+      if (this.bountyOn && bountyOf(att) > before) this.emit({ e: 'bountyUp', id: att.id, n: bountyOf(att) });
       const reward = STREAKS[att.streak];
       if (reward) {
         if (reward === 'radar') att.radarT = 12;
@@ -538,13 +552,18 @@ export class Game {
         if (reward === 'hyper') att.overdriveT = 12;
         this.emit({ e: 'streak', id: att.id, kind: reward, n: att.streak });
       }
-      bounty = vic.leader && this.s.mode === 'frenzy';
-      if (this.s.mode === 'frenzy') att.score += bounty ? 2 : 1;
-      if (this.s.mode === 'squad') { att.score++; if (att.team >= 0) this.teamScore[att.team]++; }
+      bounty = worth > 1 ? worth : 0;
+      if (this.s.mode === 'frenzy') att.score += worth;
+      if (this.s.mode === 'squad') { att.score += worth; if (att.team >= 0) this.teamScore[att.team] += worth; }
+      if (this.mode.br) { // Showdown: every knockout patches you up; a bounty heals fully and adds armour
+        att.hp = bounty ? 100 : Math.min(100, att.hp + 35);
+        if (bounty) att.shield = Math.max(att.shield, Math.min(50, 25 * (bounty - 1)));
+      }
+      if (this.s.mode === 'hill' && bounty) att.hillPts += 5 * (bounty - 1);
       if (this.s.mode === 'defuse') att.score++; // rounds, not kills, win Defuse
       if (this.s.mode === 'siege' && att.kind !== 'bot') att.score++;
       if (this.s.mode === 'ladder') {
-        att.rungKills++;
+        att.rungKills += bounty ? 2 : 1; // a bounty moves you straight to the next gun
         if (att.rungKills >= 2) {
           att.rungKills = 0; att.rung++;
           if (att.rung < LADDER.length) { att.weapon = LADDER[att.rung]; att.ammo = WEAPONS[att.weapon].mag; att.reloadT = 0; this.emit({ e: 'rung', id: att.id, w: att.weapon }); }
@@ -559,7 +578,7 @@ export class Game {
   // catch-up: work out who's behind and by how much
   updateTiers() {
     const scoreOf = (p) => this.mode.teams ? this.teamScore[p.team] || 0 : p.score;
-    const unit = this.s.mode === 'hill' ? 15 : this.s.mode === 'ladder' ? 2 : 3;
+    const unit = this.s.mode === 'hill' ? 15 : this.s.mode === 'ladder' ? 2 : this.mode.br ? 1 : 3;
     let top = 0;
     for (const p of this.players) top = Math.max(top, scoreOf(p));
     const sorted = [...this.players].sort((a, b) => scoreOf(b) - scoreOf(a));
@@ -587,6 +606,77 @@ export class Game {
     });
   }
 
+  // ------------------------------------------------------------- Showdown (last one standing)
+  // Everyone for themselves with one life per round. A storm circle starts outside the arena, shrinks
+  // toward a random spot near the middle, then creeps shut so every round ends. Outside it you lose
+  // health fast. Last one standing wins the round; first to 3 round wins takes the match.
+  startShowdown() {
+    this.sdRound = (this.sdRound || 0) + 1;
+    this.sdEndT = 0; this.sdT = 0; this.stormT = 0; this.taken = [];
+    const map = this.map, cx = map.width / 2, cz = map.depth / 2;
+    const mid = map.spawns.filter((c) => Math.abs(c.x - cx) < map.width * 0.17 && Math.abs(c.z - cz) < map.depth * 0.17);
+    const c = mid.length ? mid[(Math.random() * mid.length) | 0] : { x: cx, z: cz, y: 0 };
+    const r0 = Math.hypot(map.width, map.depth) / 2 + Math.hypot(c.x - cx, c.z - cz) + 2;
+    this.storm = { x: c.x, z: c.z, y: c.y, r: r0, r0, r1: STORM.rEnd };
+    for (const p of this.players) { p.alive = false; p.hp = 100; p.streak = 0; }
+    const order = [...this.players].sort(() => Math.random() - 0.5);
+    for (const p of order) this.respawn(p);
+    this.countdown = this.sdRound === 1 ? Math.max(this.countdown, 3) : 3;
+    this.emit({ e: 'sdRound', n: this.sdRound });
+  }
+  // spread out: each spot as far as possible from everyone placed so far, preferring sheltered ones
+  sdSpawn() {
+    const sp = this.map.spawns, cut = this.map.expCut;
+    let best = null, bestS = -1e9;
+    for (let k = 0; k < 120; k++) {
+      const c = sp[(Math.random() * sp.length) | 0];
+      let near = 60;
+      for (const t of this.taken) near = Math.min(near, Math.hypot(t.x - c.x, t.z - c.z));
+      const s = near - (c.exp > cut ? 6 : 0);
+      if (s > bestS) { bestS = s; best = c; }
+    }
+    best = best || sp[0];
+    this.taken.push(best);
+    return best;
+  }
+  stormRadius(t) {
+    const S = this.storm;
+    if (!S) return 1e9;
+    const k = Math.max(0, Math.min(1, (t - STORM.start) / (STORM.end - STORM.start)));
+    const r = S.r0 + (S.r1 - S.r0) * k * (2 - k); // eases in to the final size
+    return t > STORM.end + 15 ? Math.max(0, S.r1 - (t - STORM.end - 15) * STORM.creep) : r;
+  }
+  inStorm(p, margin = 0) { const S = this.storm; return !!S && Math.hypot(p.x - S.x, p.z - S.z) > S.r - margin; }
+  updateShowdown(dt) {
+    if (this.over) return;
+    if (!this.authority) { if (this.storm && this.countdown <= 0 && !(this.sdEndT > 0)) { this.sdT += dt; this.storm.r = this.stormRadius(this.sdT); } return; }
+    if (!this.sdRound) { if (this.players.length) this.startShowdown(); return; }
+    if (this.sdEndT > 0) { this.sdEndT -= dt; if (this.sdEndT <= 0) this.startShowdown(); return; }
+    if (this.countdown > 0) return;
+    this.sdT += dt;
+    const S = this.storm;
+    S.r = this.stormRadius(this.sdT);
+    this.stormT -= dt;
+    if (this.stormT <= 0) {
+      this.stormT = STORM.tick;
+      const dps = STORM.dmg + STORM.ramp * Math.floor(Math.max(0, this.sdT - STORM.start) / 25);
+      for (const p of this.players) {
+        if (!p.alive || !this.inStorm(p)) continue;
+        const d = Math.round(dps * STORM.tick);
+        p.hp -= d; p.lastHurtT = this.time;
+        this.emit({ e: 'hit', att: -1, vic: p.id, dmg: d, storm: 1, x: p.x, y: p.y + 1.2, z: p.z });
+        if (p.hp <= 0) this.killed(p, null, false);
+      }
+    }
+    const alive = this.players.filter((p) => p.alive);
+    if (alive.length > 1 || this.players.length < 2) return;
+    const w = alive[0] || null;
+    if (w) w.score++;
+    this.emit({ e: 'sdEnd', id: w ? w.id : null, n: this.sdRound });
+    if (w && w.score >= this.goal) { this.over = true; this.emit({ e: 'end', id: w.id }); return; }
+    this.sdEndT = 4;
+  }
+
   currentHill() { return this.s.mode === 'hill' || this.s.mode === 'defuse' ? this.map.hills[this.hillIdx % this.map.hills.length] : null; }
 
   // ------------------------------------------------------------- Defuse (Siege-style rounds)
@@ -596,6 +686,14 @@ export class Game {
   // where a bot should be in Defuse: the side that has to get onto the site goes to it; the side
   // guarding it spreads out to a spot overlooking it (not all stacked inside, which made pushes hopeless)
   botHill(p) {
+    if (this.mode.br) {
+      // Showdown: head for the safe circle when outside it, or when the storm will reach you soon
+      const S = this.storm;
+      if (!S || this.sdEndT > 0) return null;
+      const soon = Math.min(S.r, this.stormRadius(this.sdT + 10));
+      if (Math.hypot(p.x - S.x, p.z - S.z) < soon - 5) return null;
+      return { x: S.x, y: S.y, z: S.z, r: Math.max(4, soon * 0.6) };
+    }
     const site = this.currentHill();
     if (!this.mode.rounds || !site) return site;
     const guarding = (p.team === this.attack) === !!this.planted;
@@ -804,6 +902,7 @@ export class Game {
       t: 'snap',
       time: r(this.time), cd: r(this.countdown), over: this.over,
       hill: this.hillIdx, hillT: r(this.hillT), owner: this.hillOwner, ts: this.teamScore, wv: this.wave, wl: this.waveLeft, wt: r(this.waveT), lv: this.lives,
+      sd: this.mode.br ? [this.sdRound || 0, r(this.sdEndT || 0), r(this.sdT || 0), ...(this.storm ? [r(this.storm.x), r(this.storm.z), r(this.storm.r0), r(this.storm.r1)] : [])] : undefined,
       rd: this.mode.rounds ? [this.round || 0, this.attack || 0, r(this.roundT || 0), r(this.plantP || 0), this.planted ? 1 : 0, r(this.bombT || 0), r(this.defuseP || 0), r(this.roundEndT || 0)] : undefined,
       pk: this.pickups.map((p) => (p.up ? 1 : 0)),
       p: this.players.map((p) => ({

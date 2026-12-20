@@ -69,7 +69,8 @@ export function thinkBot(game, p, dt) {
       if (!vis) continue;
       B.seen.set(o.id, { x: o.x, y: o.y, z: o.z, t: game.time });
       // prefer close, weak, and the leader (helps whoever is behind)
-      let s = d - (100 - o.hp) * 0.12 - (o.leader ? 10 : 0) - (o.id === B.target?.id ? 8 : 0);
+      // ...and anyone carrying a bounty: they're worth more
+      let s = d - (100 - o.hp) * 0.12 - (o.leader ? 10 : 0) - (game.bountyOn ? Math.min(4, (o.streak || 0) >> 1) * 6 : 0) - (o.id === B.target?.id ? 8 : 0);
       if (s < bestScore) { bestScore = s; best = o; }
     }
     if (best && best !== B.target) {
@@ -132,7 +133,8 @@ export function thinkBot(game, p, dt) {
   if (!goal && !T && kind !== 'hold' && !ordered) {
     if (!B.roam || Math.hypot(B.roam.x - p.x, B.roam.z - p.z) < 3) {
       // roam toward pickups, other spawns, or high ground
-      const opts = [...game.pickups.filter((q) => q.up), ...map.spawns.filter(() => Math.random() < 0.05)];
+      let opts = [...game.pickups.filter((q) => q.up), ...map.spawns.filter(() => Math.random() < 0.05)];
+      if (game.storm) { const safe = opts.filter((q) => !game.inStorm(q, 8)); opts = safe.length ? safe : [game.storm]; } // Showdown: stay out of the storm
       B.roam = opts[(Math.random() * opts.length) | 0] || map.spawns[0];
     }
     goal = B.roam; kind = 'roam';

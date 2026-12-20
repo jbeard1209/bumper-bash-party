@@ -58,7 +58,7 @@ export function stepBody(map, b, inp, dt, speedMul = 1) {
   b.jumpBuf = jumpPress ? JUMP_BUF : Math.max(0, (b.jumpBuf || 0) - dt);
   const onGround = b.grounded || (!b.jumped && b.vy <= 0 && (b.airT || 0) < COYOTE);
   if (b.jumpBuf > 0 && onGround && !b.crouch && !(b.jumpCd > 0)) {
-    b.vy = JUMP_V; b.grounded = false; b.slide = 0; b.jumped = true; b.vaulted = false; b.jumpBuf = 0; ev.push('jump');
+    b.vy = JUMP_V; b.grounded = false; b.slide = 0; b.jumped = true; b.jumpY = b.y; b.vaulted = false; b.jumpBuf = 0; ev.push('jump');
   }
 
   if (b.grounded) {
@@ -130,7 +130,7 @@ function moveAxis(map, b, dx, dz) {
   if (g <= b.y + 0.001) { b.x = nx; b.z = nz; return; }
   if (g - b.y <= STEP && (b.grounded || b.vy <= 0)) { b.x = nx; b.z = nz; b.y = g; return; }
   // blocked mid-jump by a ledge you can reach: vault up onto it (once per jump)
-  if (b.jumped && !b.vaulted && !b.grounded && g - b.y <= VAULT_REACH) {
+  if (b.jumped && !b.vaulted && !b.grounded && g - b.y <= VAULT_REACH && g - (b.jumpY ?? b.y) <= 1.3) { // (never onto a tall wall, even after a grenade boost)
     b.vaulted = true; b.vy = Math.max(b.vy, Math.sqrt(2 * GRAV * (g - b.y + 0.12)));
     b.vaultT = 0.35; b.vaultX = dx ? Math.sign(dx) : 0; b.vaultZ = dz ? Math.sign(dz) : 0;
   }
