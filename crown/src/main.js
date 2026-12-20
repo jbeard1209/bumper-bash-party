@@ -104,20 +104,21 @@ function zonePic(id, cls = 'pat') {
 }
 // how each card meets the others, drawn on the card itself: green rings = what it beats (for its cost),
 // red rings = what beats it. No hidden bonuses: measured in cost-matched army fights (equal energy on
-// each side, every pairing), keeping the clearest wins and losses. Re-measured Dec 20 afternoon over 64 random
-// starting line-ups, three times: only matchups with the same winner every time are shown (the first chart came
-// from 4 fixed line-ups and was wrong in places, e.g. it said the Hopper beats the Pikeman)
+// each side, every pairing), keeping the clearest wins and losses. Re-measured Dec 20 evening as PURE FIGHTS over
+// 64 random starting line-ups, three times, with the kings far away: only matchups with the same clear winner every
+// time are shown. (The first chart came from 4 fixed line-ups, and counted a piece that walked past and reached the
+// king first as the winner: that is how it said the Pikeman beats the Ram.)
 const MATCH = {
   scout:    { g: [], b: ['pike', 'hopper'] },
   wall:     { g: ['scout', 'lancer'], b: ['ram', 'hopper'] },
-  pike:     { g: ['ram', 'catapult'], b: ['assassin', 'archer'] },
-  archer:   { g: ['hopper', 'catapult'], b: ['lancer', 'ram'] },
-  hopper:   { g: [], b: ['lancer', 'champion'] },
+  pike:     { g: [], b: ['archer', 'ram'] },
+  archer:   { g: ['assassin', 'pike'], b: ['ram', 'lancer'] },
+  hopper:   { g: ['pike'], b: ['lancer', 'catapult'] },
   lancer:   { g: ['hopper', 'archer'], b: ['assassin'] },
-  assassin: { g: ['champion', 'pike'], b: [] },
-  ram:      { g: ['catapult', 'hopper'], b: ['pike', 'lancer'] },
-  catapult: { g: ['hopper'], b: ['pike', 'archer'] },
-  champion: { g: ['catapult', 'hopper'], b: ['assassin', 'lancer'] },
+  assassin: { g: ['champion', 'lancer'], b: ['archer'] },
+  ram:      { g: ['archer', 'pike'], b: [] },
+  catapult: { g: ['hopper', 'pike'], b: [] },
+  champion: { g: ['hopper'], b: ['assassin', 'ram'] },
   keg:      { g: ['pike', 'archer', 'scout'], b: [] },
 };
 // one plain line per card, shown while you hold it
@@ -434,9 +435,9 @@ function showGuide(back = showTitle) {
     <div class="gsec"><h3><em>3</em> How kings actually fall</h3>
       <p>Two kings in three fell to a <b>Pikeman</b> dropped close on painted ground, nearly all the rest to a <b>Hopper</b>. The finish is cheap: paint to within 2 squares of their king, drop a fighter there, and it walks the last step and holds for ${RULES.breach} seconds. Drop a second one beside it so one defender cannot pause the clock.</p></div>
     <div class="gsec"><h3><em>4</em> What beats what</h3>
-      <p>Equal energy on each side, nothing else on the board, averaged over 64 random starting line-ups. Only matchups that came out the same way every time are listed, so a short list means the piece has no sure win or no sure loss in an open fight. There are no hidden bonuses.</p>
+      <p>A straight fight, equal energy on each side, kings out of reach, averaged over 64 random starting line-ups. Only matchups that came out the same way every time are listed, so a short list means no sure win or no sure loss. There are no hidden bonuses.</p>
       <div class="gtab">${GUIDE_BEATS.map((id) => `<div class="gr"><span class="gn">${chip(id, '')}${esc(CARDS[id].name)}</span><span class="gg">beats ${MATCH[id].g.map((k) => chip(k, 'g') + esc(CARDS[k].name)).join(' ') || 'nothing for sure'}</span><span class="gb">loses to ${MATCH[id].b.map((k) => chip(k, 'b') + esc(CARDS[k].name)).join(' ') || 'nothing for sure'}</span></div>`).join('')}</div>
-      <p>Real matches are not open fights. There, Hoppers killed three Pikemen for every Hopper lost to one, Archers won 63% of their fights with Hoppers, and a Catapult kept behind other pieces killed three Pikemen for each time Pikemen got to it, though alone it loses to them.</p></div>
+      <p>Real matches agree: Hoppers killed three Pikemen for every Hopper lost to one, Archers won 63% of their fights with Hoppers, and a Catapult killed three Pikemen for each time Pikemen got to it. The Pikeman wins no straight fight. It wins matches anyway because it is cheap and gets to the king first, so do not fight with it: walk it past.</p></div>
     <div class="gsec"><h3><em>5</em> The right answer</h3>
       <p>When an enemy piece is close, this is what won most often for the Master that answered it:</p>
       <ul><li>Against a ${nm('pike')}: a ${nm('hopper')} (won 62% of those matches; answering with your own Pikeman won 44%).</li>

@@ -236,8 +236,10 @@ so your own throne is always nearest you.
   attacked (`alert`). 16-44 against Normal, 40-0 against the old one (kept as test-only level `random`).
   `tests/rules.mjs` covers it.
 - **Tutorial:** neither king can fall before the last lesson (the Ram of lesson 5 could take yours and end the tutorial).
-- **What-beats-what rings corrected (Dec 20 evening).** The first chart came from 4 fixed line-ups and matchups turned out
-  to depend on the line-up. Re-measured with every pairing at equal energy over 64 random line-ups (random rows, gap 3-9),
-  three separate runs; `MATCH` now lists only pairings with the same winner in all three (20 of 28). Changes: Hopper has
-  no sure win (it was listed as beating Pikeman and Assassin), Lancer beats Hopper and Archer, Assassin beats Pikeman,
-  Catapult loses to Pikeman and Archer alone. Scratch rig: equal-energy matrix with `LAYS`, `SEED`, `OV` env.
+- **What-beats-what rings corrected (Dec 20 evening).** The first chart came from 4 fixed line-ups, and it counted a
+  piece that walked past the enemy and reached the king first as the winner of the "fight" (that is how the Pikeman
+  "beat" the Ram). Re-measured as pure fights: every pairing at equal energy, 64 random line-ups (random rows, gap 3-9)
+  on a 41-wide board with the kings out of reach, a fight ending when the sides lose touch; three separate runs agree
+  to within 0.1. `MATCH` lists the pairings clear in all three. Changes: the Pikeman wins no straight fight (it wins
+  matches by being cheap and first to the king), Ram and Catapult beat Pikemen, Archer beats Assassin, Lancer beats
+  Hopper and Archer, Hopper beats only the Pikeman. Real-match kill counts from the 2,100 Master games agree.
