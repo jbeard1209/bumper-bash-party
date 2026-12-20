@@ -39,12 +39,12 @@ function buildGlacier(R, w, K, r) {
   // 1) the rink: bumpers to bounce off and two sliding pushers
   K.plat(0, 0, 19, 14, 26, { look: 'ice', slip: 1 });                   // 6..32
   for (const [x, z] of [[-4, 11.5], [3.5, 13.5], [-0.5, 19], [4.5, 21.5], [-4.5, 24.5], [1.5, 27.5]]) K.cyl(x, 0.75, z, 0.7, 1.5, { look: 'bumper', bounce: 8 });
-  [16.2, 24].forEach((z, i) => K.box(0, 0.7, z, 2.6, 1.4, 1.2, { look: 'pusher', hazard: true, push: 8, motion: (t) => ({ x: 4.4 * Math.sin(1.1 * t + i * 2.4 + 0.6) }) }));
+  [13, 18.5, 24, 29].forEach((z, i) => K.box(0, 0.7, z, 2.6, 1.4, 1.2, { look: 'pusher', hazard: true, push: 9, motion: (t) => ({ x: 4.6 * Math.sin(1.3 * t + i * 2.4 + 0.6) }) }));
   K.plat(0, 0, 35, 9, 6, { look: 'floor2' });                           // 32..38
   // 2) icy zigzag with round floor pads at the corners
   const pts = [[0, 37], [4, 47], [-4, 57], [0, 66]];
-  for (let i = 0; i < pts.length - 1; i++) bridge(K, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], 3.4, 0, { look: 'ice', slip: 1 });
-  for (const [x, z] of [[4, 47], [-4, 57]]) K.cyl(x, -0.5, z, 2.3, 1, { look: 'floor' });
+  for (let i = 0; i < pts.length - 1; i++) bridge(K, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], 2.9, 0, { look: 'ice', slip: 1 });
+  for (const [x, z] of [[4, 47], [-4, 57]]) { K.cyl(x, -0.5, z, 2.3, 1, { look: 'ice', slip: 1 }); sweeper(K, x, z, 4.4, x > 0 ? 1.6 : -1.6, r() * 6); }
   K.plat(0, 0, 69, 9, 6, { look: 'floor2' });                           // 66..72
   // 3) a frozen ramp up to the finish, with two pushers sliding across it
   const a = -0.12, L = 16, rise = L * Math.tan(-a), zc = 72 + L / 2;
@@ -118,10 +118,10 @@ function buildPebble(R, w, K, r) {
   R.timeLimit = 115;
   K.plat(0, 0, 0, 16, 12, { look: 'start' });                           // -6..6
   const ROWS = [8.6, 12.4, 16.2, 20, 23.8, 27.6, 31.4];
-  const still = [0, 1, 2, 1, 0, 1, 2].map((k) => [-3.6, 0, 3.6][k]);
-  ROWS.forEach((z, i) => [-3.6, 0, 3.6].map((x, j) => {
+  const still = [0, 1, 2, 1, 0, 1, 2].map((k) => [-3.4, 0, 3.4][k]);
+  ROWS.forEach((z, i) => [-3.4, 0, 3.4].map((x, j) => {
     const ph = r() * 6.28;
-    if (x === still[i]) return K.cyl(x, -0.4, z, 1.65, 0.8, { look: (i + j) % 2 ? 'step' : 'step2' });
+    if (x === still[i]) return K.cyl(x, -0.4, z, 1.85, 0.8, { look: (i + j) % 2 ? 'step' : 'step2' });
     if ((i + j) % 2) return K.cyl(x, -0.4, z, 1.35, 0.8, { look: 'step2', motion: (t) => ({ y: -0.4 + 0.55 * Math.sin(1.6 * t + ph) }) });
     return K.cyl(x, -0.4, z, 1.3, 0.8, { look: 'step', motion: (t) => ({ x: x + 0.7 * Math.sin(1.2 * t + ph) }) });
   }));
@@ -132,7 +132,7 @@ function buildPebble(R, w, K, r) {
   const still2 = [3, 0, -3];
   ROWS2.forEach((z, i) => [-3, 0, 3].forEach((x) => {
     const ph = r() * 6.28;
-    if (x === still2[i]) K.cyl(x, -0.4, z, 1.6, 0.8, { look: 'step' });
+    if (x === still2[i]) K.cyl(x, -0.4, z, 1.85, 0.8, { look: 'step' });
     else K.cyl(x, -0.4, z, 1.3, 0.8, { look: 'step2', motion: (t) => ({ y: -0.4 + 0.6 * Math.sin(1.9 * t + ph) }) });
   }));
   K.cyl(0, -0.5, 63, 5, 1, { look: 'disc' });                           // 58..68
@@ -140,12 +140,12 @@ function buildPebble(R, w, K, r) {
   K.box(0, 1.62, 63, 9, 0.56, 0.56, { look: 'sweeperHigh', hazard: true, push: 8, alwaysPush: true, motion: (t) => ({ ry: -1.8 * t + Math.PI / 2 }) });
   // 3) a last run of single stones, then the finish
   const ROWS3 = [71.6, 75.2, 78.8];
-  ROWS3.forEach((z, i) => K.cyl([-1.5, 1.5, -1.5][i], -0.4, z, 1.5, 0.8, { look: i % 2 ? 'step' : 'step2' }));
+  ROWS3.forEach((z, i) => K.cyl([-1.5, 1.5, -1.5][i], -0.4, z, 1.8, 0.8, { look: i % 2 ? 'step' : 'step2' }));
   K.plat(0, 0, 87.5, 14, 10, { look: 'finish' });                       // 82.5..92.5
   finishArch(R, 88, 0, 14);
   R.finishZ = 88; R.finishMinY = -1;
   R.spawns = grid(0, 0, 2); R.spawnsFor = lineStart(0, 0, 2, 13);
-  R.checkpoints = [{ i: 0, x: 0, y: 0, z: 0, w: 8 }, { i: 1, x: 0, y: 0, z: 37, w: 4 }, { i: 2, x: 0, y: 0, z: 61, w: 4 }];
+  R.checkpoints = [{ i: 0, x: 0, y: 0, z: 0, w: 8 }, { i: 1, x: 0, y: 0, z: ROWS[3], w: 1 }, { i: 2, x: 0, y: 0, z: 37, w: 4 }, { i: 3, x: 0, y: 0, z: 61, w: 4 }];
   R.path = [{ x: 0, y: 0, z: 3 }];
   ROWS.forEach((z, i) => R.path.push({ x: still[i], y: 0, z, jump: true, land: 1 }));
   R.path.push({ x: 2, y: 0, z: 36, jump: true }, { x: 2, y: 0, z: 42 });
@@ -165,8 +165,13 @@ function buildStairs(R, w, K, r) {
   K.plat(0, 0, 0, 16, 12, { look: 'start' });                           // -6..6
   const steps = [];
   let y = 0, z = 4;
+  let slide = false;
   const flight = (n, xs) => {
-    for (let i = 0; i < n; i++) { y += 1.15; z += 4.0; const x = xs[i % xs.length]; steps.push(K.plat(x, y, z, 5, 3.8, { look: i % 2 ? 'step' : 'step2', th: 1.2 })); R.path.push({ x, y, z, step: true }); }
+    for (let i = 0; i < n; i++) {
+      y += 1.3; z += 4.0; const x = xs[i % xs.length], sx = slide ? 1.6 * (i % 2 ? -1 : 1) : 0, ph = r() * 6, yy = y;
+      const c = K.plat(x, y, z, 4.4, 3.8, { look: i % 2 ? 'step' : 'step2', th: 1.2, motion: slide ? (t) => ({ x: x + sx * Math.sin(1.1 * t + ph), y: yy - 0.6 }) : null });
+      steps.push(c); R.path.push(slide ? { x, y, z, step: true, follow: c } : { x, y, z, step: true });
+    }
   };
   const landing = (len, sp) => {
     z += 2 + len / 2; K.plat(0, y, z, 10, len, { look: 'floor2', th: 1.4 });
@@ -183,6 +188,8 @@ function buildStairs(R, w, K, r) {
   landing(10, 1.5);
   flight(4, [1.8, 0, -1.8, 0]);
   landing(10, -1.7);
+  slide = true; flight(4, [0, 0, 0, 0]); slide = false;
+  landing(10, 2.0);
   // swinging balls along the last flight
   flight(4, [0, 0, 0, 0]);
   for (let i = 0; i < 2; i++) {
@@ -208,10 +215,10 @@ function buildStairs(R, w, K, r) {
 function buildWindmill(R, w, K, r) {
   R.timeLimit = 115;
   K.plat(0, 0, 0, 16, 12, { look: 'start' });                           // -6..6
-  K.plat(0, 0, 37, 6.4, 62, { look: 'bridge' });                        // 6..68
+  K.plat(0, 0, 37, 5.6, 62, { look: 'bridge' });                        // 6..68
   // two-bladed mills first, then four-bladed ones (always a blade low somewhere: go round it)
   const mills = [13, 20, 27, 35, 43, 51, 59].map((z, i) => {
-    const hx = [0, -1, 1, 0, -1, 1, 0][i], hy = 5.5, L = 5.6, sp = (i % 2 ? -1 : 1) * (1.0 + (i % 3) * 0.15), ph = r() * 6.28;
+    const hx = [0, -1, 1, 0, -1, 1, 0][i], hy = 5.7, L = 6, sp = (i % 2 ? -1 : 1) * (1.35 + (i % 3) * 0.2), ph = r() * 6.28;
     const arms = i < 3 ? [0, Math.PI] : [0, Math.PI / 2, Math.PI, Math.PI * 1.5];
     K.box(hx, hy, z + 1.1, 1.2, 1.2, 1.2, { look: 'pillar' });
     for (const a0 of arms) K.box(hx, hy, z, 0.8, L, 0.5, { look: i < 3 ? 'sweeper' : 'sweeperHigh', hazard: true, push: 10, alwaysPush: true,
@@ -249,7 +256,7 @@ function buildCannon(R, w, K, r) {
   for (const s of [-1, 1]) K.box(s * 9.6, 1.5, 45, 1.2, 3, 78, { look: 'wall' });
   const LANES = [13, 22, 31, 40, 49, 58, 67, 76];
   R.lanes = LANES.map((z, i) => {
-    const dir = i % 2 ? -1 : 1, sp = 9 + (i % 3) * 1.4, per = 1.35 + (i % 3) * 0.3, n = 3, span = 18;
+    const dir = i % 2 ? -1 : 1, sp = 12 + (i % 3) * 1.5, per = 0.95 + (i % 3) * 0.2, n = 4, span = 18;
     // cannon housings on both walls (balls come out of one and go into the other)
     for (const s of [-1, 1]) K.box(s * 8.4, 1.1, z, 1.6, 2.2, 2.4, { look: s === -dir ? 'puncher' : 'pillar' });
     const ph = r() * per;
@@ -418,14 +425,14 @@ function buildSwing(R, w, K, r) {
   R.timeLimit = 120;
   K.plat(0, 0, 0, 16, 12, { look: 'start' });                           // -6..6
   // a long pendulum swings slowly (5 s there and back); neighbours are a little out of step
-  const L = 9, PER = 5, AMP = 0.36;
+  const L = 9, PER = 5, AMP = 0.3;
   const swings = [];
   R.checkpoints = [{ i: 0, x: 0, y: 0, z: 0, w: 6 }];
   R.path = [{ x: 0, y: 0, z: 4.6 }];
   let z = 9.6;
   const set = (n) => {
     for (let i = 0; i < n; i++, z += 4.3) {
-      const ph = swings.length * 1.0 + r() * 0.4, piv = { x: 0, y: L - 0.3, z };
+      const ph = swings.length * 0.7 + r() * 0.3, piv = { x: 0, y: L - 0.3, z };
       const c = K.plat(0, 0, z, 3.6, 3.6, { look: swings.length % 2 ? 'step' : 'step2', th: 0.6, pivot: piv, motion: (t) => {
         const a = AMP * Math.sin((2 * Math.PI / PER) * t + ph); return { x: Math.sin(a) * L, y: piv.y - Math.cos(a) * L - 0.3 };
       } });

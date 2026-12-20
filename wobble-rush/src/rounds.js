@@ -242,16 +242,16 @@ function buildTilt(R, w, K, r) {
     c.moving = true; c.ang = 0; c.av = 0; c.load = 0; R.seesaws.push(c);
     R.decor.push({ type: 'pivot', x, y: -0.8, z, len });
   };
-  see(-2, 11, 10, 7);
+  see(-2, 11, 10, 8); // (seesaws 8 wide and slower movers since Dec 20: Tilt Trek was one of the hardest)
   K.plat(0, 0, 17.5, 5, 3);
-  see(2, 24, 10, 7);
+  see(2, 24, 10, 8);
   K.plat(0, 0, 30.5, 5, 3);
-  see(-2, 37, 10, 6);
+  see(-2, 37, 10, 7);
   K.plat(0, 0, 44, 8, 4, { look: 'floor2' });
   R.movers = [];
   for (let i = 0; i < 5; i++) {
-    const z = 49 + i * 5, ph = i * 1.25 + r() * 0.3, sp = 0.85 + i * 0.07;
-    R.movers.push(K.box(0, -0.4, z, 4, 0.8, 4, { look: 'mover', motion: (t) => ({ x: 4.6 * Math.sin(sp * t + ph) }) }));
+    const z = 49 + i * 5, ph = i * 1.25 + r() * 0.3, sp = 0.7 + i * 0.05;
+    R.movers.push(K.box(0, -0.4, z, 4.4, 0.8, 4.2, { look: 'mover', motion: (t) => ({ x: 4.6 * Math.sin(sp * t + ph) }) }));
   }
   K.plat(0, 0, 74.5, 8, 5, { look: 'floor2' });
   K.plat(0, 0, 87.5, 5.5, 21, { look: 'conveyor', conv: [0, -2.4] });
@@ -289,7 +289,7 @@ function buildHammer(R, w, K, r) {
   K.plat(0, 0, 33, 6, 54, { look: 'bridge' });
   const L = 8.3;
   [13, 21, 29, 37, 45, 53].forEach((z, i) => {
-    const ph = i * 1.9 + r() * 0.5, sp = 1.55 + (i % 3) * 0.12;
+    const ph = i * 1.9 + r() * 0.5, sp = 1.85 + (i % 3) * 0.15; // faster since Dec 20 (it was too easy)
     const piv = { x: 0, y: 9.6, z };
     K.box(0, 0, z, 2.1, 2.2, 1.7, { look: 'hammer', hazard: true, push: 12, pivot: piv, motion: (t) => {
       const th = 1.1 * Math.sin(sp * t + ph);
@@ -497,7 +497,7 @@ function buildWreck(R, w, K, r) {
   const rows = [8.85, 13.35, 17.85, 22.35], cols = [-4.5, 0, 4.5], ph0 = r() * 6.28;
   rows.forEach((z, ri) => cols.forEach((x, ci) => {
     const ph = ph0 + ri * 0.95 + ci * 0.6;
-    K.plat(x, 0, z, 3.3, 3.3, { look: (ri + ci) % 2 ? 'step' : 'step2', th: 1.2, motion: (t) => ({ y: 0.6 * Math.sin(1.5 * t + ph) - 0.6 }) });
+    K.plat(x, 0, z, 3.45, 3.45, { look: (ri + ci) % 2 ? 'step' : 'step2', th: 1.2, motion: (t) => ({ y: 0.55 * Math.sin(1.5 * t + ph) - 0.55 }) }); // (a bit bigger and gentler since Dec 20)
   }));
   K.plat(0, 0, 26.85, 12, 4, { look: 'floor2' });
   // the bridge and its wrecking balls
@@ -656,7 +656,7 @@ function buildTwister(R, w, K, r) {
 function buildBeat(R, w, K, r) {
   R.timeLimit = 80; R.arena = true; R.killY = -8;
   R.cam = { dist: 13, height: 9.5, pitch: 0.62 };
-  const S = 2.6, LEAD = 2.2, B0 = 104, B1 = 148, RAMP = 60;
+  const S = 2.6, LEAD = 2.2, B0 = 108, B1 = 150, RAMP = 40;
   // beats since the first one (the tempo ramps up evenly for RAMP seconds, then holds)
   const beats = (t) => { const u = t - LEAD; if (u <= 0) return u * B0 / 60; const v = Math.min(u, RAMP); return (B0 * v + (B1 - B0) * v * v / (2 * RAMP) + B1 * Math.max(0, u - RAMP)) / 60; };
   const bpm = (t) => B0 + (B1 - B0) * Math.max(0, Math.min(1, (t - LEAD) / RAMP));
@@ -667,12 +667,12 @@ function buildBeat(R, w, K, r) {
   const BIG = [(i, j) => Math.max(Math.abs(i), Math.abs(j)) >= 2, (i, j) => i !== 0 && j !== 0, (i, j) => Math.abs(i - j) >= 2 && Math.abs(i + j) >= 2, (i, j) => (i > 0 || j > 0) && !(i === 0 && j === 0)];
   // the pattern for each bar: bars 0-1 are a count-in, then small, then mid, then big ones mixed in
   const plan = [];
-  // (as a final it goes on until one is left: from bar 40 only big drops, from bar 55 just a little
+  // (as a final it must end quickly: from bar 26 only big drops, from bar 34 just a little
   // island of five tiles stays up each bar)
   for (let b = 0; b < 240; b++) {
     if (b < 2) { plan.push(null); continue; }
-    if (b >= 55) { const ci = Math.floor(r() * 5) - 2, cj = Math.floor(r() * 5) - 2; plan.push((i, j) => Math.abs(i - ci) + Math.abs(j - cj) > 1); continue; }
-    const pool = b < 6 ? SMALL : b < 14 ? [...SMALL, ...MID] : b < 24 ? MID : b < 40 ? [...MID, ...BIG] : BIG;
+    if (b >= 34) { const ci = Math.floor(r() * 5) - 2, cj = Math.floor(r() * 5) - 2; plan.push((i, j) => Math.abs(i - ci) + Math.abs(j - cj) > 1); continue; }
+    const pool = b < 5 ? SMALL : b < 11 ? [...SMALL, ...MID] : b < 18 ? MID : b < 26 ? [...MID, ...BIG] : BIG;
     let f; do f = pool[Math.floor(r() * pool.length)]; while (f === plan[b - 1] && pool.length > 1);
     plan.push(f);
   }

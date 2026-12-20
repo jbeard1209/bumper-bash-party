@@ -133,6 +133,7 @@ const GO = {
       <div id="neterr" class="err"></div>
       <button class="btn ghost" data-go="title">Back</button></div>`);
     const c = $('#code'); c.addEventListener('input', () => { c.value = c.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); });
+    c.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); GO.join(); } }); // Return joins, like the Join button
   },
   async host() {
     $('#neterr').textContent = 'Opening a room…';
@@ -755,6 +756,7 @@ function renderHudFrame() {
   else if (Rd.type === 'final') info = `👑 Grab the crown!`;
   else if (Rd.type === 'team' && Rd.teamScores) { const ts = Rd.teamScores(); info = `🥚 <b style="color:${SIDES[0].css}">${SIDES[0].name} ${ts[0]}</b> · <b style="color:${SIDES[1].css}">${SIDES[1].name} ${ts[1]}</b>`; }
   // Beat Bounce: the bar as four dots (the fourth is the drop), and the tempo
+  if (Rd.sudden && S.phase === 'play' && W.t > Rd.sudden) info += ' <b class="sudden">⚡ SUDDEN DEATH</b>';
   if (Rd.beatAt && S.phase === 'play') { const b = Rd.beatAt(W.t), k = b.bt >= 0 ? ((b.n % 4) + 4) % 4 : -1; info += ` <span class="beatdots">${[0, 1, 2, 3].map((i) => `<i class="${i <= k ? 'on' : ''}${i === 3 ? ' drop' : ''}"></i>`).join('')}</span> ${Math.round(b.bpm)} bpm`; }
   setHTML('#hud-info', info);
   // standings (party)
