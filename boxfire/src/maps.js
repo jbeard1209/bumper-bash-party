@@ -571,8 +571,31 @@ function buildNav(map) {
   return { adj };
 }
 
+// Which floor cells someone standing at (x, y, z) can see (within R cells): 1 = in their sight.
+// Cached per cell, so bots planning a flank around the same spot share the work.
+export function sightGrid(map, x, y, z, R = 14) {
+  const W = map.W, cx = Math.floor(x / CELL), cz = Math.floor(z / CELL), key = cz * W + cx;
+  const C = map._sight || (map._sight = new Map());
+  let v = C.get(key);
+  if (v) return v;
+  v = new Float32Array(W * map.D);
+  const eye = { x: (cx + 0.5) * CELL, y: y + 1.5, z: (cz + 0.5) * CELL }, q = { x: 0, y: 0, z: 0 };
+  for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
+    const ax = cx + dx, az = cz + dz;
+    if (ax <= 0 || az <= 0 || ax >= W - 1 || az >= map.D - 1) continue;
+    const i = az * W + ax;
+    if (!map.navOk[i]) continue;
+    q.x = (ax + 0.5) * CELL; q.y = map.h[i] + 1.5; q.z = (az + 0.5) * CELL;
+    if (canSee(map, eye, q)) v[i] = 3; // extra path cost for walking through their view
+  }
+  if (C.size > 40) C.delete(C.keys().next().value);
+  C.set(key, v);
+  return v;
+}
+
 // A* path between world points. Returns a list of {x,y,z,jump}
-export function findPath(map, ax, az, bx, bz) {
+// avoid (optional): extra cost per cell, e.g. for cells an enemy can see, so a flanking path stays out of sight
+export function findPath(map, ax, az, bx, bz, avoid = null) {
   const W = map.W;
   const clampC = (v, m) => Math.max(1, Math.min(m - 2, Math.floor(v / CELL)));
   const s = clampC(az, map.D) * W + clampC(ax, W);
@@ -595,7 +618,7 @@ export function findPath(map, ax, az, bx, bz) {
     closed[i] = 1;
     if (i === t) { found = true; break; }
     for (const n of map.nav.adj[i]) {
-      const ng = g[i] + n.cost;
+      const ng = g[i] + n.cost + (avoid ? avoid[n.j] : 0);
       if (ng < g[n.j]) { g[n.j] = ng; from[n.j] = i; jump[n.j] = n.pad ? 2 : n.jump ? 1 : 0; push(n.j, ng + hfn(n.j)); }
     }
   }

@@ -119,7 +119,11 @@ export function buildTouch(root) {
     <div class="tjoy tatk" id="tj-atk"><div class="tknob">●</div></div>`;
   touch = { move: { x: 0, y: 0 }, atk: { active: false, x: 0, y: 0, len: 0 }, sup: { active: false, x: 0, y: 0, len: 0 }, fireNow: null, supNow: null, dodgeNow: false };
   const R = 58;
-  const stick = (el, onMove, onEnd, vis) => {
+  // relative: the stick's centre is wherever the thumb first lands (not the button's centre), so a
+  // tap anywhere on the button is a tap, and a drag aims from that spot. With a fixed centre a tap
+  // near the button's edge read as a long drag toward that edge and fired that way (usually down
+  // and right, away from the enemies): the "shots go the opposite way" bug.
+  const stick = (el, onMove, onEnd, vis, relative = false) => {
     let id = null, cx = 0, cy = 0, t0 = 0, maxLen = 0;
     const floating = !!vis; const hit = el; if (vis) el = vis;
     const knob = el.querySelector('.tknob');
@@ -127,7 +131,7 @@ export function buildTouch(root) {
       e.preventDefault(); if (id !== null) return;
       const t = e.changedTouches[0]; id = t.identifier; t0 = performance.now(); maxLen = 0;
       const r = el.getBoundingClientRect();
-      cx = floating ? t.clientX : r.left + r.width / 2; cy = floating ? t.clientY : r.top + r.height / 2;
+      cx = floating || relative ? t.clientX : r.left + r.width / 2; cy = floating || relative ? t.clientY : r.top + r.height / 2;
       if (floating) { el.style.left = (cx - r.width / 2) + 'px'; el.style.top = (cy - r.height / 2) + 'px'; el.classList.add('floating'); }
       move(t);
     }, { passive: false });
@@ -153,10 +157,11 @@ export function buildTouch(root) {
   stick(zone, (x, y, l) => { touch.move.x = l > 0.12 ? x : 0; touch.move.y = l > 0.12 ? y : 0; }, () => { touch.move.x = touch.move.y = 0; }, mv);
   const aimStick = (el, key, nowKey) => stick(el, (x, y, l) => { const s = touch[key]; s.active = true; const n = Math.hypot(x, y) || 1; s.x = x / n; s.y = y / n; s.len = l; }, (ms, maxLen) => {
     const s = touch[key]; s.active = false;
-    if (maxLen < 0.25) touch[nowKey] = { auto: true };
+    // a tap (thumb moved less than ~18 px) auto-aims at the nearest enemy you can see
+    if (maxLen < 0.3) touch[nowKey] = { auto: true };
     else if (s.len > 0.2) touch[nowKey] = { x: s.x, y: s.y, len: s.len };
     s.len = 0;
-  });
+  }, undefined, true);
   aimStick(root.querySelector('#tj-atk'), 'atk', 'fireNow');
   aimStick(root.querySelector('#tj-sup'), 'sup', 'supNow');
   root.querySelector('#tb-dodge').addEventListener('touchstart', (e) => { e.preventDefault(); touch.dodgeNow = true; }, { passive: false });
