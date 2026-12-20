@@ -17,6 +17,8 @@ import { loadCommonWords } from '../../shared/answermatch.js';
 import { playDaily, savedResult, todayKey, scoreOf, dailyTopics, shareText, decode, resultHTML, spanOf } from './daily.js';
 import { startPadMenu } from '../../shared/padmenu.js';
 import { continueKey } from '../../shared/continuekey.js';
+import { Tutor, tutorSeen, tutorEndHTML } from '../../shared/tutor.js';
+import { tutorialGame, coachStep, rareIdea, shortFuse, keepIn, YOU, COACH } from './tutorial.js';
 
 const $ = (q) => document.querySelector(q);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -391,10 +393,11 @@ function bigCard(html, ms = 1500) {
 
 function onEvent(e) {
   const v = view(); if (!v) return;
+  if (S.tut) tutEvent(e);
   const p = e.pid && v.players.find((x) => x.id === e.pid);
   switch (e.t) {
     case 'topic':
-      if (S.role !== 'guest') { const r = load('po_recent', []).filter((id) => id !== e.topicId); r.push(e.topicId); save('po_recent', JSON.stringify(r.slice(-90))); }
+      if (S.role !== 'guest' && !S.tut) { const r = load('po_recent', []).filter((id) => id !== e.topicId); r.push(e.topicId); save('po_recent', JSON.stringify(r.slice(-90))); }
       sfx('topic'); topicCard(v, e); S.live = { pid: null, text: '' }; if (!e.quick) musicRate(1);
       if (e.n > 1) playMusic(e.n % 2);
       break;
@@ -458,6 +461,7 @@ function onEvent(e) {
       flash(`<b>${esc(p ? p.name : 'A player')} left</b>`, 'bad', 1500);
       break;
     case 'over':
+      if (S.tut) { endTutorial('done'); break; }
       setTimeout(() => showResults(), 1400);
       break;
   }
@@ -555,9 +559,11 @@ function loop(t) {
   if (S.role === 'local' || S.role === 'host') {
     const g = S.game;
     if (g && !S.paused && g.phase !== 'over') {
-      S.now += dt;
+      // tutorial: the clock waits for the learner in the lessons that are not about the clock
+      const held = S.tut && S.tut.hold && g.phase === 'turn' && g.turn.pid === YOU && S.now > g.turn.start + 400;
+      if (!held) S.now += dt;
       g.update(S.now);
-      driveCpu();
+      if (S.tut) { const c = coachStep(g, S.now, S.tut.mem); if (c) S.live = { pid: COACH, text: c.text }; } else driveCpu();
     }
     if (g) {
       const evs = g.drain();
@@ -582,6 +588,75 @@ function begin(role, players) {
   screen(''); showPlay(true);
   playMusic(0); musicRate(1);
   if (role === 'host') { S.host.locked = true; S.host.send({ t: 'start' }); S.host.send({ t: 's', s: S.game.snapshot(0) }); }
+}
+
+// ---------------------------------------------------------------- tutorial
+// A real match against Coach with set prompts (tutorial.js), taught one lesson at a time by the
+// shared kit: you do the thing, it ticks green. Nothing here is saved to stats or rivalries.
+const SEND = { touch: 'tap <b>GO</b>', keys: 'press <kbd>Return</kbd>' };
+function startTutorial() {
+  if (S.tut) { const old = S.tut.t; S.tut = null; old.stop('quit'); }
+  initAudio();
+  const me = S.setup.find((p) => !p.cpu) || {};
+  S.role = 'local'; S.results = false; S.paused = false; S.now = 0; S.live = { pid: null, text: '' };
+  S.game = tutorialGame({ name: S.name || 'You', face: me.face || '🦊', color: me.color || COLORS[0], seed: (Math.random() * 2 ** 31) | 0 });
+  screen(''); showPlay(true); controls.show(false);
+  playMusic(0); musicRate(1);
+  const T = { hold: true, mem: {}, got: {}, t: null };
+  const yourTurn = () => { const g = S.game; return !!g && g.phase === 'turn' && g.turn.pid === YOU; };
+  const paused = (t) => { const open = !!$('#screen').innerHTML; t.show(!open); return open; };
+  const steps = [
+    { id: 'answer', say: { touch: 'Type a fruit, then tap GO', keys: 'Type a fruit, then press <kbd>Return</kbd>' }, sub: 'The balloon is yours. No rush on this one.', point: () => (yourTurn() ? $('#bar .row') : null),
+      help: 'Stuck? “Apple” works.', helpAfter: 9, ok: 'That’s a turn!', check: () => T.got.you, enter: () => { T.hold = true; T.got = {}; } },
+    { id: 'watch', say: 'Coach’s turn. You can’t type yet.', sub: 'An answer passes the balloon on.', point: () => $(`#seats .seat[data-id="${COACH}"]`),
+      ok: 'Two answers, then a new prompt', hold: 1.5, check: () => T.got.coach, enter: () => { T.got = {}; } },
+    { id: 'clock', say: 'Now beat the clock', sub: 'The number on the balloon is your seconds.', point: () => (yourTurn() ? $('#secs') : null),
+      ok: 'In time!', check: () => T.got.you, enter: () => { T.hold = false; T.got = {}; } },
+    { id: 'rare', say: 'Rare answers win extra seconds', sub: 'Obvious ones give +0. Unusual ones up to +3s.',
+      check: () => T.got.you, enter: () => { T.hold = true; T.got = {}; } },
+    { id: 'pop', say: 'Your turn next: let it pop', sub: 'Hands off. See what it costs.', point: () => (yourTurn() ? $('#secs') : $(`#seats .seat[data-id="${YOU}"]`)),
+      ok: 'Pop! That cost one ❤️', hold: 2.2, check: () => T.got.pop, enter: () => { T.hold = false; T.got = {}; T.fuse = true; if (yourTurn()) shortFuse(S.game); } },
+  ];
+  for (const s of steps) s.paused = paused;
+  T.t = new Tutor({ game: 'popoff', accent: '#ffd43b', dock: $('#stage'), steps, onEnd: (why) => { if (S.tut === T) endTutorial(why); } });
+  S.tut = T; app.classList.add('tutoring');
+  T.t.start();
+}
+function tutEvent(e) {
+  const T = S.tut, t = T.t, g = S.game;
+  if (e.t === 'turn' && e.pid === YOU && T.fuse && t.id === 'pop') { shortFuse(g); t.say('Don’t type. Let it pop!'); }
+  if (e.t === 'ok' && e.pid === COACH) T.got.coach = true;
+  if (e.t === 'ok' && e.pid === YOU) {
+    if (t.id === 'pop') { t.help('That counts! Now let the next one pop.'); return; }
+    if (t.id === 'rare' && !t.busy) { t.done(e.bonus ? `+${e.bonus}s banked for your next turn!` : 'Counted! That one was common: +0s'); return; }
+    T.got.you = true;
+  }
+  if (e.t === 'reject' && e.pid === YOU && t.id === 'answer' && e.reason !== 'used') t.help('Not on the list. Try “Apple”.');
+  if (e.t === 'pop' && e.pid === YOU) {
+    if (t.id === 'pop') T.got.pop = true;
+    else { keepIn(g); t.help('Popped! Too slow costs a heart. Try this one.'); }
+  }
+  // the rare lesson suggests a real unusual answer to anyone who stalls
+  if (e.t === 'turn' && e.pid === YOU && t.id === 'rare') {
+    const idea = rareIdea(g.round.topicId, g.round.used.map((u) => u.i));
+    const at = t.i; setTimeout(() => { if (S.tut === T && t.i === at && !t.busy && !T.got.you) t.help(idea ? `For example: “${esc(idea)}”` : 'Think of one most people forget.'); }, 6000);
+  }
+}
+function endTutorial(why) {
+  const T = S.tut; S.tut = null; app.classList.remove('tutoring');
+  if (T && why !== 'done' && why !== 'skip') return; // quit from the pause menu: quitToTitle handles the rest
+  if (T && T.t.live) T.t.stop('quit');
+  S.game = null; S.snap = null; S.role = 'menu'; S.results = false; S.paused = false;
+  showPlay(false); playMusic('menu');
+  if (why !== 'done') { showTitle(); return; }
+  sfx('win'); fx.confetti(90);
+  screen(`<div class="panel" style="max-width:480px">${tutorEndHTML({ title: 'You’re ready!', icon: '🎈', points: [
+    ['⏱️', 'Answer before your seconds run out'], ['💥', 'A pop costs a heart. No hearts, you’re out'], ['✨', 'Rare answers bank extra seconds'], ['🏆', 'Last one floating wins'],
+  ], buttons: [['Play a match', 'data-act="play"', 'btn go primary'], ['Again', 'data-act="tut"', 'btn'], ['All rules', 'data-act="how"', 'btn ghost'], ['Menu', 'data-act="back"', 'btn ghost']] })}</div>`, 'dim');
+  $('#screen').querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => {
+    sfx('click'); const a = b.dataset.act;
+    if (a === 'play') showSetup(); else if (a === 'tut') startTutorial(); else if (a === 'how') showHow(); else showTitle();
+  }));
 }
 
 // ---------------------------------------------------------------- results
@@ -654,7 +729,7 @@ function openMenu() {
   $('#screen').querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', () => {
     sfx('click');
     if (b.dataset.act === 'resume') { screen(''); S.paused = false; if (!TOUCHY) ans.focus(); }
-    if (b.dataset.act === 'restart') { screen(''); startLocal(); }
+    if (b.dataset.act === 'restart') { screen(''); if (S.tut) startTutorial(); else startLocal(); }
     if (b.dataset.act === 'quit') quitToTitle();
   }));
 }
@@ -662,6 +737,7 @@ $('#menubtn').addEventListener('click', () => { initAudio(); openMenu(); });
 onLeave(() => { if (S.role === 'local' && !S.results && S.game && S.game.phase !== 'over') openMenu(); });
 
 function quitToTitle() {
+  if (S.tut) { const t = S.tut.t; S.tut = null; t.stop('quit'); app.classList.remove('tutoring'); }
   if (S.host) { S.host.send({ t: 'bye' }); setTimeout(() => S.host && (S.host.close(), S.host = null), 200); }
   if (S.client) { S.client.close(); S.client = null; }
   S.game = null; S.snap = null; S.role = 'menu'; S.results = false; S.paused = false;
@@ -694,13 +770,14 @@ function showTitle() {
         <div class="fe-menu">
           <button class="fe-item primary" data-act="play">Play<small>${S.setup.length} PLAYERS · ${esc(PACES[S.pace].label.toUpperCase())}</small></button>
           ${(() => { const d = savedResult(); return `<button class="fe-item daily" data-act="daily">Challenge<small>${d ? `DONE · ${scoreOf(dailyTopics(todayKey()), d.answers)} PTS` : 'NEW EVERY 2 WEEKS'}</small></button>`; })()}
+          ${tutorSeen('popoff') ? '' : '<button class="fe-item" data-act="tut">Tutorial<small>NEW? START HERE · 1 MIN</small></button>'}
           <div class="fe-pair"><button class="fe-item" data-act="host">Host online</button><button class="fe-item" data-act="join">Join code</button></div>
-          <div class="fe-pair"><button class="fe-item" data-act="how">How to play</button><button class="fe-item" data-act="set">Sound</button></div>
+          <div class="fe-pair">${tutorSeen('popoff') ? '<button class="fe-item" data-act="tut">Tutorial</button>' : '<button class="fe-item" data-act="how">Rules</button>'}<button class="fe-item" data-act="set">Sound</button></div>
         </div>
       </div>
       <div class="fe-tr"><label class="fe-card namecard"><span class="fe-av">${esc((S.name || '?')[0].toUpperCase())}</span><input id="nm" maxlength="14" placeholder="Your name" value="${esc(S.name)}"></label></div>
       <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys">${TOUCHY ? '' : '<kbd>Type</kbd> answer <kbd>Return</kbd> send <kbd>Esc</kbd> menu'}</span></div>
-    </div>` : `<div class="panel"><h2>Pop Off</h2><div class="row"><button class="btn go" data-act="play">Play</button><button class="btn" data-act="host">Host online</button><button class="btn" data-act="join">Join</button><button class="btn" data-act="how">How to play</button></div></div>`);
+    </div>` : `<div class="panel"><h2>Pop Off</h2><div class="row"><button class="btn go" data-act="play">Play</button><button class="btn" data-act="host">Host online</button><button class="btn" data-act="join">Join</button><button class="btn" data-act="tut">Tutorial</button></div></div>`);
   if (B) B.fit($('.fe-title .fe-logo'));
   const nm = $('#nm');
   if (nm) nm.addEventListener('change', () => { setName(nm.value); const av = $('.fe-av'); if (av) av.textContent = (S.name || '?')[0].toUpperCase(); });
@@ -711,10 +788,10 @@ function showTitle() {
     if (a === 'host') startHost();
     if (a === 'join') showJoin();
     if (a === 'how') showHow();
+    if (a === 'tut') startTutorial();
     if (a === 'set') showSound();
     if (a === 'daily') showDaily();
   }));
-  if (!S.seen) { const hb = $('[data-act=how]'); if (hb) hb.innerHTML = 'How to play<small>NEW? START HERE</small>'; }
 }
 // ---------------------------------------------------------------- Daily challenge
 let stopDaily = null;
@@ -768,9 +845,10 @@ const saveSetup = () => save('po_setup', JSON.stringify(S.setup));
 
 function showHow() {
   S.seen = true; save('po_seen', 'true');
-  screen(`<div class="panel"><h2>How to play</h2><p class="sub">A fast word party game for 2 to 10 people.</p>${howHTML()}
-    <div class="row center" style="margin-top:16px"><button class="btn go primary" data-act="back">Got it</button></div></div>`, 'dim');
+  screen(`<div class="panel"><h2>All the rules</h2><p class="sub">A fast word party game for 2 to 10 people.</p>${howHTML()}
+    <div class="row center" style="margin-top:16px"><button class="btn" data-act="tut">Play the tutorial</button><button class="btn go primary" data-act="back">Got it</button></div></div>`, 'dim');
   $('[data-act=back]').addEventListener('click', () => { sfx('click'); showTitle(); });
+  $('[data-act=tut]').addEventListener('click', () => { sfx('click'); startTutorial(); });
 }
 function showSound() {
   screen(`<div class="panel" style="max-width:460px"><h2>Sound</h2>

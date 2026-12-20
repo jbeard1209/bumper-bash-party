@@ -395,3 +395,10 @@ body.playing #bg .bb { display: none; }
 .groups button.all.on { background: var(--gold); color: var(--ink); }
 .sub.gnote { margin-top: 6px; font-size: 12.5px; }
 @media (prefers-reduced-motion: reduce) { #card .swap.hot .ban, #app.hotpot::after { animation: none; } }
+
+/* tutorial card (shared/tutor.js) sits in the stage, under the balloon; squeezed layouts give it the full row */
+#stage > .tut.in { width: 100%; }
+#app.tight #stage > .tut.in { grid-column: 1 / -1; margin: 2px auto 0; }
+#app.tight.tutoring #said { display: none; }
+@media (max-height: 480px) { #app.tight.tutoring #balloonwrap { max-height: 84px; } }
+#app.tiny .tut-sub, #app.tiny .tut-dots { display: none; }

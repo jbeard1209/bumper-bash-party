@@ -54,7 +54,9 @@ export function topicPool(groups) {
 
 export class Game {
   // players: [{ id, name, color, face, cpu }]  (cpu = null or a level id)
-  constructor({ players, pace = 'normal', hearts = 3, groups = null, seed = Date.now() & 0xffffffff, now = 0, avoid = [], teams = false, hot = true }) {
+  constructor({ players, pace = 'normal', hearts = 3, groups = null, seed = Date.now() & 0xffffffff, now = 0, avoid = [], teams = false, hot = true, topics = null, first = null }) {
+    // the tutorial plays set prompts in a set order, starting with the learner; everything else is the real game
+    this.fixed = Array.isArray(topics) ? topics.filter((id) => topicById(id)) : [];
     this.rand = rng(seed);
     this.hotOn = hot !== false; this.lastHot = -99;
     this.pace = PACES[pace] ? pace : 'normal';
@@ -77,7 +79,8 @@ export class Game {
     this.events = []; this.n = 0; this.winner = null; this.winTeam = null; this.outCount = 0; this.streak = 0;
     this.history = []; // every prompt played: { topicId, used: [{ i, by, tier }] }
     // a random seat starts the match (it used to be seat 1 every time, so the host always went first)
-    this.startRound(now, this.players[Math.floor(this.rand() * this.players.length)].id);
+    const opener = this.players[Math.floor(this.rand() * this.players.length)].id;
+    this.startRound(now, first && this.player(first) ? first : opener);
   }
 
   // ------------------------------------------------------------------ helpers
@@ -124,6 +127,7 @@ export class Game {
   // Topics are drawn group by group (so 50 wordplay lists don't crowd out sports), never the
   // same family twice in a row, and a topic only repeats once its whole group has been used.
   drawTopic(minAnswers = 8) {
+    if (this.fixed.length) { const id = this.fixed.shift(); if (!this.used) this.used = new Set(); this.used.add(id); this.lastBase = topicById(id).base || id.split('-')[0]; return id; }
     const all = topicPool(this.groups).map(topicById);
     const big = all.filter((t) => t.answers.length >= minAnswers);
     const pool = big.length >= 4 ? big : all;
