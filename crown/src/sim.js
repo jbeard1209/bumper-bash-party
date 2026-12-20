@@ -55,7 +55,7 @@ export const canBreach = (c) => c.kind === 'unit' && c.dmg > 0 && !c.runner;
 export const dmgVs = (c, tc) => c.dmg * ((c.vs && c.vs[tc]) || 1);
 
 export const RULES = {
-  enStart: 0, openEn: 0, enRate: 1 / 2.4, enMax: EN_MAX, rush: 60, rushMul: 2, // the last minute charges twice as fast
+  enStart: 0, openEn: 0, enRate: 1 / 2.7, enMax: EN_MAX, rush: 60, rushMul: 2, // the last minute charges twice as fast
   catchUp: 0.06, catchUpCap: 0.3,  // +6 % energy per 10 % of the board behind the leader (max +30 %)
   wellBoost: 0.15,                 // each gold well you own: +15 % energy
   load: 1.0,                       // a dropped piece powers up this long before it acts or claims
@@ -509,7 +509,6 @@ export class Match {
   chooseMove(u) {
     const c = CARDS[u.card]; const jump = c.move === 'hop' ? 2 : 1;
     const opts = this.moveOpts(u).filter((f) => this.freeStep(u, N8[f], jump));
-    if (!opts.length) return null;
     const at = (f) => [u.x + N8[f][0] * jump, u.y + N8[f][1] * jump];
     const kg = this.nearKing(u.side, u.x, u.y); const kt = kg.s >= 0 ? this.b.thrones[kg.s] : null;
     // 1. a king-side square in one move
@@ -523,11 +522,15 @@ export class Match {
         const dist = (x, y) => cheb(x, y, tv.x, tv.y) * 10 + Math.hypot(x - tv.x, y - tv.y);
         const cur = dist(u.x, u.y);
         let bf = null, bd = cur - 0.01;
-        for (const f of opts) { const [x, y] = at(f); if (jump === 2 && cheb(x, y, tv.x, tv.y) === 0) continue; const dd = dist(x, y) + (f === u.f ? -0.001 : 0); if (dd < bd && (jump === 1 || cheb(x, y, tv.x, tv.y) < cheb(u.x, u.y, tv.x, tv.y))) { bd = dd; bf = f; } }
+        // going for an enemy, a piece may step ANY way, back included (it turns on the one behind it);
+        // the Assassin keeps its slanted step
+        const all = (c.move === 'diag' ? [1, 7, 2, 6, 3, 5] : [0, 1, 7, 2, 6, 3, 5, 4]).map((k) => (u.f + k) % 8).filter((f) => this.freeStep(u, N8[f], jump));
+        for (const f of all) { const [x, y] = at(f); if (jump === 2 && cheb(x, y, tv.x, tv.y) === 0) continue; const dd = dist(x, y) + (f === u.f ? -0.001 : 0); if (dd < bd && (jump === 1 || cheb(x, y, tv.x, tv.y) < cheb(u.x, u.y, tv.x, tv.y))) { bd = dd; bf = f; } }
         if (bf != null) return bf;
       }
     }
     // 3. the aimed way, else round the blocker toward the nearest enemy king
+    if (!opts.length) return null;
     if (opts.includes(u.f)) return u.f;
     const kd = (f) => { if (!kt) return 0; const [x, y] = at(f); return Math.hypot(x - kt.x, y - kt.y); };
     for (const ks of [[1, 7], [2, 6]]) { const o = ks.map((k) => (u.f + k) % 8).filter((f) => opts.includes(f)).sort((a, b) => kd(a) - kd(b)); if (o.length) return o[0]; }
