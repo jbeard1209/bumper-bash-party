@@ -4,9 +4,9 @@
 import { W, H, GY0, GY1, BALL_R, CL, CH, RIDE, G_CAR, JUMP_V, predict, goalWithin } from './sim.js';
 
 export const LEVELS = {
-  rookie: { name: 'Rookie', react: 0.6, err: 4, boostUse: 0.05, flip: 0.05, maxH: 3.6, aerial: false, speed: 0.58, jumpSkill: 0.4 },
-  pro: { name: 'Pro', react: 0.17, err: 0.9, boostUse: 0.7, flip: 0.8, maxH: 9.5, aerial: true, speed: 1, jumpSkill: 0.85 },
-  allstar: { name: 'All-Star', react: 0.07, err: 0.3, boostUse: 1, flip: 1, maxH: 16, aerial: true, speed: 1, jumpSkill: 1 },
+  rookie: { name: 'Rookie', react: 0.8, err: 5, boostUse: 0.05, flip: 0.05, maxH: 3.6, aerial: false, speed: 0.5, jumpSkill: 0.4, guard: 0.15 },
+  pro: { name: 'Pro', react: 0.5, err: 2, boostUse: 0.3, flip: 0.4, maxH: 6, aerial: false, speed: 0.72, jumpSkill: 0.6, guard: 0.25 },
+  allstar: { name: 'All-Star', react: 0.07, err: 0.3, boostUse: 1, flip: 1, maxH: 16, aerial: true, speed: 1, jumpSkill: 1, guard: 0.6, keeper: true },
 };
 export const LEVEL_KEYS = Object.keys(LEVELS);
 
@@ -30,7 +30,7 @@ export class Bot {
     this.planT = 0; this.plan = null;
     this.inp = { x: 0, y: 0, jump: false, jumpPressed: false, boost: false };
     this.mode = 'drive'; this.airT = 0; this.flipped = false;
-    this.errX = 0;
+    this.errX = 0; this.retreatT = 0; this.runUp = 0;
   }
   dir() { return this.car.team === 0 ? 1 : -1; } // the way this bot attacks
   role() {
@@ -51,13 +51,62 @@ export class Bot {
     const g = this.game, c = this.car, inp = this.inp;
     inp.jumpPressed = false;
     if (g.phase === 'count' || g.phase === 'replay') { inp.x = 0; inp.y = 0; inp.jump = false; inp.boost = false; return inp; }
-    this.planT -= dt;
-    if (this.planT <= 0) { this.planT = this.L.react * (0.8 + this.rnd() * 0.4); this.replan(); }
+    this.planT -= dt; if (this.retreatT > 0) this.retreatT -= dt; if (this.runUp > 0) this.runUp -= dt;
+    // once it has jumped for the ball a bot sees the move through (no change of mind in mid-air)
+    const committed = !c.grounded && this.plan && (this.mode === 'jumphit' || this.mode === 'aerial' || this.mode === 'flip') && this.airT < (this.plan.t || 0) + 0.5;
+    if (this.planT <= 0 && !committed) { this.planT = this.L.react * (0.8 + this.rnd() * 0.4); this.replan(); }
     if (g.phase === 'goal' || g.phase === 'over') { this.celebrate(dt); return inp; }
     const P = this.plan;
     if (!P) return inp;
     if (c.grounded) { this.airT = 0; this.flipped = false; this.mode = 'drive'; this.ground(P, dt); } else { this.airT += dt; this.air(P, dt); }
+    this.guard();
     return inp;
+  }
+
+  // Never knock the ball towards our own goal. Looks a short way ahead (further for better bots):
+  // if the car is about to run into the ball from the attacking side, it brakes, hops over it, or
+  // (in the air) dodges away instead of touching it.
+  guard() {
+    const g = this.game, c = this.car, inp = this.inp, d = this.dir();
+    const p = ballPath(g);
+    const n = Math.min(p.length / 4, Math.round(this.L.guard * 60));
+    if (c.grounded && c.ny < 0.9) return;
+    if (this.retreatT > 0 && c.grounded) { inp.x = d; inp.y = 0; inp.boost = false; inp.jump = false; inp.jumpPressed = false; return; }
+    // on the floor the car may still be speeding up: check the path it is about to take as well
+    const acc = c.grounded ? clamp(inp.x, -1, 1) * (inp.boost ? 50 : 26) : 0;
+    for (let i = 0; i < n; i++) {
+      const t = (i + 1) * PRED_DT;
+      const bx = p[i * 4], by = p[i * 4 + 1], bvx = p[i * 4 + 2], bvy = p[i * 4 + 3];
+      const cy = c.grounded ? c.y : Math.max(RIDE, c.y + c.vy * t - 0.5 * G_CAR * t * t);
+      const cvy = c.grounded ? 0 : c.vy - G_CAR * t;
+      let hit = false, cvx = c.vx, cx = c.x + c.vx * t;
+      if (Math.hypot(bx - cx, by - cy) < BALL_R + CL + 0.3) hit = true;
+      else if (acc) {
+        cvx = clamp(c.vx + acc * t, -27, 27); cx = c.x + (c.vx + cvx) * 0.5 * t;
+        if (Math.hypot(bx - cx, by - cy) < BALL_R + CL + 0.3) hit = true;
+      }
+      if (!hit) continue;
+      // first contact: fine unless it would send the ball towards our own goal
+      const dl = Math.hypot(bx - cx, by - cy) || 1, nx = (bx - cx) / dl, ny = (by - cy) / dl;
+      const closing = (cvx - bvx) * nx + (cvy - bvy) * ny;
+      // (right by our own goal even a straight-up pop is a risk, so only clean clearances pass)
+      const home = bx * d < -(W - 7);
+      if (nx * d > (home ? 0.35 : -0.2) || closing < 1) return;
+      inp.boost = false;
+      if (c.grounded) {
+        const still = Math.abs(bvx) < 3 && by < 2.6;
+        // a resting ball right in front of us: back off for a run-up, then hop it
+        if (still && Math.abs(c.vx) < 6 && t < 0.3) { this.retreatT = 0.45; inp.x = d; inp.y = 0; inp.jump = false; inp.jumpPressed = false; return; }
+        if (by < 3.2 && t > 0.3 && (!home || still) && Math.abs(cvx - bvx) > 5 && !inp.jumpPressed) { inp.jumpPressed = true; inp.jump = true; this.mode = 'hop'; return; }
+        inp.jump = false; inp.jumpPressed = false;
+        inp.x = Math.abs(c.vx) > 0.5 ? -Math.sign(c.vx) : 0; inp.y = 0; // brake
+      } else if (c.hasSecond && !this.flipped && this.airT > 0.1) {
+        // above the ball: jump again to clear it; otherwise dodge back up the pitch, away from it
+        if (cy > by + 0.6) { inp.x = 0; inp.y = 0; } else { inp.x = d; inp.y = 0.25; }
+        inp.jump = true; inp.jumpPressed = true; this.flipped = true; this.mode = 'recover';
+      } else { inp.jumpPressed = false; }
+      return;
+    }
   }
 
   celebrate(dt) {
@@ -99,6 +148,19 @@ export class Bot {
     const gx = d * (W + 2), gy = (GY0 + GY1) / 2 + 1.5;
     const sp = 14 * L.speed + (c.boost > 20 ? 6 * L.boostUse : 0);
     const n = p.length / 4;
+    // when a rival gets to the ball before we can, top bots don't dive in after it: they drop
+    // goal-side of where it will be hit and take the shot on instead
+    let tOpp = 9, oppX = 0;
+    if (L.keeper) {
+      for (const o of g.cars) {
+        if (o.team === c.team) continue;
+        for (let i = 4; i < n; i += 2) {
+          const t = (i + 1) * PRED_DT, bx = p[i * 4], by = p[i * 4 + 1];
+          if (t >= tOpp) break;
+          if (by < 7 && (o.x - bx) * d > -0.5 && Math.abs(bx - o.x) / t < 17) { tOpp = t; oppX = bx; break; }
+        }
+      }
+    }
     for (let i = 6; i < n; i += 2) {
       const t = (i + 1) * PRED_DT;
       const bx = p[i * 4], by = p[i * 4 + 1];
@@ -109,6 +171,11 @@ export class Bot {
       const hx = bx - sx * BALL_R - d * CL + this.errX * 0.3, hy = by - sy * BALL_R - CH;
       const dist = Math.abs(hx - c.x);
       const wrong = (c.x - bx) * d > 0.5;
+      if (t > tOpp + 0.12) {
+        const kx = clamp(oppX - d * 10, -W + 4, W - 4);
+        if ((c.x - oppX) * d < 0 || !danger) { this.plan = { kind: (c.x - kx) * d > 0 ? 'back' : 'pos', x: kx, t: 0.4, rush: true }; return; }
+        break;
+      }
       if (by < 3.2) { // ground hit
         if (!wrong && dist / t < sp) { this.plan = { kind: 'ground', x: hx, y: by, bx, by, t, sx, sy, i }; return; }
       } else if (by < 7.5 && by < L.maxH) { // jump hit
@@ -128,6 +195,28 @@ export class Bot {
       this.plan = { kind: 'pos', x: clamp(b.x + d * 5, -W + 3, W - 3), t: 0.4 };
       return;
     }
+    // a resting ball between us and our goal: back off for a run-up, then drive at it and hop over
+    if (wrong && (c.x - b.x) * d > 0 && Math.hypot(b.vx, b.vy) < 2 && b.y < 2.2) {
+      const gap = (c.x - b.x) * d;
+      const rx = clamp(b.x + d * 11, -W + 2, W - 2);
+      if (this.runUp <= 0 && gap < 9 && Math.abs(c.x - rx) > 1.5) { this.plan = { kind: 'pos', x: rx, t: 0.4, must: true }; return; }
+      if (this.runUp <= 0) this.runUp = 1.6;
+      this.plan = { kind: 'back', x: clamp(b.x - d * 8, -W + 3, W - 3), t: 0.3, rush: true, over: true }; return;
+    }
+    // to get goal-side we have to cross the ball. Under it is free when it's high; if it will be low
+    // when we get there and it's moving, hang just up the pitch from it instead of barging through
+    if (wrong && L.guard >= 0.3 && (c.x - b.x) * d > 0) {
+      const vb = L.boostUse > 0.5 && c.boost > 15 ? 24 : 14 * L.speed;
+      let low = false, crossed = false;
+      for (let i = 0; i < n; i++) {
+        const t = (i + 1) * PRED_DT, cx = c.x - d * vb * t, bx = p[i * 4], by = p[i * 4 + 1];
+        if ((cx - bx) * d < -(CL + BALL_R + 0.6)) { crossed = true; break; }
+        if (Math.abs(cx - bx) < CL + BALL_R + 0.6 && by < 4.4 && by > 2.8) { low = true; break; }
+      }
+      const moving = Math.hypot(b.vx, b.vy) > 5 || b.y > 3;
+      if (low && moving) { this.plan = { kind: 'pos', x: clamp(b.x + b.vx * 0.3 + d * 5.5, -W + 3, W - 3), t: 0.35, shadow: true }; return; }
+      if (crossed && danger) { this.plan = { kind: 'back', x: -d * (W - 6), t: 0.3, rush: true }; return; }
+    }
     // the ball is heading for our goal and we're behind it: race back to the goal mouth, flat out
     if (wrong && danger) { this.plan = { kind: 'back', x: -d * (W - 6), t: 0.3, rush: true }; return; }
     this.plan = { kind: wrong ? 'back' : 'pos', x: clamp(lx - d * (wrong ? 8 : 4), -W + 3, W - 3), t: 1.2 };
@@ -145,7 +234,7 @@ export class Bot {
     inp.jump = false; inp.boost = false;
     // stuck on a wall or the ceiling: let go and drop (the floor is where bots play)
     if (c.ny < 0.5) {
-      if (c.ny < -0.3) { inp.x = 0; inp.y = 0; return; }
+      if (c.ny < -0.3) { inp.x = 0; inp.y = 0; inp.jumpPressed = true; inp.jump = true; this.mode = 'recover'; return; } // upside down: push off
       inp.x = 0; inp.y = -1; // drive down the wall
       return;
     }
@@ -155,7 +244,7 @@ export class Bot {
     const fwdSign = Math.sign(dx) || 1;
     const vAlong = c.vx * fwdSign;
     inp.y = 0;
-    if (P.kind === 'pos' && (Math.abs(dx) < 3 || (Math.abs(dx) < 9 && c.noseX() * fwdSign < 0))) { inp.x = 0; } else {
+    if (P.kind === 'pos' && (Math.abs(dx) < (P.must ? 1 : 3) || (!P.must && Math.abs(dx) < 9 && c.noseX() * fwdSign < 0))) { inp.x = 0; } else {
       // shots: come in hot unless we'd be far too early; positioning: match the needed speed
       const hot = P.kind === 'ground' || P.kind === 'jump' || P.kind === 'kick';
       const early = hot && want < vAlong - 6 && Math.abs(dx) > 6;
@@ -167,9 +256,9 @@ export class Bot {
     if (P.kind === 'back') {
       // getting past the ball without touching it: under it if it's high, over it (timed hop) if it's low
       const rel = (b.x - c.x) * fwdSign, closing = (c.vx - b.vx) * fwdSign;
-      if (rel > 0 && b.y < 3.7 && b.y > 0 && closing > 1.5) {
+      if (rel > 0 && b.y < 3.7 && b.y > 0 && closing > 1.5 && (P.over || (b.x + b.vx * 0.6) * this.dir() > -(W - 8))) {
         const tHit = (rel - BALL_R - CL) / closing;
-        if (tHit < 0.38) { inp.jumpPressed = true; inp.jump = true; this.mode = 'hop'; }
+        if (tHit < 0.5) { inp.jumpPressed = true; inp.jump = true; this.mode = 'hop'; }
         else if (tHit < 0.9 && closing > 14) inp.x = 0; // too fast to time it: ease off
       }
       return;
@@ -187,11 +276,11 @@ export class Bot {
     if (P.kind === 'jump') {
       const h = P.by - RIDE;
       const jt = 0.12 + h / (JUMP_V * 0.9);
-      if (P.t - (this.L.react - this.planT) <= jt * (0.9 + (1 - L.jumpSkill) * 0.4) && Math.abs(dx) < 3.5) { inp.jumpPressed = true; inp.jump = true; this.mode = 'jumphit'; }
+      if (P.t - (this.L.react - this.planT) <= jt * (0.9 + (1 - L.jumpSkill) * 0.4) && Math.abs(dx) < 3.5 && bdx * this.dir() > (b.x * this.dir() < -(W - 7) ? 1.2 : -0.5)) { inp.jumpPressed = true; inp.jump = true; this.mode = 'jumphit'; }
       return;
     }
     if (P.kind === 'aerial') {
-      if (Math.abs(dx) < Math.max(6, P.t * 9)) { inp.jumpPressed = true; inp.jump = true; this.mode = 'aerial'; }
+      if (Math.abs(dx) < Math.max(6, P.t * 9) && (P.bx - c.x) * this.dir() > 0) { inp.jumpPressed = true; inp.jump = true; this.mode = 'aerial'; }
     }
   }
 
@@ -203,7 +292,11 @@ export class Bot {
     const flipNow = () => {
       if (!c.hasSecond || this.flipped) return;
       if (this.rnd() > L.flip) { this.flipped = true; return; }
-      inp.x = bdx / bd; inp.y = bdy / bd; inp.jumpPressed = true; this.flipped = true;
+      // only flip into a ball that's up the pitch from us, and lean the flip towards their goal
+      const d = this.dir();
+      if (bdx * d < -0.25 * bd) return;
+      const fx = bdx / bd + d * 0.45, fy = bdy / bd, fl = Math.hypot(fx, fy) || 1;
+      inp.x = fx / fl; inp.y = fy / fl; inp.jumpPressed = true; this.flipped = true;
     };
     if (this.mode === 'flip') {
       inp.jump = this.airT < 0.08;
@@ -213,8 +306,9 @@ export class Bot {
     if (this.mode === 'hop') {
       inp.jump = true; inp.x = 0; inp.y = 0;
       const ahead = (b.x - c.x) * Math.sign(c.vx || 1) > -1;
-      if (this.airT > 0.16 && c.hasSecond && !this.flipped && ahead && b.y - c.y > -1.5) { inp.jumpPressed = true; this.flipped = true; }
-      if (this.airT > 1.2) this.mode = 'recover';
+      // a second jump only if the first won't clear it (the guard adds one when a touch is coming)
+      if (this.airT > 0.12 && c.hasSecond && !this.flipped && ahead && b.y > 2.6 && b.y - c.y > -1.5) { inp.jumpPressed = true; this.flipped = true; }
+      if (this.airT > 1.2 || !ahead) this.mode = 'recover';
       return;
     }
     if (this.mode === 'jumphit') {

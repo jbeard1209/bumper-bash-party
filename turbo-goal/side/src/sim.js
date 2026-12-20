@@ -314,6 +314,9 @@ export class Ball {
     this.vx *= k; this.vy *= k;
     const sp = Math.hypot(this.vx, this.vy);
     if (sp > BALL_MAX) { this.vx *= BALL_MAX / sp; this.vy *= BALL_MAX / sp; }
+    // the goal's floor tips into the net, so a ball that trickles over the lip always rolls in
+    // (it used to be able to stop dead in the mouth, just short of the line)
+    if (Math.abs(this.x) > W - 0.2 && this.y > GY0 && this.y < GY1) this.vx += Math.sign(this.x) * 7 * dt;
     this.x += this.vx * dt; this.y += this.vy * dt;
     const s = surface(this.x, this.y);
     if (s.d < this.r) {
@@ -473,7 +476,9 @@ export class Game {
       // the ball keeps bouncing in the net (hidden live, shown in the replay)
       this.ball.step(dt, NOEV);
       if (this.phaseT <= 0) {
-        if (this.endAfterGoal) this.finish();
+        // an equaliser after the buzzer (ball still in the air at 0:00) means overtime, never a draw
+        if (this.endAfterGoal && this.score[0] === this.score[1]) { this.endAfterGoal = false; this.waitGround = false; this.overtime = true; this.otT = 0; ev.push({ t: 'overtime' }); this.kickoff(); }
+        else if (this.endAfterGoal) this.finish();
         else if (this.replays && this.mode !== 'free') { this.phase = 'replay'; this.phaseT = 4.5; ev.push({ t: 'replay' }); } // the page ends it sooner when its clip is done or skipped
         else this.kickoff();
       }
@@ -490,6 +495,7 @@ export class Game {
       const c = this.cars[i];
       c.step(dt, this.inputs[i], ev);
       this.inputs[i].jumpPressed = false;
+      this.unjam(c, dt);
     }
     const b = this.ball;
     b.step(dt, ev);
@@ -516,6 +522,17 @@ export class Game {
         if (this.score[0] === this.score[1]) { this.overtime = true; this.otT = 0; ev.push({ t: 'overtime' }); this.kickoff(); }
         else this.finish();
       }
+    }
+  }
+  // safety net: a car wedged in a corner of the goal box (hanging in the air, going nowhere) is
+  // popped back out through the goal mouth
+  unjam(c, dt) {
+    if (Math.abs(c.x) <= W || Math.hypot(c.x - (c.jx || 0), c.y - (c.jy || 0)) > 0.5) { c.jx = c.x; c.jy = c.y; c.jamT = 0; c.jamAir = 0; return; }
+    c.jamT += dt; if (!c.grounded) c.jamAir += dt;
+    if (c.jamT > 1 && c.jamAir > 0.5) {
+      const sg = Math.sign(c.x);
+      c.x = sg * (W + 0.8); c.y = (GY0 + GY1) / 2; c.vx = -sg * 9; c.vy = 2; c.th = Math.PI / 2; c.f = -sg; c.w = 0;
+      c.grounded = false; c.hasSecond = false; c.flipT = 0; c.jamT = 0; c.jamAir = 0;
     }
   }
   touchStats(c, before, snap) {
