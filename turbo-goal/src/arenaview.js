@@ -351,6 +351,9 @@ export function buildArena(A, theme, lite = false) {
   // stands, crowd, lights, screens
   const stands = buildStands(A, theme, lite);
   group.add(stands.group);
+  // paint the score screens right away: a blank canvas texture shows as a black slab in the sky
+  // during the intro flyover (the HUD only repaints them once the match clock runs)
+  stands.setScore([0, 0], '', 'TURBO GOAL');
 
   mergeTrims(group);
   return { group, pads, stands, floorMat, anims, nets };

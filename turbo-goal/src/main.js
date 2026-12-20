@@ -1,6 +1,6 @@
 // Turbo Goal: menus, match flow, split screen, HUD, replays and online play.
 import * as THREE from 'three';
-import { Game, MODES, GADGETS, PACKS } from './game.js';
+import { Game, MODES, GADGETS, PACKS, STEP } from './game.js';
 import { TIERS, freshLadder, rankOf, applyResult, ladderSkill, nextLadderMatch, fmtKey, botWord } from './ladder.js';
 import { ARENAS } from './arena.js';
 import { BotBrain, assignRoles, predictBall, SKILLS, LEVELS, mixedSkills } from './bots.js';
@@ -301,6 +301,32 @@ function liveFrame(game) {
     powers: game.cars.map((c) => (c.power ? c.power.kind : '')),
   };
 }
+// Smooth drawing: the game steps at a fixed 120 Hz, but phones draw at 60, 120 or anything in
+// between (ProMotion, Low Power Mode, a busy frame). Drawing the last step as-is made cars and the
+// ball judder whenever the frame rate didn't divide 120. Keep the state from before the last step
+// and draw between the two by how far into the next step we are.
+const prevState = { cars: [], balls: [] };
+function savePrev(game) {
+  const P = prevState;
+  game.cars.forEach((c, i) => { const o = P.cars[i] || (P.cars[i] = { pos: new THREE.Vector3(), quat: new THREE.Quaternion() }); o.pos.copy(c.pos); o.quat.copy(c.quat); });
+  game.balls.forEach((b, i) => { const o = P.balls[i] || (P.balls[i] = { pos: new THREE.Vector3(), quat: new THREE.Quaternion() }); o.pos.copy(b.pos); o.quat.copy(b.quat); });
+  P.cars.length = game.cars.length; P.balls.length = game.balls.length; P.game = game;
+}
+const smoothBuf = { cars: [], balls: [] };
+function smoothFrame(f, game) {
+  const P = prevState;
+  if (P.game !== game || P.cars.length !== f.cars.length || P.balls.length !== f.balls.length) return f;
+  const a = Math.max(0, Math.min(1, game.acc / STEP));
+  const mix = (src, prev, buf, i) => {
+    const o = buf[i] || (buf[i] = { pos: new THREE.Vector3(), quat: new THREE.Quaternion() });
+    Object.assign(o, src, { pos: o.pos, quat: o.quat });
+    // a teleport (kickoff reset, respawn) jumps straight there
+    if (prev.pos.distanceToSquared(src.pos) > 9) { o.pos.copy(src.pos); o.quat.copy(src.quat); }
+    else { o.pos.lerpVectors(prev.pos, src.pos, a); o.quat.slerpQuaternions(prev.quat, src.quat, a); }
+    return o;
+  };
+  return { ...f, cars: f.cars.map((c, i) => mix(c, P.cars[i], smoothBuf.cars, i)), balls: f.balls.map((b, i) => mix(b, P.balls[i], smoothBuf.balls, i)) };
+}
 const r2 = (v) => Math.round(v * 100) / 100;
 const r3 = (v) => Math.round(v * 1000) / 1000;
 function pack(f) {
@@ -371,6 +397,9 @@ function frame(now) {
   last = now;
   if (manual) return;
   try { step(dt); } catch (e) { console.error(e); }
+  // the intro card can never outstay its welcome: whatever happens to the frame loop (slow
+  // first frames on a phone, an error), it ends after a few real seconds
+  if (S && S.introT > 0 && S.introWall && !S.paused && now - S.introWall > (INTRO_T + 2.5) * 1000) endIntro();
   endFrame();
   if (document.body.classList.contains('tg-upright') && (!S || !S.game || S.game.phase === 'ended')) checkUpright(); // match over: let the results show
 }
@@ -427,6 +456,7 @@ function step(dt) {
   const pending = new Map();
   for (const c of game.cars) if (ins[c.id]) pending.set(c, ins[c.id].jumpPressed);
   game.update(sess.kind === 'local' ? stop.step(dt) : dt, (st) => {
+    savePrev(game);
     for (const c of game.cars) {
       if (c.bot) { sess.brains[c.id] && sess.brains[c.id].update(st, sess.preds, sess.roles); continue; }
       const inp = ins[c.id] || (sess.host ? sess.host.controlsFor(c) : null);
@@ -460,6 +490,7 @@ function step(dt) {
     if (metaT <= 0 || events.length) { metaT = 0.25; sess.host.send({ t: 'm', m: metaOf(game), e: events.filter((e) => NET_EVENTS.has(e[0])).map(netEvent) }); }
   }
   if (watchSkipping) return; // skipping a watched match: no drawing or HUD until the end
+  if (drawF === f) drawF = smoothFrame(f, game);
   render(dt, drawF, game, sess);
   if (local) updateHud(game, f, sess);
 }
@@ -1348,22 +1379,29 @@ function startIntro(arena, mode) {
     const ck = $('#clock'); if (ck) ck.textContent = '';
     return;
   }
-  S.introT = INTRO_T;
+  S.introT = INTRO_T; S.introWall = performance.now();
   const pv = $('#hud');
   const d = el('div', 'intro', `
     <div class="ib"><span class="t0">BLUE</span><i>VS</i><span class="t1">ORANGE</span></div>
     <div class="ia">${esc(arena.name)}</div>
     <div class="im">${S.ranked ? `🏆 Ranked · ${S.ranked.pick.size} vs ${S.ranked.pick.size} · ` : ''}${esc((MODES[mode] || MODES.classic).name)} · ${esc((MODES[mode] || MODES.classic).blurb)}</div>
     ${twistNow() ? `<div class="itw">${twistNow().icon} ${esc(twistNow().monthName)} twist: <b>${esc(twistNow().name)}</b> · ${esc(twistNow().blurb)}</div>` : ''}
-    <div class="is">${S && S.watch ? 'Press Space to skip · K skips to the result' : 'Press jump to skip'}</div>`);
+    <div class="is">${S && S.watch ? 'Press Space to skip · K skips to the result' : hasTouch ? 'Tap to skip' : 'Press jump to skip'}</div>`);
+  document.querySelectorAll('.intro').forEach((o) => o.remove()); // never stack two cards
   pv.appendChild(d);
+  // a tap anywhere (or a click) skips it
+  const skip = (e) => { if (S && S.introT > 0 && !S.paused && !(e.target && e.target.closest && e.target.closest('.tpause'))) S.introT = Math.min(S.introT, 0.3); };
+  if (introSkip) { removeEventListener('touchstart', introSkip, true); removeEventListener('pointerdown', introSkip, true); }
+  introSkip = skip;
+  addEventListener('touchstart', skip, { capture: true, passive: true }); addEventListener('pointerdown', skip, true);
   hud.classList.add('introing');
 }
+let introSkip = null;
 function endIntro() {
+  if (introSkip) { removeEventListener('touchstart', introSkip, true); removeEventListener('pointerdown', introSkip, true); introSkip = null; }
   if (!S) return;
   S.introT = 0;
-  const d = document.querySelector('.intro');
-  if (d) { d.classList.add('out'); setTimeout(() => d.remove(), 500); }
+  document.querySelectorAll('.intro').forEach((d) => { d.classList.add('out'); setTimeout(() => d.remove(), 500); });
   hud.classList.remove('introing');
   if (S.tips) S.tips.start = performance.now();
 }
