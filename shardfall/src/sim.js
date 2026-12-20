@@ -384,7 +384,7 @@ export class Game {
       return { a, d, x: G.cx, y: G.cy };
     }
     if (inp.auto || inp.tx == null) {
-      const t = this.autoAim(p, range * 1.08, spec);
+      const t = this.autoAim(p, range * 1.08, spec, inp.view);
       if (t) return t;
       if (inp.auto) return { a: p.face, d: range, x: p.x + Math.cos(p.face) * range, y: p.y + Math.sin(p.face) * range };
       return null;
@@ -398,11 +398,21 @@ export class Game {
   // Auto-aim (F key, keyboard schemes, tap-to-shoot): the nearest enemy you can actually hit.
   // Bolts need a clear line, lobs don't. Moving targets are led by solving where the shot and the
   // target meet. If nobody is in range it still turns toward the nearest enemy you can see.
-  autoAim(p, range, spec) {
+  // view = what that player's screen shows on the ground, [yTop, yBot, xLeftTop, xRightTop, xLeftBot,
+  // xRightBot] (the camera looks down at an angle, so it's a trapezoid). Auto-aim only picks enemies
+  // inside it: you never turn toward, or shoot at, someone you can't see on your screen.
+  inView(view, q) {
+    if (!view) return true;
+    const m = 0.3, [yT, yB, xlT, xrT, xlB, xrB] = view;
+    if (q.y < yT - m || q.y > yB + m) return false;
+    const f = clamp((q.y - yT) / Math.max(0.01, yB - yT), 0, 1);
+    return q.x >= xlT + (xlB - xlT) * f - m && q.x <= xrT + (xrB - xrT) * f + m;
+  }
+  autoAim(p, range, spec, view) {
     const lob = spec.type === 'lob' || spec.type === 'megabomb' || spec.type === 'totem' || spec.type === 'whirlpool' || spec.type === 'leap' || spec.type === 'turret';
     let best = null, bd = 1e9, near = null, nd = 1e9;
     for (const q of this.players) {
-      if (!q.alive || !this.enemies(p, q) || !this.visibleTo(p.team, q)) continue;
+      if (!q.alive || !this.enemies(p, q) || !this.visibleTo(p.team, q) || !this.inView(view, q)) continue;
       const d = hypot(q.x - p.x, q.y - p.y);
       const clear = lob || this.grid.los(p.x, p.y, q.x, q.y);
       // out-of-range fallback: the nearest enemy you can see on screen, ones in the open first
@@ -413,7 +423,7 @@ export class Game {
       if (score < bd) { bd = score; best = q; }
     }
     for (const t of this.turrets) {
-      if (t.team === p.team) continue; const d = hypot(t.x - p.x, t.y - p.y);
+      if (t.team === p.team || !this.inView(view, t)) continue; const d = hypot(t.x - p.x, t.y - p.y);
       if (d < range && (lob || this.grid.los(p.x, p.y, t.x, t.y)) && d + 1.5 < bd) { bd = d + 1.5; best = t; }
     }
     if (!best && this.mode === 'showdown') {

@@ -267,7 +267,7 @@ function toSimInput(raw, p) {
     const lobby = ['lob', 'megabomb', 'totem', 'whirlpool', 'leap', 'turret'].includes(spec.type);
     const d = lobby ? Math.max(0.15, raw.aim.dir.len) * range : range;
     inp.tx = p.x + raw.aim.dir.x * d; inp.ty = p.y + raw.aim.dir.y * d;
-  } else inp.auto = raw.auto || raw.fire || raw.sup;
+  } else { inp.auto = raw.auto || raw.fire || raw.sup; if (inp.auto) inp.view = R.groundView(); }
   return inp;
 }
 
@@ -354,7 +354,7 @@ function updateMatch(dt) {
       m.netT -= dt;
       if (m.netT <= 0 && S.net) {
         m.netT = 1 / 30;
-        S.net.send({ t: 'in', mx: +inp.mx.toFixed(2), my: +inp.my.toFixed(2), tx: inp.tx == null ? null : +inp.tx.toFixed(2), ty: inp.ty == null ? null : +inp.ty.toFixed(2), auto: inp.auto, fire: m.inBuf.fire, sup: m.inBuf.sup, dodge: m.inBuf.dodge, x: +p.x.toFixed(3), y: +p.y.toFixed(3) });
+        S.net.send({ t: 'in', mx: +inp.mx.toFixed(2), my: +inp.my.toFixed(2), tx: inp.tx == null ? null : +inp.tx.toFixed(2), ty: inp.ty == null ? null : +inp.ty.toFixed(2), auto: inp.auto, view: inp.view ? inp.view.map((v) => +v.toFixed(1)) : undefined, fire: m.inBuf.fire, sup: m.inBuf.sup, dodge: m.inBuf.dodge, x: +p.x.toFixed(3), y: +p.y.toFixed(3) });
         m.inBuf = { fire: false, sup: false, dodge: false };
       }
     }
@@ -1268,7 +1268,7 @@ const hostHandlers = {
         const p = match.g.players.find((q) => q.guestPeer === c.conn.peer);
         if (!p) return;
         const prev = match.guestInputs.get(p.id) || {};
-        match.guestInputs.set(p.id, { mx: +d.mx || 0, my: +d.my || 0, tx: d.tx, ty: d.ty, auto: !!d.auto, fire: !!d.fire || prev.fire, fireHeld: !!d.fire, sup: !!d.sup || prev.sup, dodge: !!d.dodge || prev.dodge, ext: true, x: +d.x, y: +d.y });
+        match.guestInputs.set(p.id, { mx: +d.mx || 0, my: +d.my || 0, tx: d.tx, ty: d.ty, auto: !!d.auto, view: Array.isArray(d.view) && d.view.length === 6 && d.view.every(Number.isFinite) ? d.view : undefined, fire: !!d.fire || prev.fire, fireHeld: !!d.fire, sup: !!d.sup || prev.sup, dodge: !!d.dodge || prev.dodge, ext: true, x: +d.x, y: +d.y });
       }
     },
   };

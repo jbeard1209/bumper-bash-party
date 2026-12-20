@@ -287,3 +287,10 @@ body.kart-watch #touch { display: none !important; }
   #t-swipe span { display: block; margin: 0 auto 0 104px; font-size: 11px; }
 }
 #screen.gs-host { padding: 0; background: rgba(20, 10, 50, .45); }
+/* round cards and results on the shared sheet */
+.kart-card .howto { font-size: 15px; font-weight: 700; margin: 0 0 6px; max-width: none; text-align: left; line-height: 1.4; }
+.kart-card .mpinfo { margin: 8px 0 0; max-width: none; font-size: 14px; }
+.kart-card .standings { margin: 0; max-width: none; }
+.kart-card .srow { grid-template-columns: 26px minmax(70px, 110px) 1fr auto; font-size: 14px; margin: 4px 0; }
+.kart-card .vote { margin: 0; }
+.kart-card .vote h3 { margin-top: 0; }

@@ -1,0 +1,39 @@
+# Fast checks that need no browser: every script must parse (catches a broken merge before it
+# reaches players), then each game's own rule tests run. Takes under a minute.
+# To add a game's tests here, add one line under "Run each game's rule tests".
+name: Logic check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  logic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Every script parses
+        run: |
+          bad=0
+          for f in $(git ls-files '*.js' '*.mjs' | grep -v -e vendor/ -e /lib/); do
+            node --check "$f" || { echo "::error file=$f::does not parse"; bad=1; }
+          done
+          exit $bad
+      - name: Run each game's rule tests
+        run: |
+          node longshot/test/match.test.mjs
+          node popoff/tests/match.mjs
+          node shardfall/test/autoaim.test.mjs
+          node throwdown/tests/sim-test.mjs
+          node crown/tests/checkpuzzles.mjs
+          node wobble-rush/tests/rules.mjs
+          node tests/lock-guard.test.mjs

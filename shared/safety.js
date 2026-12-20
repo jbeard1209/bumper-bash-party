@@ -105,7 +105,9 @@
   // so it can always be tapped without scrolling. Pages list nothing: the buttons are found here.
   try {
     const GO = ['[data-a="start"]', '[data-a="go"]', '[data-a="ladgo"]', '[data-go="start"]', '[data-act="go"]', '[data-act="start"]',
-      '#lb-start', '#b-go', '#go', '#hgo', '#ready'].join(',');
+      '#lb-start', '#b-go', '#go', '#hgo', '#ready',
+      // results screens: Play again / Rematch / Watch another stays on screen too
+      '#b-again', '#again', '#orem', '[data-act="again"]', '[data-a="again"]', '[data-a="rematch"]', '[data-a="ladnext"]', '[data-go="rematch"]'].join(',');
     const st = document.createElement('style');
     st.textContent = '.gn-stick{position:sticky!important;bottom:0;z-index:6;margin-bottom:0!important;padding-top:14px!important;' +
       'padding-bottom:calc(8px + env(safe-area-inset-bottom,0px))!important;background:linear-gradient(to bottom,transparent,var(--gn-stick,rgba(14,12,30,.94)) 14px)}' +
