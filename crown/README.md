@@ -220,3 +220,19 @@ so your own throne is always nearest you.
 - **Open finding:** Master plays Runner, Pikeman and Hopper almost only; Champion never, Ram / Lancer / Wall in fewer than
   1 match in 20. At the top the game is a cheap-piece race.
 - Puzzles rebuilt for the new move rule: 131 (613-1565), `checkpuzzles` 131/131.
+
+## Dec 20 afternoon: upright 1v1 board, weapon timing, new Chill
+
+- **1v1 board:** upright (you at the bottom) whenever the window is at least 680 px tall or the screen is upright; sideways
+  only on a short wide screen (a phone on its side). `view.board2` = auto | up | side (`cs_board2`, setup row "1 v 1 board").
+  Nothing had changed before this: 1v1 had always gone sideways on a wide window since v3.
+- **Weapons:** Lancer lance, Pikeman pikes and Champion sword are a separate mesh (`pieceGeo` returns `wpn`, `piv`, `rest`):
+  held up at rest, level for ~0.12 s exactly on the `hit` event, then back up. They used to be modelled level and sat
+  inside the enemy between strikes.
+- **Projectiles:** flinch, damage number and (Catapult) explosion, shake and sound now wait for the arrow or boulder to
+  land (`hurtIn`, `hitDelay` = flight time, `view.later` queue for the small `boom`).
+- **Chill** was a random picker that placed only Runners and Walls for 45 s (0-60 against Normal, first fighter at 31 s).
+  Now a slow thinker: Normal's look-ahead at horizon 3, 6 ideas, one decision per ~6.5 s, wakes up when its king is
+  attacked (`alert`). 16-44 against Normal, 40-0 against the old one (kept as test-only level `random`).
+  `tests/rules.mjs` covers it.
+- **Tutorial:** neither king can fall before the last lesson (the Ram of lesson 5 could take yours and end the tutorial).
