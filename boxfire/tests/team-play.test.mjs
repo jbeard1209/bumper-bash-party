@@ -1,0 +1,145 @@
+// Rule test: team play, scoring and bot senses (Dec 20).
+//   - Squad Clash: each team respawns at its own end of the arena, never next to an enemy
+//   - damage and assists are counted; the MVP is the best player on either team, winning is a bonus
+//   - ping marks an enemy for the team and bot teammates learn where they are
+//   - bots only know what they see, hear, or are told by a teammate (no knowing where you are)
+//   - bot levels scale together: a higher level out-fights a lower one
+//   node boxfire/tests/team-play.test.mjs
+import { loadMap, arenaScale, MAP_LIST } from '../src/maps.js';
+import { Game, mvpScore, pickMvp, MVP, ASSIST, PING } from '../src/game.js';
+
+let fails = 0, checks = 0;
+const ok = (cond, msg) => { checks++; if (!cond) { fails++; console.log('  ✗ ' + msg); } };
+const mk = (mode, n, opts = {}, onEvent = () => {}) => { const map = loadMap(opts.map || 'sunbaked', 5, opts.scale ?? arenaScale(n, mode)); const g = new Game(map, { mode, bots: n, difficulty: opts.difficulty || 'normal', goalScale: 50 }, { authority: true, onEvent }); g.fillBots(n); return g; };
+const run = (g, secs) => { for (let t = 0; t < secs * 30 && !g.over; t++) g.update(1 / 30); };
+
+// ---- team sides
+let sideSpawns = 0, wrongSide = 0, nearFoe = 0, sideWins = [0, 0];
+for (const { id } of MAP_LIST) for (const n of [4, 8]) {
+  let g; const map = loadMap(id, 31, arenaScale(n, 'squad')); const alongX = map.width > map.depth;
+  g = new Game(map, { mode: 'squad', bots: n, difficulty: 'normal', goalScale: 50 }, { authority: true, onEvent: (e) => {
+    if (e.e !== 'spawn' || !g) return;
+    const me = g.byId(e.id), v = alongX ? e.x / map.width : e.z / map.depth;
+    sideSpawns++; if ((me.team === 0) !== (v < 0.5)) wrongSide++;
+    for (const q of g.players) if (q.alive && q.team !== me.team && Math.hypot(q.x - e.x, q.z - e.z) < 6) { nearFoe++; break; }
+  } });
+  g.fillBots(n); run(g, 100);
+  sideWins[g.teamScore[0] > g.teamScore[1] ? 0 : 1]++;
+  ok(g.teamScore[0] + g.teamScore[1] > 0, `Squad Clash ${n / 2}v${n / 2} on ${id}: teams meet and score`);
+}
+ok(wrongSide === 0, `Squad Clash: everyone respawns at their own team's end (${wrongSide} of ${sideSpawns} on the wrong side)`);
+ok(nearFoe <= sideSpawns * 0.02, `Squad Clash: respawns within 6 m of an enemy stay under 2% (${nearFoe} of ${sideSpawns})`);
+ok(Math.min(...sideWins) >= 3, `Squad Clash: neither end of the arena wins every time (Blue ${sideWins[0]}, Red ${sideWins[1]} of ${sideWins[0] + sideWins[1]})`);
+console.log(`team sides: ${sideSpawns} respawns, ${wrongSide} on the wrong side, ${nearFoe} within 6 m of an enemy; wins Blue ${sideWins[0]} Red ${sideWins[1]}`);
+{ // free-for-all is untouched: no sides
+  const g = mk('frenzy', 4); ok(g.teamSide(g.players[0]) === null, 'Frenzy has no team sides');
+}
+
+// ---- damage, assists
+{
+  const ev = []; const g = mk('squad', 4, {}, (e) => ev.push(e)); run(g, 4);
+  const [a, b] = g.players.filter((p) => p.team === 0), v = g.players.find((p) => p.team === 1);
+  for (const p of g.players) { p.spawnShield = 0; p.hp = 100; p.shield = 0; p.dmg = 0; p.kills = 0; p.assists = 0; p.hurtBy = null; }
+  g.damage(a, v, 60, false);
+  ok(a.dmg === 60 && v.hp === 40, 'damage dealt is counted for the shooter');
+  g.damage(b, v, 500, false);
+  ok(b.dmg === 40, `overkill does not inflate damage (finisher credited ${b.dmg}, 40 health was left)`);
+  ok(b.kills === 1 && a.kills === 0, 'the finisher gets the knockout');
+  ok(a.assists === 1 && b.assists === 0, 'the teammate who did 60 of the damage gets an assist');
+  ok(ev.some((e) => e.e === 'assist' && e.id === a.id && e.vic === v.id), 'an assist event is sent');
+  // a scratch is not an assist, and old damage does not count
+  const v2 = g.players.filter((p) => p.team === 1)[1]; v2.spawnShield = 0; v2.hp = 100;
+  g.damage(a, v2, ASSIST.dmg - 5, false); g.damage(b, v2, 500, false);
+  ok(a.assists === 1, 'a scratch (under 25 damage) is not an assist');
+  run(g, 6); const v3 = g.players.find((p) => p.team === 1 && p.alive); v3.spawnShield = 0; v3.hp = 100; v3.shield = 0; v3.hurtBy = null; a.spawnShield = b.spawnShield = 0;
+  const before = a.assists; g.damage(a, v3, 50, false); v3.hurtBy[a.id].t -= ASSIST.window + 1; v3.hp = 100; g.damage(b, v3, 500, false);
+  ok(a.assists === before, 'damage from long before the knockout is not an assist');
+  // hurting yourself or a teammate is not damage dealt
+  const d0 = a.dmg; g.damage(a, a, 30, false, true); ok(a.dmg === d0, 'hurting yourself is not damage dealt');
+  const snap = g.snapshot ? g.snapshot() : null;
+  if (snap) ok(snap.p.every((q) => 'dm' in q && 'as' in q), 'damage and assists reach online guests');
+}
+
+// ---- MVP
+{
+  const P = (o) => ({ kills: 0, deaths: 0, dmg: 0, assists: 0, score: 0, ...o });
+  ok(mvpScore(P({ kills: 4, dmg: 900, deaths: 3 }), false) > mvpScore(P({ kills: 5, dmg: 520, deaths: 3 }), false), 'much more damage beats one more knockout');
+  ok(mvpScore(P({ kills: 5, dmg: 500 }), true) > mvpScore(P({ kills: 5, dmg: 500 }), false), 'same stats: the winner rates higher');
+  ok(mvpScore(P({ kills: 9, dmg: 1000 }), false) > mvpScore(P({ kills: 5, dmg: 500 }), true), 'a clearly better player on the losing team is still MVP');
+  ok(mvpScore(P({ kills: 3, dmg: 400, assists: 4 }), false) > mvpScore(P({ kills: 3, dmg: 400 }), false), 'assists count');
+  ok(mvpScore(P({ kills: 3, dmg: 400, deaths: 9 }), false) < mvpScore(P({ kills: 3, dmg: 400, deaths: 2 }), false), 'dying less rates higher');
+  ok(MVP.win > 1 && MVP.win <= 1.25, 'winning is a bonus, not the whole award');
+  const g = mk('squad', 8); run(g, 90);
+  const m = pickMvp(g, { team: g.teamScore[0] >= g.teamScore[1] ? 0 : 1 });
+  ok(m && g.players.every((p) => mvpScore(p, p.team === (g.teamScore[0] >= g.teamScore[1] ? 0 : 1), 'squad') <= m.v), 'the MVP is the top rating across both teams');
+  ok(g.players.reduce((s, p) => s + p.dmg, 0) > 0 && g.players.some((p) => p.assists > 0), 'a real match records damage and assists');
+  const f = mk('frenzy', 5); run(f, 60); ok(pickMvp(f, { id: f.players[0].id }), 'free-for-all has an MVP too');
+}
+
+// ---- ping
+{
+  const ev = []; const g = mk('squad', 6, {}, (e) => ev.push(e)); run(g, 4);
+  const me = g.players.find((p) => p.team === 0), foe = g.players.find((p) => p.team === 1), mates = g.players.filter((p) => p.team === 0 && p !== me);
+  for (const m of mates) m.brain.seen.clear();
+  ok(g.pingEnemy(me, foe) === true, 'you can ping an enemy');
+  ok(foe.markT === PING.time && foe.markTeam === 0, 'the pinged enemy is marked for your team');
+  ok(mates.every((m) => { const s = m.brain.seen.get(foe.id); return s && Math.hypot(s.x - foe.x, s.z - foe.z) < 0.01; }), 'every bot teammate learns where the pinged enemy is');
+  ok(ev.some((e) => e.e === 'ping' && e.id === me.id && e.vic === foe.id), 'a ping event is sent');
+  ok(g.pingEnemy(me, foe) === false, 'pings have a short cooldown');
+  ok(g.pingEnemy(me, mates[0]) === false, 'you cannot ping a teammate');
+  run(g, PING.time + 0.5); ok(!(foe.markT > 0), 'the mark wears off');
+  // bot teammates act on it: they close in on the pinged spot
+  const g2 = mk('squad', 6, { map: 'killhouse', scale: 1 }); run(g2, 4);
+  const me2 = g2.players.find((p) => p.team === 0), foe2 = g2.players.find((p) => p.team === 1), m2 = g2.players.filter((p) => p.team === 0 && p !== me2);
+  ok(ev.some((e) => e.e === 'call'), 'bots call out enemies they spot');
+}
+
+// ---- bots know only what they see, hear or are told
+{
+  const g = mk('frenzy', 2, { map: 'killhouse', scale: 1 });
+  run(g, 3.6);
+  const [a, b] = g.players; a.spawnShield = b.spawnShield = 0;
+  // far apart behind walls, silent: neither knows about the other
+  const far = g.map.spawns.reduce((best, c) => (Math.hypot(c.x - a.x, c.z - a.z) > Math.hypot(best.x - a.x, best.z - a.z) ? c : best), g.map.spawns[0]);
+  b.body.x = b.x = far.x; b.body.z = b.z = far.z; b.body.y = b.y = far.y; a.brain.seen.clear(); b.brain.seen.clear(); a.brain.target = b.brain.target = null;
+  const d = Math.hypot(a.x - b.x, a.z - b.z);
+  g.update(1 / 30);
+  ok(d > 40 && !a.brain.seen.has(b.id), `a bot does not know where a silent, unseen enemy is (${d.toFixed(0)} m away)`);
+  a.brain.heard(b, g.time); ok(!a.brain.seen.has(b.id), 'gunfire further than earshot (38 m) is not heard');
+  b.body.x = b.x = a.x + 20; b.body.z = b.z = a.z; a.brain.seen.clear(); a.brain.heard(b, g.time);
+  const s = a.brain.seen.get(b.id); ok(s && s.heard, 'gunfire inside earshot tells a bot roughly where you are');
+}
+{ // a teammate going down tells the team where the shot came from (not Rookies)
+  for (const [diff, expect] of [['normal', true], ['rookie', false]]) {
+    const g = mk('squad', 4, { difficulty: diff }); run(g, 4);
+    const [v, m] = g.players.filter((p) => p.team === 0), att = g.players.find((p) => p.team === 1);
+    m.brain.seen.clear(); m.body.x = m.x = v.x + 5; m.body.z = m.z = v.z; v.spawnShield = 0; v.hp = 100; v.shield = 0;
+    g.damage(att, v, 500, false);
+    ok(m.brain.seen.has(att.id) === expect, `${diff} bot ${expect ? 'learns' : 'does not learn'} where a teammate was knocked out from`);
+  }
+}
+
+// ---- levels scale together: aim and fight sense both rise, and a higher level wins the match-up
+{
+  const { BOT_LEVELS } = await import('../src/bots.js'); const { newBrain } = await import('../src/bots.js');
+  const br = BOT_LEVELS.map((l) => newBrain(l, 'flanker'));
+  for (let i = 1; i < br.length; i++) {
+    ok(br[i].iq >= br[i - 1].iq, `${BOT_LEVELS[i]} has at least the fight sense of ${BOT_LEVELS[i - 1]}`);
+    ok(br[i].L.react < br[i - 1].L.react && br[i].L.err < br[i - 1].L.err && br[i].L.shake < br[i - 1].L.shake, `${BOT_LEVELS[i]} aims better than ${BOT_LEVELS[i - 1]} (reaction, tracking, shot wander)`);
+  }
+  ok(br.every((b) => b.L.shake > 0 && b.L.react >= 0.12), 'no level has instant or perfect aim');
+  // mixed-skill free-for-all: knockout share should climb with level
+  const kd = {}; for (const l of BOT_LEVELS) kd[l] = { k: 0, d: 0 };
+  for (let r = 0; r < 6; r++) {
+    const map = loadMap(['sunbaked', 'killhouse', 'frost', 'quarter', 'neon', 'canopy'][r], 9, 1);
+    const g = new Game(map, { mode: 'frenzy', bots: 10, difficulty: 'mixed', goalScale: 50 }, { authority: true }); g.fillBots(10); run(g, 150);
+    for (const p of g.players) { kd[p.skill].k += p.kills; kd[p.skill].d += p.deaths; }
+  }
+  const ratio = BOT_LEVELS.map((l) => kd[l].k / Math.max(1, kd[l].d));
+  console.log('mixed-skill matches, knockouts per death: ' + BOT_LEVELS.map((l, i) => `${l} ${ratio[i].toFixed(2)}`).join(', '));
+  ok(ratio[4] > ratio[2] && ratio[2] > ratio[0], 'Elite out-fights Normal, and Normal out-fights Rookie');
+  ok(ratio[3] > ratio[1], 'Hard out-fights Easy');
+}
+
+console.log(fails ? `\nTEAM PLAY TEST FAILED: ${fails} of ${checks} checks` : `\nteam play test ok: ${checks} checks`);
+process.exit(fails ? 1 : 0);

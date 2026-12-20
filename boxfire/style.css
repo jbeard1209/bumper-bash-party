@@ -117,8 +117,19 @@ input[type=range] { padding: 0; accent-color: var(--yellow); }
 #hitmarker i:nth-child(3) { transform: rotate(225deg) translateY(-11px); } #hitmarker i:nth-child(4) { transform: rotate(315deg) translateY(-11px); }
 #hitmarker.show { animation: hm .22s ease-out; }
 #hitmarker.head i { background: var(--yellow); }
-#hitmarker.kill i { background: var(--red); height: 14px; }
-#hitmarker.kill { animation: hm .4s ease-out; }
+#hitmarker.kill i { background: var(--red); height: 18px; width: 3.5px; left: -1.75px; top: -9px; box-shadow: 0 0 6px rgba(255,60,80,.9); }
+#hitmarker.kill { animation: hmkill .6s ease-out; }
+/* a knockout is unmistakable: a thick red cross that snaps in, plus a ring that bursts outward */
+#hitmarker.kill::after { content: ''; position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border-radius: 50%; border: 3px solid var(--red); box-sizing: border-box; animation: hmring .6s ease-out forwards; }
+@keyframes hmkill { 0% { opacity: 1; transform: scale(1.7); } 18% { transform: scale(1); } 70% { opacity: 1; } 100% { opacity: 0; transform: scale(1); } }
+@keyframes hmring { 0% { opacity: .95; transform: scale(.35); } 100% { opacity: 0; transform: scale(1.5); } }
+/* teammate call-outs and pings: one short line under the top bar */
+#callout { position: absolute; left: 20px; bottom: 132px; background: rgba(10,14,24,.78); border: 1px solid rgba(255,255,255,.16); border-radius: 10px; padding: 5px 12px; font-size: 14px; font-weight: 800; color: #fff; white-space: nowrap; opacity: 0; transition: opacity .2s; pointer-events: none; }
+#callout.show { opacity: 1; }
+#callout b { color: #7fc4ff; } #callout em { font-style: normal; color: #ffd166; }
+#hud.replaying #callout, body.bf-watch #callout { display: none; }
+@media (pointer: coarse) { #callout { left: 140px; bottom: auto; top: 146px; font-size: 12px; padding: 4px 10px; } }
+td.mvp, .mvpstar { color: #ffd23d; font-weight: 900; }
 @keyframes hm { 0% { opacity: 1; transform: scale(1.35); } 100% { opacity: 0; transform: scale(1); } }
 #scope { position: absolute; inset: 0; pointer-events: none; }
 #scope .ring { position: absolute; left: 50%; top: 50%; width: min(92vh, 92vw); height: min(92vh, 92vw); transform: translate(-50%, -50%); border-radius: 50%;
@@ -267,6 +278,8 @@ body:has(#death:not(.hidden)) #touch { visibility: hidden; }
 #t-nade { right: 40px; bottom: 215px; }
 #t-dash { right: 150px; bottom: 215px; }
 #t-order { right: 220px; bottom: 170px; display: none; }
+#t-ping { right: 284px; bottom: 170px; display: none; }
+body.bf-team #t-ping { display: block; }
 body.bf-squad #t-order { display: block; }
 
 /* ---------------------------------------------------------------- v2 HUD bits */
@@ -372,6 +385,7 @@ body.bf-squad #t-order { display: block; }
   #t-nade { right: 30px; bottom: 170px; }
   #t-dash { right: 86px; bottom: 160px; }
   #t-order { right: 188px; bottom: 122px; }
+  #t-ping { right: 250px; bottom: 122px; }
 }
 
 /* ---------------------------------------------------------------- menus on short (phone landscape) screens */

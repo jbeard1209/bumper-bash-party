@@ -34,6 +34,10 @@ export const TEAM_COLORS = ['#3d8bff', '#ff4d5e'];
 export const TEAM_NAMES = ['Blue', 'Red'];
 const BOT_NAMES = ['Viper', 'Ghost', 'Havoc', 'Rook', 'Nomad', 'Specter', 'Bishop', 'Raven', 'Atlas', 'Kilo', 'Sable', 'Echo'];
 
+// an assist needs this much damage on the victim, dealt within this many seconds of the knockout
+export const ASSIST = { dmg: 25, window: 8 };
+export const PING = { time: 5, cooldown: 1.5 };
+const CALL_GAP = 6;
 export const SPAWN_SHIELD = 3; // seconds of spawn protection (ends early if you shoot)
 const RESPAWN = 3.0, REGEN_DELAY = 4.5, REGEN_RATE = 18;
 const PICKUP_RESPAWN = { health: 14, overdrive: 35 };
@@ -101,7 +105,7 @@ export class Game {
       body: newBody(0, 0, 0), x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, pitch: 0, crouch: false,
       loadout: loadout || 'rifle', weapon: loadout || 'rifle', ammo: 0, reloadT: 0, fireCd: 0, triggerWas: false,
       score: 0, kills: 0, deaths: 0, streak: 0, rung: 0, rungKills: 0, hillPts: 0,
-      respawnT: 0.5, overdriveT: 0, lastHurtT: -99, tier: 0, leader: false,
+      respawnT: 0.5, dmg: 0, assists: 0, markT: 0, markTeam: -1, pingCd: 0, overdriveT: 0, lastHurtT: -99, tier: 0, leader: false,
       color: '#fff', team: team ?? -1, lastAttacker: null, spawnShield: 0,
       slots: [loadout || 'rifle', 'pistol'], slot: 0, mags: {}, nades: NADE.count, dashCd: 0, shield: 0,
       radarT: 0, pingT: 0, life: 0, level: 1,
@@ -131,7 +135,8 @@ export class Game {
     while (k < want) {
       const used = new Set(this.players.map((p) => p.name));
       const name = BOT_NAMES.find((n) => !used.has(n)) || 'Bot' + k;
-      this.addPlayer({ name, kind: 'bot', loadout: LO[k % LO.length] });
+      // team modes: bots join the teams in turn, so hand the guns out in pairs and both teams get the same set
+      this.addPlayer({ name, kind: 'bot', loadout: LO[(this.mode.teams ? k >> 1 : k) % LO.length] });
       k++;
     }
     this.balanceTeams();
@@ -160,13 +165,30 @@ export class Game {
   // Pick a spawn away from enemies and out of their sight, so nobody spawns straight into a fight.
   // Candidates are scored by distance to the nearest enemy, minus heavy penalties for every enemy
   // who can see the spot (more if they are looking toward it); one of the best few is chosen.
+  // Squad Clash: each team has its own end of the arena (the two ends are mirror images, so it is even).
+  // Blue comes back at one end and Red at the other, on the best hidden spot in that end, so you always
+  // know which way the enemy comes from and nobody appears behind you.
+  teamSide(p) {
+    if (!this.mode.teams || this.mode.rounds || this.mode.coop || !(p.team === 0 || p.team === 1)) return null;
+    const map = this.map;
+    if (!map.sides) {
+      const alongX = map.width > map.depth, len = alongX ? map.width : map.depth;
+      for (let band = 0.24; band <= 0.45 && !map.sides; band += 0.07) {
+        const a = map.spawns.filter((c) => (alongX ? c.x : c.z) < len * band), b = map.spawns.filter((c) => (alongX ? c.x : c.z) > len * (1 - band));
+        if ((a.length >= 14 && b.length >= 14) || band > 0.38) map.sides = [a, b];
+      }
+    }
+    const list = map.sides[p.team];
+    return list && list.length >= 4 ? list : null;
+  }
+
   spawnPoint(p) {
     if (this.mode.rounds && this.round) return this.roundSpawn(p);
     if (this.mode.br && this.sdRound) return this.sdSpawn();
     // Fair spawns: never put someone where a living enemy can already see them (or is about to,
     // from where they're running), and prefer sheltered spots over open corners. Every spawn spot is
     // checked, so the hard rule only bends when the whole arena is covered.
-    const map = this.map, sp = map.spawns;
+    const map = this.map, sp = this.teamSide(p) || map.spawns;
     const foes = [], mates = [];
     for (const o of this.players) {
       if (!o.alive || o === p) continue;
@@ -267,6 +289,8 @@ export class Game {
       p.dashCd = Math.max(0, p.dashCd - dt);
       p.radarT = Math.max(0, p.radarT - dt);
       p.pingT = Math.max(0, p.pingT - dt);
+      if (p.markT > 0) p.markT = Math.max(0, p.markT - dt);
+      if (p.pingCd > 0) p.pingCd = Math.max(0, p.pingCd - dt);
       if (!p.alive) {
         if (this.authority && !this.over && !(this.mode.coop && p.kind === 'bot') && !this.mode.rounds && !this.mode.br) { // Defuse, Showdown: one life per round
           p.respawnT -= dt;
@@ -540,11 +564,19 @@ export class Game {
     }
     dmg = Math.round(dmg);
     if (dmg <= 0) return;
+    // damage dealt to enemies is a stat of its own (never more than the health and armour that was there)
+    if (att !== vic && this.enemies(att, vic)) {
+      const dealt = Math.min(dmg, Math.max(0, vic.hp) + (vic.shield || 0));
+      att.dmg = (att.dmg || 0) + dealt;
+      // who hurt this player during this life, for assists
+      const hb = vic.hurtBy || (vic.hurtBy = {}); const h = hb[att.id] || (hb[att.id] = { d: 0, t: 0 }); h.d += dealt; h.t = this.time;
+    }
     let rest = dmg;
     if (vic.shield > 0) { const a = Math.min(vic.shield, rest); vic.shield -= a; rest -= a; }
     vic.hp -= rest; vic.lastHurtT = this.time; vic.lastAttacker = att.id;
     if (nade && att === vic) { if (vic.hp <= 0) this.killed(vic, null, false, true); return; }
     if (vic.brain) vic.brain.hurtBy(att, this.time);
+    if (this.mode.teams && att !== vic) teamCall(this, vic, att, 26, 0.55); // a teammate under fire nearby: good bots turn to help
     this.emit({ e: 'hit', att: att.id, vic: vic.id, dmg, head, nade, x: vic.x, y: vic.y + 1.2, z: vic.z });
     if (vic.hp <= 0) this.killed(vic, att, head, false, nade);
   }
@@ -555,6 +587,17 @@ export class Game {
     vic.alive = false; vic.hp = 0; vic.deaths++; vic.streak = 0;
     vic.respawnT = Math.max(1.4, RESPAWN - 0.6 * vic.tier);
     if (this.mode.coop && vic.kind !== 'bot') { this.lives--; vic.respawnT = this.lives >= 0 ? 4 : 1e9; } // shared team lives
+    if (this.mode.teams && att && att !== vic) teamCall(this, vic, att, 45, 0.3); // the team knows where a teammate went down from
+    // assists: anyone else who did real damage to them shortly before the knockout (teammates of the
+    // finisher in team modes, anyone in free-for-all)
+    if (att && att !== vic && vic.hurtBy) for (const id in vic.hurtBy) {
+      const h = vic.hurtBy[id], o = this.byId(+id);
+      if (!o || o === att || o === vic || h.d < ASSIST.dmg || this.time - h.t > ASSIST.window) continue;
+      if (this.mode.teams && o.team !== att.team) continue;
+      o.assists = (o.assists || 0) + 1;
+      this.emit({ e: 'assist', id: o.id, vic: vic.id });
+    }
+    vic.hurtBy = null; vic.markT = 0;
     let bounty = 0;
     if (att && att !== vic) {
       const before = this.bountyOn ? bountyOf(att) : 1;
@@ -724,6 +767,29 @@ export class Game {
   }
   // Squad orders: a human tells the bots on their team to follow them, hold where they are, or go
   // play the objective again. Team modes only.
+  // Ping: a player marks an enemy they can see for the team. The enemy shows through walls to that team
+  // for a few seconds, and every bot teammate learns where they are and turns on them.
+  pingEnemy(p, o) {
+    if (!p || !o || !p.alive || !o.alive || !this.enemies(p, o) || p.pingCd > 0 || this.over) return false;
+    p.pingCd = PING.cooldown;
+    o.markT = PING.time; o.markTeam = this.mode.teams ? p.team : -1; o.pingT = Math.max(o.pingT, PING.time);
+    let n = 0;
+    if (this.mode.teams) for (const m of this.players) {
+      if (m === p || !m.alive || !m.brain || m.team !== p.team) continue;
+      m.brain.seen.set(o.id, { x: o.x, y: o.y, z: o.z, t: this.time, call: true, ping: true }); n++;
+    }
+    this.emit({ e: 'ping', id: p.id, vic: o.id, n });
+    return true;
+  }
+  // a bot tells its team it has spotted someone (at most one call per team every few seconds, so it never spams)
+  botCall(p, o) {
+    if (!this.mode.teams || !(p.team >= 0)) return;
+    const ct = this.callT || (this.callT = [-99, -99]);
+    if (this.time - ct[p.team] < CALL_GAP) return;
+    ct[p.team] = this.time;
+    this.emit({ e: 'call', id: p.id, vic: o.id, x: r2(o.x), z: r2(o.z) });
+  }
+
   setOrder(leader, kind) {
     if (!this.mode.teams || !leader) return;
     let n = 0;
@@ -924,7 +990,7 @@ export class Game {
         id: p.id, n: p.name, k: p.kind === 'bot' ? 'b' : 'h', bs: p.style, bl: p.kind === 'bot' ? p.skill : undefined, c: p.color, tm: p.team,
         x: r(p.x), y: r(p.y), z: r(p.z), vx: r(p.vx || 0), vz: r(p.vz || 0), yw: r(p.yaw), pt: r(p.pitch),
         a: p.alive ? 1 : 0, cr: p.crouch ? 1 : 0, ad: p.ads ? 1 : 0, ln: r(p.lean || 0), ss: p.spawnShield > 0 ? 1 : 0, rl: p.reloadT > 0 ? r(1 - p.reloadT / WEAPONS[p.weapon].reload) : 0, hp: Math.ceil(p.hp), w: p.weapon, am: p.ammo,
-        s: p.score, ki: p.kills, de: p.deaths, ti: p.tier, l: p.leader ? 1 : 0, od: p.overdriveT > 0 ? 1 : 0,
+        s: p.score, ki: p.kills, de: p.deaths, dm: Math.round(p.dmg || 0), as: p.assists || 0, mk: p.markT > 0 ? p.markTeam + 2 : 0, ti: p.tier, l: p.leader ? 1 : 0, od: p.overdriveT > 0 ? 1 : 0,
         rs: r(p.respawnT), rg: p.rung, rk: p.rungKills,
         sh: Math.ceil(p.shield), sk: p.streak, nd: p.nades, rd: p.radarT > 0 ? 1 : 0, pg: p.pingT > 0 ? 1 : 0, li: p.life, lv: p.level, dc: r(p.dashCd),
       })),
@@ -933,6 +999,37 @@ export class Game {
 }
 
 const r2 = (v) => Math.round(v * 100) / 100;
+
+// Bots tell their team what they know, the way people on voice chat do: where the enemy who hit or
+// dropped a teammate is. Only bots with enough fight sense listen (Rookies never do).
+function teamCall(game, vic, att, range, minIq) {
+  for (const m of game.players) {
+    if (m === vic || !m.alive || !m.brain || m.team !== vic.team || m.brain.iq < minIq) continue;
+    if (Math.hypot(m.x - vic.x, m.z - vic.z) > range) continue;
+    const old = m.brain.seen.get(att.id);
+    if (!old || game.time - old.t > 0.5) m.brain.seen.set(att.id, { x: att.x, y: att.y, z: att.z, t: game.time, heard: true, call: true });
+  }
+}
+
+// MVP: the best player in the whole match, on either team. Damage counts next to knockouts, so a player
+// who did the work but lost the last hits is not buried, and being on the winning side is a bonus, not a must.
+//   rating = damage dealt + 50 per knockout + 25 per assist - 20 per time knocked out + 2 per objective point, +15% for winning
+export const MVP = { kill: 50, assist: 25, death: 20, obj: 2, win: 1.15 };
+export function mvpScore(p, won, mode) {
+  const obj = mode === 'hill' ? (p.score || 0) * MVP.obj : 0;
+  const base = (p.dmg || 0) + MVP.kill * (p.kills || 0) + MVP.assist * (p.assists || 0) - MVP.death * (p.deaths || 0) + obj;
+  return Math.round(Math.max(0, base) * (won ? MVP.win : 1));
+}
+// end = the 'end' event ({ team } in team modes, { id } otherwise)
+export function pickMvp(game, end = {}) {
+  let best = null;
+  for (const p of game.players) {
+    const won = game.mode.coop ? end.team === 0 : end.team !== undefined ? p.team === end.team : p.id === end.id;
+    const v = mvpScore(p, won, game.s.mode);
+    if (v > 0 && (!best || v > best.v)) best = { p, v, won };
+  }
+  return best;
+}
 
 // explosions shove you: stand on one to rocket-jump
 export function knockback(b, n, k) {
