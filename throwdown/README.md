@@ -3,9 +3,14 @@
 A one-on-one fight game where the fighters move with motion recorded from the players' own phone videos.
 
 - `src/sim.js`: fixed 60 Hz fight rules (frame data, blocking, ducking, named combos, knockdowns, Surge comeback). Pure JS, tested by `node tests/sim-test.mjs`.
+- `src/grapple.js`: the ground game as data: positions, what each button does there, and the nine submissions with their real escapes. The rules that use it are in `src/sim.js` (DEFEND timing zone, submission set-up -> lock -> escape struggle -> tap).
 - `src/ai.js`: CPU opponents (easy, normal, hard, pro).
 - `src/fighter.js`, `src/render.js`, `src/main.js`: three.js fighters, arenas, HUD and menus.
 - `assets/clips-*.json`: animation sets in a compact format (22 bones, Int16 quaternions).
+
+## Ground clips
+
+`node tools/author-grapple.mjs` writes `assets/clips-grapple.json`: two-body clips for every submission (both fighters, keyed in one shared frame so the bodies fit together), back control, and taking the back. `--probe NAME` prints the joints of a pair to check contacts. Every fighter loads these on top of their own set.
 
 ## Motion from video (runs locally, nothing is uploaded)
 

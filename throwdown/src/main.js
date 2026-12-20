@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { Renderer, ARENAS, isTouch } from './render.js';
 import { FighterView, SKIN_TONES, HAIR_COLORS, GEAR_COLORS, HAIR_STYLES, OUTFITS, loadBody, loadClipSet } from './fighter.js';
 const CLOTH_COLORS = ['#b4b6b8', '#2b2d31', '#f2f0ea', '#dedbd2', '#e6dfcc', '#f8b4cd', '#2f4a7a', '#b23a3a'];
-import { Fight, TICK, ROUND_TIME, ROUNDS, POSITIONS, groundMoves, MOVES, STYLES, TRAITS } from './sim.js';
+import { Fight, TICK, ROUND_TIME, ROUNDS, POSITIONS, SUBS, groundMoves, MOVES, STYLES, TRAITS, WALL } from './sim.js';
+import { DEF_WIN } from './grapple.js';
 import { makeCPU, LEVELS } from './ai.js';
 import { readPlayer, endFrame, keyPressed, touch, KEY_HELP, MOVE_HELP, PAD_HELP, padCount } from './input.js';
 import { initAudio, sfx, playMusic, stopMusic, crowd as crowdSound, setVolumes, vol } from './audio.js';
@@ -82,6 +83,8 @@ function buildHUD() {
       </div>`).join('<div class="clock"><b data-h="time">1:30</b><small data-h="round">ROUND 1</small></div>')}
     </div>
     <div class="gpanels${app.kind === 'training' ? ' tr' : ''}">${[0, 1].map((i) => `<div class="gpanel g${i}" data-h="gp${i}"></div>`).join('')}</div>
+    <div class="gpos" data-h="gpos"></div>
+    <div class="gmeter" data-h="gmeter"></div>
     <div class="callout" data-h="call"></div>
     <div class="sub-call" data-h="call2"></div>
     <button class="pausebtn" data-h="pausebtn" aria-label="Pause">II</button>
@@ -152,56 +155,145 @@ function gKey(i, k, f) {
   const away = f.face > 0 ? 'l' : 'r';
   if (isTouch && (app.kind !== 'local' || i === 0)) {
     // the same word as on the button, which relabels itself on the ground
-    const b = k !== 'back' && touchEl && touchEl.querySelector(`[data-t="${k}"]`);
-    return b ? b.textContent : { punch: 'PUNCH', kick: 'KICK', grab: 'SHOOT', block: 'BLOCK', back: away === 'l' ? '◀' : '▶' }[k];
+    const b = touchEl && touchEl.querySelector(`[data-t="${k === 'back' ? away : k}"]`);
+    return b ? b.textContent : { punch: 'PUNCH', kick: 'KICK', grab: 'SHOOT', block: 'BLOCK', surge: 'SURGE', back: away === 'l' ? '◀' : '▶' }[k];
   }
   const pad = app.kind === 'local' && (i === 0 ? app.p1pad : app.p2pad) >= 0;
-  if (pad) return { punch: 'A', kick: 'B', grab: 'X', block: 'RB', back: away === 'l' ? '◀' : '▶' }[k];
+  if (pad) return { punch: 'A', kick: 'B', grab: 'X', block: 'RB', surge: 'Y', duck: '↓', back: away === 'l' ? '◀' : '▶' }[k];
   const set = app.kind === 'local' ? i : 0;
-  const K = set === 0 ? { punch: 'F', kick: 'G', grab: 'E', block: 'W', l: 'A', r: 'D' } : { punch: 'K', kick: 'L', grab: 'I', block: '↑', l: '←', r: '→' };
+  const K = set === 0 ? { punch: 'F', kick: 'G', grab: 'E', block: 'W', surge: 'R', duck: 'S', l: 'A', r: 'D' } : { punch: 'K', kick: 'L', grab: 'I', block: '↑', surge: 'J', duck: '↓', l: '←', r: '→' };
   return k === 'back' ? K[away] : K[k];
 }
+// a key cap in the colour of its touch button
+// (on a phone the button itself glows and says what it does, so the cap is just its colour)
+const touchCap = (i) => isTouch && (app.kind !== 'local' || i === 0);
+const cap = (i, k, f, dot = false) => dot && touchCap(i) ? `<kbd class="k-${k} dot" title="the glowing button"></kbd>` : `<kbd class="k-${k}">${esc(gKey(i, k, f).replace(/\u00ad/g, ''))}</kbd>`;
+const capDown = (i, f) => `<kbd class="k-duck">${esc(isTouch && (app.kind !== 'local' || i === 0) ? '▼' : gKey(i, 'duck', f))}</kbd>`;
+// ---------------------------------------------------------------- the ground: where they are, what every button does, and the struggle
 const gSig = ['', ''];
-// phones: on the ground the touch buttons say what they do right now
-const TOUCH_NAMES = { punch: 'PUNCH', kick: 'KICK', grab: 'SHOOT', block: 'BLOCK' };
+const TOUCH_NAMES = { punch: 'PUNCH', kick: 'KICK', grab: 'SHOOT', block: 'BLOCK', surge: 'SURGE', duck: '▼' };
+const SHORT = { gp: 'STRIKE', pass: 'PASS', back: 'TAKE BACK', leave: 'STAND', sweep: 'SWEEP', defend: 'DEFEND' };
+const SUB_SHORT = { armbar: 'ARMBAR', triangle: 'TRIANGLE', guillotine: 'GUILLO&shy;TINE', kimura: 'KIMURA', americana: 'AMERI&shy;CANA', armTriangle: 'ARM TRIANGLE', rnc: 'CHOKE', ankleLock: 'ANKLE LOCK', heelHook: 'HEEL HOOK' };
+const moveShort = (m, pos) => m.kind === 'sub' ? SUB_SHORT[m.sub] : m.kind === 'escape' ? (pos === 0 ? 'GET UP' : pos === 4 ? 'TURN IN' : 'ESCAPE') : m.kind === 'pass' && pos === 2 ? 'MOUNT' : SHORT[m.kind];
+const isMe = (i) => isHumanAt(i) && app.kind !== 'watch' && !(app.train && i === 1);
 let touchSig = '';
+// phones: on the ground every button says what it does right now. In a submission the button to press
+// glows and says what it does ("Stack them"); the green DEFEND glow is the moment to tap it.
 function relabelTouch(F) {
   if (!touchEl) return;
-  const g = F.ground, me = app.kind === 'online' && app.role === 'guest' ? 1 : 0;
-  const on = g && g.t >= 20 && isHumanAt(me);
-  const M = on ? groundMoves(g.top === me ? 'top' : 'bot', g.pos) : null;
-  const short = (m) => !m ? '' : { gp: 'STRIKE', pass: 'PASS', sub: 'SUBMIT', leave: 'STAND', escape: g.pos === 0 ? 'GET UP' : 'ESCAPE', sweep: 'SWEEP', armbar: 'ARMBAR', cover: 'COVER' }[m.kind];
-  const sig = on ? g.top + ':' + g.pos : '';
+  const g = F.ground, me = app.kind === 'online' && app.role === 'guest' ? 1 : 0, f = F.f[me];
+  const on = g && !g.done && g.t >= 20 && isHumanAt(me);
+  const A = on && g.act, top = on && g.top === me;
+  const M = on ? groundMoves(top ? 'top' : 'bot', g.pos) : null;
+  const away = f.face > 0 ? 'l' : 'r';
+  let lab = {}, cue = '', dim = new Set(), green = false;
+  if (on) {
+    // holding ▼ shows (and does) the extra submissions
+    const dn = !!touch.duck && M.some((x) => x.down);
+    for (const k of ['punch', 'kick', 'grab', 'surge', 'block']) { const m = (dn && M.find((x) => x.key === k && x.down)) || M.find((x) => x.key === k && !x.down); lab[k] = m ? moveShort(m, g.pos) : '–'; if (!m) dim.add(k); }
+    lab.duck = M.some((x) => x.down) ? (dn ? '▼ HELD' : '▼ MORE SUBS') : '▼'; if (!M.some((x) => x.down)) dim.add('duck');
+    if (top) lab[away] = '◀▶ STAND'.replace('◀▶', away === 'l' ? '◀' : '▶');
+    if (A && A.phase === 'lock') {
+      for (const k of ['punch', 'kick', 'grab', 'surge', 'block']) { dim.add(k); lab[k] = TOUCH_NAMES[k]; }
+      if (A.who === me) { cue = A.key; lab[A.key] = 'SQUEEZE'; dim.delete(A.key); }
+      else { const st = SUBS[A.sub].esc[A.step]; cue = st[0]; lab[st[0]] = esc(st[1]); for (const k of ['punch', 'kick', 'grab', 'block']) dim.delete(k); }
+    } else if (A && A.who !== me && A.kind !== 'leave') {
+      // their move: everything but DEFEND is off; it glows green in the zone
+      for (const k of ['punch', 'kick', 'grab', 'surge']) dim.add(k);
+      const k01 = A.t / A.len; green = !A.tried && k01 >= DEF_WIN[0] && k01 <= DEF_WIN[1];
+      lab.block = A.tried ? 'MISSED' : 'DEFEND'; cue = A.tried ? '' : 'block';
+    } else if (A) for (const k of ['punch', 'kick', 'grab', 'surge', 'block']) if (!(top && k === 'punch' && A.kind !== 'sub')) dim.add(k);
+  }
+  // on the feet with your back on the ropes: the arrow away from them becomes CIRCLE OUT (one tap)
+  const o = F.f[1 - me], circ = !on && !g && F.phase === 'fight' && isHumanAt(me) && ['idle', 'walk', 'block'].includes(f.st) && WALL - Math.abs(f.x) < 0.45 && Math.sign(f.x) === -f.face && Math.abs(o.x - f.x) < 1.7;
+  if (circ) { lab = { [away]: 'CIRCLE OUT' }; cue = away; }
+  touchEl.dataset.circle = circ ? away : '';
+  const sig = on || circ ? JSON.stringify([lab, cue, [...dim], green]) : '';
   if (sig === touchSig) return; touchSig = sig;
-  for (const k of Object.keys(TOUCH_NAMES)) {
-    const b = touchEl.querySelector(`[data-t="${k}"]`); if (!b) continue;
-    b.textContent = on ? short(M[k]) || '–' : TOUCH_NAMES[k];
-    b.classList.toggle('dim', !!on && !M[k]);
+  for (const b of touchEl.querySelectorAll('[data-t]')) {
+    const k = b.dataset.t, txt = (on || circ) && lab[k] !== undefined ? lab[k] : (k === 'l' ? '◀' : k === 'r' ? '▶' : TOUCH_NAMES[k]);
+    b.innerHTML = txt; b.classList.toggle('sm', txt.length > 7);
+    b.classList.toggle('dim', !!on && dim.has(k)); b.classList.toggle('cue', (on || circ) && cue === k); b.classList.toggle('green', !!on && green && k === 'block');
   }
 }
+const nameOf = (i) => esc(app.looks[i].name);
 function updateGround(F) {
   const g = F.ground;
   relabelTouch(F);
+  const live = g && g.t >= 20;
+  // the position: big and plain, for everyone (players and spectators)
+  const pe = H('gpos'), me = [0, 1].find(isMe);
+  if (pe) {
+    const sig = live ? `${g.pos}|${g.top}|${me}` : '';
+    if (pe.dataset.sig !== sig) {
+      pe.dataset.sig = sig;
+      pe.className = 'gpos' + (live ? ' on' : '');
+      if (live) {
+        const P = POSITIONS[g.pos], mine = me !== undefined && app.kind !== 'local';
+        const sub = mine ? (g.top === me ? P.top : P.bot) : `${nameOf(g.top)} on top`;
+        pe.innerHTML = `<b>${esc(P.name)}</b><span>${esc(sub)}</span><div class="ladder">${POSITIONS.map((p, k) => `<i class="${k === g.pos ? 'on' : ''} t${g.top}">${esc(p.name.replace(' control', '').replace('Full ', ''))}</i>`).join('')}</div>`;
+      }
+    }
+  }
+  // the move or submission happening right now: a big meter in the middle with what to press
+  const me2 = H('gmeter'); if (me2) updateMeter(F, me2);
+  // each player's button list
   for (const i of [0, 1]) {
     const el = H('gp' + i); if (!el) continue;
-    const mine = g && isHumanAt(i) && app.kind !== 'watch' && !(app.train && i === 1) && g.t >= 20;
+    const mine = live && !g.done && isMe(i);
     if (!mine) { if (gSig[i]) { el.className = 'gpanel g' + i; el.innerHTML = ''; gSig[i] = ''; } continue; }
     const f = F.f[i], top = g.top === i, A = g.act, M = groundMoves(top ? 'top' : 'bot', g.pos);
-    const theirs = A && A.who !== i && A.key !== 'back', ours = A && A.who === i;
-    const sig = `${g.pos}|${top}|${A ? A.who + A.kind + A.len + (A.miss ? 'm' : '') : ''}|${f.face}|${f.glock > 0}`;
-    if (sig !== gSig[i]) {
-      gSig[i] = sig;
-      const order = top ? ['punch', 'kick', 'grab', 'back'] : ['kick', 'grab', 'punch', 'block'];
-      const rows = order.filter((k) => M[k]).map((k) => `<li class="${(A && !(M[k].kind === 'gp' || M[k].kind === 'cover')) || f.glock > 0 && M[k].kind !== 'gp' && M[k].kind !== 'cover' ? 'off' : ''}${k === 'kick' ? ' main' : ''}"><kbd>${esc(gKey(i, k, f))}</kbd>${esc(M[k].name)}${M[k].kind === 'cover' ? ' (hold)' : ''}</li>`).join('');
-      el.className = `gpanel g${i} on${theirs ? ' alert' : ''}`;
-      el.innerHTML = `<div class="gh"><b>${top ? 'On top' : 'On your back'}</b><span>${esc(POSITIONS[g.pos].name)}</span></div>
-        <div class="gl">${POSITIONS.map((p, k) => `<i class="${k === g.pos ? 'on' : ''}"></i>`).join('')}</div>
-        ${theirs && A.miss ? `<div class="gwork miss">Wrong guess: ${esc(A.name)} is coming<b></b></div>` : theirs ? `<div class="gstop">STOP IT: <kbd>${esc(gKey(i, A.key, f))}</kbd><span>${esc(A.name)}</span><b></b></div>` : ours ? `<div class="gwork">${esc(A.name)}…<b></b></div>` : ''}
-        <ul>${rows}</ul><small>${theirs && !A.miss ? 'Press the button shown, once, before the bar fills. A wrong button lets it through.' : 'They can stop any move with the same button. Mix it up.'}</small>`;
+    const sig = `${g.pos}|${top}|${A ? A.who + A.kind + A.phase : ''}|${f.face}|${f.glock > 0}|${touchSig}`;
+    if (sig === gSig[i]) continue;
+    gSig[i] = sig;
+    const busy = !!A || f.glock > 0;
+    const row = (m) => {
+      const keys = m.key === 'back' ? cap(i, 'back', f) : (m.down ? capDown(i, f) + '+' : '') + cap(i, m.key, f);
+      const what = m.kind === 'sub' ? `<em>${esc(m.name)}</em>` : esc(m.name);
+      const off = m.kind !== 'gp' && m.kind !== 'defend' && busy;
+      return `<li class="${off ? 'off' : ''} ${m.kind}">${keys}<span>${what}${m.kind === 'defend' ? ' <small>(tap in the green)</small>' : ''}</span></li>`;
+    };
+    el.className = `gpanel g${i} on`;
+    el.innerHTML = `<div class="gh"><b>${top ? 'On top' : 'Underneath'}</b><span>${esc(POSITIONS[g.pos].name)}</span></div><ul>${M.map(row).join('')}</ul>`;
+  }
+  document.body.classList.toggle('td-onground', !!live);
+}
+let meterSig = '';
+function updateMeter(F, el) {
+  const g = F.ground, A = g && g.t >= 20 && g.act;
+  if (!A || A.kind === 'leave') { if (meterSig) { meterSig = ''; el.className = 'gmeter'; el.innerHTML = ''; } return; }
+  const by = A.who, def = 1 - by, fb = F.f[by], fd = F.f[def], S = A.sub && SUBS[A.sub];
+  const lock = A.phase === 'lock' || A.phase === 'tap';
+  const sig = [by, A.kind, A.sub, A.phase, A.step, A.tried, A.need, isMe(def), isMe(by), touchSig].join('|');
+  if (sig !== meterSig) {
+    meterSig = sig;
+    let head, body, prompt = '';
+    if (!lock) {
+      const what = A.kind === 'sub' ? `${esc(A.name)} <small>${S.kind === 'choke' ? 'choke' : S.kind === 'leg' ? 'leg lock' : 'arm lock'}</small>` : esc(A.name);
+      head = `<div class="mt"><span class="who t${by}">${nameOf(by)}</span>${what}</div>`;
+      body = `<div class="mbar"><i class="zone" style="left:${DEF_WIN[0] * 100}%;width:${(DEF_WIN[1] - DEF_WIN[0]) * 100}%"></i><b class="needle"></b></div>`;
+      if (isMe(def)) prompt = A.tried ? `<div class="mp miss">Missed: it's coming${A.kind === 'sub' ? '. Get ready to escape' : ''}</div>` : `<div class="mp">Tap ${cap(def, 'block', fd)} in the <span class="gz">green</span> to defend</div>`;
+      else if (isMe(by)) prompt = `<div class="mp dim">${A.kind === 'sub' ? 'Setting it up…' : 'Working…'} they can defend it in the green</div>`;
+    } else {
+      const steps = S.esc.map((s, k) => `<li class="${k < A.step ? 'done' : k === A.step ? 'now' : ''}">${esc(s[1])}</li>`).join('');
+      head = `<div class="mt big"><span class="who t${by}">${nameOf(by)}</span>${esc(A.name)}! <small>${S.kind === 'choke' ? 'choke' : S.kind === 'leg' ? 'leg lock' : 'arm lock'} locked in</small></div>`;
+      body = `<div class="mdanger"><i></i><span>TAP</span></div><ol class="msteps">${steps}</ol>`;
+      if (A.phase === 'tap') prompt = `<div class="mp tap">${nameOf(def)} taps!</div>`;
+      else if (isMe(def)) { const st = S.esc[A.step]; prompt = `<div class="mp esc">${cap(def, st[0], fd, true)}<span>${esc(st[1])}</span><em class="pips">${Array.from({ length: A.need }, (_, k) => `<i data-k="${k}"></i>`).join('')}</em></div><div class="mp sm">${touchCap(def) ? 'Tap the glowing button' : 'Press it'} ${A.need} times before the red bar fills. Wrong button = deeper.</div>`; }
+      else if (isMe(by)) prompt = `<div class="mp">Tap ${cap(by, A.key, fb)} to squeeze <small>before they work free</small></div>`;
     }
-    const bar = el.querySelector('.gstop b, .gwork b'); if (bar && A) bar.style.width = Math.min(100, (100 * A.t) / A.len) + '%';
-  }  // the ground panel replaces the standing-moves card while it's up
-  document.body.classList.toggle('td-onground', !!(gSig[0] || gSig[1]));
+    el.className = `gmeter on${lock ? ' lock' : ''}${isMe(def) && !A.tried && !lock ? ' threat' : ''}`;
+    el.innerHTML = head + body + prompt;
+  }
+  // per frame: the needle, the danger bar, the pips
+  if (!lock) {
+    const k = Math.min(1, A.t / A.len), n = el.querySelector('.needle'); if (n) n.style.left = k * 100 + '%';
+    el.classList.toggle('inzone', !A.tried && k >= DEF_WIN[0] && k <= DEF_WIN[1]);
+  } else {
+    const d = el.querySelector('.mdanger i'); if (d) d.style.width = Math.min(100, A.danger) + '%';
+    el.classList.toggle('deep', A.danger > 70);
+    for (const p of el.querySelectorAll('.pips i')) p.classList.toggle('on', +p.dataset.k < A.pips);
+  }
 }
 let callT = 0, call2T = 0;
 function callout(text, cls = '', t = 1.1) { const c = H('call'); if (!c) return; c.textContent = text; c.className = 'callout show ' + cls; void c.offsetWidth; callT = t; }
@@ -248,16 +340,19 @@ function handleEvents(events) {
         break;
       }
       case 'pounce': callout2('FOLLOWS THEM DOWN!', e.by, 1); sfx('thud'); crowd(0.9, 0.15); if (app.train && e.by === 0) trainMark('g:pounce'); break;
-      case 'gStart': sfx('swing', 0.5); break;
-      case 'gMiss': if (isHumanAt(e.who)) callout2(e.early ? 'TOO EARLY!' : 'WRONG BUTTON!', e.who, 0.7); break;
-      case 'gDefend': callout2('STOPPED!', e.who, 0.8, true); sfx('block'); crowd(0.5, 0.2); if (app.train && e.who === 0) trainMark('g:defend'); break;
+      case 'gStart': sfx('swing', 0.5); if (e.kind === 'sub') { callout2(e.name.toUpperCase() + '!', e.who, 1.0); crowd(0.7, 0.2); } break;
+      case 'gMiss': if (isHumanAt(e.who)) callout2(e.why === 'early' ? 'TOO EARLY!' : e.why === 'late' ? 'TOO LATE!' : 'TOO TIRED!', e.who, 0.8); break;
+      case 'gDefend': callout2(e.kind === 'sub' ? 'DEFENDS THE ' + e.name.toUpperCase() : 'DEFENDED!', e.who, 0.9); sfx('block'); crowd(0.5, 0.2); if (app.train && e.who === 0) trainMark('g:defend'); break;
+      case 'gLock': callout2('LOCKED IN!', e.by, 1.0); sfx('heavy', 0.7); crowd(1.1, 0.15); R.zoom = Math.max(R.zoom, 0.3); rumble(0.6, 140, 'all'); if (app.train && e.by === 0) trainMark('g:sub'); break;
+      case 'gStep': sfx('block', 0.7); crowd(0.6, 0.2); if (app.train && e.who === 0) trainMark('g:escstep'); break;
+      case 'gWrong': if (isHumanAt(e.who)) { callout2('WRONG BUTTON: DEEPER!', e.who, 0.9); rumble(0.5, 120, 'all'); } sfx('hit', 0.8); { const m = H('gmeter'); if (m) { m.classList.remove('shake'); void m.offsetWidth; m.classList.add('shake'); } } break;
+      case 'gEscape': callout2('ESCAPES THE ' + e.name.toUpperCase() + '!', e.who, 1.3); sfx('thud'); crowd(1.1, 0.15); if (app.train && e.who === 0) trainMark('g:subesc'); break;
       case 'gPos':
-        callout2(e.kind === 'pass' ? POSITIONS[e.pos].name.toUpperCase() + '!' : 'RECOVERS ' + POSITIONS[e.pos].name.toUpperCase(), e.who, 0.9); sfx('thud', 0.6); crowd(e.pos === 3 ? 0.9 : 0.6, 0.2);
+        callout2(e.kind === 'pass' ? POSITIONS[e.pos].name.toUpperCase() + '!' : 'RECOVERS ' + POSITIONS[e.pos].name.toUpperCase(), e.who, 0.9); sfx('thud', 0.6); crowd(e.pos >= 3 ? 0.9 : 0.6, 0.2);
         if (app.train && e.who === 0 && e.kind === 'pass') trainMark('g:pass');
         break;
-      case 'sweep': callout2('SWEEP!', e.by, 1); sfx('thud'); crowd(1, 0.15); R.shake = Math.max(R.shake, 0.6 * shakeScale()); if (app.train && e.by === 0) trainMark('g:sweep'); break;
-      case 'gSurvive': callout2('FIGHTS OUT OF THE ' + e.name.toUpperCase(), e.who, 1.1); crowd(0.8, 0.2); break;
-      case 'tap': callout('TAP OUT!', 'ko', 2.4); sfx('heavy'); crowd(1.3, 0.1); R.camT = 0; break;
+      case 'sweep': callout2((e.name || 'Sweep').toUpperCase() + '!', e.by, 1); sfx('thud'); crowd(1, 0.15); R.shake = Math.max(R.shake, 0.6 * shakeScale()); if (app.train && e.by === 0) trainMark('g:sweep'); break;
+      case 'tap': callout('TAP!', 'ko', 2.4); sfx('heavy'); setTimeout(() => sfx('bell', 2), 500); crowd(1.3, 0.1); R.camT = 0; rumble(0.9, 300, 'all'); break;
       case 'sprawl': callout2('SPRAWL!', e.who, 0.9); sfx('block'); crowd(0.7, 0.2); break;
       case 'standUp':
         callout2(e.why === 'ref' ? 'REF STANDS THEM UP' : e.why === 'escape' ? 'BACK ON THE FEET!' : e.why === 'scramble' ? 'SCRAMBLE!' : 'BACK UP', e.who, 1); sfx('swing', 0.6);
@@ -291,12 +386,13 @@ const DRILLS = [
   ['jab', 'Jab', 'F'], ['cross', 'Cross', 'toward + F'], ['hook', 'Hook', 'away + F'], ['uppercut', 'Uppercut', 'S + F'],
   ['frontKick', 'Front kick', 'G'], ['roundhouse', 'Roundhouse', 'toward + G'], ['lowKick', 'Low kick', 'S + G'], ['takedown', 'Takedown', 'E'],
   ['combo:One-Two', 'One-Two', 'F, F'], ['combo:Jab-Hook', 'Jab-Hook', 'F, away + F'], ['combo:Jab-Kick', 'Jab-Kick', 'F, G'], ['combo:One-Two-Kick', 'One-Two-Kick', 'F, F, G'],
-  ['g:pass', 'Pass guard', 'on top: G'], ['g:pounce', 'Follow a knockdown', 'E'], ['g:sweep', 'Sweep', 'underneath: E'], ['g:escape', 'Get up', 'underneath: G'], ['g:defend', 'Stop a ground move', 'same button'],
+  ['g:pass', 'Pass guard', 'on top: G'], ['g:pounce', 'Follow a knockdown', 'E'], ['g:sweep', 'Sweep', 'underneath: F'], ['g:escape', 'Get up / escape', 'underneath: G'], ['g:defend', 'Defend a ground move', 'W in the green'],
+  ['g:sub', 'Lock in a submission', 'ground: E or R'], ['g:subesc', 'Escape a submission', 'the buttons it shows'], ['g:tap', 'Make them tap', 'squeeze: tap E / R'],
 ];
-const DUMMY = { stand: 'Stands still', block: 'Blocks', duck: 'Ducks', fight: 'Fights back (easy)' };
+const DUMMY = { stand: 'Stands still', block: 'Blocks', duck: 'Ducks', fight: 'Fights back (easy)', mat: 'Ground drill (easy)' };
 function trainDummy(F, f) {
   const d = app.train.dummy;
-  if (d === 'fight') return app.train.cpu(F, f);
+  if (d === 'fight' || d === 'mat') return app.train.cpu(F, f);
   return d === 'block' ? { block: true } : d === 'duck' ? { duck: true } : {};
 }
 // after every step: nobody runs out of health or time, so practice never stops
@@ -304,6 +400,17 @@ function trainTick(F) {
   if (!app.train) return;
   F.time = F.roundTime;
   for (const f of F.f) if (f.hp < 45 && !['knockdown', 'getup', 'ko'].includes(f.st)) { f.hp = 100; f.guard = 100; }
+  // a tap in training: count it, show it, then back to work
+  if (F.phase === 'end' && F.result && F.result.how === 'sub' && F.phaseT >= 105) {
+    if (F.winner === 0) trainMark('g:tap');
+    F.phase = 'fight'; F.phaseT = 0; F.result = null; F.winner = -1; F.roundWinner = -1; F.ground = null;
+    for (const f of F.f) { f.st = 'idle'; f.sf = 0; f.hp = 100; f.guard = 100; f.x = f.i === 0 ? -1.3 : 1.3; f.face = f.i === 0 ? 1 : -1; }
+  }
+  // ground drill: every few seconds on the feet, they start on the mat (taking turns on top)
+  const T = app.train;
+  if (T.dummy === 'mat' && F.phase === 'fight' && !F.ground && F.f.every((f) => f.st === 'idle' || f.st === 'walk')) {
+    if ((T.matT = (T.matT || 0) + 1) > 50) { T.matT = 0; T.matTop = 1 - (T.matTop || 0); const a = F.f[T.matTop], b = F.f[1 - T.matTop]; b.x = Math.max(-2, Math.min(2, b.x)); F.goGround(a, b, T.matTop ? 0 : 0, 27 - 12); }
+  } else T.matT = 0;
 }
 function trainMark(id) {
   const T = app.train; if (!T) return;
@@ -698,11 +805,11 @@ const GO = {
           <tr><th>Counter</th><td>hit them while they wind up for 40% extra damage.</td></tr>
           <tr><th>Dash</th><td>tap a direction twice.</td></tr></table>
           <h3>On the ground</h3><table>
-          <tr><th>Positions</th><td>Full guard → half guard → side control → mount. The better the position, the harder strikes from the top land.</td></tr>
-          <tr><th>On top</th><td><kbd>F</kbd> strike · <kbd>G</kbd> pass one position toward mount · <kbd>E</kbd> submission (side control or mount) · away from them: stand up</td></tr>
-          <tr><th>On your back</th><td><kbd>G</kbd> one step back toward your feet (from guard: <b>get up</b>) · <kbd>E</kbd> sweep (guard or half guard) · <kbd>F</kbd> armbar (guard) · <kbd>W</kbd> cover up</td></tr>
-          <tr><th>Stop it</th><td>Every move takes a moment. Press the <b>same button</b> before its bar fills to stop it. The panel on screen shows what each button does and flashes when you can stop something.</td></tr>
-          <tr><th>Submissions</th><td>finish a fighter who's hurt (low health). A healthy one fights out of it, but it costs them.</td></tr>
+          <tr><th>Positions</th><td>Full guard → half guard → side control → mount → back control. The name of the position is always on screen. The better the position, the harder strikes land and the better the submissions.</td></tr>
+          <tr><th>Buttons</th><td>They mean the same thing in every position. <kbd>G</kbd> <b>improve</b> (on top: pass, take the mount, take the back · underneath: escape toward your feet) · <kbd>F</kbd> <b>strike</b> on top, <b>sweep</b> underneath · <kbd>E</kbd> and <kbd>R</kbd> <b>submissions</b> (hold <kbd>S</kbd> for more) · <kbd>W</kbd> <b>DEFEND</b> · away from them on top: stand up. On a phone every button says what it does.</td></tr>
+          <tr><th>Defend</th><td>When they start something, a bar runs with a <b>green zone</b>. Tap <kbd>W</kbd> (DEFEND) once while the bar is in the green to stop it. Too early or too late and it goes through: one try.</td></tr>
+          <tr><th>Submissions</th><td>${Object.values(SUBS).map((x) => x.name).join(', ')}. Each one is set up first (you can defend that in the green), then <b>locked in</b>. Caught: press the buttons the screen asks for, step by step (each is the real escape, like <i>hide the elbow, stack them, rip the arm free</i>) before the red bar fills. Locking one in: tap your submission button to squeeze. The more hurt or tired the one caught, the faster it goes.</td></tr>
+          <tr><th>Escapes</th><td>Get out and the position changes the way it really would: escape a guillotine and they pass to side control, beat a mounted armbar (hitchhiker) and you end up on top.</td></tr>
           <tr><th>Knockdown</th><td>press takedown while they're down to follow them to the mat, straight into side control.</td></tr></table>
           <h3>Comeback: Surge</h3><p>Your pink Surge bar fills as you take hits, and faster while you're behind. When it's full, press Surge: you heal a little, hit 30% harder, move faster and shrug off the next hit. Losing a round on the cards starts you with half a bar.</p></div>
       </div>
@@ -860,7 +967,12 @@ function touchUI(on) {
       <div class="tr"><button data-t="block" class="blk">BLOCK</button><button data-t="grab" class="grab">SHOOT</button><button data-t="kick" class="kick">KICK</button><button data-t="punch" class="punch">PUNCH</button><button data-t="surge" class="surge">SURGE</button></div>`;
     document.body.appendChild(touchEl);
     const held = new Map();
-    const set = (b, v) => { const k = b.dataset.t; if (k === 'punch' || k === 'kick' || k === 'grab' || k === 'surge') { if (v) touch[k] = true; } else touch[k] = v; b.classList.toggle('on', v); };
+    const set = (b, v) => {
+      const k = b.dataset.t; if (k === 'punch' || k === 'kick' || k === 'grab' || k === 'surge') { if (v) touch[k] = true; } else touch[k] = v;
+      if (v && k === 'block') touch.blockTap = true; // a quick tap on DEFEND counts even if it's let go before the next tick
+      if (v && touchEl.dataset.circle === k) touch.circle = true; // CIRCLE OUT: one tap
+      b.classList.toggle('on', v);
+    };
     touchEl.addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-t]'); if (!b) return; e.preventDefault(); held.set(e.pointerId, b); set(b, true); initAudio(); });
     const up = (e) => { const b = held.get(e.pointerId); if (b) { set(b, false); held.delete(e.pointerId); } };
     addEventListener('pointerup', up); addEventListener('pointercancel', up);
@@ -888,6 +1000,6 @@ async function boot() {
   await GO.title();
   requestAnimationFrame(frame);
   // test hook (playwright): window.__td
-  window.__td = { app, R, ACT, GO, startReplay, replayFrame, endReplay, replayBuf, startFight, setLooks, allFighters, step: (n = 1, inp) => { for (let k = 0; k < n; k++) { app.fight.step(inp || inputsFor(app.fight)); trainTick(app.fight); replayBuf.push(app.fight.snapshot()); if (replayBuf.length > 320) replayBuf.shift(); handleEvents(app.fight.events.splice(0)); } } };
+  window.__td = { app, R, ACT, GO, updateHUD, startReplay, replayFrame, endReplay, replayBuf, startFight, setLooks, allFighters, step: (n = 1, inp) => { for (let k = 0; k < n; k++) { app.fight.step(inp || inputsFor(app.fight)); trainTick(app.fight); replayBuf.push(app.fight.snapshot()); if (replayBuf.length > 320) replayBuf.shift(); handleEvents(app.fight.events.splice(0)); } } };
 }
 boot().catch((e) => { console.error(e); const l = document.getElementById('loading'); if (l) l.textContent = 'Could not load the game: ' + e.message; });

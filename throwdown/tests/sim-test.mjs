@@ -1,5 +1,5 @@
 // node throwdown/tests/sim-test.mjs : CPU vs CPU matches must finish, with real fighting in them.
-import { Fight, MOVES } from '../src/sim.js';
+import { Fight, MOVES, SUBS, groundMoves } from '../src/sim.js';
 import { makeCPU } from '../src/ai.js';
 let fails = 0;
 const ok = (c, m) => { if (!c) { fails++; console.log('FAIL', m); } };
@@ -42,7 +42,7 @@ for (const [name, presses] of [['One-Two', ['punch', 'punch']], ['Jab-Kick', ['p
   }
   ok(hits.some((e) => e.comboName === name), `${name} combo comes out (${hits.map((e) => e.move).join(' ')})`);
 }
-// MMA: a takedown beats a block, a duck sprawls on it; on the ground every move is stopped by the same button
+// MMA: a takedown beats a block, a duck sprawls on it; on the ground DEFEND (tapped in the green) stops a move
 {
   const run = (defInp, ticks = 40) => {
     const F = new Fight({ introTicks: 1 }); F.step([{}, {}]); F.step([{}, {}]);
@@ -64,24 +64,54 @@ for (const [name, presses] of [['One-Two', ['punch', 'punch']], ['Jab-Kick', ['p
   ({ F } = run({ block: true }));
   ev = play(F, 70, () => 0, (i) => i === 12 && { kick: true });
   ok(ev.some((e) => e.type === 'standUp' && e.escaped) && F.f[1].st === 'getup', 'kick from guard gets you up');
-  // ...unless the top fighter presses kick in time
+  // ...unless the top fighter taps DEFEND while the bar is in the green
   ({ F } = run({ block: true }));
-  ev = play(F, 70, (i) => i === 30 && { kick: true }, (i) => i === 12 && { kick: true });
-  ok(ev.some((e) => e.type === 'gDefend' && e.kind === 'escape') && F.f[1].st === 'bottom', 'top fighter stops the get-up with the same button');
-  // passing guard all the way to mount
+  ev = play(F, 70, (i) => i === 12 + 26 && { block: true }, (i) => i === 12 && { kick: true });
+  ok(ev.some((e) => e.type === 'gDefend' && e.kind === 'escape') && F.f[1].st === 'bottom', 'top fighter stops the get-up with DEFEND in the green');
+  // too early: no second try, the get-up goes through
   ({ F } = run({ block: true }));
-  ev = play(F, 200, (i) => i % 50 === 2 && { kick: true });
+  ev = play(F, 70, (i) => (i === 15 || i === 40) && { block: true }, (i) => i === 12 && { kick: true });
+  ok(ev.some((e) => e.type === 'gMiss' && e.why === 'early') && !ev.some((e) => e.type === 'gDefend') && ev.some((e) => e.type === 'standUp'), 'DEFEND too early misses, one try only');
+  // passing guard all the way to mount, then the back
+  ({ F } = run({ block: true }));
+  ev = play(F, 150, (i) => i % 50 === 2 && { kick: true });
   ok(F.ground && F.ground.pos === 3, `three passes take the mount (pos ${F.ground && F.ground.pos})`);
-  // a submission finishes a hurt fighter, a healthy one fights out of it
-  F.f[1].hp = 20; ev = play(F, 60, (i) => i === 2 && { grab: true });
-  ok(ev.some((e) => e.type === 'tap') && F.result && F.result.how === 'sub', 'submission on a hurt fighter: tap');
-  ({ F } = run({ block: true })); play(F, 200, (i) => i % 50 === 2 && { kick: true });
-  ev = play(F, 60, (i) => i === 2 && { grab: true });
-  ok(ev.some((e) => e.type === 'gSurvive') && !F.result && F.ground.pos === 1, 'healthy fighter survives the sub and scrambles to half guard');
+  const mountF = () => { const r = run({ block: true }); play(r.F, 150, (i) => i % 50 === 2 && { kick: true }); return r.F; };
+  F = mountF(); play(F, 60, (i) => i === 2 && { kick: true });
+  ok(F.ground && F.ground.pos === 4, 'kick from mount takes the back');
+  // submissions: a setup, then it locks in, then a struggle; the danger bar filling is the tap
+  const escaper = (F, who, every = 9, wrong = false) => (i) => { const A = F.ground && F.ground.act; if (!A || A.phase !== 'lock' || A.who === who || i % every) return 0; const want = (wrong ? ['punch', 'kick', 'grab', 'block'].find((k) => k !== require_want(A)) : require_want(A)); return { [want]: true }; };
+  const require_want = (A) => SUBS[A.sub].esc[A.step][0];
+  F = mountF(); F.f[1].hp = 25;
+  ev = play(F, 44 + 4, (i) => i === 2 && { grab: true });
+  ok(ev.some((e) => e.type === 'gStart' && e.sub === 'armbar') && ev.some((e) => e.type === 'gLock'), 'armbar from mount: set up, then locked in');
+  ev = []; for (let i = 0; i < 600 && !ev.some((e) => e.type === 'tap'); i++) ev.push(...play(F, 1, () => i % 12 === 0 && { grab: true }));
+  const tapT = ev.findIndex((e) => e.type === 'tap');
+  console.log(`  (tapped after ${(ev.length && tapT >= 0 ? (F.tick) : 0)} ticks of fight)`);
+  ok(tapT >= 0 && F.result && F.result.how === 'sub' && /armbar/.test(F.result.detail), `hurt and not defending: taps (${F.result && F.result.detail})`);
+  ok(F.ground && F.ground.done && F.f[1].st === 'bottom', 'the tap stays on screen (still in the submission)');
+  play(F, 120); ok(!F.ground && F.f[0].st === 'win', 'then the winner gets up');
+  F = mountF();
+  ev = []; for (let i = 0; i < 900 && !ev.some((e) => e.type === 'gEscape' || e.type === 'tap'); i++) ev.push(...play(F, 1, () => (i === 2 || (i > 50 && i % 12 === 0)) && { grab: true }, () => escaper(F, 1, 11)(i)));
+  ok(ev.some((e) => e.type === 'gEscape') && !F.result, `fresh fighter who works the escape gets out (${ev.filter((e) => e.type === 'gStep').length} steps)`);
+  ok(F.ground && F.ground.top === 1 && F.ground.pos === 0, 'escaping the mounted armbar (hitchhiker) ends on top in guard');
+  F = mountF();
+  ev = play(F, 200, (i) => i === 2 && { grab: true }, (i) => i > 50 && escaper(F, 1, 25, true)(i));
+  ok(ev.some((e) => e.type === 'gWrong'), 'the wrong escape button is punished');
+  F = mountF();
+  ev = play(F, 60, (i) => i === 2 && { grab: true }, (i) => i === 2 + 30 && { block: true });
+  ok(ev.some((e) => e.type === 'gDefend' && e.kind === 'sub') && !F.ground.act, 'DEFEND in the green stops the setup');
+  // every position offers its own submissions
+  const names = new Set(); for (const r of ['top', 'bot']) for (let p = 0; p < 5; p++) for (const m of groundMoves(r, p)) if (m.kind === 'sub') names.add(m.sub);
+  ok(names.size >= 9, `${names.size} different submissions: ${[...names].join(', ')}`);
   // sweep from guard reverses the position
   ({ F } = run({ block: true }));
-  ev = play(F, 70, () => 0, (i) => i === 12 && { grab: true });
+  ev = play(F, 70, () => 0, (i) => i === 12 && { punch: true });
   ok(ev.some((e) => e.type === 'sweep') && F.f[1].st === 'top' && F.f[0].st === 'bottom', 'sweep from guard puts the bottom fighter on top');
+  // online: the ground state, a submission struggle included, survives a snapshot
+  F = mountF(); play(F, 60, (i) => i === 2 && { grab: true });
+  { const G2 = new Fight({ introTicks: 1 }); G2.applySnapshot(JSON.parse(JSON.stringify(F.snapshot())));
+    ok(G2.ground && G2.ground.act && G2.ground.act.phase === 'lock' && G2.ground.act.sub === 'armbar' && G2.ground.pos === 3, 'snapshot carries the submission struggle'); }
   // nothing happening: the referee stands them up
   ({ F } = run({ block: true }));
   let ref = -1;

@@ -201,7 +201,9 @@ export class FighterView {
 
   async build(look, clipFile) {
     this.look = look;
-    const [gltf, set] = await Promise.all([loadBody(look.body), loadClipSet(clipFile)]);
+    // every fighter shares the two-body ground clips (submissions, back control): tools/author-grapple.mjs
+    const [gltf, own, grapple] = await Promise.all([loadBody(look.body), loadClipSet(clipFile), loadClipSet('clips-grapple')]);
+    const set = { stance: own.stance, clips: { ...own.clips, ...grapple.clips } };
     if (this.model) { this.root.remove(this.model); this.dispose(); }
     const model = SkeletonUtils.clone(gltf.scene);
     this.model = model; this.root.add(model);
@@ -311,20 +313,34 @@ export class FighterView {
     if (!this.ready) return;
     // on top, kneel a hand's width further back so the bottom fighter's raised knee doesn't pass through the hips (view only)
     // and slide up the body as the position improves: guard (between the legs), half guard, side control, mount (astride the chest)
-    const GO = [-0.15, -0.06, 0.12, 0.36];
+    const GO = [-0.15, -0.06, 0.12, 0.36, 0.1];
     let gWant = f.st === 'top' && f.sf >= 27 ? GO[f.gpos | 0] : 0, gY = 0;
     // a ground move on its way shows in the bodies (view only): a pass slides the top fighter toward the
-    // next position, an escape is a hip-scoot away, a sweep rocks them both, a submission sinks the top fighter in
+    // next position, an escape is a hip-scoot away, a sweep rocks them both
     const A = g && g.act, p = A ? Math.min(1, A.t / A.len) : 0, mine = A && A.who === f.i, wob = Math.sin(performance.now() / 70) * 0.012 * p;
-    if (A && (f.st === 'top' || f.st === 'bottom') && f.sf >= 27) {
+    // a submission: both bodies play its two-body clip (set up -> locked in -> squeeze -> tap), by progress
+    const onMat = (f.st === 'top' || f.st === 'bottom') && f.sf >= 27;
+    let subClip = null, subU = 0;
+    if (A && A.kind === 'sub' && onMat) {
+      const pair = `${A.sub}_${A.who === g.top ? 't' : 'b'}${g.pos}`, nm = `S_${pair}_${mine ? 'a' : 'd'}`;
+      if (this.actions[nm]) {
+        subClip = nm;
+        const now = performance.now() / 1000;
+        subU = A.phase === 'tap' ? 0.9 + 0.1 * ((now * 2.6) % 1)
+          : A.phase === 'lock' ? 0.75 + 0.15 * Math.min(1, (A.danger || 0) / 100) + 0.012 * Math.sin(now * 9)
+          : 0.75 * p;
+        const meta = this.clips[nm].userData.meta, k = Math.min(1, subU / 0.75);
+        if (f.st === 'top') gWant = 0.4 - (meta.d0 + (meta.d1 - meta.d0) * k);
+      }
+    }
+    if (A && onMat && !subClip) {
       if (A.kind === 'pass' && mine) gWant = GO[f.gpos | 0] + (GO[Math.min(3, (f.gpos | 0) + 1)] - GO[f.gpos | 0]) * p + wob;
+      else if (A.kind === 'back' && mine) gWant = GO[3] + (GO[4] - GO[3]) * p;
       else if (A.kind === 'escape' && mine) gWant = -0.16 * p + wob;
       else if (A.kind === 'escape') gWant += -0.06 * p;
       else if (A.kind === 'sweep') gWant += (mine ? 0.05 : -0.05) * p + wob * 2;
-      else if (A.kind === 'sub' && mine) { gWant += 0.1 * p; gY = -0.07 * p + wob; }
-      else if (A.kind === 'armbar') { gWant += (mine ? 0.06 : 0.04) * p + wob; if (!mine) gY = -0.05 * p; }
-      else if (A.kind === 'sub') gWant += wob;
     }
+    this.flipT = (this.flipT || 0) + (((f.st === 'bottom' && f.sf >= 27 && (f.gpos | 0) === 4 && !(A && A.kind === 'escape')) ? 1 : 0) - (this.flipT || 0)) * Math.min(1, dt * 8);
     this.gOff = this.gOff || 0; this.gY = this.gY || 0;
     this.gOff += (gWant - this.gOff) * Math.min(1, dt * 6);
     this.gY += (gY - this.gY) * Math.min(1, dt * 6);
@@ -333,13 +349,14 @@ export class FighterView {
     this.cz = (this.cz || 0) + (cz - (this.cz || 0)) * Math.min(1, dt * 18);
     this.root.position.set(f.x + f.face * this.gOff, this.gY, this.cz);
     // turn to face the opponent (+X world when face = 1); models face +Z
-    const want = f.face > 0 ? Math.PI / 2 : -Math.PI / 2;
+    // in back control the fighter underneath sits facing away from the one behind them
+    const want = (f.face > 0 ? Math.PI / 2 : -Math.PI / 2) + Math.PI * this.flipT;
     let d = want - this.root.rotation.y; d = Math.atan2(Math.sin(d), Math.cos(d));
     this.root.rotation.y += d * Math.min(1, dt * 14);
     const st = f.st;
     // on the ground: the clip follows the position, and a move on its way plays its own clip by progress
-    const gAct = A && A.who === f.i && f.sf >= 27 && { pass: 'gPass', sub: 'gSub', escape: 'gEscape', sweep: 'gSweep', armbar: 'gArmbar' }[A.kind];
-    const gIdle = st === 'top' ? ['groundTop', 'groundTop', 'groundSide', 'groundMount'][f.gpos | 0] : ['groundGuard', 'groundHalf', 'groundFlat', 'groundFlat'][f.gpos | 0];
+    const gAct = subClip || (A && A.who === f.i && f.sf >= 27 && { pass: 'gPass', back: 'gBackT', escape: 'gEscape', sweep: 'gSweep' }[A.kind]);
+    const gIdle = st === 'top' ? ['groundTop', 'groundTop', 'groundSide', 'groundMount', 'groundBackT'][f.gpos | 0] : ['groundGuard', 'groundHalf', 'groundFlat', 'groundFlat', 'groundBackB'][f.gpos | 0];
     const gsub = st === 'top' ? (f.sf < 27 ? 'in' : f.gp >= 0 ? 'gp' + f.gpN : gAct || gIdle) : st === 'bottom' ? (f.sf < 27 ? 'in' : f.gh > 0 && !gAct ? 'hit' : gAct || gIdle) : '';
     const key = st + ':' + (f.move || '') + ':' + (st === 'walk' ? f.walk : '') + gsub;
     let name = 'idle', driven = null;
@@ -379,8 +396,8 @@ export class FighterView {
       const t = f.sf <= su ? (f.sf / su) * imp : imp + ((f.sf - su) / (tot - su)) * (dur - imp);
       a.paused = true; a.time = Math.min(dur - 1e-3, Math.max(0, t));
     } else if (driven === 'gact') {
-      // a ground move: the clip runs as far as the move has got
-      const clip = a.getClip(); a.paused = true; a.time = Math.min(clip.duration - 1e-3, (A.t / A.len) * clip.duration);
+      // a ground move: the clip runs as far as the move has got (a submission: see subU above)
+      const clip = a.getClip(); a.paused = true; a.time = Math.min(clip.duration - 1e-3, (subClip ? subU : A.t / A.len) * clip.duration);
     } else if (driven === 'gp') {
       // the punch lands on the sim's impact tick (12 of 24)
       const clip = a.getClip(), imp = (clip.userData.meta || {}).impact ?? 0.2, dur = clip.duration;
