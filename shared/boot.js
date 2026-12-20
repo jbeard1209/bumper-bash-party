@@ -125,4 +125,6 @@
   window.FEBoot = { show, build };
   const id = B.current();
   if (id && !window.FE_NO_BOOT) bootGame(id);
+  // the same Home button on every game page (shared/gamenav.js)
+  if (id && !window.GN_NO_HOME) { const s = document.createElement('script'); s.src = root + 'gamenav.js'; document.head.appendChild(s); }
 })();
