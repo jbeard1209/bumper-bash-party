@@ -98,33 +98,33 @@ function zonePic(id, cls = 'pat') {
   return s + '</svg>';
 }
 // how each card meets the others, drawn on the card itself: green rings = what it beats (for its cost),
-// red rings = what beats it. No hidden bonuses: it all follows from roles you can see (range beats slow
-// melee, fast divers beat range, big tanks beat divers, splash beats cheap crowds, hoppers skip front lines)
+// red rings = what beats it. No hidden bonuses: measured in cost-matched army fights (equal energy on
+// each side, every pairing), keeping the clearest wins and losses
 const MATCH = {
   scout:    { g: [], b: ['pike', 'archer'] },
   wall:     { g: ['scout', 'lancer'], b: ['ram', 'hopper'] },
-  pike:     { g: ['scout', 'hopper'], b: ['catapult', 'keg'] },
-  archer:   { g: ['ram', 'pike'], b: ['lancer', 'assassin'] },
-  hopper:   { g: ['archer', 'catapult'], b: ['pike', 'champion'] },
-  lancer:   { g: ['archer', 'catapult'], b: ['ram', 'wall'] },
-  assassin: { g: ['archer', 'catapult'], b: ['ram', 'champion'] },
-  ram:      { g: ['lancer', 'assassin'], b: ['archer', 'catapult'] },
-  catapult: { g: ['pike', 'archer'], b: ['hopper', 'assassin'] },
-  champion: { g: ['hopper', 'assassin'], b: [] },
-  keg:      { g: ['pike', 'archer', 'catapult'], b: [] },
+  pike:     { g: ['lancer', 'ram'], b: ['archer', 'hopper'] },
+  archer:   { g: ['pike', 'assassin'], b: ['champion', 'ram'] },
+  hopper:   { g: ['pike', 'assassin'], b: ['lancer', 'catapult'] },
+  lancer:   { g: ['hopper', 'champion'], b: ['pike'] },
+  assassin: { g: ['champion', 'ram'], b: ['hopper'] },
+  ram:      { g: ['archer', 'catapult'], b: ['assassin', 'hopper'] },
+  catapult: { g: ['hopper', 'assassin'], b: ['ram'] },
+  champion: { g: ['archer', 'hopper'], b: ['assassin'] },
+  keg:      { g: ['pike', 'archer', 'scout'], b: [] },
 };
 // one plain line per card, shown while you hold it
 const TIP = {
   scout: 'Fast, never fights. Paints every square it runs over.',
   wall: 'Stands still for 20 s and blocks paths and shots.',
-  pike: 'Cheap. Jabs all 3 squares in front: a wide front line.',
+  pike: 'Cheap and sturdy. Jabs all 3 squares in front: a wide front line.',
   archer: 'Shoots the first enemy up to 4 squares ahead. Fragile.',
   hopper: 'Jumps 2 squares over anything. Hits its 4 corners.',
-  lancer: 'Fast. First hit after a run-up is a 6-damage charge.',
+  lancer: 'Fast. First hit after a run-up is a 5-damage charge.',
   assassin: 'Slips along diagonals and stabs all round, fast.',
-  ram: 'Slow, huge health. Walks through fire and hits straight ahead.',
+  ram: 'The siege piece: slow, huge health, one huge hit (7). Crowds wear it down.',
   catapult: 'Lobs a boulder 2 to 4 ahead: splash on a 3x3. Blind up close.',
-  champion: 'Strong all round, turns to fight. Only one at a time.',
+  champion: 'Strong all round: hits all 8 squares round it and 2 ahead. One at a time.',
   keg: 'Throw anywhere: 6 damage to every enemy in the 3x3. Never a king.',
 };
 const chip = (id, cls) => `<b class="mc ${cls}" style="--kc:${KIND_CSS[id]}" title="${esc(CARDS[id].name)}">${KIND_ICON[id]}</b>`;
@@ -356,19 +356,26 @@ function showHow() {
     <p class="sub">You never move a piece by hand. You choose <b>what</b> to drop, <b>where</b>, and <b>which way it faces</b>. Then it walks and fights on its own.</p>
     <div class="steps">
       <div class="st"><b>1</b><h3>Take ground</h3><p>Squares your pieces walk over or cover turn your colour and <b>stay</b> yours. You can drop on any square of your colour, so ground is how you get close.</p></div>
-      <div class="st"><b>2</b><h3>Reach a king</h3><p>No drops within ${RULES.yard} squares of an enemy king: you have to walk in. Its flag goes up black when your fighters are close.</p></div>
+      <div class="st"><b>2</b><h3>Reach a king</h3><p>You can drop on any square you own except within ${RULES.yard} of an enemy king (those show a red dotted rim): the last steps you have to walk. Its flag goes up black when your fighters are close.</p></div>
       <div class="st"><b>3</b><h3>Hold the square</h3><p>A fighting piece standing next to an enemy king for <b>${RULES.breach} s</b> takes it (the flag turns red). A defending fighter right next to the attacker pauses the clock. The king hits back, weakly. Last king standing wins; at the bell, the most ground wins.</p></div>
     </div>
     <ul class="rules">
       <li><b>Every card is in your hand.</b> You can play any of them except the one you just played. Energy charges ${Math.round(1 / RULES.enRate * 10) / 10} s a point, twice as fast in the last minute, and faster for each gold well you hold.</li>
-      <li><b>Pieces walk forward and sideways.</b> They stop to strike anything in reach, hold back from a fight they would lose alone, and walk up to a king's side. Only the Wall stands still.</li>
-      <li><b>Aim every drop:</b> click a square and 8 arrows appear round it: click the way the piece should start walking (forward, sideways or a diagonal), or the square again for the way shown. Or press and drag to drop and aim in one move. <kbd>Q</kbd>/<kbd>E</kbd> or a two-finger scroll turns it too. Send pieces sideways to take back a flank.</li>
-      <li><b>Flank:</b> a hit from behind a piece does <b>+1 damage</b> (shown as FLANK). Pieces only face one way, so get round the back of their line. Walls and the Champion have no weak side. If you switch on the Fall back button in the setup, <kbd>R</kbd> (2 energy) turns all your pieces for home for 6 s.</li>
+      <li><b>How every piece thinks</b> (the same rules, in this order, every time):
+        <ol class="prules">
+          <li><b>Strike:</b> an enemy piece in reach, whichever way it is, gets hit. The nearest first; if two are as near, the one with less health. The piece turns to face it.</li>
+          <li><b>Archer and Catapult step back</b> from an enemy fighter right next to them, then shoot. They never walk up to a fight.</li>
+          <li><b>Take the king's side:</b> a fighting piece that can step next to an enemy king does, and stays there.</li>
+          <li><b>Go for the nearest enemy</b> within ${RULES.sight} squares, stepping forward or sideways toward it.</li>
+          <li><b>Otherwise walk the way you aimed it</b>, stepping round anything in the way. When that way runs out it turns for the nearest enemy king.</li>
+        </ol>Pieces never walk backwards (only the Archer and Catapult step back). The Wall never moves; the Runner never fights and just runs on.</li>
+      <li><b>Aim every drop:</b> click a square and 8 arrows appear round it: click the way the piece should start walking (forward, sideways or a diagonal), or the square again for the way shown. Or press and drag to drop and aim in one move. <kbd>Q</kbd>/<kbd>E</kbd> or a two-finger scroll turns it too.</li>
+      <li>If you switch on the Fall back button in the setup, <kbd>R</kbd> (2 energy) turns all your pieces for home for 6 s.</li>
       <li><b>You only choose the start:</b> where a piece lands and which way it sets off. After that it plays itself: when its way runs out (an edge, a rock, nothing to do) it turns for the nearest enemy king.</li>
       <li><b>The line under every piece's tag</b> says how it fights: ✊ hits next to it · 🎯4 shoots 4 squares · 💥3x3 lobs a splash · ⤴ hops over pieces · »6 charge hit · ⟲ strikes all round · 🛡 tank or blocker · 🏃 no attack (the line shows on the piece under your pointer). No hidden bonuses: who beats whom comes from reach, speed and size. Big pieces are tough, small ones are fragile; the Hopper floats because it jumps over things.</li>
       <li><b>Zoom in</b> to watch a fight up close: pinch the trackpad or the screen, or use the + and − buttons under pause. Zoomed in, a two-finger scroll moves the view.</li>
       <li><b>One spell:</b> the Firebomb. Throw it anywhere; it bursts a moment later and hurts every enemy piece in a 3x3. It never hurts a king.</li>
-      <li>Every piece shows its health. On each card, <b style="color:#3ee37f">green rings</b> show what it beats and a <b style="color:#ff6a80">red ring</b> what beats it; hold a card to read them by name. The Cards page lists every number.</li>
+      <li>Every piece shows its health left out of its full health (7/18). On each card, <b style="color:#3ee37f">green rings</b> show what it beats and a <b style="color:#ff6a80">red ring</b> what beats it; hold a card to read them by name. The Cards page lists every number.</li>
       <li>Enemy pieces on your ground make it striped (contested); after ${RULES.capture} s alone it turns theirs. Your home squares never change hands.</li>
     </ul>
     <div class="howcards">${ALL_CARDS.map((id) => `<div class="hc">${cardHTML(id, 0, 'mini')}${zonePic(id)}<p><b>${esc(CARDS[id].name)}</b> ${esc(CARDS[id].blurb)}<br><small>${esc(statLine(id))}</small></p></div>`).join('')}</div>

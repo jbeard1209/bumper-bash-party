@@ -1,5 +1,6 @@
 // Boxfire: menus, the game loop, your camera and gun, the HUD and online glue.
-import { Renderer, isTouch, QUALITY } from './render.js';
+import { Renderer, isTouch, QUALITY, botSub } from './render.js';
+import { BOT_STYLES } from './bots.js';
 import { loadAll } from './assets.js';
 import { loadMap, MAP_LIST, CELL, remixCode, remixSeed, newRemixSeed } from './maps.js';
 import { Game, MODES, TEAM_COLORS, TEAM_NAMES, bountyOf } from './game.js';
@@ -40,6 +41,7 @@ const S = {
   hurt: 0, sendT: 0, snapT: 0, outbox: [],
   killer: null, endInfo: null,
 };
+if (!S.setup.botStyle) S.setup.botStyle = 'mixed'; // older saved setups have no bot style
 if (!S.setup.goalScale) S.setup.goalScale = 1;
 const saveSetup = () => localStorage.setItem('bf_setup', JSON.stringify(S.setup));
 
@@ -358,7 +360,7 @@ function applySnap(d) {
     seen.add(s.id);
     let p = g.byId(s.id);
     if (!p) p = g.addPlayer({ id: s.id, name: s.n, kind: s.id === S.myId ? 'local' : s.k === 'b' ? 'remoteBot' : 'remote' });
-    p.name = s.n; p.color = s.c; p.team = s.tm;
+    p.name = s.n; p.color = s.c; p.team = s.tm; if (s.bs) { p.style = s.bs; p.skill = s.bl; }
     p.score = s.s; p.kills = s.ki; p.deaths = s.de; p.tier = s.ti; p.leader = !!s.l; p.overdriveT = s.od ? 1 : 0;
     p.respawnT = s.rs; p.rung = s.rg; p.rungKills = s.rk;
     p.spawnShield = s.ss ? 1 : 0; p.shield = s.sh || 0; p.streak = s.sk || 0; p.nades = s.nd ?? p.nades; p.radarT = s.rd ? 1 : 0; p.pingT = s.pg ? 1 : 0; p.level = s.lv || 1;
@@ -1254,7 +1256,7 @@ function ordinal(n) { const t = n % 100, u = n % 10; return n + (t >= 11 && t <=
 function scoreboardHTML(g) {
   const rows = [...g.players].sort((a, b) => b.score - a.score || b.kills - a.kills);
   const scoreName = g.s.mode === 'hill' ? 'Points' : g.s.mode === 'ladder' ? 'Progress' : 'Score';
-  const row = (p) => `<tr class="${p.id === S.myId ? 'me' : ''}"><td><i style="background:${p.color}"></i>${p.leader ? '♛ ' : ''}${esc(p.name)}${p.kind === 'bot' || p.kind === 'remoteBot' ? ' <em>bot</em>' : ''}</td><td>${p.score}</td><td>${p.kills}</td><td>${p.deaths}</td></tr>`;
+  const row = (p) => `<tr class="${p.id === S.myId ? 'me' : ''}"><td><i style="background:${p.color}"></i>${p.leader ? '♛ ' : ''}${esc(p.name)}${p.kind === 'bot' || p.kind === 'remoteBot' ? ` <em>${botSub(p) ? botSub(p).text : 'bot'}</em>` : ''}</td><td>${p.score}</td><td>${p.kills}</td><td>${p.deaths}</td></tr>`;
   let body = '';
   if (g.mode.teams) {
     for (const t of [0, 1]) body += `<tr class="th"><td colspan="4" style="color:${TEAM_COLORS[t]}">${TEAM_NAMES[t]} · ${g.teamScore[t]}</td></tr>` + rows.filter((p) => p.team === t).map(row).join('');
@@ -1448,7 +1450,9 @@ function setupHTML(busy) {
         ${!host && canWatch() ? optionRow('Who plays', 'watch', [[false, 'You + bots'], [true, '👀 Watch bots']]) : ''}
         ${!host && canWatch() && S.setup.watch ? '<p class="note">Bots only: watch them play it out from a chase camera, then see the results. Speed it up or skip to the end.</p>' : ''}
         ${S.setup.mode === 'siege' ? '<p class="note">Bots come in waves: a few easy ones first, then bigger, smarter, tougher groups. Invite a friend with Host online room to play together.</p>' : `<div class="opt"><span>Bots</span><div class="stepper"><button data-act="bots-">−</button><b>${S.setup.bots}</b><button data-act="bots+">+</button></div></div>
-        ${optionRow('Bot skill', 'difficulty', [['rookie', 'Rookie'], ['chill', 'Easy'], ['normal', 'Normal'], ['sharp', 'Hard'], ['elite', 'Elite']])}`}
+        ${optionRow('Bot skill', 'difficulty', [['rookie', 'Rookie'], ['chill', 'Easy'], ['normal', 'Normal'], ['sharp', 'Hard'], ['elite', 'Elite'], ['mixed', 'Mixed']])}
+        ${optionRow('Bot style', 'botStyle', [['mixed', 'Mixed'], ['anchor', 'Cautious'], ['flanker', 'Tactical'], ['rusher', 'Aggressive']])}
+        <p class="note">${S.setup.botStyle && BOT_STYLES[S.setup.botStyle] ? BOT_STYLES[S.setup.botStyle].blurb : 'A mix of cautious, tactical and aggressive bots.'} Higher skill also means smarter: Hard and Elite bots back off to cover to heal and reload, hold angles and flank. Mixed skill puts Rookies through Elites in one match. Each bot's skill and style shows under its name.</p>`}
         ${optionRow('Length', 'goalScale', [[0.5, 'Short'], [1, 'Normal'], [1.6, 'Long']])}
         ${S.setup.mode === 'squad' ? optionRow('Humans', 'sameTeam', [[true, 'Same team'], [false, 'Split up']]) : ''}
         ${!host && S.setup.watch && canWatch() ? '' : `<h3>Your gun</h3>

@@ -943,7 +943,7 @@ export class View {
         const [x, y] = this.toScreen(e.position.x, (PIECE_H[u.card] || 1) * PIECE_SCALE * (ROLE_SCALE[u.card] || 1) + (C.move === 'hop' ? 0.55 : 0.25), e.position.z);
         const f = Math.max(0, u.hp / u.max), fs = (hov ? 12.5 : 10) * sc;
         g.font = `800 ${fs}px system-ui`;
-        const hpT = String(u.hp), dmT = hov && C.dmg ? '⚔' + C.dmg : '';
+        const hpT = u.hp + '/' + u.max, dmT = hov && C.dmg ? '⚔' + C.dmg : '';
         const wHp = g.measureText(hpT).width, wDm = dmT ? g.measureText(dmT).width : 0;
         const ic = hov ? 15 * sc : 0, pad = 2.5 * sc, bw = (hov ? 20 : 16) * sc;
         const W = (ic ? ic + pad * 2 : pad * 1.5) + wHp + pad + bw + (dmT ? pad * 2 + wDm : 0) + pad * 1.5, H = (hov ? 16 : 13) * sc;

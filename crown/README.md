@@ -12,18 +12,21 @@ share ground and fall together. At the bell (Quick 3 min, Standard 5, Long 8) th
 
 **Ground:** squares your pieces walk over or cover are painted your colour and **stay** yours.
 Neutral ground paints at once; enemy ground goes striped and flips after 3 s held alone. Home
-squares never change hands. You drop only on your own colour, and never within 5 squares of a
+squares never change hands. You drop on any square of your own colour except within 3 squares of a
 live enemy king (outside your own home squares), so the last stretch is always walked.
 
-**Pace:** energy caps at 10, starts full, refills 1 per 2.4 s, twice as fast in the last minute,
+**Pace:** energy caps at 10, starts at 0, refills 1 per 2.4 s, twice as fast in the last minute,
 +15 % per gold well (shrine) you own and up to +30 % when you are behind on ground. Every card
 is always in your hand; the only one you can't play is the one you just played (like not moving
 the same piece twice). The Champion is one at a time. Pieces load for 1 s after landing.
 
-**Movement:** every piece except the Wall walks forward and sideways, never back. Each step a
-piece picks the best of its options: strike something in reach (it stops to fight), take an
-enemy king's side, paint new ground, keep out of a fight it would lose alone until help arrives.
-You choose facing at the drop (press and drag) and can turn a piece later for 1 energy.
+**How pieces think (Dec 20, sim.js pickAny / chooseMove):** the same rules, in order, every time.
+1. Strike the nearest enemy piece in reach, whichever way it is (ties: less health); it turns to face it.
+2. Archer and Catapult step back from an enemy fighter next to them; they never walk up to a fight.
+3. A fighting piece that can step next to an enemy king does, and stays.
+4. Go for the nearest enemy piece within 3 squares (RULES.sight), forward or sideways.
+5. Otherwise walk the way you aimed it, round blockers; when that way runs out, turn for the nearest king.
+No facing window and no flanking. You choose only where a piece lands and which way it sets off.
 
 **Open numbers, no hints:** every piece on the board shows its health; the Cards table (title
 menu, or click any card) lists cost, health, damage, swing time, damage per second, movement,
@@ -154,3 +157,13 @@ so your own throne is always nearest you.
 - Frost and Wall checked in Powder Keg's slot of the default deck, Sharp vs Sharp, 48+ games each:
   both land near even. Wall was a trap card (two-Wall deck 1-11), now 14 health, 40 s, and bites
   back for 2 at any piece hitting it from next door; CPUs place walls where the fighting is.
+
+## Dec 20 rework (person's asks: worth-its-cost balance, predictable pieces)
+- Energy starts at 0 (RULES.openEn). Health tags read 7/18.
+- Cost-matched army sims (bal/army.mjs idea: every fighting card vs every other, equal energy on each
+  side): all within +-8% of fair after Pikeman hp 6 dmg 2 cd 1.2, Hopper hp 8 dmg 3, Assassin hp 10 dmg 3
+  cd 1.1, Lancer hp 8 charge 5, Ram hp 21 dmg 7 cd 3.2 (siege), Catapult cost 5 hp 8, Champion hp 15 dmg 3.
+  Hand-card rings (main.js MATCH) are the clearest wins/losses from that matrix.
+- Real games (deny sims, 90 each): all within noise except the Runner (~32%: bots do better without it).
+- CPU: Sharp en 1.3, Elite en 2.6. Sharp beats Normal 57-23, Elite beats Sharp 55-25, Normal beats Chill 30-0.
+- 123 puzzles rebuilt and verified under these rules.
