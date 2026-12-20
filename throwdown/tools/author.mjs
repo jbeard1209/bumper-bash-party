@@ -212,3 +212,5 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   fs.writeFileSync(here + '../assets/clips-standin-sp.json', JSON.stringify({ ...buildStandIns({ mirror: true }), stance: 'southpaw' }));
   console.log('wrote', Object.keys(out.clips).join(' '), fs.statSync(here + '../assets/clips-standin.json').size);
 }
+// for tools/author-grapple.mjs (two-body ground clips)
+export { landmarks, animate, with_, lerpP, STANCE, BOTTOM, TOP, GUARD, FLAT, HALF, SIDE, MOUNT, MOVES as STANDIN_MOVES };

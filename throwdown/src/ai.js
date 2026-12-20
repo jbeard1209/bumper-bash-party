@@ -3,7 +3,8 @@
 // blocks or ducks what it sees coming, punishes whiffs, follows up with combos, and learns your
 // habits during the match (lots of ducking gets you uppercuts, lots of blocking gets you leg kicks
 // and guard pressure, lots of jabs gets you blocked and countered).
-import { WALL, STA, MOVES, COMBOS, groundMoves } from './sim.js';
+import { WALL, STA, MOVES, COMBOS, groundMoves, SUBS } from './sim.js';
+import { DEF_WIN } from './grapple.js';
 
 // how each style likes to fight (the CPU leans into it): range it wants, how often it kicks,
 // shoots for takedowns, slips high shots and digs uppercuts/hooks
@@ -33,42 +34,69 @@ export function makeCPU(level = 'normal', seed = 1) {
 
   const dirTo = (me, sign) => (sign * me.face > 0 ? { r: true } : { l: true });
 
-  // On the ground it plays by the same buttons: it reacts to a move it sees coming (after its
-  // reaction time) by pressing the same button, and picks its own moves by position and health.
-  let actSeen = null, actDefend = false;
-  const GDEF = { easy: 0.3, normal: 0.55, hard: 0.76, pro: 0.88 }[level] ?? 0.55;
+  // On the ground it plays by the same buttons a person has. It taps DEFEND once it has "seen" a
+  // move coming (its reaction time), sometimes too early or too late; caught in a submission it works
+  // the escape the screen asks for at its own pace (and now and then hits the wrong button); in its own
+  // submission it squeezes. It picks its moves by position, health and style.
+  let actSeen = null, defAt = -1;
+  const GDEF = { easy: 0.3, normal: 0.45, hard: 0.6, pro: 0.7 }[level] ?? 0.55;
+  const PACE = { easy: 15, normal: 12, hard: 10, pro: 9 }[level] ?? 12;      // ticks between presses in a struggle
+  const SLIP = { easy: 0.14, normal: 0.08, hard: 0.04, pro: 0.02 }[level] ?? 0.08; // chance a press is the wrong button
+  let nextPress = 0, stepSeen = -1;
+  const press = (m) => { const inp = { [m.key === 'back' ? 'x' : m.key]: true }; if (m.down) inp.duck = true; return inp; };
   function groundThink(fight, me, o) {
     const g = fight.ground, inp = {};
-    if (!g || g.t < 27) return inp;
+    if (!g || g.t < 27 || g.done) return inp;
     const top = me.st === 'top', M = groundMoves(top ? 'top' : 'bot', g.pos);
     const FL = FLAVOR[me.style] || FLAVOR.balanced;
-    const A = g.act;
-    if (A && A.who !== me.i) {
-      const id = A.who + ':' + A.kind + ':' + (fight.tick - A.t);
-      if (actSeen !== id) { actSeen = id; actDefend = rnd() < GDEF; }
-      // it presses the matching button once it has "seen" the move (its reaction time), if it caught it
-      if (actDefend && A.t >= Math.min(A.len - 4, Math.round(L.react * 1.1))) { inp[A.key] = true; actDefend = false; return inp; }
+    const A = g.act, t = fight.tick;
+    if (A) {
+      if (A.phase === 'lock') {
+        if (t < nextPress) return inp;
+        if (A.who === me.i) { nextPress = t + PACE + Math.floor(rnd() * 4); inp[A.key] = true; return inp; }
+        // caught: read the step, then press its button
+        const want = SUBS[A.sub].esc[A.step][0];
+        if (stepSeen !== A.step) { stepSeen = A.step; nextPress = t + Math.round(L.react * 0.8); return inp; }
+        nextPress = t + PACE + Math.floor(rnd() * 5);
+        inp[rnd() < SLIP ? ['punch', 'kick', 'grab', 'block'].filter((k) => k !== want)[Math.floor(rnd() * 3)] : want] = true;
+        return inp;
+      }
+      stepSeen = -1;
+      if (A.who !== me.i && A.kind !== 'leave') {
+        const id = A.who + ':' + A.kind + ':' + (t - A.t);
+        if (actSeen !== id) {
+          // when it will tap DEFEND: after its reaction time, aiming for the green zone (or not at all)
+          actSeen = id;
+          const w0 = Math.ceil(A.len * DEF_WIN[0]), w1 = Math.floor(A.len * DEF_WIN[1]);
+          const r = rnd();
+          defAt = r < GDEF ? Math.max(w0 + 1, L.react) + Math.floor(rnd() * Math.max(1, (w1 - w0) * 0.6))
+            : r < GDEF + (1 - GDEF) * 0.5 ? Math.max(2, w0 - 3 - Math.floor(rnd() * 6)) : -1; // a miss: too early, or it never sees it
+        }
+        if (defAt >= 0 && A.t >= defAt) { defAt = -1; inp.block = true; return inp; }
+      }
+      if (!top && o.gp >= 0 && o.gp < 10 && rnd() < 0.3 + 0.5 * L.read) inp.block = true;
+      return inp;
     }
     if (top) {
-      if (A || me.gp >= 0 || me.glock > 0) return inp;
-      const r = rnd();
-      if (r > 0.035 + 0.06 * L.aggro) return inp;
-      const hurt = o.hp, finishAt = g.pos === 3 ? 33 : 24;
-      if (M.grab && hurt <= finishAt + 4 && rnd() < 0.5 + 0.4 * L.read) { inp.grab = true; return inp; }
-      if (M.kick && rnd() < (0.18 + 0.12 * L.read) * (me.style === 'wrestler' ? 1.6 : 1) * (o.covering ? 1.8 : 1)) { inp.kick = true; return inp; }
+      if (me.gp >= 0 || me.glock > 0) return inp;
+      if (rnd() > 0.035 + 0.06 * L.aggro) return inp;
+      const subs = M.filter((m) => m.kind === 'sub'), adv = M.find((m) => m.kind === 'pass' || m.kind === 'back');
+      const hurt = 1 - o.hp / 100;
+      if (subs.length && rnd() < (0.012 + 0.45 * hurt * hurt) * (0.6 + 0.6 * L.read) * (FL.shoot > 1.5 ? 1.3 : 1) * (g.pos >= 3 ? 1.4 : 1)) return press(subs[Math.floor(rnd() * subs.length)]);
+      if (adv && rnd() < (0.18 + 0.12 * L.read) * (me.style === 'wrestler' ? 1.6 : 1) * (o.covering ? 1.8 : 1)) return press(adv);
       // strikers would rather be standing
       if (FL.shoot < 0.6 && g.pos < 2 && rnd() < 0.05) { inp[me.face > 0 ? 'l' : 'r'] = true; return inp; }
       inp.punch = true; return inp;
     }
-    // underneath: cover when a strike is coming, then work to get back up
+    // underneath: cover when a strike is coming, then work to get back up (or sweep, or a submission off the back)
     if (o.gp >= 0 && o.gp < 10 && rnd() < 0.3 + 0.5 * L.read) inp.block = true;
-    if (A || me.glock > 0) return inp;
+    if (me.glock > 0) return inp;
     if (rnd() > 0.025 + 0.04 * L.aggro) return inp;
-    if (M.punch && o.hp <= 26 && rnd() < 0.5 + 0.4 * L.read) { inp.punch = true; return inp; }
+    const subs = M.filter((m) => m.kind === 'sub'), sweep = M.find((m) => m.kind === 'sweep'), esc = M.find((m) => m.kind === 'escape');
     const r = rnd();
-    if (M.grab && r < 0.25 * (me.style === 'wrestler' ? 1.5 : 1)) { inp.grab = true; return inp; }
-    if (M.punch && r < 0.32) { inp.punch = true; return inp; }
-    inp.kick = true; return inp;
+    if (subs.length && r < 0.015 + 0.25 * (1 - o.hp / 100) ** 2) return press(subs[Math.floor(rnd() * subs.length)]);
+    if (sweep && r < 0.45 * (me.style === 'wrestler' ? 1.4 : 1)) return press(sweep);
+    return press(esc);
   }
 
   return function think(fight, me) {

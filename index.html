@@ -387,6 +387,32 @@
       b.title = st && st.ready ? 'Ready for offline: every game is stored on this device' : 'Play offline: download every game to this device';
     } });
     $('#offl').onclick = () => { offline.open(); sfx.toggle(); };
+    // A newer version of the site came in while this hub sat open in the background (the iPhone
+    // Home Screen app can keep the same page for days): reload the hub on coming back so the
+    // menu and every game launched from it are the newest. Only between games, never with a
+    // panel open or a launch under way; games themselves are never reloaded.
+    {
+      let was = null; try { was = sessionStorage.getItem('gn.updated'); sessionStorage.removeItem('gn.updated'); } catch { /* storage off */ }
+      if (was) {
+        const t = document.createElement('div'); t.setAttribute('role', 'status'); t.textContent = '✓ Updated to the newest version';
+        t.style.cssText = 'position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:30;background:rgba(12,8,32,.92);color:#9ff0b0;font:800 14px Nunito,system-ui,sans-serif;padding:9px 16px;border-radius:999px;box-shadow:0 4px 18px rgba(0,0,0,.4),inset 0 0 0 1px rgba(255,255,255,.18);pointer-events:none;transition:opacity .5s';
+        document.body.appendChild(t); setTimeout(() => { t.style.opacity = '0'; }, 3000); setTimeout(() => t.remove(), 3600);
+      }
+      let backAt = 0, hidAt = 0;
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') hidAt = Date.now();
+        else if (hidAt && Date.now() - hidAt > 60000) backAt = Date.now();
+      });
+      addEventListener('gn-sync', (e) => {
+        const d = e.detail || {};
+        if (!d.final || !d.newer || !backAt || Date.now() - backAt > 20000) return;
+        if (document.visibilityState !== 'visible' || players.isOpen() || night.isOpen() || offline.isOpen()) return;
+        if (window.FEBoot && document.getElementById('fe-boot')) return; // a game is launching
+        backAt = 0;
+        try { sessionStorage.setItem('gn.updated', '1'); } catch { /* storage off */ }
+        location.reload();
+      });
+    }
     $('#nightbtn').onclick = (e) => { e.preventDefault(); night.open(); sfx.toggle(); };
 
     // ---------------------------------------------------------------- backdrop

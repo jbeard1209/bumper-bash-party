@@ -97,6 +97,49 @@ function zonePic(id, cls = 'pat') {
   }
   return s + '</svg>';
 }
+// how each card meets the others, drawn on the card itself: green rings = what it beats (for its cost),
+// red rings = what beats it. No hidden bonuses: it all follows from roles you can see (range beats slow
+// melee, fast divers beat range, big tanks beat divers, splash beats cheap crowds, hoppers skip front lines)
+const MATCH = {
+  scout:    { g: [], b: ['pike', 'archer'] },
+  wall:     { g: ['scout', 'lancer'], b: ['ram', 'hopper'] },
+  pike:     { g: ['scout', 'hopper'], b: ['catapult', 'keg'] },
+  archer:   { g: ['ram', 'pike'], b: ['lancer', 'assassin'] },
+  hopper:   { g: ['archer', 'catapult'], b: ['pike', 'champion'] },
+  lancer:   { g: ['archer', 'catapult'], b: ['ram', 'wall'] },
+  assassin: { g: ['archer', 'catapult'], b: ['ram', 'champion'] },
+  ram:      { g: ['lancer', 'assassin'], b: ['archer', 'catapult'] },
+  catapult: { g: ['pike', 'archer'], b: ['hopper', 'assassin'] },
+  champion: { g: ['hopper', 'assassin'], b: [] },
+  keg:      { g: ['pike', 'archer', 'catapult'], b: [] },
+};
+// one plain line per card, shown while you hold it
+const TIP = {
+  scout: 'Fast, never fights. Paints every square it runs over.',
+  wall: 'Stands still for 20 s and blocks paths and shots.',
+  pike: 'Cheap. Jabs all 3 squares in front: a wide front line.',
+  archer: 'Shoots the first enemy up to 4 squares ahead. Fragile.',
+  hopper: 'Jumps 2 squares over anything. Hits its 4 corners.',
+  lancer: 'Fast. First hit after a run-up is a 6-damage charge.',
+  assassin: 'Slips along diagonals and stabs all round, fast.',
+  ram: 'Slow, huge health. Walks through fire and hits straight ahead.',
+  catapult: 'Lobs a boulder 2 to 4 ahead: splash on a 3x3. Blind up close.',
+  champion: 'Strong all round, turns to fight. Only one at a time.',
+  keg: 'Throw anywhere: 6 damage to every enemy in the 3x3. Never a king.',
+};
+const chip = (id, cls) => `<b class="mc ${cls}" style="--kc:${KIND_CSS[id]}" title="${esc(CARDS[id].name)}">${KIND_ICON[id]}</b>`;
+function matchRow(id) {
+  const M = MATCH[id]; if (!M) return '';
+  const g = M.g.slice(0, CARDS[id].kind === 'spell' ? 3 : 2).map((k) => chip(k, 'g')).join(''), b = M.b.slice(0, 1).map((k) => chip(k, 'b')).join('');
+  return `<span class="mr">${g}${b || (CARDS[id].unique ? '<i class="one">×1</i>' : '')}</span>`;
+}
+function tipHTML(id) {
+  const C = CARDS[id], M = MATCH[id] || { g: [], b: [] };
+  const names = (l, cls) => l.map((k) => `<span class="tn">${chip(k, cls)}${esc(CARDS[k].name)}</span>`).join('');
+  return `<div class="th"><span class="tc">${C.cost}</span><b style="color:${KIND_CSS[id]}">${KIND_ICON[id]}</b><strong>${esc(C.name)}</strong><span class="ts">${C.kind === 'spell' ? `💥${C.dmg} · 3x3` : `♥${C.hp} · ⚔${C.dmg || '–'}`}</span></div>
+    <p>${esc(TIP[id] || C.blurb)}</p>
+    ${M.g.length || M.b.length ? `<div class="tm">${M.g.length ? `<span class="tl g">Beats</span>${names(M.g, 'g')}` : ''}${M.b.length ? `<span class="tl b">Weak to</span>${names(M.b, 'b')}` : ''}</div>` : ''}`;
+}
 // short numbers for a card: health, damage per hit, how often
 function statBits(id) {
   const C = CARDS[id];
@@ -108,6 +151,9 @@ function cardHTML(id, side, cls = '', hint = '') {
   const art = C.kind === 'spell' ? `<span class="spell ${id}">${SPELL_ICON[id]}</span>` : `<img alt="" src="${view.cardArt(id, side)}">`;
   const zp = /slot|big/.test(cls) && ZONE_PIC[id] && ZONE_PIC[id].length ? `<span class="zp">${zonePic(id, 'zpic')}</span>` : '';
   const sb = `<span class="sb">${statBits(id).map(([k, v]) => `<i>${k}${v}</i>`).join('')}</span>`;
+  // hand cards: the name on a strip in the piece's own colour across the top, big art, the numbers, and
+  // a row of rings that says what it beats (green) and what beats it (red)
+  if (/slot/.test(cls)) return `<div class="card v6 ${cls}" data-id="${id}" style="--tc:${TEAM[side].css};--kc:${KIND_CSS[id]}"><span class="nt">${esc(C.name)}</span><span class="cost">${C.cost}</span>${zp}${art}${sb}${matchRow(id)}${hint ? `<kbd class="hk">${esc(hint)}</kbd>` : ''}<span class="fill"></span><span class="rt"></span></div>`;
   return `<div class="card ${cls}" data-id="${id}" style="--tc:${TEAM[side].css}"><span class="cost">${C.cost}</span>${zp}${art}<span class="nm">${KIND_ICON[id] ? `<b class="ki" style="--kc:${KIND_CSS[id]}">${KIND_ICON[id]}</b>` : ''}${esc(C.name)}</span>${sb}${C.kind !== 'spell' ? `<span class="rl">${esc(ROLE_TAG(id, C))}</span>` : ''}${hint ? `<kbd class="hk">${esc(hint)}</kbd>` : ''}<span class="fill"></span><span class="rt"></span></div>`;
 }
 const MOVE_NAME = { walk: 'walks forward and sideways', diag: 'slips along the forward diagonals', hop: 'hops 2 squares, over anything', run: 'runs on and never stops', stay: 'never moves' };
@@ -319,10 +365,10 @@ function showHow() {
       <li><b>Aim every drop:</b> click a square and 8 arrows appear round it: click the way the piece should start walking (forward, sideways or a diagonal), or the square again for the way shown. Or press and drag to drop and aim in one move. <kbd>Q</kbd>/<kbd>E</kbd> or a two-finger scroll turns it too. Send pieces sideways to take back a flank.</li>
       <li><b>Flank:</b> a hit from behind a piece does <b>+1 damage</b> (shown as FLANK). Pieces only face one way, so get round the back of their line. Walls and the Champion have no weak side. If you switch on the Fall back button in the setup, <kbd>R</kbd> (2 energy) turns all your pieces for home for 6 s.</li>
       <li><b>You only choose the start:</b> where a piece lands and which way it sets off. After that it plays itself: when its way runs out (an edge, a rock, nothing to do) it turns for the nearest enemy king.</li>
-      <li><b>The line under every piece's tag</b> says how it fights: ✊ hits next to it · 🎯4 shoots 4 squares · 💥3x3 lobs a splash · ⤴ hops over pieces · »6 charge hit · ⟲ strikes all round · 🛡 tank or blocker · 🏃 no attack · <b>×3🐎🐏</b> triple damage to those pieces. Big pieces are tough, small ones are fragile; the Hopper floats because it jumps over things.</li>
+      <li><b>The line under every piece's tag</b> says how it fights: ✊ hits next to it · 🎯4 shoots 4 squares · 💥3x3 lobs a splash · ⤴ hops over pieces · »6 charge hit · ⟲ strikes all round · 🛡 tank or blocker · 🏃 no attack (the line shows on the piece under your pointer). No hidden bonuses: who beats whom comes from reach, speed and size. Big pieces are tough, small ones are fragile; the Hopper floats because it jumps over things.</li>
       <li><b>Zoom in</b> to watch a fight up close: pinch the trackpad or the screen, or use the + and − buttons under pause. Zoomed in, a two-finger scroll moves the view.</li>
       <li><b>One spell:</b> the Firebomb. Throw it anywhere; it bursts a moment later and hurts every enemy piece in a 3x3. It never hurts a king.</li>
-      <li>Every piece shows its health. Click a card to see all its numbers; the Cards page lists them all.</li>
+      <li>Every piece shows its health. On each card, <b style="color:#3ee37f">green rings</b> show what it beats and a <b style="color:#ff6a80">red ring</b> what beats it; hold a card to read them by name. The Cards page lists every number.</li>
       <li>Enemy pieces on your ground make it striped (contested); after ${RULES.capture} s alone it turns theirs. Your home squares never change hands.</li>
     </ul>
     <div class="howcards">${ALL_CARDS.map((id) => `<div class="hc">${cardHTML(id, 0, 'mini')}${zonePic(id)}<p><b>${esc(CARDS[id].name)}</b> ${esc(CARDS[id].blurb)}<br><small>${esc(statLine(id))}</small></p></div>`).join('')}</div>
@@ -367,7 +413,7 @@ function hud(on) {
   $('#hud').classList.toggle('hidden', !on);
   if (on) placeCtl();
   ctlPanel.show(on && !TOUCHY);
-  if (!on) { view.setInsets(0, 0); $('#hands').innerHTML = ''; $('#scores').innerHTML = ''; S.handKeys = []; S.scoreKey = ''; }
+  if (!on) { document.body.classList.remove('holding'); view.setInsets(0, 0); $('#hands').innerHTML = ''; $('#scores').innerHTML = ''; S.handKeys = []; S.scoreKey = ''; }
 }
 function buildHands() {
   const L = S.locals;
@@ -376,7 +422,7 @@ function buildHands() {
       <div class="cards"></div>
       <div class="en"><div class="enf"></div><div class="ticks">${'<i></i>'.repeat(EN_MAX)}</div><span class="enn">0</span></div>
       ${S.m && S.m.recallOn ? `<button class="fb" title="Fall back: every piece of yours turns for home for ${RULES.recall.dur} s (${RULES.recall.cost} energy, then ${RULES.recall.cd} s to recharge)${L.length === 1 ? ' · key R' : ''}">⤺ Fall back <small>${RULES.recall.cost}⚡</small><i></i></button>` : ''}
-      <div class="hstat"></div>${j === 0 && L.length === 1 ? '<div class="cinfo"></div>' : ''}</div>`).join('');
+      <div class="hstat"></div>${j === 0 && L.length === 1 ? '<div class="cinfo"></div>' : ''}</div>`).join('') + (L.length === 1 ? '<div id="ctip"></div>' : '');
   S.handKeys = L.map(() => '');
   $('#hands').querySelectorAll('.hand').forEach((el) => {
     const l = S.locals[+el.dataset.j];
@@ -431,6 +477,13 @@ function renderHUD(m) {
   const crt = rush ? 'Most ground wins at 0:00' : '';
   if ($('#crt').textContent !== crt) $('#crt').textContent = crt;
   $('#clockw').classList.toggle('dbl', rush);
+  // the card you are holding: its name, one plain line, and what it beats / what beats it
+  const tip = $('#ctip');
+  if (tip) {
+    const l = S.locals[0], p = l && m.p[l.seat];
+    const id = p && !p.out && (l.armed || S.drag) && !S.over ? p.hand[S.drag ? S.drag.s : l.sel] : '';
+    if (tip.dataset.k !== (id || '')) { tip.dataset.k = id || ''; if (id) tip.innerHTML = tipHTML(id); tip.classList.toggle('on', !!id); document.body.classList.toggle('holding', !!id); }
+  }
   S.locals.forEach((l, j) => {
     const p = m.p[l.seat]; if (!p) return;
     const el = $(`#hands .hand[data-j="${j}"]`); if (!el) return;
@@ -462,7 +515,7 @@ function renderHUD(m) {
     const info = el.querySelector('.cinfo');
     if (info) {
       const hu = j === 0 ? S.hoverU : 0; const u = hu ? m.unit(hu) : null;
-      const ik = u ? `u${u.id}:${u.hp}:${u.frozen > 0 ? 1 : 0}:${Math.ceil(u.life || 0)}` : l.armed ? 'c' + p.hand[l.sel] : '';
+      const ik = u ? `u${u.id}:${u.hp}:${u.frozen > 0 ? 1 : 0}:${Math.ceil(u.life || 0)}` : l.armed && !TOUCHY ? 'c' + p.hand[l.sel] : '';
       if (info.dataset.k !== ik) { info.dataset.k = ik; info.innerHTML = ik ? (u ? infoHTML(u.card, u.side, u) : infoHTML(p.hand[l.sel], l.seat)) : ''; info.classList.toggle('on', !!ik); }
     }
   });
@@ -493,7 +546,8 @@ gameEl.addEventListener('pointermove', (e) => {
   const l = pointerOwner(); if (!l || !S.m) return;
   if (e.pointerType === 'mouse' || S.drag || l.aim || l.turn) hoverAt(e.clientX, e.clientY);
   if (l.pick && l.onBoard !== false) { const dx = l.fx - l.pick.x, dy = l.fy - l.pick.y; if (Math.hypot(dx, dy) > 0.42) { const f = dirTo(dx, dy); if (f !== l.f) { l.f = f; sfx('tick', { v: 0.05 }); } } }
-  if (l.aim && l.onBoard !== false) { const dx = l.fx - l.aim.x, dy = l.fy - l.aim.y; if (Math.hypot(dx, dy) > 0.42) { const f = dirTo(dx, dy); if (f !== l.f) { l.f = f; sfx('tick', { v: 0.05 }); } l.aim.moved = true; } }
+  if (l.aim && l.aim.spell) { if (l.onBoard !== false) { l.aim.x = l.cx; l.aim.y = l.cy; } }
+  else if (l.aim && l.onBoard !== false) { const dx = l.fx - l.aim.x, dy = l.fy - l.aim.y; if (Math.hypot(dx, dy) > 0.42) { const f = dirTo(dx, dy); if (f !== l.f) { l.f = f; sfx('tick', { v: 0.05 }); } l.aim.moved = true; } }
   if (l.turn && l.turn.drag) { const u = S.m.unit(l.turn.id); if (u) { const dx = l.fx - u.x, dy = l.fy - u.y; if (Math.hypot(dx, dy) > 0.42) { l.turn.f = dirTo(dx, dy); l.turn.moved = true; } } }
 });
 gameEl.addEventListener('pointerleave', () => { const l = pointerOwner(); if (l && !l.aim && !l.pick) l.onBoard = false; });
@@ -518,7 +572,7 @@ gameEl.addEventListener('pointerdown', (e) => {
   if (l.armed) {
     const why = canPlaceMsg(m, l, t.x, t.y);
     if (why) { sfx('deny'); flashHand(l, why); return; }
-    l.aim = { x: t.x, y: t.y, moved: false };
+    l.aim = { x: t.x, y: t.y, moved: false, spell: CARDS[m.p[l.seat].hand[l.sel]].kind === 'spell' };
     return;
   }
   const u = myUnitAt(m, l, t.x, t.y);
@@ -528,7 +582,7 @@ gameEl.addEventListener('pointerdown', (e) => {
 gameEl.addEventListener('pointerup', () => {
   const l = pointerOwner(); if (!l || !S.m) return;
   // a drag places at once, facing the drag; a plain click opens the direction ring (click a way to face)
-  if (l.aim) { const a = l.aim; l.aim = null; if (a.moved || !S.aimRing) tryPlace(l, a.x, a.y, l.f); else { l.pick = { x: a.x, y: a.y }; sfx('select'); } return; }
+  if (l.aim) { const a = l.aim; l.aim = null; if (a.moved || a.spell || !S.aimRing) tryPlace(l, a.x, a.y, l.f); else { l.pick = { x: a.x, y: a.y }; sfx('select'); } return; }
   if (l.turn && l.turn.drag) {
     if (l.turn.moved) { const u = S.m.unit(l.turn.id); if (u && l.turn.f !== u.f) tryTurn(l, u.id, l.turn.f); l.turn = null; }
     else l.turn.drag = false; // a plain click: now click where it should face

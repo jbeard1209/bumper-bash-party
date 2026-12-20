@@ -13,7 +13,11 @@
 // 4. Offline play: links the app manifest + Home Screen icon on every page (so "Add to Home
 //    Screen" works from any game), and shows a small note when the device is offline that
 //    online rooms need internet (everything else runs from the stored copy, see shared/offline.js).
-// 5. Screen size after turning the phone: iPhone Safari (and the Home Screen app) fires 'resize'
+// 5. Offline copy updates itself: asks the service worker to fetch whatever changed whenever a
+//    page opens, the app comes back to the foreground, or the connection returns (sw.js, end).
+//    Reports back as a 'gn-sync' window event (detail.final + detail.newer when the site has a
+//    newer version than this open page; the hub uses that to refresh itself between games).
+// 6. Screen size after turning the phone: iPhone Safari (and the Home Screen app) fires 'resize'
 //    while innerWidth still holds the old upright width, then settles with no further event, so a
 //    game sized its 3D view to the old width and the rest of the screen stayed empty. This
 //    watches for the size changing after the last 'resize' and fires one more, so every game's
@@ -149,6 +153,9 @@
           // already on screen and not covered by anything: nothing to do
           const hit = r.top >= 0 && r.bottom <= innerHeight + 1 && document.elementFromPoint(Math.min(Math.max(r.left + r.width / 2, 1), innerWidth - 1), r.top + r.height / 2);
           if (hit && (hit === b || b.contains(hit))) { target = null; break; }
+          // covered on purpose by a menu over the game (pause, how-to): not ours to pin
+          const over = hit && hit.closest && hit.closest('#screen,#pause,.overlay,.modal');
+          if (over && !over.contains(b)) continue;
           if (!target) target = b;
         }
       }
@@ -174,7 +181,7 @@
     if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
   } catch (e) { /* layout nicety only */ }
 
-  // 5. resize watchdog (see the note at the top)
+  // resize watchdog (note 6 at the top)
   try {
     let lw = innerWidth, lh = innerHeight, own = false;
     addEventListener('resize', () => { if (!own) { lw = innerWidth; lh = innerHeight; } }, true);
@@ -221,5 +228,45 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(note, 800)); else setTimeout(note, 800);
     const mark = () => document.documentElement.classList.toggle('gn-offline', navigator.onLine === false);
     mark(); window.addEventListener('offline', mark); window.addEventListener('online', mark);
+  } catch (e) { /* ignore */ }
+
+  // 5. automatic offline updates
+  try {
+    const sw = navigator.serviceWorker;
+    const okHost = location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+    if (okHost && sw && !window.GN_NO_SW && typeof caches !== 'undefined') {
+      const app = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+      const saveData = () => !!(navigator.connection && navigator.connection.saveData);
+      let pageVer = null, hiddenAt = 0, periodic = false;
+      const ask = (force) => {
+        if (navigator.onLine === false) return;
+        sw.ready.then((reg) => {
+          if (force) reg.update().catch(() => {}); // a new sw.js too, even when iOS kept the app open for days
+          // The Home Screen / installed app downloads everything on its own; a browser tab only
+          // keeps an earlier "Download all games" current.
+          if (reg.active) reg.active.postMessage({ type: 'gn-sync', force: !!force, full: app() && !saveData() });
+          if (!periodic && reg.periodicSync && app()) {
+            periodic = true;
+            reg.periodicSync.register('gn-sync', { minInterval: 12 * 3600 * 1000 }).catch(() => {});
+          }
+        }).catch(() => {});
+      };
+      sw.addEventListener('message', (e) => {
+        const d = e.data;
+        if (!d || d.type !== 'gn-sync') return;
+        const detail = Object.assign({}, d);
+        if (d.final && d.version) { if (!pageVer) pageVer = d.version; detail.newer = d.version !== pageVer; }
+        window.dispatchEvent(new CustomEvent('gn-sync', { detail }));
+      });
+      const go = () => setTimeout(() => ask(false), 1500); // after the page's own first loads
+      if (document.readyState === 'complete') go(); else window.addEventListener('load', go);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return; }
+        ask(hiddenAt && Date.now() - hiddenAt > 60000);
+      });
+      window.addEventListener('pageshow', (e) => { if (e.persisted) ask(true); }); // back/forward cache, iOS app resume
+      window.addEventListener('online', () => ask(true));
+      setInterval(() => { if (document.visibilityState === 'visible') ask(true); }, 20 * 60 * 1000);
+    }
   } catch (e) { /* ignore */ }
 })();

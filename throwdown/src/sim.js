@@ -5,6 +5,9 @@
 //   { l, r, block, duck, punch, kick, surge }  (booleans; punch/kick/surge are "pressed this tick")
 // Directions are turned into forward/back from where the fighter faces.
 
+import { POSITIONS, SUBS, groundMoves, findMove, DEF_WIN } from './grapple.js';
+export { POSITIONS, SUBS, groundMoves };
+
 export const TICK = 1 / 60;
 export const WALL = 3.6;            // half-width of the ring floor the fighters can use
 export const MIN_GAP = 0.62;        // bodies can't get closer than this (centre to centre)
@@ -62,33 +65,11 @@ const GROUND_IN = 27;        // ticks of the slam before the ground game starts
 const GROUND_QUIET = 420;    // the referee stands them up after 7 s with nothing happening on the ground
 const GP_HIT = 12, GP_LEN = 24; // ground punch: impact tick and length
 const GAP_GROUND = 0.4;
-// Positions on the ground, worst to best for the fighter on top. Strikes from a better position hurt more.
-export const POSITIONS = [
-  { id: 'guard', name: 'Full guard', gp: 0.55 },
-  { id: 'half', name: 'Half guard', gp: 0.8 },
-  { id: 'side', name: 'Side control', gp: 1.0 },
-  { id: 'mount', name: 'Mount', gp: 1.3 },
-];
-// What each button does on the ground, for the fighter on top or underneath, in a position.
-// Every move (except strikes and cover) takes a moment to work: the other fighter stops it by
-// pressing the SAME button before it finishes. Kick always moves you one step toward your goal:
-// on top toward mount, underneath back toward your feet.
-export function groundMoves(role, pos) {
-  if (role === 'top') return {
-    punch: { kind: 'gp', name: 'Strike' },
-    kick: pos < 3 ? { kind: 'pass', name: ['Pass to half guard', 'Pass to side control', 'Take the mount'][pos], t: [34, 30, 36][pos] } : null,
-    grab: pos >= 2 ? { kind: 'sub', name: pos === 3 ? 'Arm-triangle choke' : 'Kimura', t: 42 } : null,
-    back: { kind: 'leave', name: 'Stand up', t: 16 },
-  };
-  return {
-    punch: pos === 0 ? { kind: 'armbar', name: 'Armbar', t: 46 } : null,
-    kick: { kind: 'escape', name: ['Get up', 'Recover guard', 'Back to half guard', 'Escape the mount'][pos], t: [40, 32, 36, 44][pos] },
-    grab: pos <= 1 ? { kind: 'sweep', name: 'Sweep', t: [36, 42][pos] } : null,
-    block: { kind: 'cover', name: 'Cover up' },
-  };
-}
-// a submission finishes if the fighter caught in it is this hurt (health at or below); otherwise they fight out of it, hurt
-const SUB_FINISH = { sub: [0, 0, 24, 33], armbar: 22 };
+const TAP_HOLD = 110;        // ticks the finished submission (and the tap) stays on screen
+const G_STA = { pass: 8, back: 10, escape: 8, sweep: 10, sub: 14 }; // stamina each ground move costs
+// a locked-in submission: danger per tick on its own (more on a hurt or tired fighter), per squeeze,
+// taken off per correct escape press, added for a wrong button; press cooldowns (so mashing has a ceiling)
+const SUB_CREEP = 0.16, SQUEEZE = 2.3, SQUEEZE_CD = 10, ESC_RELIEF = 1.2, ESC_CD = 6, WRONG_PEN = 7, WRONG_CD = 20;
 // three judges, each weighing damage, clean strikes, knockdowns, takedowns (and sweeps), control time (seconds on top) and submission attempts
 const JUDGES = [
   { dmg: 1, landed: 0.15, kd: 8, td: 2, ctl: 0.12, sub: 1.5 },
@@ -132,7 +113,7 @@ export const TRAITS = {
 };
 // Win-rate balance per fighter (moves:style), tuned with CPU-vs-CPU round robins at Normal, Hard and Pro: tests/balance.mjs.
 // pow scales all damage dealt so every fighter wins about as often as every other.
-export const BALANCE = {"p1:balanced":1.138,"p2:balanced":1.075,"standin:wrestler":0.539,"standin:muaythai":0.975,"standin-sp:boxer":1.161,"standin:balanced":1.112};
+export const BALANCE = {"p1:balanced":1.073,"p2:balanced":0.995,"standin:wrestler":0.695,"standin:muaythai":0.941,"standin-sp:boxer":1.18,"standin:balanced":1.116};
 const styleCache = {};
 export function movesFor(style = 'balanced', moves = '') {
   const key = style + '|' + moves;
@@ -225,7 +206,7 @@ export class Fight {
       for (const f of this.f) {
         const inp = inputs[f.i] || {};
         if (f.st === 'attack') this.bufferPress(f, inp);
-        else if (f.st === 'top' || f.st === 'bottom') { const k = inp.kick ? 'kick' : inp.grab ? 'grab' : inp.punch ? 'punch' : null; if (k) f.gq = k; }
+        else if (f.st === 'top' || f.st === 'bottom') f.gq = this.groundPresses(f, inp, f.gq);
       }
       return;
     }
@@ -261,7 +242,7 @@ export class Fight {
     // Surge meter: fills from taking hits (see damage), plus a steady trickle while you're behind
     if (this.comeback && this.phase === 'fight' && f.hp < o.hp && f.surge === 0) f.meter = Math.min(100, f.meter + (o.hp - f.hp) / 100 * 5 * TICK);
     // stamina comes back while you're not throwing; slowly with the guard up
-    if (f.st !== 'attack' && f.st !== 'blockstun' && f.st !== 'circle') f.guard = Math.min(GUARD_MAX, f.guard + (f.st === 'block' ? 6 : 16) * TICK);
+    if (f.st !== 'attack' && f.st !== 'blockstun' && f.st !== 'circle') f.guard = Math.min(GUARD_MAX, f.guard + (f.st === 'block' ? 6 : f.st === 'top' || f.st === 'bottom' ? 7 : 16) * TICK);
     const speedK = (f.surge > 0 ? 1.12 : 1) * (f.guard < TIRED ? 0.82 : 1);
     // turn to face the other fighter whenever free to
     const free = ['idle', 'walk', 'block', 'duck'].includes(f.st);
@@ -509,7 +490,14 @@ export class Fight {
     this.setState(a, 'top'); this.setState(d, 'bottom'); a.sf = sf;
     a.gp = -1; a.gpQ = false; d.gh = 0; d.covering = false; a.glock = d.glock = 0; a.gq = d.gq = null; d.gpRun = 0;
     if (sf) d.sf = GROUND_IN; // already lying down: no fall
-    this.ground = { top: a.i, bot: d.i, t: sf, pos, act: null, quiet: 0 };
+    this.ground = { top: a.i, bot: d.i, t: sf, pos, act: null, quiet: 0, done: 0 };
+  }
+  // the grappling buttons pressed this tick (taps, not holds), merged with any kept from a hit-stop or the slam
+  groundPresses(f, inp, keep) {
+    const blk = !!inp.block && !f.prevBlk; f.prevBlk = !!inp.block;
+    const p = { punch: !!inp.punch, kick: !!inp.kick, grab: !!inp.grab, surge: !!inp.surge, block: blk, down: !!inp.duck };
+    if (keep) for (const k in keep) p[k] = p[k] || keep[k];
+    return p.punch || p.kick || p.grab || p.surge || p.block ? p : keep || null;
   }
 
   groundHit(a, d) {
@@ -518,7 +506,7 @@ export class Fight {
     dmg = Math.round(dmg * 10) / 10;
     d.hp = Math.max(0, d.hp - dmg); d.gh = 18; g.quiet = 0;
     // getting hit while trying to get out slows the escape down; covering up keeps it going
-    if (!d.covering && g.act && g.act.who === d.i) g.act.len = Math.min(g.act.base * 1.6, g.act.len + 8);
+    if (!d.covering && g.act && g.act.who === d.i && g.act.kind !== 'sub') g.act.len = Math.min(g.act.base * 1.6, g.act.len + 8);
     d.gpRun = d.covering ? 0 : d.gpRun + 1;
     if (this.comeback) d.meter = Math.min(100, d.meter + dmg * 1.1);
     a.meter = Math.min(100, a.meter + dmg * 0.4); a.stats.landed++; a.stats.dmg += dmg;
@@ -533,111 +521,147 @@ export class Fight {
     }
   }
 
-  // the ground game: positions, strikes, passes, escapes, sweeps and submissions
+  // the ground game: positions, strikes, passes, escapes, sweeps and submissions (see grapple.js)
   stepGround(inputs) {
     const g = this.ground, top = this.f[g.top], bot = this.f[g.bot];
+    if (g.done) {
+      // the tap: hold the finished submission on screen, then the winner gets up
+      if (++g.done >= TAP_HOLD) { this.ground = null; this.setState(this.f[this.winner], 'win'); const l = this.f[1 - this.winner]; this.setState(l, 'getup'); }
+      return;
+    }
     if (top.st !== 'top' || bot.st !== 'bottom') { this.ground = null; return; }
     g.t++; g.quiet++; top.gpos = bot.gpos = g.pos;
     bot.x = Math.max(-WALL + 0.5, Math.min(WALL - 0.5, bot.x));
     top.face = bot.x >= top.x ? 1 : -1; bot.face = -top.face;
     top.x = bot.x - top.face * GAP_GROUND;
     for (const f of this.f) if (f.glock > 0) f.glock--;
+    const P = this.f.map((f) => { const p = this.groundPresses(f, inputs[f.i] || {}, f.gq); f.gq = null; return p || {}; });
     if (this.phase !== 'fight' || g.t < GROUND_IN) {
       // a press in the last moment of the slam is kept and used as soon as the ground game starts
-      for (const f of this.f) { const inp = inputs[f.i] || {}, k = inp.kick ? 'kick' : inp.grab ? 'grab' : inp.punch ? 'punch' : null; f.gq = g.t >= GROUND_IN - 12 ? k || f.gq : null; }
+      for (const f of this.f) f.gq = g.t >= GROUND_IN - 12 && P[f.i].punch !== undefined ? P[f.i] : null;
       return;
     }
     top.stats.ctl++;
-    const used = new Set();
-    const press = (f, k) => {
-      if (used.has(f.i + k)) return false;
-      if (k === 'back') return !!f.backHeld && !(inputs[f.i] || {}).grab;
-      return !!(inputs[f.i] || {})[k] || f.gq === k;
-    };
-    // 1. a move on its way: the other fighter stops it by pressing the same button in time
+    // 1. a move on its way
     if (g.act) {
       const A = g.act, by = this.f[A.who], def = this.f[1 - A.who];
       A.t++;
-      // the defender gets one guess: the first grappling button they press decides it. The right one
-      // stops the move; a wrong one, or a press before the move has really started, means it gets through
-      // (a strike from the top is just a strike, not a guess)
-      let guess = null;
-      if (A.key !== 'back' && !A.miss) for (const k of ['kick', 'grab', 'punch']) if (press(def, k) && !(def === top && k === 'punch' && (A.key !== 'punch' || top.gp >= 0))) { guess = k; break; }
-      if (guess && (guess !== A.key || A.t < 5)) {
-        A.miss = true; used.add(def.i + guess);
-        this.emit({ type: 'gMiss', who: def.i, by: by.i, kind: A.kind, early: A.t < 5 && guess === A.key });
-      } else if (guess) {
-        used.add(def.i + A.key);
-        g.act = null; g.quiet = 0; by.glock = 30; def.gpRun = 0;
-        if (this.comeback) def.meter = Math.min(100, def.meter + 4);
-        this.hitstop = 4;
-        this.emit({ type: 'gDefend', who: def.i, by: by.i, kind: A.kind, name: A.name, x: bot.x, y: 0.45 });
-      } else if (A.t >= A.len) { g.act = null; this.groundDone(A, top, bot); if (!this.ground) { for (const f of this.f) f.gq = null; return; } }
+      if (A.phase === 'lock') { this.subStruggle(A, by, def, P[by.i], P[def.i]); if (!this.ground || this.ground.done) return; }
+      else if (P[def.i].block && !A.tried && A.kind !== 'leave') {
+        // the other fighter stops it with one tap on DEFEND while the bar is in the green
+        A.tried = true;
+        const k = A.t / A.len, inZone = k >= DEF_WIN[0] && k <= DEF_WIN[1];
+        if (inZone && def.guard >= 5) {
+          g.act = null; by.glock = 36; // (a stalemate of stopped moves still lets the referee stand them up) def.gpRun = 0; def.guard -= 5;
+          if (this.comeback) def.meter = Math.min(100, def.meter + 4);
+          this.hitstop = 4;
+          this.emit({ type: 'gDefend', who: def.i, by: by.i, kind: A.kind, name: A.name, x: bot.x, y: 0.45 });
+        } else this.emit({ type: 'gMiss', who: def.i, by: by.i, kind: A.kind, why: !inZone ? (k < DEF_WIN[0] ? 'early' : 'late') : 'tired' });
+      }
+      if (g.act && g.act.phase !== 'lock' && A.t >= A.len) {
+        if (A.kind === 'sub') this.lockSub(A, by, def);
+        else { g.act = null; this.groundDone(A, top, bot); if (!this.ground) return; }
+      }
     }
     // 2. start something new (turn order alternates so neither seat always goes first)
     const G = this.ground, T = this.f[G.top], B = this.f[G.bot];
     for (const f of (this.tick & 1 ? [B, T] : [T, B])) {
       if (G.act) break;
       if (f.glock > 0 || (f === T && T.gp >= 0)) continue;
-      const M = groundMoves(f === T ? 'top' : 'bot', G.pos);
-      for (const k of ['kick', 'grab', 'punch', 'back']) {
-        const m = M[k];
-        if (!m || m.kind === 'gp' || m.kind === 'cover' || !press(f, k)) continue;
-        used.add(f.i + k);
-        const len = Math.round(m.t * (f.sty.gt || 1));
-        G.act = { who: f.i, key: k, kind: m.kind, name: m.name, t: 0, len, base: len };
-        if (m.kind === 'sub' || m.kind === 'armbar') f.stats.sub++;
-        if (f === B) B.gpRun = 0;
-        this.emit({ type: 'gStart', who: f.i, kind: m.kind, name: m.name, key: k, len });
-        break;
-      }
+      const M = groundMoves(f === T ? 'top' : 'bot', G.pos), p = P[f.i];
+      let m = null;
+      for (const k of ['kick', 'punch', 'grab', 'surge']) if (p[k]) { m = findMove(M, k, p.down); if (m) break; }
+      if (!m && f === T && T.backHeld && !p.grab) m = M.find((x) => x.kind === 'leave');
+      if (!m) continue;
+      const tired = f.guard < TIRED ? 1.25 : 1;
+      const len = Math.round(m.t * (f.sty.gt || 1) * tired);
+      f.guard = Math.max(0, f.guard - (G_STA[m.kind] || 0));
+      G.act = { who: f.i, key: m.key, down: !!m.down, kind: m.kind, name: m.name, t: 0, len, base: len, to: m.to, sub: m.sub, esc: m.esc, phase: 'set', tried: false };
+      if (m.kind === 'sub') f.stats.sub++;
+      if (f === B) B.gpRun = 0;
+      this.emit({ type: 'gStart', who: f.i, kind: m.kind, name: m.name, key: m.key, sub: m.sub, len });
     }
-    // 3. strikes from the top (one at a time; a press during the last one queues the next)
-    if (press(T, 'punch') && !(G.act && G.act.who === T.i)) T.gpQ = true;
-    if (T.gp < 0 && T.gpQ && !(G.act && G.act.who === T.i)) {
+    // 3. strikes from the top (one at a time; a press during the last one queues the next). Not while a submission is on.
+    const busy = G.act && (G.act.who === T.i || G.act.kind === 'sub');
+    if (P[T.i].punch && !busy) T.gpQ = true;
+    if (T.gp < 0 && T.gpQ && !busy) {
       T.gp = 0; T.gpQ = false; T.gpN = (T.gpN || 0) + 1; T.stats.thrown++;
       this.emit({ type: 'swing', who: T.i, move: 'groundPunch', heavy: false });
     }
-    for (const f of this.f) f.gq = null;
     // 4. nothing happening for a while: the referee stands them up
-    if (G.quiet >= GROUND_QUIET) this.standUp(B, T, 'ref');
+    if (G.quiet >= GROUND_QUIET && !G.act) this.standUp(B, T, 'ref');
+  }
+
+  // the setup got through: the submission is locked in, and the struggle starts
+  lockSub(A, by, def) {
+    A.phase = 'lock'; A.t = 0; A.danger = 14; A.step = 0; A.pips = 0; A.cdA = 0; A.cdD = 8;
+    A.need = this.escNeed(def);
+    this.ground.quiet = 0; this.hitstop = 5;
+    this.emit({ type: 'gLock', who: def.i, by: by.i, sub: A.sub, name: A.name, x: this.f[this.ground.bot].x, y: 0.4 });
+  }
+  // presses each escape step takes: more when hurt or out of breath
+  escNeed(def) { return 4 + (def.hp < 40 ? 1 : 0) + (def.hp < 25 ? 1 : 0) + (def.guard < TIRED ? 1 : 0); }
+  // a locked-in submission: the attacker squeezes (taps their submission button), the one caught in it
+  // works the escape step by step (the buttons on screen). The danger bar filling is the tap.
+  subStruggle(A, by, def, pa, pd) {
+    const S = SUBS[A.sub], g = this.ground, k = by.sty.subs || 1;
+    if (A.cdA > 0) A.cdA--; if (A.cdD > 0) A.cdD--;
+    const hurt = 1 - def.hp / 100;
+    A.danger += SUB_CREEP * S.power * k * (0.4 + 1.6 * hurt * hurt) * (def.guard < TIRED ? 1.3 : 1);
+    if (pa[A.key] && A.cdA === 0) { A.danger += SQUEEZE * S.power * k; A.cdA = SQUEEZE_CD; by.guard = Math.max(0, by.guard - 1.5); A.sq = (A.sq || 0) + 1; }
+    const want = S.esc[A.step][0], got = ['punch', 'kick', 'grab', 'block'].filter((x) => pd[x]);
+    if (got.length && A.cdD === 0) {
+      if (got.includes(want)) {
+        A.pips++; A.danger = Math.max(0, A.danger - ESC_RELIEF); A.cdD = ESC_CD; def.guard = Math.max(0, def.guard - 2);
+        if (A.pips >= A.need) {
+          A.step++; A.pips = 0; A.need = this.escNeed(def);
+          if (A.step >= S.esc.length) { this.subEscaped(A, by, def); return; }
+          this.emit({ type: 'gStep', who: def.i, by: by.i, step: A.step, name: S.esc[A.step][1] });
+        }
+      } else { A.danger += WRONG_PEN; A.cdD = WRONG_CD; this.emit({ type: 'gWrong', who: def.i, by: by.i, want, got: got[0] }); }
+    }
+    if (A.danger >= 100) {
+      A.danger = 100; A.phase = 'tap'; g.done = 1; this.hitstop = 10;
+      this.emit({ type: 'tap', who: def.i, by: by.i, name: S.name, sub: A.sub, x: this.f[g.bot].x, y: 0.4 });
+      this.finish(by.i, 'sub', 'Submission (' + S.name.toLowerCase() + ')');
+    }
+  }
+  subEscaped(A, by, def) {
+    const g = this.ground, S = SUBS[A.sub];
+    g.act = null; g.quiet = 0; by.glock = 50; by.guard = Math.max(0, by.guard - 10);
+    if (this.comeback) def.meter = Math.min(100, def.meter + 8);
+    this.hitstop = 6;
+    this.emit({ type: 'gEscape', who: def.i, by: by.i, name: S.name, out: A.esc, x: this.f[g.bot].x, y: 0.4 });
+    const [how, n] = (A.esc || 'stay').split(':');
+    if (how === 'scramble') { this.standUp(this.f[g.bot], this.f[g.top], 'scramble'); return; }
+    if (how === 'reverse') { this.swapRoles(def, by, +n); return; }
+    if (how === 'pass' || how === 'recover') { g.pos = +n; this.emit({ type: 'gPos', who: def.i, pos: g.pos, kind: how === 'pass' ? 'pass' : 'escape', x: this.f[g.bot].x, y: 0.4 }); }
+  }
+  // the fighter underneath ends up on top
+  swapRoles(nt, nb, pos) {
+    const g = this.ground;
+    this.setState(nt, 'top'); this.setState(nb, 'bottom'); nt.sf = nb.sf = GROUND_IN;
+    nt.gp = -1; nt.gpQ = false; nb.gh = 0; nb.covering = false; nb.gpRun = 0; nt.glock = nb.glock = 0;
+    g.top = nt.i; g.bot = nb.i; g.pos = pos; g.t = GROUND_IN; g.act = null;
   }
 
   groundDone(A, top, bot) {
-    const g = this.ground, by = this.f[A.who], other = this.f[1 - A.who];
+    const g = this.ground;
     g.quiet = 0;
-    const subDmg = (a, d, base) => { const dmg = Math.round(base * DMG_SCALE * a.tr.pow * d.tr.taken * 10) / 10; d.hp = Math.max(1, d.hp - dmg); a.stats.dmg += dmg; return dmg; };
     switch (A.kind) {
       case 'pass': g.pos++; this.emit({ type: 'gPos', who: top.i, pos: g.pos, kind: 'pass', x: bot.x, y: 0.4 }); break;
+      case 'back': g.pos = 4; this.emit({ type: 'gPos', who: top.i, pos: 4, kind: 'pass', x: bot.x, y: 0.4 }); break;
       case 'escape':
-        if (g.pos === 0) { this.standUp(bot, top, 'escape'); return; }
-        g.pos = g.pos === 3 ? 1 : g.pos - 1; bot.gpRun = 0;
+        if (A.to === 'up') { this.standUp(bot, top, 'escape'); return; }
+        if (A.to === 'turn') { bot.stats.sweep++; this.swapRoles(bot, top, 0); this.hitstop = 6; this.emit({ type: 'sweep', who: top.i, by: bot.i, name: A.name, x: top.x, y: 0.4 }); return; }
+        g.pos = A.to; bot.gpRun = 0;
         this.emit({ type: 'gPos', who: bot.i, pos: g.pos, kind: 'escape', x: bot.x, y: 0.4 }); break;
       case 'leave': this.standUp(bot, top, 'leave'); return;
-      case 'sweep': {
-        // reversal: the fighter underneath ends up on top, in half guard
-        bot.stats.sweep++;
-        this.setState(bot, 'top'); this.setState(top, 'bottom'); bot.sf = top.sf = GROUND_IN;
-        bot.gp = -1; bot.gpQ = false; top.gh = 0; top.covering = false; top.gpRun = 0; bot.glock = top.glock = 0;
-        g.top = bot.i; g.bot = top.i; g.pos = 1; g.t = GROUND_IN;
-        this.hitstop = 6;
-        this.emit({ type: 'sweep', who: top.i, by: bot.i, x: top.x, y: 0.4 });
+      case 'sweep':
+        // reversal: the fighter underneath ends up on top
+        bot.stats.sweep++; this.swapRoles(bot, top, A.to); this.hitstop = 6;
+        this.emit({ type: 'sweep', who: top.i, by: bot.i, name: A.name, x: top.x, y: 0.4 });
         break;
-      }
-      case 'sub': case 'armbar': {
-        const d = other, need = A.kind === 'sub' ? SUB_FINISH.sub[g.pos] : SUB_FINISH.armbar;
-        if (d.hp <= need * (by.sty.subs || 1)) {
-          this.ground = null; this.setState(d, 'ko'); this.hitstop = 12;
-          this.emit({ type: 'tap', who: d.i, by: by.i, name: A.name });
-          this.finish(by.i, 'sub', 'Submission (' + A.name.toLowerCase() + ')');
-          return;
-        }
-        const dmg = subDmg(by, d, A.kind === 'sub' ? 12 : 9);
-        this.emit({ type: 'gSurvive', who: d.i, by: by.i, name: A.name, dmg, x: bot.x, y: 0.4 });
-        if (A.kind === 'armbar') { this.standUp(bot, top, 'scramble'); return; } // the top fighter rips the arm free and stands
-        g.pos = 1; // they scramble out to half guard
-        break;
-      }
     }
   }
 
@@ -681,10 +705,10 @@ export class Fight {
   // a finish ends the fight on the spot: knockout, referee stoppage or a tap
   finish(w, how, detail) {
     if (this.phase !== 'fight') return;
-    this.phase = 'end'; this.phaseT = 0; this.ground = null;
+    this.phase = 'end'; this.phaseT = 0; if (how !== 'sub') this.ground = null; // a tap stays on screen a moment
     this.winner = w; this.roundWinner = w;
     this.result = { winner: w, how, detail, round: this.round, time: Math.round((this.roundTime - this.time) * 10) / 10 };
-    for (const f of this.f) if (f.st !== 'ko') this.setState(f, f.i === w ? 'win' : 'idle');
+    if (how !== 'sub') for (const f of this.f) if (f.st !== 'ko') this.setState(f, f.i === w ? 'win' : 'idle');
     this.emit({ type: 'roundEnd', winner: w, how, round: this.round, result: this.result });
   }
 
@@ -693,7 +717,7 @@ export class Fight {
     return {
       t: this.tick, ph: this.phase, pt: this.phaseT, tm: Math.round(this.time * 100) / 100, r: this.round, w: this.winner, rw: this.roundWinner, hs: this.hitstop, rn: this.rounds, rt: this.roundTime,
       f: this.f.map((f) => [Math.round(f.x * 1000) / 1000, f.face, Math.round(f.hp * 10) / 10, Math.round(f.meter), Math.round(f.guard), f.surge, f.st, f.sf, f.move, f.walk, f.wins, f.combo, f.hitHeight || 'high', f.stun || 0, f.gp ?? -1, f.gpN || 0, f.glock || 0, f.gh || 0, f.covering ? 1 : 0, f.kdCount, f.gk || 1]),
-      g: this.ground ? [this.ground.top, this.ground.bot, this.ground.t, this.ground.pos, this.ground.quiet, this.ground.act ? [this.ground.act.who, this.ground.act.key, this.ground.act.kind, this.ground.act.name, this.ground.act.t, this.ground.act.len, this.ground.act.miss ? 1 : 0] : 0] : null,
+      g: this.ground ? { ...this.ground, act: this.ground.act && { ...this.ground.act } } : null,
       res: this.result, cards: this.phase === 'end' || this.phase === 'over' ? this.cards : undefined,
       // fight stats ride along once the fight is over, so the guest's results table and profile match the host's
       st: this.phase === 'end' || this.phase === 'over' ? this.f.map((f) => f.stats) : undefined,
@@ -707,8 +731,7 @@ export class Fight {
       const f = this.f[i];
       [f.x, f.face, f.hp, f.meter, f.guard, f.surge, f.st, f.sf, f.move, f.walk, f.wins, f.combo, f.hitHeight, f.stun, f.gp, f.gpN, f.glock, f.gh, f.covering, f.kdCount, f.gk] = a;
     });
-    const A = s.g && s.g[5];
-    this.ground = s.g ? { top: s.g[0], bot: s.g[1], t: s.g[2], pos: s.g[3], quiet: s.g[4], act: A ? { who: A[0], key: A[1], kind: A[2], name: A[3], t: A[4], len: A[5], base: A[5], miss: !!A[6] } : null } : null;
+    this.ground = s.g ? { ...s.g, act: s.g.act && { ...s.g.act } } : null;
     if (this.ground) for (const f of this.f) f.gpos = this.ground.pos;
   }
 }

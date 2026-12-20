@@ -9,8 +9,10 @@
 //   * sw.js (the service worker) still asks the network first, so updates arrive as before, and
 //     falls back to the stored copy when there is no connection (or it takes too long).
 //   * downloadAll() below fetches every listed file that is missing or changed and stores it in
-//     the same cache sw.js reads from. Once someone has downloaded, the hub quietly re-runs it on
-//     each online visit so the stored copy keeps up with updates.
+//     the same cache sw.js reads from (the "Download all games" button).
+//   * After that, sw.js keeps the stored copy current by itself: every page asks it to sync on
+//     open, on coming back to the foreground and when the connection returns (shared/safety.js),
+//     and it fetches only what changed, staged and swapped in whole (see the end of sw.js).
 //
 // This file must stay importable from Node (tools/offline-manifest.mjs uses isOfflineFile/groupOf).
 
@@ -87,8 +89,26 @@ export async function status(man) {
 }
 
 // Downloads every missing or changed file. onProgress({done, total, bytes, totalBytes, file}).
-export async function downloadAll(onProgress, { man, signal } = {}) {
+// Holds the lock sw.js's automatic sync uses, so the two never write the state file at once.
+export async function downloadAll(onProgress, opts = {}) {
   if (!supported()) throw new Error('This browser cannot store the games for offline play.');
+  if (navigator.locks && navigator.locks.request) return navigator.locks.request('gn-offline-sync', () => downloadAllNow(onProgress, opts));
+  return downloadAllNow(onProgress, opts);
+}
+
+// Ask the service worker to bring the stored copy up to date now (it reports back with
+// 'gn-sync' messages; shared/safety.js turns them into a 'gn-sync' window event).
+export async function autoSync({ force = true, full = false } = {}) {
+  if (!supported()) return false;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    if (!reg.active) return false;
+    reg.active.postMessage({ type: 'gn-sync', force, full });
+    return true;
+  } catch (e) { return false; }
+}
+
+async function downloadAllNow(onProgress, { man, signal } = {}) {
   man = man || await loadManifest();
   try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) { /* ignore */ }
   const cache = await caches.open(CACHE);

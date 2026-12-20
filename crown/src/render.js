@@ -19,6 +19,11 @@ export const TEAM = [
   { name: 'Teal',   hex: 0x22d6d6, css: '#22d6d6', dark: 0x0e7f86 },
 ];
 const GOLD = 0xffc83d;
+// owned ground is a light wash of the team colour, so pieces stand out against it (Clash-style: the arena
+// stays calm, the troops carry the colour)
+const PAINT_A = 0.62, PAINT_LIFT = 0.32;
+// pieces stand well over a square: at phone size the shapes have to read on their own
+export const PIECE_SCALE = 1.75;
 // every kind of piece has its own body colour (muted, so it never reads as a team); the team shows on
 // the cap on its head and the disc under its feet
 const KIND_COL = {
@@ -37,7 +42,7 @@ export const PIECE_H = { scout: 0.75, pike: 1.0, lancer: 1.05, hopper: 0.8, arch
 export const ROLE_SCALE = { scout: 0.8, pike: 0.95, lancer: 1.08, hopper: 0.95, archer: 0.9, assassin: 0.9, ram: 1.25, catapult: 1.1, champion: 1.3, wall: 1.0, keg: 1 };
 // the role line under every head tag: how it fights and what it beats (numbers, no advice)
 //   ✊ melee · 🎯n shoots n squares · 💥 splash · ⤴ jumps over · » charge · ⟲ turns to strike all round
-//   🛡 tank / blocker · 🏃 no attack · ×3🐎 triple damage to that piece
+//   🛡 tank / blocker · 🏃 no attack
 export const ROLE_TAG = (k, C) => {
   const r = [];
   if (!C.dmg) r.push(C.runner ? '🏃' : '🛡');
@@ -743,7 +748,7 @@ export class View {
       if (o !== po[i]) { if (o >= 0 && m.t > 0.5) fl[i] = Math.max(fl[i], 0.7); po[i] = o; } // a square changing hands pops
       cap[i * 4 + 3] = 0;
       if (m.b.kind[i] === 1) {
-        if (o >= 0) { c3.setHex(TEAM[o].hex); r = c3.r; g = c3.g; b = c3.b; a = 0.9; }
+        if (o >= 0) { c3.setHex(TEAM[o].hex).lerp(this._white || (this._white = new THREE.Color(1, 1, 1)), PAINT_LIFT); r = c3.r; g = c3.g; b = c3.b; a = PAINT_A; }
         else if (o === -2) {
           // contested: stripes of the current owner's colour (white if nobody), the attacker's colour growing from the middle
           const pa = m.paint ? m.paint[i] : -1; if (pa >= 0) { c3.setHex(TEAM[pa].hex); r = c3.r; g = c3.g; b = c3.b; } else { r = g = b = 0.85; }
@@ -819,7 +824,7 @@ export class View {
       d.inner.position.y = jump + (1 - din) * 2.2;
       const pl = d.punch * 0.42 / Math.max(0.5, Math.hypot(d.pdx || 0, d.pdz || 0));
       d.inner.position.x = (d.pdx || 0) * pl; d.inner.position.z = (d.pdz || 0) * pl;
-      const s = 1.42 * (ROLE_SCALE[u.card] || 1);
+      const s = PIECE_SCALE * (ROLE_SCALE[u.card] || 1);
       if (C.move === 'hop' && u.load <= 0) d.inner.position.y += 0.22 + Math.sin(t * 4 + u.id) * 0.05; // the Hopper floats: it goes over things
       const load = u.load > 0 ? 1 - u.load / RULES.load : 1;
       const breathe = u.frozen > 0 ? 0 : Math.sin(t * 3 + u.id) * 0.015;
@@ -933,21 +938,23 @@ export class View {
         g.beginPath(); g.arc(x, y, 16 * sc, -Math.PI / 2, -Math.PI / 2 + (1 - u.load / RULES.load) * Math.PI * 2); g.stroke();
       }
       {
-        // every piece wears a tag over its head: what it is (icon on its body colour), its health (number +
-        // bar in team colour) and its damage per hit, so you can read the board like a stat sheet
-        const [x, y] = this.toScreen(e.position.x, (PIECE_H[u.card] || 1) * 1.45 * (ROLE_SCALE[u.card] || 1) + (C.move === 'hop' ? 0.6 : 0.35), e.position.z);
-        const f = Math.max(0, u.hp / u.max), fs = (hov ? 12.5 : 11) * sc;
+        // over each piece: just its health (number + bar in team colour), small, so the piece's own shape
+        // does the talking. The piece under the pointer shows its full tag: kind, damage and role line.
+        const [x, y] = this.toScreen(e.position.x, (PIECE_H[u.card] || 1) * PIECE_SCALE * (ROLE_SCALE[u.card] || 1) + (C.move === 'hop' ? 0.55 : 0.25), e.position.z);
+        const f = Math.max(0, u.hp / u.max), fs = (hov ? 12.5 : 10) * sc;
         g.font = `800 ${fs}px system-ui`;
-        const hpT = String(u.hp), dmT = C.dmg ? '⚔' + C.dmg : '';
+        const hpT = String(u.hp), dmT = hov && C.dmg ? '⚔' + C.dmg : '';
         const wHp = g.measureText(hpT).width, wDm = dmT ? g.measureText(dmT).width : 0;
-        const ic = 15 * sc, pad = 3 * sc, bw = 20 * sc;
-        const W = ic + pad * 2 + wHp + pad + bw + (dmT ? pad * 2 + wDm : 0) + pad, H = 16 * sc;
+        const ic = hov ? 15 * sc : 0, pad = 2.5 * sc, bw = (hov ? 20 : 16) * sc;
+        const W = (ic ? ic + pad * 2 : pad * 1.5) + wHp + pad + bw + (dmT ? pad * 2 + wDm : 0) + pad * 1.5, H = (hov ? 16 : 13) * sc;
         let bx = x - W / 2; const by = y - H / 2;
-        g.fillStyle = 'rgba(18,10,38,.86)'; rr(g, bx, by, W, H, 5 * sc); g.fill();
-        g.lineWidth = 2 * sc; g.strokeStyle = TEAM[u.side].css; rr(g, bx, by, W, H, 5 * sc); g.stroke();
-        g.fillStyle = KIND_CSS[u.card] || '#fff'; g.beginPath(); g.arc(bx + pad + ic / 2, y, ic / 2, 0, Math.PI * 2); g.fill();
-        g.font = `${ic * 0.72}px system-ui`; g.fillStyle = '#fff'; g.fillText(KIND_ICON[u.card] || '', bx + pad + ic / 2, y + 0.5);
-        bx += ic + pad * 2;
+        g.fillStyle = 'rgba(18,10,38,.82)'; rr(g, bx, by, W, H, 5 * sc); g.fill();
+        g.lineWidth = 1.6 * sc; g.strokeStyle = TEAM[u.side].css; rr(g, bx, by, W, H, 5 * sc); g.stroke();
+        if (ic) {
+          g.fillStyle = KIND_CSS[u.card] || '#fff'; g.beginPath(); g.arc(bx + pad + ic / 2, y, ic / 2, 0, Math.PI * 2); g.fill();
+          g.font = `${ic * 0.72}px system-ui`; g.fillStyle = '#fff'; g.fillText(KIND_ICON[u.card] || '', bx + pad + ic / 2, y + 0.5);
+          bx += ic + pad * 2;
+        } else bx += pad * 1.5;
         g.font = `800 ${fs}px system-ui`; g.textAlign = 'left'; g.fillStyle = '#fff'; g.fillText(hpT, bx, y + 0.5); bx += wHp + pad;
         g.fillStyle = 'rgba(255,255,255,.18)'; g.fillRect(bx, y - 2.5 * sc, bw, 5 * sc);
         g.fillStyle = f > 0.34 ? TEAM[u.side].css : '#ff3355'; g.fillRect(bx, y - 2.5 * sc, bw * f, 5 * sc);
@@ -955,8 +962,7 @@ export class View {
         bx += bw + pad * 2;
         if (dmT) { g.fillStyle = '#ffd34d'; g.fillText(dmT, bx, y + 0.5); }
         g.textAlign = 'center';
-        // the role line: how it fights and what it beats
-        const rt = this.roleTxt[u.card] || (this.roleTxt[u.card] = ROLE_TAG(u.card, C));
+        const rt = hov && (this.roleTxt[u.card] || (this.roleTxt[u.card] = ROLE_TAG(u.card, C)));
         if (rt) {
           const rf = 9.5 * sc; g.font = `800 ${rf}px system-ui`; const rw = g.measureText(rt).width + 8 * sc, rh = 12 * sc, ry = by + H + 1.5 * sc;
           g.fillStyle = 'rgba(18,10,38,.78)'; rr(g, x - rw / 2, ry, rw, rh, 4 * sc); g.fill();
@@ -982,6 +988,32 @@ export class View {
       g.strokeText(f.txt, x + 12 * sc, y); g.fillText(f.txt, x + 12 * sc, y);
     }
     g.globalAlpha = 1;
+    // aiming the Firebomb: a bold outline round the 3x3 it will hit (wider than a fingertip, so it shows
+    // round your thumb), the damage over it, and a "-6" over every enemy piece inside
+    for (const cu of (ui && ui.cursors) || []) {
+      const C = CARDS[cu.card]; if (!C || C.kind !== 'spell' || cu.x == null) continue;
+      const r = C.r || 1, bad = cu.ok === false, col = bad ? '#ff3355' : '#ff8a1c';
+      const pts = [[-r - 0.5, -r - 0.5], [r + 0.5, -r - 0.5], [r + 0.5, r + 0.5], [-r - 0.5, r + 0.5]].map(([dx, dy]) => this.toScreen(this.gx(cu.x + dx), 0.06, this.gz(cu.y + dy)));
+      const pulse = 0.5 + 0.5 * Math.sin(this.time * 8);
+      g.beginPath(); pts.forEach(([px, py], i) => (i ? g.lineTo(px, py) : g.moveTo(px, py))); g.closePath();
+      g.fillStyle = bad ? 'rgba(255,51,85,.16)' : `rgba(255,138,28,${0.14 + 0.08 * pulse})`; g.fill();
+      g.lineJoin = 'round'; g.lineWidth = 7 * sc; g.strokeStyle = 'rgba(30,10,20,.55)'; g.stroke();
+      g.lineWidth = 3.5 * sc; g.strokeStyle = col; g.setLineDash([9 * sc, 5 * sc]); g.lineDashOffset = -this.time * 30; g.stroke(); g.setLineDash([]);
+      const cx = (pts[0][0] + pts[1][0] + pts[2][0] + pts[3][0]) / 4;
+      const lab = bad ? 'Too far' : `💥 ${C.dmg} each`;
+      g.font = `900 ${13 * sc}px system-ui`; const lw = g.measureText(lab).width + 14 * sc, lh = 20 * sc, ly = Math.min(...pts.map((q) => q[1])) - lh - 6 * sc;
+      g.fillStyle = 'rgba(18,10,38,.9)'; rr(g, cx - lw / 2, ly, lw, lh, 8 * sc); g.fill(); g.lineWidth = 2 * sc; g.strokeStyle = col; rr(g, cx - lw / 2, ly, lw, lh, 8 * sc); g.stroke();
+      g.fillStyle = '#fff'; g.fillText(lab, cx, ly + lh / 2 + 0.5);
+      if (bad) continue;
+      for (const u of m.units) {
+        if (u.hp <= 0 || cheb(u.x, u.y, cu.x, cu.y) > r || !(m.foe ? m.foe(u.side, cu.side) : u.side !== cu.side)) continue;
+        const e = this.ents.get(u.id); if (!e) continue;
+        const kills = u.hp <= C.dmg;
+        const [px, py] = this.toScreen(e.position.x, (PIECE_H[u.card] || 1) * PIECE_SCALE * (ROLE_SCALE[u.card] || 1) * 0.55, e.position.z);
+        g.font = `900 ${(kills ? 17 : 14) * sc}px 'Lilita One', 'Arial Black', system-ui`; g.lineWidth = 4 * sc; g.strokeStyle = 'rgba(20,10,40,.92)'; g.fillStyle = kills ? '#ffdd55' : '#ff9a4a';
+        const t2 = kills ? '💀' : '-' + C.dmg; g.strokeText(t2, px, py); g.fillText(t2, px, py);
+      }
+    }
     // kings: names (3+ seats) and the breach countdown
     m.p.forEach((p, i) => {
       const th = this.B.thrones[i]; if (!th || p.out) return;

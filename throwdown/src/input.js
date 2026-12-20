@@ -4,14 +4,14 @@
 //   P2: ←/→ move · ↑ block · ↓ duck · K punch · L kick · I takedown · J surge
 // Playing alone, either set works.
 export const KEYS = [
-  { l: ['KeyA'], r: ['KeyD'], block: ['KeyW'], duck: ['KeyS'], punch: ['KeyF'], kick: ['KeyG'], grab: ['KeyE'], surge: ['KeyR'] },
-  { l: ['ArrowLeft'], r: ['ArrowRight'], block: ['ArrowUp'], duck: ['ArrowDown'], punch: ['KeyK'], kick: ['KeyL'], grab: ['KeyI'], surge: ['KeyJ'] },
+  { l: ['KeyA'], r: ['KeyD'], block: ['KeyW'], duck: ['KeyS'], punch: ['KeyF'], kick: ['KeyG'], grab: ['KeyE'], surge: ['KeyR'], circle: ['KeyQ'] },
+  { l: ['ArrowLeft'], r: ['ArrowRight'], block: ['ArrowUp'], duck: ['ArrowDown'], punch: ['KeyK'], kick: ['KeyL'], grab: ['KeyI'], surge: ['KeyJ'], circle: ['KeyU'] },
 ];
 export const KEY_HELP = [
-  [['A / D', 'move (tap twice: dash)'], ['F', 'punch'], ['G', 'kick'], ['E', 'takedown'], ['W', 'block (hold)'], ['S', 'duck (hold)'], ['R', 'Surge: when its bar is full']],
-  [['← / →', 'move (tap twice: dash)'], ['K', 'punch'], ['L', 'kick'], ['I', 'takedown'], ['↑', 'block (hold)'], ['↓', 'duck (hold)'], ['J', 'Surge: when its bar is full']],
+  [['A / D', 'move (tap twice: dash)'], ['F', 'punch'], ['G', 'kick'], ['E', 'takedown'], ['W', 'block (hold)'], ['S', 'duck (hold)'], ['R', 'Surge: when its bar is full'], ['Q', 'circle out (back on the ropes)']],
+  [['← / →', 'move (tap twice: dash)'], ['K', 'punch'], ['L', 'kick'], ['I', 'takedown'], ['↑', 'block (hold)'], ['↓', 'duck (hold)'], ['J', 'Surge: when its bar is full'], ['U', 'circle out (back on the ropes)']],
 ];
-export const MOVE_HELP = [['Punch, Punch', 'One-Two combo'], ['Punch, Back + Punch', 'Jab-Hook combo'], ['Punch, Kick', 'Jab-Kick combo'], ['Punch, Punch, Kick', 'One-Two-Kick combo'], ['Fwd + Punch', 'cross'], ['Back + Punch', 'hook'], ['Duck + Punch', 'body shot: goes under a block'], ['Kick', 'front kick (pushes away)'], ['Fwd + Kick', 'head kick'], ['Duck + Kick', 'leg kick: goes under a block'], ['Block', 'stops head shots and kicks; takes no damage, costs stamina'], ['Back twice at the ropes', 'circle out'], ['Stamina', 'every strike costs some; tired = slower, softer strikes. Ease off to get it back'], ['Surge', 'fills as you take hits; when full, press its key: faster, harder strikes for 6 s'], ['Takedown', 'beats a block, stopped by a duck (sprawl)'], ['On top', 'Punch strike · Kick pass · Takedown submit · away: stand up'], ['On your back', 'Kick get up / recover · Takedown sweep · Punch armbar · Block cover'], ['Ground moves', 'stop one with the same button, in time']];
+export const MOVE_HELP = [['Punch, Punch', 'One-Two combo'], ['Punch, Back + Punch', 'Jab-Hook combo'], ['Punch, Kick', 'Jab-Kick combo'], ['Punch, Punch, Kick', 'One-Two-Kick combo'], ['Fwd + Punch', 'cross'], ['Back + Punch', 'hook'], ['Duck + Punch', 'body shot: goes under a block'], ['Kick', 'front kick (pushes away)'], ['Fwd + Kick', 'head kick'], ['Duck + Kick', 'leg kick: goes under a block'], ['Block', 'stops head shots and kicks; takes no damage, costs stamina'], ['Back twice at the ropes (or Q)', 'circle out'], ['Stamina', 'every strike costs some; tired = slower, softer strikes. Ease off to get it back'], ['Surge', 'fills as you take hits; when full, press its key: faster, harder strikes for 6 s'], ['Takedown', 'beats a block, stopped by a duck (sprawl)'], ['Ground: Kick', 'improve: pass / mount / back on top, escape toward your feet underneath'], ['Ground: Punch', 'strike on top, sweep underneath'], ['Ground: Takedown / Surge', 'submissions (hold Duck for more)'], ['Ground: Block', 'DEFEND: tap it while the bar is in the green'], ['Caught in a submission', 'press the buttons the screen shows, step by step']];
 export const PAD_HELP = [['Stick / D-pad', 'move'], ['A', 'punch'], ['B', 'kick'], ['X', 'takedown'], ['RB / RT', 'block'], ['Down', 'duck'], ['Y', 'Surge']];
 
 const down = new Set(), pressed = new Set();
@@ -46,7 +46,7 @@ function readPad(idx) {
 export function padCount() { return (navigator.getGamepads ? [...navigator.getGamepads()] : []).filter((p) => p && p.connected).length; }
 
 // touch buttons (built by main.js) write here
-export const touch = { l: false, r: false, block: false, duck: false, punch: false, kick: false, grab: false, surge: false };
+export const touch = { l: false, r: false, block: false, duck: false, punch: false, kick: false, grab: false, surge: false, blockTap: false, circle: false };
 
 // slot: which key set (0/1), pad: gamepad index or -1, solo: both key sets drive this player
 export function readPlayer({ slot = 0, pad = -1, solo = false, useTouch = false }) {
@@ -58,9 +58,15 @@ export function readPlayer({ slot = 0, pad = -1, solo = false, useTouch = false 
   }
   const pads = pad >= 0 ? [pad] : solo ? [0, 1, 2, 3] : [];
   for (const pi of pads) { const p = readPad(pi); if (p) for (const k in i) i[k] = i[k] || p[k]; }
+  // block: a tap that started and ended between two ticks still counts once (the ground's DEFEND is a tap)
+  for (const K of sets) if (K.block.some((c) => pressed.has(c))) i.block = true;
+  // circle out off the ropes: Q (or U for the second player), or the touch button that appears at the ropes
+  for (const K of sets) if (K.circle && K.circle.some((c) => pressed.has(c))) i.circle = true;
   if (useTouch) {
     for (const k in i) i[k] = i[k] || touch[k];
-    touch.punch = touch.kick = touch.grab = touch.surge = false;
+    if (touch.blockTap) i.block = true;
+    if (touch.circle) i.circle = true;
+    touch.punch = touch.kick = touch.grab = touch.surge = touch.blockTap = touch.circle = false;
   }
   if (i.l && i.r) { i.l = i.r = false; }
   return i;

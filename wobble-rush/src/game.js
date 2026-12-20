@@ -77,7 +77,8 @@ export class Show {
   nextRoundId() {
     if (this.plan) return this.plan[this.roundNo];
     const n = this.alive().length;
-    if (n <= 4 || this.roundNo >= 5) return 'summit';
+    // the Knockout final is last one standing too (a stay-on-the-floor round, nobody respawns)
+    if (n <= 4 || this.roundNo >= 5) { const fp = POOL.survival; this.finalId = fp[Math.floor(this.r() * fp.length)]; return this.finalId; }
     // Knockout: races and the odd tail/egg round; no stay-on-the-floor rounds before the final
     const types = [['race'], ['race', 'tag'], ['race'], ['race', 'tag'], ['race']][this.roundNo] || ['race'];
     const inPool = (t) => POOL[t];
@@ -93,7 +94,7 @@ export class Show {
     const seed = (this.seed * 1013 + this.roundNo * 7919) >>> 0;
     const parts = this.alive();
     const n = parts.length;
-    const Q = this.mode === 'knockout' ? (id === 'summit' ? 1 : Math.max(1, n - Math.max(1, Math.round(n * 0.3)))) : n;
+    const Q = this.mode === 'knockout' ? (id === 'summit' || id === this.finalId ? 1 : Math.max(1, n - Math.max(1, Math.round(n * 0.3)))) : n;
     // catch-up: speed boosts for whoever is behind, a small handicap for the leader
     const mul = {};
     if (this.mode === 'party') {
@@ -126,7 +127,7 @@ export class Show {
       const byNeed = [...parts].sort((a, b) => (a.score - b.score) + (this.r() - 0.5) * (this.mode === 'party' ? 1 : 1e6));
       tails = byNeed.slice(0, k).map((r) => r.id);
     }
-    const last = this.plan ? this.roundNo >= this.plan.length - 1 : id === 'summit';
+    const last = this.plan ? this.roundNo >= this.plan.length - 1 : id === 'summit' || id === this.finalId;
     const msg = { t: 'round', id, seed, no: this.roundNo, Q, mode: this.mode, last, cut: this.cutCount(), total: this.plan ? this.plan.length : 0,
       players: order.map((r, i) => ({ id: r.id, name: r.name, human: r.human, bot: r.bot, color: r.color, hat: r.hat, owner: r.owner, slot: r.slot, spawn: i, mul: +mul[r.id].toFixed(3), tail: tails.includes(r.id), crown: r.crown, side: sides[r.id] ?? -1 })),
       scores: this.roster.map((r) => [r.id, r.score, r.alive ? 1 : 0, r.wins]) };
@@ -145,6 +146,8 @@ export class Show {
     // No "fewest falls wins" rounds any more: stay-on-the-floor rounds are only ever the final (or a
     // One Round show), played last one standing. (respawnFalls is kept off; its HUD bits are unused.)
     R.respawnFalls = false;
+    // a final runs until one is left (the rounds keep getting harder), not until a clock runs out
+    if (this.lastRound && R.type === 'survival') { R.finalT0 = R.timeLimit; R.timeLimit = 300; }
     const spawns = R.spawnsFor ? R.spawnsFor(msg.players.length) : R.spawns;
     const sideN = [0, 1].map((k) => msg.players.filter((d) => d.side === k).length), sideK = [0, 0];
     W.players = msg.players.map((d) => {
@@ -348,7 +351,7 @@ export class Show {
       for (const r of this.roster) if (cut.includes(r.id)) { r.alive = false; r.cutAfter = this.roundNo + 1; }
     }
     let champ = null;
-    const last = this.plan ? this.roundNo >= this.plan.length - 1 : R.type === 'final';
+    const last = this.plan ? this.roundNo >= this.plan.length - 1 : R.type === 'final' || this.lastRound;
     if (last) {
       if (this.mode === 'knockout') champ = this.winner !== null ? this.winner : res[0].id;
       else champ = res[0].id; // Party Points: the final's last one standing
