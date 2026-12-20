@@ -1,6 +1,6 @@
 // Rule test for the piece rules and the bell (node crown/tests/rules.mjs). Exits 1 on any failure.
 //  1. a piece goes for an enemy behind it (within sight)   2. no match ends in a draw: level at the bell = sudden death
-import { Match, RULES, rng } from '../src/sim.js';
+import { Match, RULES, CARDS, rng } from '../src/sim.js';
 import { makeCpu } from '../src/ai.js';
 
 let failed = 0;
@@ -45,6 +45,23 @@ for (const [n, teams, N] of [[2, false, 120], [3, false, 30], [4, false, 30], [4
   }
 }
 check(`${games} short bot matches (2, 3, 4, 2v2, 6 players): every one has a winner`, draws === 0, `${timeEnds} decided at the bell, ${sudden} in sudden death, ${draws} draws`);
+
+console.log('beginner bot (Chill)');
+{ // Chill must play like someone who knows the rules: a fighter out early, no Firebomb on empty floor, clearly better than random play, clearly below Normal
+  const duel = (A, B, N, s0) => { let w = 0, first = 0, kegs = 0, empty = 0;
+    for (let g = 0; g < N; g++) { const seed = s0 + g, me = g % 2; const m = new Match(players(2), { seed }); let ft = null;
+      const cs = [0, 1].map((i) => makeCpu(m, i, i === me ? A : B, { rng: rng(seed * 7 + i) }));
+      while (!m.over) { for (const c of cs) c.update(0.05); m.step(0.05);
+        for (const e of m.ev) { if (e.e === 'spawn' && e.side === me && CARDS[e.card].dmg && ft == null) ft = m.t; if (e.e === 'keg' && e.side === me) { kegs++; if (!m.units.some((u) => u.side !== me && u.hp > 0 && Math.max(Math.abs(u.x - e.x), Math.abs(u.y - e.y)) <= 1)) empty++; } }
+        m.ev.length = 0; }
+      if (m.winner === me) w++; first += ft == null ? m.t : ft; }
+    return { w, first: first / N, kegs, empty }; };
+  const a = duel('easy', 'random', 16, 7000), b = duel('easy', 'normal', 30, 7100);
+  check('Chill beats random play in at least 13 of 16', a.w >= 13, `${a.w}/16`);
+  check('Chill has its first fighter out inside 20 s on average', a.first <= 20 && b.first <= 20, `${a.first.toFixed(0)} s and ${b.first.toFixed(0)} s`);
+  check('Chill never throws most of its Firebombs at empty floor', a.empty + b.empty <= Math.max(1, (a.kegs + b.kegs) * 0.1), `${a.empty + b.empty} of ${a.kegs + b.kegs} hit nothing`);
+  check('Normal still beats Chill more often than not', b.w <= 13, `Chill won ${b.w}/30`);
+}
 
 console.log(failed ? `\nRULES TEST FAILED (${failed})` : '\nRULES TEST PASSED');
 process.exit(failed ? 1 : 0);

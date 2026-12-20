@@ -78,7 +78,7 @@ const rod = (len, r, x, y, z = 0, yaw = 0) => tr(new THREE.CylinderGeometry(r, r
 
 // Every piece faces +x. Its gold parts point where it strikes, so the look tells you the move.
 function pieceGeo(kind) {
-  const body = [], gold = [], team = [];
+  const body = [], gold = [], team = [], wpn = []; let piv = [0, 0, 0], rest = 0;
   // the team cap: a big round knob in team colour on top of the piece
   const cap = (x, y, z = 0, r = 0.13) => team.push(tr(new THREE.SphereGeometry(r, 14, 10), x, y, z), tr(new THREE.CylinderGeometry(r * 0.55, r * 0.85, r * 0.7, 12), x, y - r * 0.75, z));
   switch (kind) {
@@ -103,7 +103,7 @@ function pieceGeo(kind) {
       gold.push(tr(new RoundedBoxGeometry(0.06, 0.26, 0.15, 1, 0.02), 0.2, 0.84, 0, 0, 0, -0.45)); // mane
       team.push(BASE(), tr(new RoundedBoxGeometry(0.34, 0.05, 0.36, 2, 0.02), -0.04, 0.66, 0)); // saddle cloth
       cap(-0.06, 0.8, 0, 0.13);
-      gold.push(rod(1.55, 0.03, 0.55, 0.62, 0.2), tip(0.3, 0.07, 1.45, 0.62, 0.2));
+      wpn.push(rod(1.55, 0.03, 0.55, 0.62, 0.2), tip(0.3, 0.07, 1.45, 0.62, 0.2)); piv = [0, 0.62, 0.2]; rest = 1.15; // the lance is carried upright and comes down only on the strike
       break;
     case 'hopper': // a springy blob with four gold spikes to the corner squares
       body.push(tr(new THREE.SphereGeometry(0.27, 16, 12), 0, 0.5, 0, 0, 0, 0, 1).scale(1, 0.8, 1));
@@ -151,7 +151,7 @@ function pieceGeo(kind) {
       team.push(BASE(0.4), tr(new THREE.TorusGeometry(0.17, 0.03, 6, 18), 0, 1.06, 0, Math.PI / 2));
       for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; gold.push(tr(new THREE.ConeGeometry(0.035, 0.12, 5), Math.cos(a) * 0.16, 1.15, Math.sin(a) * 0.16)); }
       cap(0, 1.24, 0, 0.12);
-      gold.push(rod(1.1, 0.04, 0.62, 0.55, 0.22), tip(0.24, 0.08, 1.25, 0.55, 0.22), tr(new THREE.BoxGeometry(0.06, 0.06, 0.28), 0.1, 0.55, 0.22));
+      wpn.push(rod(1.1, 0.04, 0.62, 0.55, 0.22), tip(0.24, 0.08, 1.25, 0.55, 0.22), tr(new THREE.BoxGeometry(0.06, 0.06, 0.28), 0.1, 0.55, 0.22)); piv = [0.05, 0.55, 0.22]; rest = 1.05; // sword raised, swung down on the strike
       gold.push(tr(new THREE.CylinderGeometry(0.22, 0.22, 0.05, 16), 0.05, 0.5, -0.32, Math.PI / 2));
       break;
     case 'pike': // a short, square fellow behind a fan of three pikes: it jabs the three squares in front
@@ -160,7 +160,8 @@ function pieceGeo(kind) {
       body.push(tr(new THREE.SphereGeometry(0.15, 14, 10), 0, 0.7));
       team.push(BASE(0.32)); gold.push(tr(new THREE.CylinderGeometry(0.17, 0.19, 0.08, 12), 0, 0.82)); cap(0, 0.97, 0, 0.12); // kettle helm brim + cap
       gold.push(tr(new RoundedBoxGeometry(0.08, 0.42, 0.42, 2, 0.03), 0.24, 0.4, 0)); // shield
-      for (const a of [-0.55, 0, 0.55]) gold.push(rod(0.85, 0.022, 0.42 * Math.cos(a), 0.46, -0.42 * Math.sin(a), a), tip(0.2, 0.05, 0.88 * Math.cos(a), 0.46, -0.88 * Math.sin(a), a));
+      for (const a of [-0.55, 0, 0.55]) wpn.push(rod(0.85, 0.022, 0.42 * Math.cos(a), 0.46, -0.42 * Math.sin(a), a), tip(0.2, 0.05, 0.88 * Math.cos(a), 0.46, -0.88 * Math.sin(a), a));
+      piv = [0.05, 0.46, 0]; rest = 0.95; // pikes up at rest, level on the jab
       break;
     case 'assassin': // a slim hooded figure with two daggers held out on the diagonals
       // its own shape: a dark diamond shard
@@ -189,7 +190,7 @@ function pieceGeo(kind) {
       gold.push(tr(new THREE.CylinderGeometry(0.08, 0.1, 0.1, 10), 0, 0.64), tr(new THREE.CylinderGeometry(0.02, 0.02, 0.22, 6), 0.05, 0.78, 0, 0, 0, -0.5), tr(new THREE.SphereGeometry(0.06, 8, 6), 0.12, 0.88, 0));
       break;
   }
-  return { body: merge(body), gold: merge(gold), team: merge(team) };
+  return { body: merge(body), gold: merge(gold), team: merge(team), wpn: wpn.length ? merge(wpn).translate(-piv[0], -piv[1], -piv[2]) : null, piv, rest };
 }
 function throneGeo() {
   const body = merge([
@@ -529,10 +530,12 @@ export class View {
     const gold = new THREE.Mesh(G.gold, ghost ? this.m.ghost[side] : this.m.gold); gold.castShadow = !this.lo && !ghost;
     const team = new THREE.Mesh(G.team, ghost ? this.m.ghost[side] : this.m.team[side]); team.castShadow = !this.lo && !ghost;
     const inner = new THREE.Group(); inner.add(body, gold, team); g.add(inner);
+    // long weapons are their own part: held up at rest, brought down level exactly when the strike lands
+    let wpn = null; if (G.wpn) { wpn = new THREE.Mesh(G.wpn, ghost ? this.m.ghost[side] : this.m.gold); wpn.castShadow = !this.lo && !ghost; wpn.position.set(G.piv[0], G.piv[1], G.piv[2]); wpn.rotation.z = ghost ? 0 : G.rest; wpn.userData = { rest: G.rest, px: G.piv[0] }; inner.add(wpn); }
     if (!ghost) {
       const blob = new THREE.Mesh(this.blobG || (this.blobG = new THREE.PlaneGeometry(0.9, 0.9).rotateX(-Math.PI / 2)), this.m.blob); blob.position.y = 0.012;
       const ice = new THREE.Mesh(this.iceG || (this.iceG = new RoundedBoxGeometry(0.8, 1.2, 0.8, 2, 0.1).translate(0, 0.6, 0)), this.m.ice); ice.visible = false;
-      g.add(blob, ice); g.userData = { inner, ice, body, gold, team, kind, side };
+      g.add(blob, ice); g.userData = { inner, ice, body, gold, team, wpn, kind, side };
     } else g.userData = { inner, kind, side };
     return g;
   }
@@ -558,7 +561,7 @@ export class View {
     const B = this.boardFor(m.b); this.mb = m.b; this._pts = null;
     if (this.B !== B) { if (this.B) this.world.remove(this.B.G); this.B = B; this.world.add(B.G); } this.resetZoom();
     for (const e of this.ents.values()) this.world.remove(e);
-    this.ents.clear(); this.floats.length = 0; this.says = {};
+    this.ents.clear(); this.floats.length = 0; this.says = {}; this.later = []; this.mNow = m;
     this.local = localSeats; this.attract = false;
     B.cur.fill(0); B.flash.fill(0); if (B.prevOwn) B.prevOwn.fill(-1); B.ovCol.fill(0);
     for (const t of B.thrones) { const d = t.userData; d.dead = 0; d.inner.rotation.x = 0; d.inner.position.y = 0; d.body.material = this.m.team[d.side]; t.visible = d.side < m.n; }
@@ -568,7 +571,11 @@ export class View {
     const me = localSeats.length === 1 ? localSeats[0] : (localSeats.length ? localSeats[0] : 0);
     const t = m.b.thrones[me]; const vx = t.x - B.cx, vz = t.y - B.cy;
     const a = Math.atan2(vx, vz);
-    const want = m.n === 2 && !this.portrait ? -Math.PI / 2 : 0;
+    // 2 players: you at the bottom, rival at the top (upright) wherever the screen is tall enough for it;
+    // sideways (you left, rival right) only on a short wide screen such as a phone on its side. this.board2 = 'up' | 'side' forces one.
+    const vh = this.container.clientHeight || innerHeight;
+    this.upright2 = this.board2 === 'up' || (this.board2 !== 'side' && (this.portrait || vh >= 680));
+    const want = m.n === 2 && !this.upright2 ? -Math.PI / 2 : 0;
     const step = m.n === 2 || m.n === 4 ? Math.PI / 2 : Math.PI / 4;
     this.rot = Math.round((want - a) / step) * step;
     this.rotNow = this.rot; this.world.rotation.y = this.rot; this.matchN = m.n; this.attract = false;
@@ -631,19 +638,20 @@ export class View {
         const a = this.ents.get(e.id); if (!a) break;
         const tp = e.to ? this.entPos(e.to) : (e.throne != null ? B.thrones[e.throne].position : null);
         if (!tp) break;
-        a.userData.punch = 1; a.userData.pdx = tp.x - a.position.x; a.userData.pdz = tp.z - a.position.z;
+        a.userData.atk = 1; a.userData.punch = e.big ? 1.6 : 1; if (e.big && card !== 'catapult') this.shake(0.09); // a charge or a Ram blow lands with a thump a.userData.pdx = tp.x - a.position.x; a.userData.pdz = tp.z - a.position.z;
         const card = a.userData.kind;
+        if (card === 'catapult') { for (const [id, o] of this.ents) if (id !== e.to && o.userData.side !== a.userData.side && Math.hypot(o.position.x - tp.x, o.position.z - tp.z) < 1.6) { o.userData.hurtIn = 0.5; o.userData.hitBy = a.userData.side; o.userData.hitDelay = 0.5; } }
         if (card === 'catapult') { if (!e.splash) this.boulder(new THREE.Vector3(a.position.x, 0.9, a.position.z), new THREE.Vector3(tp.x, 0.3, tp.z), 0.5); }
         else if (card === 'archer') this.bolt(new THREE.Vector3(a.position.x, 0.6, a.position.z), new THREE.Vector3(tp.x, 0.5, tp.z), a.userData.side, 0.12 + 0.05 * Math.hypot(a.userData.pdx, a.userData.pdz));
         else this.sparks.emit(tp.x - a.userData.pdx * 0.2, 0.5, tp.z - a.userData.pdz * 0.2, card === 'ram' ? 0xffc83d : 0xffffff, card === 'champion' || card === 'ram' ? 12 : 7, 1.6, 1.4, 0.09, 0.35);
-        if (e.to) { const t = this.ents.get(e.to); if (t) { if (card !== 'catapult' && card !== 'archer') this.ring(tp.x, tp.z, this.RING.white, 1.5, 0.3, 0.6); t.userData.hurt = 1; t.userData.hitBy = a.userData.side; t.userData.hitDelay = card === 'catapult' ? 0.45 : card === 'archer' ? 0.15 : 0; t.userData.big = e.big; if (e.flank) this.float(e.to, (PIECE_H[t.userData.kind] || 1) * 1.25 + 0.45, 'FLANK +' + RULES.flank, '#ffc83d', false, t.userData.hitDelay); } }
+        if (e.to) { const t = this.ents.get(e.to); if (t) { if (card !== 'catapult' && card !== 'archer') this.ring(tp.x, tp.z, this.RING.white, 1.5, 0.3, 0.6); const fly = card === 'catapult' ? 0.5 : card === 'archer' ? 0.12 + 0.05 * Math.hypot(a.userData.pdx, a.userData.pdz) : 0; if (fly) t.userData.hurtIn = fly; else t.userData.hurt = 1; t.userData.hitBy = a.userData.side; t.userData.hitDelay = fly; t.userData.big = e.big; if (e.flank) this.float(e.to, (PIECE_H[t.userData.kind] || 1) * 1.25 + 0.45, 'FLANK +' + RULES.flank, '#ffc83d', false, t.userData.hitDelay); } }
         else { B.thrones[e.throne].userData.hit = 1; this.shake(0.12); }
         break;
       }
       case 'thShot': {
         const t = B.thrones[e.side], tp = this.entPos(e.to);
         if (t && tp) this.bolt(new THREE.Vector3(t.position.x, 1.9, t.position.z), new THREE.Vector3(tp.x, 0.5, tp.z), e.side);
-        const u = this.ents.get(e.to); if (u) { u.userData.hurt = 1; u.userData.hitBy = e.side; u.userData.hitDelay = 0.2; }
+        const u = this.ents.get(e.to); if (u) { u.userData.hurtIn = 0.22; u.userData.hitBy = e.side; u.userData.hitDelay = 0.22; }
         break;
       }
       case 'die': { const x = this.gx(e.x), z = this.gz(e.y); this.sparks.emit(x, 0.45, z, TEAM[e.side].hex, 24, 2.6, 2.2, 0.12, 0.6); this.sparks.emit(x, 0.45, z, 0xffffff, 8, 2, 2, 0.09, 0.4); break; }
@@ -661,7 +669,7 @@ export class View {
       case 'breach': { const t = B.thrones[e.side]; if (t) { this.ring(t.position.x, t.position.z, this.RING.orange, 4, 0.7); this.sparks.emit(t.position.x, 2.4, t.position.z, 0xff2a3d, 20, 2, 2, 0.12, 0.6); } break; }
       case 'shield': { const x = this.gx(e.x), z = this.gz(e.y); this.ring(x, z, this.RING.white, 1.3, 0.3); break; }
       case 'push': { const p = this.entPos(e.id); if (p) this.sparks.emit(p.x, 0.3, p.z, 0xffffff, 10, 2.4, 1.2, 0.08, 0.35); break; }
-      case 'boom': { const x = this.gx(e.x), z = this.gz(e.y); if (e.small) { this.ring(x, z, this.RING.orange, 3.6, 0.45); this.sparks.emit(x, 0.4, z, 0xd9b38c, 26, 3, 2.4, 0.16, 0.6); this.flashTiles(e.x, e.y, 1, 0xffb020); this.shake(0.12); break; } this.ring(x, z, this.RING.orange, 5.2, 0.6); this.sparks.emit(x, 0.5, z, 0xffb020, 50, 4.5, 3.2, 0.2, 0.7); this.sparks.emit(x, 0.5, z, 0x5a4a6a, 20, 2, 2.5, 0.25, 0.9); this.flashTiles(e.x, e.y, 1, 0xffb020); this.shake(0.35); break; }
+      case 'boom': { const x = this.gx(e.x), z = this.gz(e.y); if (e.small && !e.landed) { (this.later || (this.later = [])).push({ at: this.time + 0.5, e: Object.assign({}, e, { landed: 1 }), m }); break; } if (e.small) { this.ring(x, z, this.RING.orange, 3.6, 0.45); this.sparks.emit(x, 0.4, z, 0xd9b38c, 26, 3, 2.4, 0.16, 0.6); this.flashTiles(e.x, e.y, 1, 0xffb020); this.shake(0.12); break; } this.ring(x, z, this.RING.orange, 5.2, 0.6); this.sparks.emit(x, 0.5, z, 0xffb020, 50, 4.5, 3.2, 0.2, 0.7); this.sparks.emit(x, 0.5, z, 0x5a4a6a, 20, 2, 2.5, 0.25, 0.9); this.flashTiles(e.x, e.y, 1, 0xffb020); this.shake(0.35); break; }
       case 'frost': { const x = this.gx(e.x), z = this.gz(e.y); this.ring(x, z, this.RING.ice, 6.5, 0.7); this.sparks.emit(x, 0.6, z, 0xbfe9ff, 40, 3.5, 1.5, 0.14, 0.8); this.flashTiles(e.x, e.y, 1, 0x9fdcff); break; }
     }
   }
@@ -721,6 +729,7 @@ export class View {
     for (const r of this.rings) if (r.visible) { r.userData.t -= dt; const k = 1 - r.userData.t / r.userData.life; r.scale.setScalar(r.userData.s * (0.4 + k * 0.9)); if (r.userData.t <= 0) r.visible = false; }
     for (const b of this.bolts) if (b.visible) { const u = b.userData; u.t += dt / u.dur; if (u.t >= 1) { b.visible = false; this.sparks.emit(u.b.x, u.b.y, u.b.z, 0xffffff, 5, 1.4, 1.2, 0.08, 0.3); continue; } b.position.lerpVectors(u.a, u.b, u.t); b.position.y += Math.sin(u.t * Math.PI) * 0.35; }
     for (const b of this.boulders) if (b.visible) { const u = b.userData; u.t += dt / u.dur; if (u.t >= 1) { b.visible = false; this.sparks.emit(u.b.x, 0.3, u.b.z, 0xd9b38c, 12, 2.2, 1.8, 0.12, 0.45); continue; } b.position.lerpVectors(u.a, u.b, u.t); b.position.y += Math.sin(u.t * Math.PI) * 2.2; b.rotation.x += dt * 9; b.rotation.z += dt * 7; }
+    while (this.later && this.later.length && this.later[0].at <= this.time) { const q = this.later.shift(); if (q.m === this.mNow) this.onEvent(q.e, q.m); }
     for (const f of this.floats) { f.t += dt; const e = this.ents.get(f.id); if (e) { f.x = e.position.x; f.z = e.position.z; } } while (this.floats.length && this.floats[0].t > 1.1) this.floats.shift();
     this.sparks.update(dt);
     this.clouds.rotation.y = t * 0.004;
@@ -824,6 +833,11 @@ export class View {
       // hops arc high, steps bob
       const jump = u.mv < 1 ? Math.sin(u.mv * Math.PI) * (C.move === 'hop' ? 0.9 : 0.16) : 0;
       d.punch = Math.max(0, (d.punch || 0) - dt * 5); d.hurt = Math.max(0, (d.hurt || 0) - dt * 5);
+      if (d.hurtIn > 0) { d.hurtIn -= dt; if (d.hurtIn <= 0) d.hurt = 1; } // an arrow or boulder in flight: flinch when it lands
+      if (d.wpn) { // level for the first tenth of a second (the hit), then back up
+        d.atk = Math.max(0, (d.atk || 0) - dt * 2.4); const pose = d.atk > 0.7 ? 1 : d.atk / 0.7; const ez = pose * pose * (3 - 2 * pose);
+        d.wpn.rotation.z = d.wpn.userData.rest * (1 - ez); d.wpn.position.x = d.wpn.userData.px + ez * 0.16;
+      }
       const age = t - d.born, din = Math.min(1, age / 0.3);
       d.inner.position.y = jump + (1 - din) * 2.2;
       const pl = d.punch * 0.42 / Math.max(0.5, Math.hypot(d.pdx || 0, d.pdz || 0));
@@ -1066,7 +1080,7 @@ export class View {
     const scene = new THREE.Scene(); scene.environment = this.envRT.texture; scene.environmentIntensity = 0.7;
     scene.add(new THREE.HemisphereLight(0xffffff, 0x664488, 1.2));
     const dl = new THREE.DirectionalLight(0xffffff, 2); dl.position.set(-2, 4, 3); scene.add(dl);
-    const p = this.makePiece(kind, side); p.userData.inner.rotation.y = -0.55; p.children[1].visible = false; scene.add(p);
+    const p = this.makePiece(kind, side); p.userData.inner.rotation.y = -0.55; p.children[1].visible = false; if (p.userData.wpn) p.userData.wpn.rotation.z = 0; scene.add(p);
     const reach = kind === 'lancer' || kind === 'champion' ? 0.45 : 0;
     const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 20);
     const h = PIECE_H[kind] || 0.9;

@@ -59,6 +59,7 @@ const S = {
 };
 
 const view = new View($('#game'));
+view.board2 = ['up', 'side'].includes(ls('cs_board2')) ? ls('cs_board2') : 'auto';
 view.shakeScale = shakeScale();
 onComfortChange(() => { view.shakeScale = shakeScale(); });
 guardContext(view.r.domElement);
@@ -252,7 +253,7 @@ function showTitle() {
 function nameCard() { return `<label class="namecard"><small>Your name</small><input id="nm" maxlength="14" placeholder="Player" value="${esc(S.name)}"></label>`; }
 function bindName() { const n = $('#nm'); if (n) n.addEventListener('change', () => { S.name = n.value.trim().slice(0, 14); save('cs_name', S.name); setSharedName(S.name); }); }
 const PLACE_NOTE = { auto: 'Tap a card, tap a square. The piece faces the nearest enemy, or else their king. To aim it yourself, press the square and swipe.', drag: 'Drag a card onto the board and hold it on a square for a moment. When the square lights up, pull the way it should walk and let go.', arrows: 'Tap a card, tap a square, then tap one of 4 big arrows. The arrow toward their king is already chosen: tap anywhere else to accept it.' };
-const LEVEL_NOTE = { easy: 'Relaxed. Good for learning.', normal: 'Plans a few seconds ahead.', hard: 'Plans ahead and never wastes energy.', elite: 'Looks further ahead and waits for the right moment.', master: 'The strongest. Looks 8 seconds ahead at 40 ideas, twice each, before every move. Same rules, energy and view as you.' };
+const LEVEL_NOTE = { easy: 'Makes sensible moves, but slowly. Good for learning.', normal: 'Plans a few seconds ahead.', hard: 'Plans ahead and never wastes energy.', elite: 'Looks further ahead and waits for the right moment.', master: 'The strongest. Looks 8 seconds ahead at 40 ideas, twice each, before every move. Same rules, energy and view as you.' };
 function couchBindings(n) {
   const pads = padIndices(); const out = ['mouse'];
   const kb = ['kb1', 'kb2'];
@@ -309,11 +310,12 @@ function showSetup(couch) {
             <div class="who">${binds.map((b, i) => `<div class="pl" style="--tc:${TEAM[i].css}"><span class="dot"></span><b>P${i + 1}</b> ${esc(bindName2(b))}</div>`).join('')}</div>
             ${grow('Add CPUs', gseg('extra', [0, 1, 2, 3, 4].filter((n) => n + S.humans <= 6).map((n) => [n, n]), Math.min(S.extra, 6 - S.humans)))}`
             : grow(S.watch ? 'CPUs' : 'Opponents', gseg('foes', [1, 2, 3, 4, 5].map((n) => [n, S.watch ? `${n + 1}` : `${n}`]), S.foes))}
-          ${cpus ? `${grow('CPU skill', gseg('level', Object.keys(LEVELS).map((k) => [k, LEVEL_LABEL[k]]), S.level))}<p class="gs-tip">${LEVEL_NOTE[S.level]}</p>` : ''}
+          ${cpus ? `${grow('CPU skill', gseg('level', Object.keys(LEVEL_LABEL).map((k) => [k, LEVEL_LABEL[k]]), S.level))}<p class="gs-tip">${LEVEL_NOTE[S.level]}</p>` : ''}
           ${modeSeg(total, couch ? humans : S.watch ? 0 : 1)}
           ${grow('Length', gseg('len', Object.entries(LENGTHS).map(([k, v]) => [k, `${v.name} <small>${v.time / 60} min</small>`]), S.len))}
         </section>
         <details class="gs-sec gs-more"${setupUi.more ? ' open' : ''}><summary>More options</summary>
+          ${!couch && S.foes === 1 ? grow('1 v 1 board', gseg('board2', [['auto', 'Auto'], ['up', 'Upright'], ['side', 'Sideways']], view.board2)) + `<p class="gs-tip">${view.board2 === 'side' ? 'You on the left, rival on the right.' : view.board2 === 'up' ? 'You at the bottom, rival at the top.' : 'You at the bottom, rival at the top. A phone held sideways turns the board sideways so it fits.'}</p>` : ''}
           ${couch ? '' : `${grow('Placing a piece', gseg('place', [['auto', 'Auto-aim'], ['drag', 'One drag'], ['arrows', 'Arrows']], S.place))}<p class="gs-tip">${PLACE_NOTE[S.place]}</p>`}
           ${grow('Fall back button', gseg('fallback', [[0, 'Off'], [1, 'On']], S.fallback ? 1 : 0))}
           <p class="gs-tip">Fall back costs 2 energy and sends all your pieces home.</p>
@@ -331,6 +333,7 @@ function showSetup(couch) {
       if (k === 'len') { S.len = v; save('cs_len', v); }
       if (k === 'fallback') { S.fallback = +v === 1; save('cs_fallback', +v ? '1' : '0'); }
       if (k === 'place') { S.place = v; save('cs_place', v); }
+      if (k === 'board2') { view.board2 = v; save('cs_board2', v); }
       if (k === 'foes') { S.foes = +v; save('cs_foes', v); }
       if (k === 'humans') { S.humans = +v; save('cs_humans', v); S.extra = Math.min(S.extra, 6 - S.humans); }
       if (k === 'extra') { S.extra = +v; save('cs_extra', v); }
@@ -882,7 +885,7 @@ async function startHost() {
       ${guests.length < 1 ? '<div class="pl empty">Waiting for friends…</div>' : ''}</div>
       <div class="opt"><span>Seats</span>${seg('seats', [2, 3, 4, 5, 6].filter((n) => n >= minSeats).map((n) => [n, n]), S.seats)}</div>
       ${modeSeg(S.seats, guests.length + 1)}
-      <div class="opt"><span>CPU skill</span>${seg('level', Object.keys(LEVELS).map((k) => [k, LEVEL_LABEL[k]]), S.level)}</div>
+      <div class="opt"><span>CPU skill</span>${seg('level', Object.keys(LEVEL_LABEL).map((k) => [k, LEVEL_LABEL[k]]), S.level)}</div>
       <div class="opt"><span>Length</span>${seg('len', Object.entries(LENGTHS).map(([k, v]) => [k, v.name]), S.len)}</div>
       <p class="sub small">Empty seats are played by CPUs.</p>
       <div class="row"><button class="btn ghost" data-back>Back</button><button class="btn go big" id="hgo" ${guests.length ? '' : 'disabled'}>Start</button></div></div>`);
@@ -1036,7 +1039,7 @@ function handleEvent(e) {
     }
     case 'out': if (mine(e.side)) $('#toasts').innerHTML = ''; sfx(mine(e.side) ? 'lose' : 'steal'); announce(`${who(e.side)} ${solo && mine(e.side) ? 'are' : 'is'} out!`, 'big', 2000); break;
     case 'keg': sfx('fuse'); break;
-    case 'boom': sfx('boom'); break;
+    case 'boom': if (e.small) setTimeout(() => sfx('boom', { v: 0.6 }), 500 / (S.speed || 1)); else sfx('boom'); break; // a boulder lands half a second after it is thrown
     case 'frost': sfx('frost'); break;
     case 'shove': sfx('kick', { v: 0.7 }); break;
     case 'win': endMatch(e.side, e.why); break;
@@ -1339,6 +1342,8 @@ function tutStep(m, dt = 0) {
   if (m.over) { if (!T.done) { T.done = true; save('cs_tut', '1'); } return; }
   if (T.shown !== T.i) { T.shown = T.i; T.allow = st.allow; if (st.enter) st.enter(m, T); tutPanel(T); }
   if (st.tick) st.tick(m, T);
+  if (T.i < TUT.length - 1 && m.p[1].breach > RULES.breach - 1.2) m.p[1].breach = RULES.breach - 1.2; // the Rival's king only falls in the last lesson
+  if (m.p[0].breach > RULES.breach - 1.2) m.p[0].breach = RULES.breach - 1.2; // and yours never does (the Ram of lesson 5 used to be able to take it)
   if (T.okT > 0) { T.okT -= dt; if (T.okT <= 0) { T.i++; T.shown = -1; } return; } // a short "done" beat, then the next lesson
   if (st.done(m, p, T)) { sfx('pickup'); T.okT = 1.3; tutPanel(T); }
 }
