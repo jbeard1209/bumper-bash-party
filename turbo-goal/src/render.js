@@ -999,6 +999,23 @@ export class CamRig {
     this.camera.lookAt(this.look);
     this.camera.fov = 60;
   }
+  // instant replay: a fixed camera inside the pitch near the corner of the goal the ball went
+  // into, on the far side from where the shot came from, turning to follow the ball and zooming in
+  goalCam(dt, ball, arena, rp) {
+    this.camera.up.set(0, 1, 0);
+    if (!rp.cam) {
+      const gz = Math.sign(rp.goalZ || ball.pos.z || 1), sx = ball.pos.x >= 0 ? -1 : 1;
+      rp.cam = { x: sx * Math.min(arena.hx - 5, arena.goalW + 9), y: 5.5, z: gz * (arena.hz - 7) };
+      this.pos.set(rp.cam.x, rp.cam.y, rp.cam.z); this.look.copy(ball.pos);
+    }
+    this.pos.set(rp.cam.x, rp.cam.y, rp.cam.z);
+    this.look.lerp(ball.pos, 1 - Math.exp(-dt * 10));
+    this.camera.position.copy(this.pos);
+    this.camera.lookAt(this.look);
+    const d = this.pos.distanceTo(ball.pos);
+    const fov = Math.max(34, Math.min(62, 2 * Math.atan(11 / Math.max(6, d)) * 57.3));
+    this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-dt * 5));
+  }
   // match intro: sweep over the stadium and land behind your car
   intro(dt, arena, k, car) {
     this.camera.up.set(0, 1, 0);

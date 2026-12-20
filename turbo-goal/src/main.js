@@ -27,9 +27,10 @@ const store = {
 };
 const isTouch = matchMedia('(pointer: coarse)').matches;
 const cfg = store.get('cfg', {
-  mode: 'classic', arena: 'sunset', size: 2, locals: 1, together: true, skill: 'pro', minutes: 5, demos: true, replays: false,
+  mode: 'classic', arena: 'sunset', size: 2, locals: 1, together: true, skill: 'pro', minutes: 5, demos: true, replays: true,
   quality: isTouch ? 'low' : 'medium', ballCam: true, name: 'Player', body0: 0, paint0: 'team', body1: 1, paint1: 'team',
 });
+if (!cfg.replayV2) { cfg.replays = true; cfg.replayV2 = 1; } // the short instant replay is on by default (the old long one was opt-in)
 cfg.name = syncName(cfg.name);
 const saveCfg = () => { setSharedName(cfg.name); store.set('cfg', cfg); };
 
@@ -521,6 +522,9 @@ function step(dt) {
     });
     if ((game.phase === 'replay') && sess.localCars.some((c) => ins[c.id] && ins[c.id].jumpPressed)) game.skipReplay();
     if (game.phase === 'replay' && sess.watch && keyPressedAny(['Space'])) game.skipReplay();
+    // any fresh key or tap skips the replay straight to kickoff; so does the clip running out
+    if (game.phase === 'replay' && sess.replay.playing && ((replaySkip && sess.replay.shown > 0.3) || sess.replay.t >= sess.replay.end)) game.skipReplay();
+    if (game.phase !== 'replay' || (sess.replay.shown || 0) > 0.3) replaySkip = false;
     if (sess.introT > 0) {
       if (sess.localCars.some((c) => ins[c.id] && ins[c.id].jumpPressed)) sess.introT = Math.min(sess.introT, 0.3);
       if (sess.watch && keyPressedAny(['Space', 'Enter'])) sess.introT = Math.min(sess.introT, 0.3);
@@ -588,7 +592,10 @@ function render(dt, f, game, sess) {
     views.forEach((v, i) => {
       if (!v.active) return;
       if (sess.watch) { const id = spec.focusId(); v.carIndex = id == null ? -1 : id; }
-      if (replaying) { v.rig.cinematic(dt, ball, view.time + i * 3, view.arena); return; }
+      if (replaying) { // twin balls: follow the one heading into the goal
+        const gz = Math.sign(sess.replay.goalZ || 1);
+        v.rig.goalCam(dt, f.balls.length > 1 ? f.balls.reduce((a, x) => (x.pos.z * gz > a.pos.z * gz ? x : a)) : ball, view.arena, sess.replay); return;
+      }
       if (sess.watch && v.carIndex < 0 && sess.introT <= 0 && game && game.phase !== 'ended') { v.rig.cinematic(dt, ball, view.time, view.arena); return; }
       const car = f.cars[v.carIndex];
       if (sess.introT > 0) { v.rig.intro(dt, view.arena, 1 - sess.introT / INTRO_T, car); return; }
@@ -611,15 +618,27 @@ function record(rp, f, t) {
   rp.frames.push({ t, d: pack(f) });
   while (rp.frames.length && rp.frames[0].t < t - 7) rp.frames.shift();
 }
+// Instant replay: the last ~2.5 s before the goal and a beat after it, with the moment the ball
+// goes in slowed down. About 3.5 s in all, from a fixed camera by the goal the ball went into.
+const REPLAY_LEAD = 2.3, REPLAY_TAIL = 0.45;
+let replaySkip = false;
+addEventListener('keydown', (e) => { if (!e.repeat && e.code !== 'Escape' && e.code !== 'KeyP') replaySkip = true; });
+for (const ev of ['pointerdown', 'touchstart']) addEventListener(ev, (e) => { if (!(e.target && e.target.closest && e.target.closest('.tpause, #spec-bar, #screen.show'))) replaySkip = true; }, { capture: true, passive: true });
 function startReplay(rp, t) {
-  rp.playing = true;
-  rp.end = rp.frames.length ? rp.frames[rp.frames.length - 1].t : t;
-  rp.start = rp.end - 4.6;
+  rp.playing = true; rp.shown = 0; rp.cam = null;
+  const last = rp.frames.length ? rp.frames[rp.frames.length - 1].t : t;
+  const goalT = rp.goalT != null ? rp.goalT : last - 1.3;
+  rp.goalT0 = goalT;
+  rp.end = Math.min(last, goalT + REPLAY_TAIL);
+  rp.start = Math.max(rp.frames.length ? rp.frames[0].t : rp.end, goalT - REPLAY_LEAD);
   rp.t = rp.start;
+  replaySkip = false;
   hud.classList.add('replaying');
 }
 function replayFrame(rp, dt, nc, nb, teams) {
-  rp.t = Math.min(rp.end, rp.t + dt * 0.85);
+  rp.shown = (rp.shown || 0) + dt;
+  const near = Math.abs(rp.t - rp.goalT0) < 0.3; // slow motion as it crosses the line
+  rp.t = Math.min(rp.end, rp.t + dt * (near ? 0.45 : 1));
   const fr = rp.frames;
   if (!rp.f) rp.f = makeFrame(nc, nb, teams);
   if (rp.f.cars.length !== nc || rp.f.balls.length !== nb) rp.f = makeFrame(nc, nb, teams);
@@ -628,7 +647,9 @@ function replayFrame(rp, dt, nc, nb, teams) {
   if (i <= 0) i = Math.max(1, Math.min(fr.length - 1, i < 0 ? fr.length - 1 : 1));
   const a = fr[i - 1], b = fr[i];
   const k = b.t > a.t ? Math.min(1, Math.max(0, (rp.t - a.t) / (b.t - a.t))) : 1;
-  return unpack(a.d, b.d, k, rp.f);
+  const f = unpack(a.d, b.d, k, rp.f);
+  for (const bl of f.balls) bl.hidden = false; // show the ball all the way into the net
+  return f;
 }
 
 // ------------------------------------------------------------------ events -> effects, sounds, messages
@@ -675,6 +696,7 @@ function handleEvents(events, game, sess) {
         break;
       case 'goal': {
         const g = e[2];
+        { const rp = sess.replay; if (rp) { rp.goalT = rp.frames.length ? rp.frames[rp.frames.length - 1].t : null; rp.goalZ = g.z; } }
         const scorer = g.scorer >= 0 ? names[g.scorer] : null;
         view.goalFx(g.x, Math.max(2, g.y), g.z, e[1]);
         view.cheer(e[1] === 0 ? 1 : -1, 1.2);
@@ -770,7 +792,7 @@ function buildScoreboard() {
     <div id="sbsub"></div>
     <div id="feed"></div>
     <div id="big"></div>
-    <div id="replaytag">REPLAY <small>${S && S.watch ? 'press Space to skip' : 'press jump to skip'}</small></div>
+    <div id="replaytag">REPLAY <small>${hasTouch ? 'tap to skip' : 'any key skips'}</small></div>
     <div id="pviews"></div>`;
   layoutHudViews(views.filter((v) => v.active).length);
 }
@@ -1245,7 +1267,7 @@ function helpScreen(back, tab = 'kb') {
         <div>💥 <b>Demolish</b>: hit an opponent at full speed (when your car trails light) to knock them out for 3 seconds.</div>
         <div>🔥 <b>Behind?</b> Your team gets extra boost and harder hits until you catch up.</div>
         <div>🧤 <b>Defend</b>: if you're the last one back, stay between the ball and your goal.</div>
-        <div>⏸️ <b>Esc</b> or <b>P</b> pauses, <b>N</b> mutes. During a replay, press jump to skip it.</div>
+        <div>⏸️ <b>Esc</b> or <b>P</b> pauses, <b>N</b> mutes. A short replay plays after each goal: any key or tap skips it (turn it off in Settings).</div>
       </div>
       <div class="row center"><button class="btn primary big" data-a="back">Got it, let's play</button></div>
     </div>`, { back, tab: (b) => helpScreen(back, b.dataset.t) });
@@ -1263,7 +1285,7 @@ function settingsScreen() {
       <div class="sec">Camera</div>
       <div class="row">${opt('ballCam', 'true', 'Ball cam', cfg.ballCam)}${opt('ballCam', 'false', 'Car cam', cfg.ballCam)}</div>
       <div class="sec">Goal replays</div>
-      <div class="row">${opt('replays', 'false', 'Off (quick kickoff)', cfg.replays)}${opt('replays', 'true', 'On', cfg.replays)}</div>
+      <div class="row">${opt('replays', 'true', 'On (3 s, any key or tap skips)', cfg.replays)}${opt('replays', 'false', 'Off (quick kickoff)', cfg.replays)}</div>
       <div class="sec">Sound</div>
       <div class="row"><button class="chip ${audio.isMuted() ? '' : 'on'}" data-a="mute">${audio.isMuted() ? 'Off' : 'On'}</button></div>
       <div class="sec">Music</div>
@@ -1443,10 +1465,15 @@ function clientStep(dt) {
   handleEvents(ev, null, s);
   if (s.introT > 0) { if (inp.jumpPressed) s.introT = Math.min(s.introT, 0.3); s.introT -= dt; if (s.introT <= 0) endIntro(); }
   const rp = s.replay;
-  if (s.phase === 'replay') {
+  if (s.phase === 'replay' && !rp.skipped) {
     if (!rp.playing) startReplay(rp, rp.frames.length ? rp.frames[rp.frames.length - 1].t : 0);
     f = replayFrame(rp, dt, s.roster.length, s.frame.balls.length, s.roster.map((r) => r.team));
+    // a guest can't end the host's replay, but a tap or key takes their own view back to the pitch
+    if ((replaySkip && rp.shown > 0.3) || rp.t >= rp.end) { rp.skipped = true; rp.playing = false; hud.classList.remove('replaying'); replaySkip = false; }
+  } else if (s.phase === 'replay') {
+    /* skipped: live view until the kickoff */
   } else {
+    rp.skipped = false;
     if (rp.playing) { rp.playing = false; hud.classList.remove('replaying'); }
     record(rp, f, performance.now() / 1000);
   }
