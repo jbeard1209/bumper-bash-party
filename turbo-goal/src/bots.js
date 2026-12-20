@@ -1,15 +1,17 @@
 // Computer players. They predict where the ball will be, pick a spot behind it that sends it
 // toward the right goal, arrive on time, jump/dodge/aerial when it is high, take turns
-// (one attacks, one supports, the last one guards the net) and grab boost when low.
+// (nearest to the ball attacks, the others trail it ready to take over: nobody is a goalie and
+// nobody parks in the net) and grab boost when low. Every level drives as fast as a person can:
+// levels differ in reactions, aim, tricks and how freely they spend boost, not in top speed.
 import { Vector3, Quaternion } from 'three';
 import { Ball, G, RIDE, THROTTLE_MAX, BOOST_MAX } from './physics.js';
 
 export const SKILLS = {
-  beginner: { name: 'Beginner', shadow: 0, react: 0.65, aim: 7, aerial: false, dodge: 0, jumpH: 4.6, boostUse: 0.1, speed: 0.68, rotate: 0.3 },
-  rookie: { name: 'Rookie', shadow: 0, react: 0.42, aim: 4.5, aerial: false, dodge: 0.1, jumpH: 5.2, boostUse: 0.3, speed: 0.78, rotate: 0.5 },
-  pro: { name: 'Pro', shadow: 0.8, react: 0.17, aim: 1.7, aerial: true, aerialH: 10, dodge: 0.6, jumpH: 6.2, boostUse: 0.85, speed: 0.85, rotate: 0.85 },
-  allstar: { name: 'All-Star', shadow: 1, react: 0.05, aim: 0.5, aerial: true, aerialH: 20, dodge: 0.95, jumpH: 6.6, boostUse: 1, speed: 0.9, rotate: 1 },
-  legend: { name: 'Legend', shadow: 1, react: 0.03, aim: 0.35, aerial: true, aerialH: 22, dodge: 1, jumpH: 6.6, boostUse: 1, speed: 0.93, rotate: 1 },
+  beginner: { name: 'Beginner', shadow: 0, react: 0.65, aim: 7, aerial: false, dodge: 0, jumpH: 4.6, boostUse: 0.25, speed: 1, rotate: 0.3 },
+  rookie: { name: 'Rookie', shadow: 0, react: 0.42, aim: 4.5, aerial: false, dodge: 0.1, jumpH: 5.2, boostUse: 0.45, speed: 1, rotate: 0.5 },
+  pro: { name: 'Pro', shadow: 0.5, react: 0.3, aim: 2.8, aerial: true, aerialH: 10, dodge: 0.4, jumpH: 6.2, boostUse: 0.7, speed: 1, rotate: 0.85 },
+  allstar: { name: 'All-Star', shadow: 1, react: 0.05, aim: 0.5, aerial: true, aerialH: 20, dodge: 0.95, jumpH: 6.6, boostUse: 0.9, speed: 1, rotate: 1 },
+  legend: { name: 'Legend', shadow: 1, react: 0.03, aim: 0.35, aerial: true, aerialH: 22, dodge: 1, jumpH: 6.6, boostUse: 1, speed: 1, rotate: 1 },
 };
 // the levels players pick from, weakest first ('ladder' is added at run time for ranked)
 export const LEVELS = ['beginner', 'rookie', 'pro', 'allstar', 'legend'];
@@ -23,6 +25,8 @@ export function mixedSkills(n, rnd = Math.random) {
   return out;
 }
 
+// the trailing cars never come closer to their own goal line than this (no goalie)
+export const COVER_MIN = 16;
 const PRED_DT = 1 / 30;
 const PRED_N = 120; // 4 s
 const _v = new Vector3(), _v2 = new Vector3(), _q = new Quaternion();
@@ -78,11 +82,14 @@ export class BotBrain {
     const ball = g.balls[bi], pred = preds[bi];
     let role = roles.get(c) || 'attack';
     // roles follow the first ball; a loose, slow ball sitting near our net that this car is
-    // closest to gets cleared instead of watched (Twin Balls goalies used to park in front of it)
-    if ((role === 'goalie' || role === 'support') && Math.abs(ball.pos.z - ownZ) < A.hz * 0.4 && ball.vel.length() < 10) {
+    // closest to gets cleared instead of watched (Twin Balls bots used to park in front of it)
+    if ((role === 'cover' || role === 'support') && Math.abs(ball.pos.z - ownZ) < A.hz * 0.4 && ball.vel.length() < 10) {
       const myD = c.pos.distanceTo(ball.pos);
       if (!g.cars.some((o) => o !== c && o.team === c.team && o.alive && o.pos.distanceTo(ball.pos) < myD)) role = 'clear';
     }
+
+    // a shot is heading into our net: whoever can reach it goes for it, whatever their turn was
+    if ((role === 'cover' || role === 'support') && g.phase === 'play' && this.threat(pred, ownZ, dirSign)) role = 'clear';
 
     this.think -= dt;
     if (this.think <= 0 && !this.seq) {
@@ -96,6 +103,13 @@ export class BotBrain {
     // in-air sequences (jump shots, dodges, aerials) and recovery
     if (!c.grounded || this.seq) { this.air(dt, ball, pred); return; }
     this.drive(dt, ball, pred);
+  }
+
+  // true when the predicted ball path ends in our goal
+  threat(pred, ownZ, dirSign) {
+    const A = this.game.arena;
+    for (const q of pred) if (Math.abs(q.p.z) > A.hz - 1) return (q.p.z - ownZ) * dirSign < 2 && Math.abs(q.p.x) < A.goalW + 3;
+    return false;
   }
 
   plan(ball, pred, role, ownZ, oppZ, dirSign) {
@@ -184,7 +198,7 @@ export class BotBrain {
       }
       return;
     }
-    // Gadget Ball: supports and goalies detour for a nearby gadget when the ball is far away
+    // Gadget Ball: trailing cars detour for a nearby gadget when the ball is far away
     if (role !== 'attack' && role !== 'clear' && g.gadgets && g.gadgets.length && !c.power && Math.abs(ball.pos.z - ownZ) > A.hz * 0.7) {
       let best = null, bd = 30;
       for (const gd of g.gadgets) { if (gd.t > 0.5) continue; const d = Math.hypot(gd.x - c.pos.x, gd.z - c.pos.z); if (d < bd) { bd = d; best = gd; } }
@@ -201,14 +215,13 @@ export class BotBrain {
       this.face.copy(ball.pos);
       return;
     }
-    // goalie: sit in front of our net between ball and goal centre
-    if (c.boost < 25 && Math.abs(ball.pos.z - ownZ) > A.hz * 1.1) {
-      const pad = this.nearPad(false, dirSign, ball);
-      if (pad) { this.target.set(pad.x, 0, pad.z); this.mode = 'boost'; this.arrive = 0; return; }
-    }
-    const gx = clamp(ball.pos.x * 0.25, -A.goalW * 0.7, A.goalW * 0.7);
-    const gz = ownZ + dirSign * clamp(Math.abs(ball.pos.z - ownZ) * 0.12 + 2.5, 2.5, 9);
-    this.target.set(gx, 0, gz);
+    // cover: the third car trails further back on the other side of the pitch from the support car.
+    // It moves up and down the field with the ball and never sits in the goal.
+    if (c.boost < 35) { const pad = this.nearPad(false, dirSign, ball); if (pad) { this.target.set(pad.x, 0, pad.z); this.mode = 'boost'; this.arrive = 0; return; } }
+    const bx = ball.pos.x;
+    const lo = ownZ + dirSign * COVER_MIN, hi = oppZ - dirSign * 8;
+    const z = clamp(ball.pos.z - dirSign * 38, Math.min(lo, hi), Math.max(lo, hi));
+    this.target.set(clamp(bx * 0.3 + (bx > 0 ? 9 : -9), -A.hx + 6, A.hx - 6), 0, z);
     this.face.copy(ball.pos);
     this.arrive = 0;
   }
@@ -261,20 +274,25 @@ export class BotBrain {
     if (this.mode === 'kickoff') want = BOOST_MAX;
     else if (this.arrive > 0.05) want = clamp(dist / Math.max(this.arrive - 0.1, 0.1), 4, BOOST_MAX);
     else if (this.mode === 'save') want = dist < 4 ? 0 : BOOST_MAX;
-    else if (this.mode === 'goalie' || this.mode === 'support' || this.mode === 'shadow') want = dist < 3 ? 0 : clamp(dist * 1.2, 0, BOOST_MAX * 0.8);
+    else if (this.mode === 'cover' || this.mode === 'support' || this.mode === 'shadow') want = dist < 3 ? 0 : clamp(dist * 2.2, 0, BOOST_MAX);
     else want = BOOST_MAX;
     want *= sk.speed;
     const turnLimit = Math.abs(ang) > 1.2 ? 12 : 99;
     want = Math.min(want, turnLimit);
-    // reverse into position if it is right behind us and close (goalie/support)
-    if ((this.mode === 'goalie' || this.mode === 'support' || this.mode === 'shadow') && Math.abs(ang) > 2.4 && dist < 10) {
+    // reverse into position if it is right behind us and close (cover/support)
+    if ((this.mode === 'cover' || this.mode === 'support' || this.mode === 'shadow') && Math.abs(ang) > 2.4 && dist < 10) {
       inp.throttle = -1; inp.steer = -inp.steer; inp.boost = false;
     } else {
       inp.throttle = sf < want - 1 ? 1 : sf > want + 3 ? -0.6 : 0.15;
-      inp.boost = sf < want - 3 && want > THROTTLE_MAX - 2 && Math.abs(ang) < 0.35 && c.boost > 0 && Math.random() < sk.boostUse + 0.1;
+      inp.boost = sf < want - (want >= BOOST_MAX ? 0.3 : 3) && want > THROTTLE_MAX - 2 && Math.abs(ang) < 0.35 && c.boost > 0 && Math.random() < sk.boostUse + 0.1;
     }
-    // stopped facing the ball as goalie/support: turn toward ball
-    if ((this.mode === 'goalie' || this.mode === 'support' || this.mode === 'save' || this.mode === 'shadow') && dist < 4) {
+    // nose against a wall or post, pushing and going nowhere: back out and turn (bots used to sit
+    // like that by their own net for seconds)
+    if (want > 6 && Math.abs(sf) < 1.5 && inp.throttle > 0 && g.phase === 'play') this.stuckT = (this.stuckT || 0) + dt; else this.stuckT = 0;
+    if (this.stuckT > 0.45) { this.backT = 0.8; this.stuckT = 0; }
+    if (this.backT > 0) { this.backT -= dt; inp.throttle = -1; inp.steer = -clamp(ang * 2.6, -1, 1); inp.boost = false; inp.slide = false; }
+    // stopped facing the ball as cover/support: turn toward ball
+    if ((this.mode === 'cover' || this.mode === 'support' || this.mode === 'save' || this.mode === 'shadow') && dist < 4) {
       const tf = _v.copy(this.face).sub(c.pos);
       const a2 = Math.atan2(tf.dot(right), tf.dot(fwd));
       inp.steer = clamp(a2 * 2, -1, 1);
@@ -429,7 +447,8 @@ export class BotBrain {
   }
 }
 
-// decide who attacks, who supports, who guards the goal (humans count as teammates)
+// decide who attacks and who trails (humans count as teammates). There is no goalie: the order is
+// re-made every frame from who is best placed, so every car takes every job in turn.
 export function assignRoles(game) {
   const roles = new Map();
   for (const team of [0, 1]) {
@@ -453,8 +472,8 @@ export function assignRoles(game) {
       let r;
       if (mates.length === 1) r = 'attack';
       else if (i === 0) r = danger ? 'clear' : 'attack';
-      else if (i === scored.length - 1) r = 'goalie';
-      else r = 'support';
+      else if (i === 1) r = 'support';
+      else r = 'cover';
       // if the human attacker is closest, the bot behind them supports
       roles.set(e.c, r);
     });

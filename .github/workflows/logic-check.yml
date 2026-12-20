@@ -50,6 +50,7 @@ jobs:
           node wobble-rush/tests/rules.mjs
           node wobble-rush/tests/school.mjs
           node turbo-goal/tests/tutorial.test.mjs
+          node turbo-goal/tests/bots.test.mjs
           node turbo-goal/side/tests/rules.mjs
           node turbo-goal/side/tests/tutorial.mjs
           node kart/tests/flyover.test.mjs
@@ -59,3 +60,4 @@ jobs:
           node kart/tests/dodge.test.mjs
           node kart/tests/lessons.test.mjs
           node tests/lock-guard.test.mjs
+          node tests/profile.test.mjs
