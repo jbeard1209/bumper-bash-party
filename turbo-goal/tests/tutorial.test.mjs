@@ -46,7 +46,8 @@ console.log('3. the ball and car are always set down inside the pitch');
     const car = mkCar(); car.pos.x = x; car.pos.z = z; car.fwd = { x: Math.sin(a * Math.PI / 4), z: Math.cos(a * Math.PI / 4) };
     for (const id of TG_LESSONS) {
       const s = lessonSetup(id, car, arena);
-      const inside = Math.abs(s.ball[0]) <= arena.hx - arena.r - 4 && Math.abs(s.ball[1]) <= arena.hz - arena.r - 6;
+      // the scoring ball sits closer to the end wall on purpose (still on the flat floor, short of the curve)
+      const inside = Math.abs(s.ball[0]) <= arena.hx - arena.r - 4 && Math.abs(s.ball[1]) <= arena.hz - arena.r - (id === 'score' ? 2 : 6);
       const apart = id !== 'hit' || Math.hypot(s.ball[0] - x, s.ball[1] - z) >= 8;
       if (!inside || !apart) { ok = false; worst = `${id} car ${x},${z} dir ${a} ball ${s.ball.map((v) => v.toFixed(1))}`; }
     }
