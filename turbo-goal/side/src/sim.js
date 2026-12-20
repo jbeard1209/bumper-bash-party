@@ -131,7 +131,8 @@ export class Car {
     if (key !== this.latchKey) {
       this.latchKey = key;
       const dot = inp.x * this.noseX() + inp.y * this.noseY();
-      this.latchSign = dot >= -0.2 * mag ? 1 : -1;
+      // pushing across the surface (up/down on the floor) does nothing; along it drives that way
+      this.latchSign = Math.abs(dot) < 0.35 * mag ? 0 : dot > 0 ? 1 : -1;
     }
     return this.latchSign;
   }
