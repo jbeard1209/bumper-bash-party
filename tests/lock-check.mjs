@@ -83,11 +83,26 @@ for (const name of process.argv.slice(2).length ? process.argv.slice(2) : ['webk
   check('3. opening the game fresh shows the lock', await waitFor(() => gameLocked(fresh), 8000));
   await fresh.close();
 
+  // Only the games list is slow here, and each slow answer holds one of the browser's few
+  // connections to the server for 20 s. Close the pages left open above first: their own lock
+  // re-checks would otherwise use those connections up and starve this page's files (WebKit
+  // then took over 45 s to even reach lock.js, a false failure).
+  await game.close(); await hub.close();
   slowList = true;
   const slow = await ctx.newPage();
-  await slow.goto(base + GAME + '/', { timeout: 60000 }).catch(() => {});
-  check('4. slow server: stored list keeps the lock', await waitFor(() => gameLocked(slow), 45000));
-  const swList = await slow.evaluate(async (g) => { const r = await fetch('../games.json'); const l = await r.json(); return !!l.find((x) => x.path.replace(/\/$/, '') === g).locked; }, GAME);
+  await slow.goto(base + GAME + '/', { timeout: 90000 }).catch(() => {});
+  // the lock can arrive from the page's first check or from its follow-up check, which reloads
+  // the page: wait for it, let any reload finish, and make sure it is still locked after
+  let slowLocked = await waitFor(() => gameLocked(slow), 75000);
+  await slow.waitForLoadState('load', { timeout: 60000 }).catch(() => {});
+  await sleep(2500);
+  slowLocked = slowLocked && await waitFor(() => gameLocked(slow), 60000);
+  check('4. slow server: stored list keeps the lock', slowLocked);
+  let swList = false;
+  for (let i = 0; i < 3 && !swList; i++) {
+    swList = await slow.evaluate(async (g) => { const r = await fetch('../games.json?t=' + Date.now()); const l = await r.json(); return !!l.find((x) => x.path.replace(/\/$/, '') === g).locked; }, GAME).catch(() => false);
+    if (!swList) await sleep(3000);
+  }
   check('4. slow server: the service worker answers with the lock kept', swList);
   await slow.close();
   slowList = false;
