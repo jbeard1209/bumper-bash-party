@@ -9,7 +9,7 @@ let fireDown = false;
 // Aim / scope is on a key (Q), never right-click: on a Mac trackpad right-click is awkward.
 // Tap Q to toggle the sights up/down; or hold Q and let go to drop them.
 let aimOn = false, aimPressT = 0;
-export function cancelAim() { aimOn = false; }
+export function cancelAim() { aimOn = false; setTouchScope(false); }
 export const settings = {
   sens: +(localStorage.getItem('bf_sens') || 1),
   fov: +(localStorage.getItem('bf_fov') || 85),
@@ -287,13 +287,25 @@ function buildTouch() {
       touch[key] = true; e.preventDefault();
     }, { passive: false });
   };
-  hold('#t-fire', 'fire', true); hold('#t-jump', 'jump'); hold('#t-crouch', 'crouch'); hold('#t-scope', 'scope', true);
+  hold('#t-fire', 'fire', true); hold('#t-jump', 'jump'); hold('#t-crouch', 'crouch');
+  // AIM is a toggle on touch: tap once to raise the sights (button lights up), tap again to drop back
+  // to hip fire. Holding it would tie up the thumb you need for FIRE. The tapping finger can still drag to look.
+  scopeBtn = root.querySelector('#t-scope');
+  scopeBtn.addEventListener('touchstart', (e) => {
+    for (const t of e.changedTouches) lookIds.set(t.identifier, [t.clientX, t.clientY]);
+    setTouchScope(!touch.scope); e.preventDefault();
+  }, { passive: false });
   const tap = (id, key) => root.querySelector(id).addEventListener('touchstart', (e) => { touch[key] = true; e.preventDefault(); }, { passive: false });
   tap('#t-reload', 'reloadP'); tap('#t-swap', 'swapP'); tap('#t-nade', 'nadeP'); tap('#t-dash', 'dashP'); tap('#t-order', 'orderP');
 }
-let touchOn = false;
+let touchOn = false, scopeBtn = null;
+function setTouchScope(v) {
+  if (!touch) return;
+  touch.scope = !!v;
+  if (scopeBtn) { scopeBtn.classList.toggle('on', touch.scope); scopeBtn.textContent = touch.scope ? 'AIM ON' : 'AIM'; scopeBtn.setAttribute('aria-pressed', touch.scope ? 'true' : 'false'); }
+}
 export function showTouch(v) {
   touchOn = !!v;
   const el = document.getElementById('touch'); if (el) el.style.display = v ? 'block' : 'none';
-  if (!v && touch) { touch.joy.x = touch.joy.y = 0; touch.fire = touch.scope = touch.jump = touch.crouch = false; }
+  if (!v && touch) { touch.joy.x = touch.joy.y = 0; touch.fire = touch.jump = touch.crouch = false; setTouchScope(false); }
 }
