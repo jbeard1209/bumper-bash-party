@@ -14,6 +14,8 @@ A one-on-one fight game where the fighters move with motion recorded from the pl
 
 Transitions are two-body too: taking the back (`gBackT`/`gBackB`), turning in from the back (`gTurnT`/`gTurnB`), sweeps (`gSweepA<pos>`/`gSweepD<pos>`) and strikes from mount, side and back (`gpMount`, `gpSide`, `gpBack`). Their meta says how far apart the roots are as the move goes (`dk`, `off`) and when the fighter underneath turns round (`turn`), and `fighter.js` follows it.
 
+Side control is keyed across the body: the fighter on top kneels beside the chest (`SIDE_AT` in `tools/author-grapple.mjs`), and `fighter.js` swings their root there, always on the far side facing the camera (both bodies are mirrored left-to-right when the pair faces the other way).
+
 ## Finish rate
 
 `node tests/finish-rate.mjs [--n 60] [--check]` plays CPU fights over the whole roster at every skill pairing and prints how they end. `--check` fails unless 30-90% of same-skill fights finish by KO, TKO or submission (pro v pro used to go to the judges 97% of the time).

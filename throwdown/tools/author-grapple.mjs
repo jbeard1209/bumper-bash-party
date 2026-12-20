@@ -20,6 +20,10 @@ const D0 = GO.map((g) => 0.4 - g);           // -> distance between the two root
 // a point written in W, for the fighter on top (converted per key with that key's distance)
 const tw = (x, y, z) => ({ w: [x, y, z] });
 const toTop = (o, d) => { const r = {}; for (const [k, val] of Object.entries(o)) r[k] = val && val.w ? v(-val.w[0], val.w[1], d - val.w[2]) : val; return r; };
+// side control: the one on top kneels beside the chest, across the body (their root at SIDE_AT in W, facing +X)
+export const SIDE_AT = [-0.46, -0.3];
+const toSide = (o) => { const r = {}; for (const [k, val] of Object.entries(o)) r[k] = val && val.w ? v(-(val.w[2] - SIDE_AT[1]), val.w[1], val.w[0] - SIDE_AT[0]) : val; return r; };
+const topConv = (o, d) => d === 'side' ? toSide(o) : toTop(o, d);
 // the fighter underneath in back control faces away (both face -Z in W): their own frame is W turned round
 const bw = (x, y, z) => ({ w: [x, y, z] });
 const toFlip = (o) => { const r = {}; for (const [k, val] of Object.entries(o)) r[k] = val && val.w ? v(-val.w[0], val.w[1], -val.w[2]) : val; return r; };
@@ -225,7 +229,7 @@ function pairFrames(name, p, role) {
   poses.tap = keys.tap ? { ...poses.deep, ...keys.tap } : poses.deep;
   const dAt = { base: d0, mid: (d0 + d1) / 2, lock: d1, deep: d1, tap: d1 };
   const flip = p.flip && role === 'bot';
-  const conv = (o, d) => { const full = { ...STANCE, ...o }; return role === 'top' ? toTop(full, d) : flip ? toFlip(full) : full; };
+  const conv = (o, d) => { const full = { ...STANCE, ...o }; return role === 'top' ? topConv(full, p.pos === 2 ? 'side' : d) : flip ? toFlip(full) : full; };
   const pts = T_KEYS.map(([t, k]) => [t * LEN, conv(poses[k], dAt[k])]);
   const n = Math.round(LEN * FPS) + 1, out = [];
   for (let f = 0; f < n; f++) {
@@ -238,7 +242,7 @@ function pairFrames(name, p, role) {
 // a simple loop or progress clip from key poses, in one body's frame (W or W turned for the back)
 function simple(keys, role, d, flip) {
   const T = keys[keys.length - 1][0], n = Math.round(T * FPS) + 1, out = [];
-  const pts = keys.map(([t, o]) => { const full = { ...STANCE, ...o }; return [t, role === 'top' ? toTop(full, d) : flip ? toFlip(full) : full]; });
+  const pts = keys.map(([t, o]) => { const full = { ...STANCE, ...o }; return [t, role === 'top' ? topConv(full, d) : flip ? toFlip(full) : full]; });
   for (let f = 0; f < n; f++) {
     const t = Math.min(T, f / FPS); let i = 0; while (i < pts.length - 2 && pts[i + 1][0] <= t) i++;
     const [t0, p0] = pts[i], [t1, p1] = pts[i + 1], u = Math.min(1, Math.max(0, (t - t0) / (t1 - t0 || 1)));
@@ -288,7 +292,7 @@ for (const [pos, to, name] of [[0, 1, 'guard'], [1, 1, 'half'], [3, 0, 'mount']]
 const gp = (base, hit, wind) => [[0, base], [0.1, with_(base, wind)], [0.2, with_(base, hit)], [0.4, base]];
 const STRIKES = {
   gpMount: { keys: gp(MOUNT, { rw: tw(0.04, 0.32, -0.62), shYaw: 0.3, lean: 0.5, crouch: 0.5, rPole: v(-0.6, 0.2, -0.3) }, { rw: tw(-0.2, 1.15, 0.05), shYaw: -0.45, lean: 0.12, rPole: v(-0.6, 0.4, -0.4) }), d: D0[3] },
-  gpSide: { keys: gp(SIDE, { rw: tw(0.04, 0.3, -0.6), shYaw: 0.3, lean: 0.95 }, { rw: tw(-0.2, 0.95, -0.05), shYaw: -0.4, lean: 0.7, rPole: v(-0.6, 0.4, -0.4) }), d: D0[2] },
+  gpSide: { keys: gp(SIDE, { rw: tw(-0.02, 0.3, -0.66), shYaw: 0.3, lean: 0.95 }, { rw: tw(-0.4, 0.95, -0.45), shYaw: -0.4, lean: 0.7, rPole: v(-0.6, 0.4, -0.4) }), d: 'side' },
   gpBack: { keys: gp(BACK_T, { rw: tw(-0.14, 0.92, -0.12), shYaw: 0.25, lean: 0.2, rPole: v(-0.6, 0.2, 0.3) }, { rw: tw(-0.32, 0.95, 0.12), shYaw: -0.35, rPole: v(-0.6, 0.4, -0.3) }), d: D0[4] },
 };
 const BACKHIT = [[0, BACK_B], [0.06, with_(BACK_B, { lean: 0.05, headYaw: 0.45, headPitch: 0.35, side: -0.12 })], [0.3, BACK_B]];
