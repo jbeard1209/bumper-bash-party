@@ -11,6 +11,8 @@ import { syncName, setSharedName } from '../../../shared/profile.js';
 import { onLeave, rumble } from '../../../shared/feel.js';
 import { Host, Client } from './net.js';
 import { makeResGovernor } from '../../../shared/perf.js';
+import { Tutor, tutorSeen, tutorEndHTML } from '../../../shared/tutor.js';
+import { SK_LESSONS, lessonStart, lessonStep, lessonDone, lessonSetup } from './tutorial.js';
 
 // ------------------------------------------------------------------ settings
 const isTouch = matchMedia('(pointer: coarse)').matches;
@@ -108,7 +110,65 @@ function startMatch(kind, opts = {}) {
   updateHud(true);
   return S;
 }
+// ------------------------------------------------------------------ tutorial (one car on a Free Play pitch, one move per lesson card)
+function stopTutor() {
+  document.body.classList.remove('sk-tut');
+  const T = S && S.tut; if (!T || !T.t) return;
+  const t = T.t; T.t = null; t.stop('quit');
+}
+function tutPlace(g, id) {
+  const P = lessonSetup(id, g.cars[0]);
+  if (P.car) g.cars[0].place(P.car[0], P.car[1]);
+  g.ball.reset(P.ball[0], P.ball[1]);
+}
+function startTutorial() {
+  const sess = startMatch('local', { mode: 'free', tut: true });
+  const g = sess.game, T = sess.tut = { L: null, t: null, again: 0 };
+  const kb = (k) => `<kbd>${k}</kbd>`;
+  const words = {
+    drive: { say: { touch: 'Push the left side to drive', keys: `Drive with ${kb('A')} and ${kb('D')}` }, sub: 'Push the other way to turn round' },
+    boost: { say: { touch: 'Hold BOOST', keys: `Hold ${kb('Shift')} to boost` }, sub: 'It refills while your wheels are down', point: '.tboost' },
+    jump: { say: { touch: 'Tap JUMP', keys: `Press ${kb('Space')} to jump` }, sub: 'Hold it to jump higher', point: '.tjump' },
+    flip: { say: { touch: 'Tap JUMP twice while pushing sideways', keys: `Jump, then ${kb('D')} + ${kb('Space')} again` }, sub: 'A flip: a burst of speed and your hardest hit', point: '.tjump', help: 'Keep holding a direction on the second tap', helpAfter: 8 },
+    hit: { say: 'Drive into the ball', sub: 'The faster you hit it, the further it goes' },
+    score: { say: { touch: 'Hold BOOST into the ball to score', keys: 'Boost into the ball to score' }, sub: 'The goals are up the ramps on the end walls', ok: 'GOAL!', hold: 1.6, help: 'Hold boost the whole way: the ball pops up the ramp', helpAfter: 9 },
+  };
+  const steps = SK_LESSONS.map((id) => ({
+    id, ...words[id], point: hasTouch ? words[id].point || null : null,
+    enter: () => { if (S !== sess) return; tutPlace(g, id); T.L = lessonStart(id, g.cars[0]); },
+    check: () => S === sess && !!T.L && T.L.id === id && lessonDone(T.L),
+    paused: () => S !== sess || sess.paused,
+  }));
+  document.body.classList.add('sk-tut');
+  T.t = new Tutor({ game: 'side-kick', accent: '#2f8cff', dock: 'top', steps, onEnd: (why) => {
+    if (S !== sess || !T.t) return;
+    T.t = null;
+    quitToMenu();
+    if (why === 'done') tutorialDone();
+  } });
+  T.t.start();
+}
+// every frame of the tutorial: feed the lesson the sim's events, put a dead ball back
+function tutTick(ev, dt) {
+  const T = S.tut, g = S.game; if (!T || !T.L || !T.t) return;
+  if (lessonStep(T.L, g.cars[0], g.ball, dt, ev) === 'reset') T.again = 1;
+  if (ev.some((e) => e.t === 'kickoff')) T.again = 1; // any goal makes the sim run a kickoff: set the lesson up again after it
+  if (g.phase === 'goal' && !lessonDone(T.L)) g.phaseT = Math.min(g.phaseT, 0.4);
+  if (T.again && g.phase === 'play') { T.again = 0; tutPlace(g, T.L.id); }
+}
+function tutorialDone() {
+  openScreen(`<div class="panel narrow tutdone">${tutorEndHTML({ title: 'You’re ready for Side Kick!', icon: '⚽', points: [
+    ['🥅', '<b>Most goals in 2 minutes wins.</b> Level? Next goal wins.'],
+    ['🤸', '<b>Flip into the ball</b> for your hardest shots.'],
+    ['🚀', '<b>Jump, then hold boost to fly.</b> Push a way to point the nose.'],
+    ['🧱', '<b>Drive up the walls</b> and along the ceiling to reach high balls.'],
+  ], buttons: [['Quick play', 'data-a="quick"', 'btn primary'], ['Again', 'data-a="again"', 'btn'], ['All the controls', 'data-a="help"', 'btn'], ['Menu', 'data-a="menu"', 'btn']] })}</div>`, {
+    quick: () => { startMatch('local', { size: 1 }); }, again: () => startTutorial(), help: () => helpScreen(titleScreen), menu: () => titleScreen(),
+  });
+}
+
 function clearSession() {
+  stopTutor();
   if (S && S.kind === 'watch') spec.stop();
   if (S && S.host && S.kind !== 'host') { /* keep */ }
   S = null;
@@ -197,6 +257,7 @@ function simFrame(dt) {
   const steps = (gg) => { S.prev = snapCars(gg); S.prev.ball = { x: gg.ball.x, y: gg.ball.y }; botTick(gg); n++; };
   g.update(dt, steps);
   const ev = g.takeEvents();
+  if (S.tut) tutTick(ev, dt);
   for (const e of ev) handleEvent(e, g.cars);
   if (S.kind === 'host') hostSend(dt, ev);
   if (!S) return null;
@@ -347,7 +408,7 @@ function updateHud(force) {
   set('clock', els.clock, clk);
   const ot = g.overtime ? 'ot' : '';
   if (hudCache.ot !== ot) { hudCache.ot = ot; els.clock.className = ot; }
-  const sub = free ? 'Free play · R resets the ball' : g.overtime ? 'Overtime · next goal wins' : g.clock <= 0 && g.phase === 'play' ? 'Time! Ends when the ball hits the floor' : '';
+  const sub = S.tut ? '' : free ? 'Free play · R resets the ball' : g.overtime ? 'Overtime · next goal wins' : g.clock <= 0 && g.phase === 'play' ? 'Time! Ends when the ball hits the floor' : '';
   set('sub', els.sub, sub);
   // boost gauges
   const list = S.kind === 'client' ? [S.you] : S.localCars;
@@ -417,6 +478,7 @@ function titleScreen() {
         <button class="btn primary big" data-a="quick">⚡ Quick Play <small>1v1 vs ${LEVELS[cfg.level].name}</small></button>
         <button class="btn big" data-a="custom">🏟️ Custom Match</button>
         <button class="btn big" data-a="online">🌐 Play Online</button>
+        <button class="btn big${tutorSeen('side-kick') ? '' : ' newtut'}" data-a="tutorial">🎓 Tutorial${tutorSeen('side-kick') ? '' : ' <small>NEW? START HERE · 1 MIN</small>'}</button>
         <div class="row">
           <button class="btn" data-a="free">🏋️ Free Play</button>
           <button class="btn" data-a="watch">👀 Watch bots</button>
@@ -432,6 +494,7 @@ function titleScreen() {
     custom: () => setupScreen(),
     online: () => onlineScreen(),
     free: () => startMatch('local', { mode: 'free' }),
+    tutorial: () => startTutorial(),
     watch: () => watchScreen(),
     help: () => helpScreen(titleScreen),
     settings: () => settingsScreen(),
@@ -478,6 +541,7 @@ function helpScreen(back) {
   openScreen(`
     <div class="panel wide help">
       <h2>🎮 How to play</h2>
+      ${back === titleScreen ? '<div class="row center" style="margin:0 0 10px"><button class="btn primary" data-a="tutorial">▶ Play the 1-minute tutorial</button></div>' : ''}
       <p class="lead">Two teams, one ball, two goals up on the end walls. The goals sit above the curved ramps, so roll the ball up the ramp, pop it into the air, or fly up and smash it in. Most goals in 2 minutes wins; a tie goes to golden-goal overtime.</p>
       <div class="grid2">
         <div><h3>${hasTouch ? 'Touch' : 'Keyboard'}</h3><table>${rows(hasTouch ? HELP_TOUCH : HELP_KEYS)}</table></div>
@@ -493,7 +557,7 @@ function helpScreen(back) {
         <div>🎬 A short replay plays after each goal: any key or tap skips it (turn it off in Settings).</div>
       </div>
       <div class="row center"><button class="btn primary" data-a="back">Got it</button></div>
-    </div>`, { back });
+    </div>`, { back, tutorial: () => startTutorial() });
 }
 function settingsScreen() {
   openScreen(`
@@ -524,6 +588,7 @@ function settingsScreen() {
 function pauseMenu() {
   if (!S || S.kind === 'attract') return;
   if (S.kind === 'local') S.paused = true;
+  if (S.tut && S.tut.t) S.tut.t.show(false);
   showTouch(false);
   audio.stopEngines();
   const online = S.kind === 'host' || S.kind === 'client';
@@ -537,12 +602,13 @@ function pauseMenu() {
         <button class="btn" data-a="help">🎮 Controls</button>
         <button class="btn danger" data-a="quit">${online ? 'Leave game' : 'Quit to menu'}</button>
       </div>
-    </div>`, { resume: () => resume(), restart: () => startMatch('local', S.opts), help: () => helpScreen(pauseMenu), quit: () => quitToMenu() });
+    </div>`, { resume: () => resume(), restart: () => (S.tut ? startTutorial() : startMatch('local', S.opts)), help: () => helpScreen(pauseMenu), quit: () => quitToMenu() });
 }
 function resume() {
   if (!S) return;
   S.paused = false;
   closeScreen();
+  if (S.tut && S.tut.t) S.tut.t.show(true);
   showTouch(hasTouch && (S.kind === 'local' || S.kind === 'host' || S.kind === 'client'));
   last = performance.now();
 }
@@ -752,7 +818,7 @@ function clientFrame(dt) {
 
 // ------------------------------------------------------------------ boot
 // Free Play: R puts the ball back in the air
-addEventListener('keydown', (e) => { if (e.code === 'KeyR' && S && S.free && !S.paused) { S.game.ball.reset((Math.random() - 0.5) * 20, 8); S.game.ball.vy = 4; } });
+addEventListener('keydown', (e) => { if (e.code === 'KeyR' && S && S.free && !S.tut && !S.paused) { S.game.ball.reset((Math.random() - 0.5) * 20, 8); S.game.ball.vy = 4; } });
 window.__sk = { get S() { return S; }, view, cfg, startMatch, titleScreen, setupScreen };
 // test hooks for online play without a network: a fake host whose guest is driven by the test
 window.__sk.fakeHost = (guestName = 'Guest') => {

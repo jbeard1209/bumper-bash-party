@@ -19,6 +19,8 @@ import { makeTension } from '../../shared/tension.js';
 import { syncName, setSharedName } from '../../shared/profile.js';
 import { startPadMenu } from '../../shared/padmenu.js';
 import { Host, Client } from './net.js';
+import { Tutor, tutorSeen, tutorEndHTML } from '../../shared/tutor.js';
+import { TG_LESSONS, lessonStart, lessonStep, lessonDone, lessonSetup } from './tutorial.js';
 
 // ------------------------------------------------------------------ settings
 const store = {
@@ -126,6 +128,73 @@ async function startLocal(watch = false) {
   if (watch) spec.start(); else spec.stop();
   document.body.classList.toggle('tg-watch', watch);
   await prepMatch(game, players);
+}
+
+// ------------------------------------------------------------------ tutorial (one car on a Free Play pitch, one move per lesson card)
+function stopTutor() {
+  document.body.classList.remove('tg-tut');
+  const T = S && S.tut; if (!T || !T.t) return;
+  const t = T.t; T.t = null; t.stop('quit');
+}
+function tutPlace(game, id) {
+  const c = game.cars[0], b = game.balls[0], f = c.forward();
+  const P = lessonSetup(id, { pos: c.pos, fwd: { x: f.x, z: f.z } }, game.arena);
+  if (P.car) { c.place(P.car[0], P.car[1], P.car[2]); c.boost = 100; }
+  b.reset(P.ball[0], P.ball[1], false);
+}
+async function startTutorial() {
+  stopTutor(); stopAttract(); spec.stop(); document.body.classList.remove('tg-watch');
+  const me = buildPlayers([], false).find((p) => !p.bot && p.local === 0) || { name: cfg.name || 'Player', local: 0, body: 0, paint: 'team', bot: false };
+  const players = [{ ...me, team: 0 }];
+  const game = new Game({ arena: 'sunset', mode: 'practice', minutes: 99, demos: false, players });
+  const T = { L: null, t: null };
+  const sess = S = makeSession('local', game, { watch: false, tut: T });
+  await prepMatch(game, players);
+  if (S !== sess) return;
+  const car = game.cars[0];
+  const kb = (k) => `<kbd>${k}</kbd>`;
+  const words = {
+    drive: { say: { touch: 'Push the left side to drive', keys: `Drive with ${kb('W')}${kb('A')}${kb('S')}${kb('D')}` }, sub: { touch: 'The car turns toward where you push', keys: 'W is gas. A and D steer.' } },
+    boost: { say: { touch: 'Hold BOOST', keys: `Hold ${kb('Shift')} to boost` }, sub: 'Rocket speed. Glowing pads refill it.', point: '.tboost' },
+    jump: { say: { touch: 'Tap JUMP', keys: `Press ${kb('Space')} to jump` }, sub: 'Hold it to jump higher', point: '.tjump' },
+    dash: { say: { touch: 'Tap JUMP twice while pushing forward', keys: `Jump, then ${kb('W')} + ${kb('Space')} again` }, sub: 'That is a dash: your power shot', point: '.tjump', help: 'Keep holding a direction on the second tap', helpAfter: 8 },
+    hit: { say: 'Drive into the ball', sub: 'Boost or dash into it to hit it harder', help: 'Lost it? The arrow at the screen edge points to the ball', helpAfter: 10 },
+    score: { say: 'Knock it into the orange goal', sub: 'More goals when the clock hits 0:00 wins', ok: 'GOAL!', hold: 1.8, help: 'Missed? The ball comes back when it stops', helpAfter: 12 },
+  };
+  const steps = TG_LESSONS.map((id) => ({
+    id, ...words[id], point: hasTouch ? words[id].point || null : null,
+    enter: () => { if (S !== sess) return; tutPlace(game, id); T.L = lessonStart(id, car); },
+    check: () => S === sess && !!T.L && T.L.id === id && lessonDone(T.L),
+    paused: () => S !== sess || sess.paused,
+  }));
+  document.body.classList.add('tg-tut');
+  T.t = new Tutor({ game: 'turbo-goal', accent: '#2f8cff', dock: 'top', steps, onEnd: (why) => {
+    if (S !== sess || !T.t) return;
+    T.t = null;
+    quitToMenu();
+    if (why === 'done') tutorialDone();
+  } });
+  T.t.start();
+}
+// every frame of the tutorial: feed the lesson its events, put a dead ball back
+function tutTick(sess, game, events, dt) {
+  const T = sess.tut; if (!T || !T.L || !T.t) return;
+  if (lessonStep(T.L, game.cars[0], game.balls[0], dt, events) === 'reset') T.again = 0.01;
+  // any goal (an own goal, or an earlier lesson's ball rolling in) makes the game run a kickoff:
+  // set the lesson up again once that is done
+  if (events.some((e) => e[0] === 'kickoff')) T.again = 0.01;
+  if (game.phase === 'goal' && !lessonDone(T.L)) game.phaseT = Math.min(game.phaseT, 0.4); // and do not make the learner sit through the celebration
+  if (T.again && game.phase === 'play') { T.again = 0; tutPlace(game, T.L.id); }
+}
+function tutorialDone() {
+  openScreen(`<div class="panel narrow tutdone">${tutorEndHTML({ title: 'You’re ready for kickoff!', icon: '⚽', points: [
+    ['🥅', '<b>More goals wins.</b> Level at 0:00? Overtime: next goal wins.'],
+    ['🚀', '<b>Jump, then hold boost to fly</b> up to high balls.'],
+    ['📷', `<b>Ball cam</b> (${hasTouch ? 'CAM' : 'F'}) keeps the ball on screen.`],
+    ['🧤', '<b>Last one back?</b> Stay between the ball and your goal.'],
+  ], buttons: [['Quick play', 'data-a="quick"', 'btn primary'], ['Again', 'data-a="again"', 'btn'], ['All the controls', 'data-a="help"', 'btn'], ['Menu', 'data-a="menu"', 'btn']] })}</div>`, {
+    quick: () => { cfg.mode = 'classic'; startLocal(); }, again: () => startTutorial(), help: () => helpScreen(titleScreen), menu: () => titleScreen(),
+  });
 }
 
 // ------------------------------------------------------------------ training packs (one player, fixed shots)
@@ -516,7 +585,7 @@ function step(dt) {
       if (i === 0) touchDrive(inp, c, rigs[0].camera, touchMem);
       rigs[i].lookYaw = inp.look || 0;
       if (inp.cam) { rigs[i].ballCam = !rigs[i].ballCam; if (i === 0) { cfg.ballCam = rigs[0].ballCam; saveCfg(); } toast(rigs[i].ballCam ? 'Ball cam ON' : 'Ball cam OFF', i); }
-      if (inp.drill && game.mode === 'practice') { const k = game.serve(c.id); if (k) toast(`🏋️ ${k.name}: ${k.tip}`, i); }
+      if (inp.drill && game.mode === 'practice' && !sess.tut) { const k = game.serve(c.id); if (k) toast(`🏋️ ${k.name}: ${k.tip}`, i); }
       if (inp.drill && game.train) game.retryShot();
       ins[c.id] = inp;
     });
@@ -560,6 +629,7 @@ function step(dt) {
 
   const events = game.takeEvents();
   const f = liveFrame(game);
+  if (sess.tut) tutTick(sess, game, events, dt);
   handleEvents(events, game, sess);
   // replay recording / playback
   const rp = sess.replay;
@@ -951,6 +1021,7 @@ function togglePause() {
   }
   S.paused = !S.paused;
   if (S.paused) { pauseMenu(); audio.stopEngines(); } else closeScreen();
+  if (S.tut && S.tut.t) S.tut.t.show(!S.paused);
 }
 function rankedForfeits() { return !!(S && S.ranked && !S.ranked.res && S.game && S.game.phase !== 'ended' && S.game.clock > 20); }
 function pauseMenu() {
@@ -967,16 +1038,17 @@ function pauseMenu() {
         <button class="btn danger" data-a="quit">${rankedForfeits() ? 'Quit match (counts as a loss)' : 'Quit match'}</button>
       </div>
     </div>`, {
-    resume: () => { if (S) S.paused = false; closeScreen(); },
+    resume: () => { if (S) S.paused = false; closeScreen(); if (S && S.tut && S.tut.t) S.tut.t.show(true); },
     cam: () => { rigs[0].ballCam = !rigs[0].ballCam; cfg.ballCam = rigs[0].ballCam; saveCfg(); pauseMenu(); },
     mute: () => { audio.toggleMute(); pauseMenu(); },
     help: () => helpScreen(pauseMenu),
     quit: () => { const fo = rankedForfeits(); if (fo) rankedResult(S, S.game.cars, -1, true); quitToMenu(); if (fo) ladderScreen(); },
     retry: () => { if (S && S.game && S.game.train) { S.game.retryShot(); S.paused = false; closeScreen(); } },
-    restart: () => { if (!S || S.kind !== 'local') return; if (S.pack) { const id = S.pack; quitToMenu(); startTraining(id); return; } const w = S.watch; quitToMenu(); startLocal(w); },
+    restart: () => { if (!S || S.kind !== 'local') return; if (S.tut) { quitToMenu(); startTutorial(); return; } if (S.pack) { const id = S.pack; quitToMenu(); startTraining(id); return; } const w = S.watch; quitToMenu(); startLocal(w); },
   });
 }
 function quitToMenu() {
+  stopTutor();
   if (S && S.host) S.host.close();
   if (S && S.client) S.client.close();
   S = null;
@@ -1084,8 +1156,8 @@ function titleScreen() {
           <div class="fe-pair"><button class="fe-item" data-a="surprise">🎲 Surprise me</button><button class="fe-item" data-a="custom">Custom match</button></div>
           <button class="fe-item" data-a="online">Play online<small>ROOM CODE</small></button>
           <div class="fe-pair"><button class="fe-item" data-a="ranked">Ranked<small class="rk">${rank}</small></button><button class="fe-item" data-a="stats">My stats</button></div>
-          <div class="fe-pair"><button class="fe-item" data-a="practice">Free play</button><button class="fe-item" data-a="training">Training</button></div>
-          <div class="fe-pair"><button class="fe-item" data-a="help">How to play</button><button class="fe-item" data-a="settings">Settings</button></div>
+          <div class="fe-pair"><button class="fe-item${tutorSeen('turbo-goal') ? '' : ' newtut'}" data-a="tutorial">Tutorial${tutorSeen('turbo-goal') ? '' : '<i>NEW</i>'}</button><button class="fe-item" data-a="help">How to play</button></div>
+          <div class="fe-pair three"><button class="fe-item" data-a="practice">Free play</button><button class="fe-item" data-a="training">Training</button><button class="fe-item" data-a="settings">Settings</button></div>
         </div>
       </div>
     </div>` : `
@@ -1101,6 +1173,7 @@ function titleScreen() {
         <button class="btn big" data-a="online">🌐 Play Online</button>
         <button class="btn big" data-a="side">↔️ Side Kick <small class="rk">2D side view</small></button>
         <div class="row">
+          <button class="btn" data-a="tutorial">🎓 Tutorial</button>
           <button class="btn" data-a="practice">🏋️ Free Play</button>
           <button class="btn" data-a="training">🎯 Training</button>
           <button class="btn" data-a="stats">📊 My stats</button>
@@ -1117,6 +1190,7 @@ function titleScreen() {
     // Variety research (party games rotate modes/maps so sessions stay fresh): pick a new mode + arena each time.
     practice: () => { cfg.mode = 'practice'; saveCfg(); startLocal(); },
     training: () => trainingScreen(),
+    tutorial: () => startTutorial(),
     ranked: () => ladderScreen(),
     stats: () => statsScreen(),
     surprise: () => { cfg.mode = pickNew(Object.keys(MODES).filter((m) => m !== 'practice'), cfg.mode); cfg.arena = pickNew(Object.keys(ARENAS), cfg.arena); saveCfg(); startLocal(); },
@@ -1235,6 +1309,7 @@ function helpScreen(back, tab = 'kb') {
   openScreen(`
     <div class="panel wide help">
       <h2>How to play</h2>
+      ${S ? '' : '<div class="row center" style="margin:0 0 10px"><button class="btn primary" data-a="tutorial">▶ Play the 1-minute tutorial</button></div>'}
       <div class="hgoal">
         <svg viewBox="0 0 320 120" class="pitch">
           <rect x="20" y="10" width="280" height="100" rx="22" fill="#2f7d3a" stroke="#fff" stroke-width="2"/>
@@ -1270,7 +1345,7 @@ function helpScreen(back, tab = 'kb') {
         <div>⏸️ <b>Esc</b> or <b>P</b> pauses, <b>N</b> mutes. A short replay plays after each goal: any key or tap skips it (turn it off in Settings).</div>
       </div>
       <div class="row center"><button class="btn primary big" data-a="back">Got it, let's play</button></div>
-    </div>`, { back, tab: (b) => helpScreen(back, b.dataset.t) });
+    </div>`, { back, tab: (b) => helpScreen(back, b.dataset.t), tutorial: () => startTutorial() });
 }
 
 function settingsScreen() {
@@ -1496,6 +1571,7 @@ const INTRO_T = 3; // short: players want to get to kickoff (jump skips it)
 const twistNow = () => (S && (S.twist || (S.game && S.game.twist))) || null;
 function startIntro(arena, mode) {
   if (!S) return;
+  if (S.tut) { S.introT = 0.01; return; } // tutorial: the lesson cards do the talking
   if (S.pack) { // training: no team flyover, the first shot banner is the intro
     S.introT = 0.01;
     const n = hud.querySelectorAll('.sbn');
@@ -1563,8 +1639,8 @@ function keyName(what) {
 const K = (w) => `<kbd>${keyName(w)}</kbd>`;
 function makeTips() {
   let played = 0;
-  try { played = +(localStorage.getItem('tg-played') || 0); localStorage.setItem('tg-played', String(played + 1)); } catch (e) { /* ignore */ }
-  return { on: played < 3, shown: new Set(), start: performance.now(), boosted: false, jumped: false, t: 0 };
+  try { played = +(localStorage.getItem('tg-played') || 0); if (!(S && S.tut)) localStorage.setItem('tg-played', String(played + 1)); } catch (e) { /* ignore */ }
+  return { on: played < 3 && !(S && S.tut), shown: new Set(), start: performance.now(), boosted: false, jumped: false, t: 0 };
 }
 function showTip(html) {
   let tip = $('#tip');

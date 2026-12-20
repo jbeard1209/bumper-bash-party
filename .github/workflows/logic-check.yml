@@ -47,7 +47,9 @@ jobs:
           node crown/tests/rules.mjs
           node wobble-rush/tests/rules.mjs
           node wobble-rush/tests/school.mjs
+          node turbo-goal/tests/tutorial.test.mjs
           node turbo-goal/side/tests/rules.mjs
+          node turbo-goal/side/tests/tutorial.mjs
           node kart/tests/flyover.test.mjs
           node boxfire/tests/arena-size.test.mjs
           node boxfire/tests/team-play.test.mjs
