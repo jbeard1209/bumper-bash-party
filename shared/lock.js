@@ -35,27 +35,56 @@
     const add = () => { document.body.appendChild(el); document.getElementById('fe-boot')?.remove(); };
     if (document.body) add(); else addEventListener('DOMContentLoaded', add);
   };
+  // A lock seen in this tab is remembered for a while. Safari gives up on the blocking check below
+  // after about 10 s on a slow connection; without the memory the game then opened, the follow-up
+  // check found the lock and reloaded, and the page looped between playable and locked.
+  const KEY = 'gn.lock.' + folder, KEEP = 10 * 60 * 1000;
+  const remember = (g) => { try { sessionStorage.setItem(KEY, JSON.stringify({ t: Date.now(), title: g.title })); } catch { /* storage off */ } };
+  const forget = () => { try { sessionStorage.removeItem(KEY); } catch { /* storage off */ } };
+  const remembered = () => { try { const m = JSON.parse(sessionStorage.getItem(KEY) || 'null'); return m && Date.now() - m.t < KEEP ? m : null; } catch { return null; } };
+
   // synchronous so the notice is up before the game's module code runs
+  let answered = false;
   try {
     const x = new XMLHttpRequest();
     x.open('GET', listURL(), false);
     x.send();
-    if (x.status === 200) { const g = entry(x.responseText); if (g && g.locked) show(g); }
-  } catch { /* no games list: let the game load */ }
-  if (window.__gameLocked) return;
+    if (x.status === 200) {
+      answered = true;
+      const g = entry(x.responseText);
+      if (g && g.locked) { remember(g); show(g); } else forget();
+    }
+  } catch { /* no answer: handled below */ }
+  // no answer in time (slow connection): keep a lock this tab already knows about
+  if (!answered && !window.__gameLocked) { const m = remembered(); if (m) show({ title: m.title || 'This game' }); }
+
+  let busy = false;
+  const ask = async () => {
+    const r = await fetch(listURL(), { cache: 'no-store' });
+    return r.ok ? entry(await r.text()) : undefined;
+  };
+  if (window.__gameLocked) {
+    // showing the notice: open the game by itself once the lock is lifted
+    const lifted = async () => {
+      if (busy || document.visibilityState === 'hidden') return;
+      busy = true;
+      try { const g = await ask(); if (g !== undefined && !(g && g.locked)) { forget(); location.reload(); } else if (g && g.locked) remember(g); } catch { /* try again next time */ }
+      busy = false;
+    };
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') lifted(); });
+    addEventListener('online', lifted);
+    setInterval(lifted, 30000);
+    return;
+  }
 
   // Already running: a lock that arrives now reloads the page, which stops the game (sound,
   // timers, online room) cleanly and brings up the notice above.
-  let busy = false;
   const recheck = async () => {
     if (busy || window.__gameLocked || document.visibilityState === 'hidden') return;
     busy = true;
     try {
-      const r = await fetch(listURL(), { cache: 'no-store' });
-      if (r.ok) {
-        const g = entry(await r.text());
-        if (g && g.locked) { show(g); setTimeout(() => location.reload(), 50); }
-      }
+      const g = await ask();
+      if (g && g.locked) { remember(g); show(g); setTimeout(() => location.reload(), 50); }
     } catch { /* offline or a hiccup: try again next time */ }
     busy = false;
   };

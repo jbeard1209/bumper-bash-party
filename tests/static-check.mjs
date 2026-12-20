@@ -16,13 +16,13 @@ const problems = [];
 const bad = (file, msg) => problems.push(`${file}: ${msg}`);
 
 // Not ours to check: copied libraries, generated files, and one-off authoring tools.
-const SKIP_DIR = /^(\.git|node_modules|vendor|lib|tools|pose)$/;
+const SKIP_DIR = /^(\.git|node_modules|vendor|lib|tools|pose)$/; // .github is still read
 const files = [];
 (function walk(dir) {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) { if (!SKIP_DIR.test(name)) walk(p); continue; }
-    if (/\.(html|js|mjs|css|json)$/.test(name)) files.push(p);
+    if (/\.(html|js|mjs|css|json|md|yml)$/.test(name)) files.push(p);
   }
 })(root);
 
@@ -66,6 +66,7 @@ for (const f of files) {
     try { JSON.parse(raw); } catch (e) { bad(name, `not valid JSON (${e.message})`); }
     continue;
   }
+  if (/\.(md|yml)$/.test(f)) continue; // only the conflict-marker test applies
   const html = f.endsWith('.html');
   const src = noComments(raw, html);
   if (!f.endsWith('.css') && /(^|[;{}\s])debugger\s*;/.test(src)) bad(name, 'a `debugger` statement was left in');
