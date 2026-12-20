@@ -4,7 +4,7 @@
 import { W, H, GY0, GY1, BALL_R, CL, CH, RIDE, G_CAR, JUMP_V, predict, goalWithin } from './sim.js';
 
 export const LEVELS = {
-  rookie: { name: 'Rookie', react: 0.45, err: 3.5, boostUse: 0.15, flip: 0.15, maxH: 4.2, aerial: false, speed: 0.72, jumpSkill: 0.5 },
+  rookie: { name: 'Rookie', react: 0.6, err: 4, boostUse: 0.05, flip: 0.05, maxH: 3.6, aerial: false, speed: 0.58, jumpSkill: 0.4 },
   pro: { name: 'Pro', react: 0.17, err: 0.9, boostUse: 0.7, flip: 0.8, maxH: 9.5, aerial: true, speed: 1, jumpSkill: 0.85 },
   allstar: { name: 'All-Star', react: 0.07, err: 0.3, boostUse: 1, flip: 1, maxH: 16, aerial: true, speed: 1, jumpSkill: 1 },
 };
@@ -50,7 +50,7 @@ export class Bot {
   think(dt) {
     const g = this.game, c = this.car, inp = this.inp;
     inp.jumpPressed = false;
-    if (g.phase === 'count') { inp.x = 0; inp.y = 0; inp.jump = false; inp.boost = false; return inp; }
+    if (g.phase === 'count' || g.phase === 'replay') { inp.x = 0; inp.y = 0; inp.jump = false; inp.boost = false; return inp; }
     this.planT -= dt;
     if (this.planT <= 0) { this.planT = this.L.react * (0.8 + this.rnd() * 0.4); this.replan(); }
     if (g.phase === 'goal' || g.phase === 'over') { this.celebrate(dt); return inp; }
@@ -88,6 +88,13 @@ export class Bot {
       this.plan = { kind: 'pos', x: tx, t: 1 };
       return;
     }
+    // the ball is flying around their end and we can't be first to it: drop back to cover the
+    // rebound instead of chasing (a hard clearance comes all the way back off the end wall)
+    if (!danger && (b.x - c.x) * d > 10 && Math.hypot(b.vx, b.vy) > 16 && L.react < 0.3) {
+      const own = -d * W;
+      this.plan = { kind: 'pos', x: clamp((b.x + own * 2) / 3, -W + 7, W - 7), t: 0.8 };
+      return;
+    }
     // attack: earliest reachable contact point, hitting towards their goal (or anywhere away from ours)
     const gx = d * (W + 2), gy = (GY0 + GY1) / 2 + 1.5;
     const sp = 14 * L.speed + (c.boost > 20 ? 6 * L.boostUse : 0);
@@ -121,6 +128,8 @@ export class Bot {
       this.plan = { kind: 'pos', x: clamp(b.x + d * 5, -W + 3, W - 3), t: 0.4 };
       return;
     }
+    // the ball is heading for our goal and we're behind it: race back to the goal mouth, flat out
+    if (wrong && danger) { this.plan = { kind: 'back', x: -d * (W - 6), t: 0.3, rush: true }; return; }
     this.plan = { kind: wrong ? 'back' : 'pos', x: clamp(lx - d * (wrong ? 8 : 4), -W + 3, W - 3), t: 1.2 };
   }
   isClosest() {
@@ -152,7 +161,7 @@ export class Bot {
       const early = hot && want < vAlong - 6 && Math.abs(dx) > 6;
       inp.x = fwdSign * clamp(L.speed * (hot ? (early ? 0.4 : 1) : want > vAlong - 2 ? 1 : 0.35), 0.3, 1);
       const facing = c.noseX() * fwdSign > 0.5;
-      if (facing && c.boost > 5 && ((P.kind === 'kick') || ((want > 15 || (P.kind === 'ground' && Math.abs(dx) < 9 && Math.abs(dx) > 3)) && this.rnd() < L.boostUse + 0.1) || (P.kind === 'back' && Math.abs(dx) > 12 && L.boostUse > 0.5))) inp.boost = true;
+      if (facing && c.boost > 5 && ((P.kind === 'kick') || ((want > 15 || (P.kind === 'ground' && Math.abs(dx) < 9 && Math.abs(dx) > 3)) && this.rnd() < L.boostUse + 0.1) || (P.kind === 'back' && (Math.abs(dx) > 12 || P.rush) && L.boostUse > 0.5))) inp.boost = true;
     }
     // jump over a ball that's in the way when going back round it
     if (P.kind === 'back') {

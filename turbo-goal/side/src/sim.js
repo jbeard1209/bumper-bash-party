@@ -9,14 +9,14 @@ export const W = 24; // half length of the pitch (end walls at x = +-W)
 export const H = 20; // ceiling height
 export const RB = 5; // quarterpipe radius at the floor corners (the goal mouth starts at its top)
 export const RT = 6.5; // corner radius at the ceiling
-export const GY0 = RB, GY1 = RB + 7.6; // goal mouth, bottom and top
+export const GY0 = RB, GY1 = RB + 6; // goal mouth, bottom and top
 export const GD = 4.6; // goal depth behind the end wall
 export const GR = 1.4; // rounding of the goal's inside corners
 export const BALL_R = 1.7;
 export const CL = 1.32, CH = 0.42; // car hitbox half length / half height
 export const RIDE = 0.58; // car centre above the surface when driving
 export const G_CAR = 15, G_BALL = 11.5;
-export const DRIVE_MAX = 15.5, BOOST_MAX_SPEED = 27, CAR_MAX = 30, BALL_MAX = 44;
+export const DRIVE_MAX = 15.5, BOOST_MAX_SPEED = 27, CAR_MAX = 30, BALL_MAX = 40;
 export const BOOST_ACC = 31, BOOST_USE = 34, BOOST_REFILL = 42; // per second; refill only on wheels, not boosting
 export const JUMP_V = 8.2, JUMP_HOLD = 14, JUMP_HOLD_T = 0.2, DODGE_V = 9.5, DODGE_T = 0.55, SECOND_WINDOW = 1.45;
 export const MATCH_SECONDS = 120;
@@ -36,15 +36,22 @@ function inRoundBox(x, y) {
   return -out;
 }
 function inGoals(x, y) {
-  // each goal is a box from x = W - 3 (overlapping the pitch) to W + GD, between GY0 and GY1
+  // each goal is a box from well inside the pitch (overlapping it) to W + GD, between GY0 and GY1
   const ax = Math.abs(x);
-  const cx = W + (GD - 3) / 2, hx = (GD + 3) / 2, cy = (GY0 + GY1) / 2, hy = (GY1 - GY0) / 2;
+  const IN = 10; // how far the box reaches back into the pitch: far enough that its open side is never the nearest "wall"
+  const cx = W + (GD - IN) / 2, hx = (GD + IN) / 2, cy = (GY0 + GY1) / 2, hy = (GY1 - GY0) / 2;
   const r = GR; // rounded inside corners, so cars can drive round them and out again
   const qx = Math.abs(ax - cx) - hx + r, qy = Math.abs(y - cy) - hy + r;
   const out = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
   return -out;
 }
-export function inside(x, y) { return Math.max(inRoundBox(x, y), inGoals(x, y)); }
+export function inside(x, y) {
+  const ax = Math.abs(x);
+  // in front of a goal mouth the end wall is open: the nearest real surfaces are the two lips
+  // (bottom and top edge of the mouth), the floor and the ceiling
+  if (ax <= W && y > GY0 && y < GY1) return Math.min(Math.hypot(W - ax, y - GY0), Math.hypot(W - ax, GY1 - y), y, H - y);
+  return Math.max(inRoundBox(x, y), inGoals(x, y));
+}
 // inside distance + the normal pointing into the open space
 const nrm = { d: 0, x: 0, y: 1 };
 export function surface(x, y, out = nrm) {
@@ -303,7 +310,7 @@ export class Ball {
   }
   step(dt, events, grav = G_BALL) {
     this.vy -= grav * dt;
-    const k = Math.exp(-dt * 0.06);
+    const k = Math.exp(-dt * 0.16);
     this.vx *= k; this.vy *= k;
     const sp = Math.hypot(this.vx, this.vy);
     if (sp > BALL_MAX) { this.vx *= BALL_MAX / sp; this.vy *= BALL_MAX / sp; }
@@ -313,7 +320,7 @@ export class Ball {
       this.x += s.x * (this.r - s.d); this.y += s.y * (this.r - s.d);
       const vn = this.vx * s.x + this.vy * s.y;
       if (vn < 0) {
-        const e = vn < -2 ? 0.62 : 0;
+        const e = vn < -2 ? 0.52 : 0;
         this.vx -= (1 + e) * vn * s.x; this.vy -= (1 + e) * vn * s.y;
         // rolling friction pulls the surface speed towards the spin
         const tx = s.y, ty = -s.x;
@@ -463,10 +470,19 @@ export class Game {
       this.phaseT -= dt;
       // cars keep driving during the celebration (fun), the ball is gone
       for (let i = 0; i < this.cars.length; i++) { this.cars[i].step(dt, this.inputs[i], ev); this.inputs[i].jumpPressed = false; }
+      // the ball keeps bouncing in the net (hidden live, shown in the replay)
+      this.ball.step(dt, NOEV);
       if (this.phaseT <= 0) {
         if (this.endAfterGoal) this.finish();
+        else if (this.replays && this.mode !== 'free') { this.phase = 'replay'; this.phaseT = 4.5; ev.push({ t: 'replay' }); } // the page ends it sooner when its clip is done or skipped
         else this.kickoff();
       }
+      return;
+    }
+    if (this.phase === 'replay') {
+      this.phaseT -= dt;
+      for (const inp of this.inputs) inp.jumpPressed = false;
+      if (this.phaseT <= 0) this.kickoff();
       return;
     }
     // play
@@ -524,6 +540,7 @@ export class Game {
     this.phase = 'goal'; this.phaseT = 2.6;
     this.endAfterGoal = this.overtime || (this.clock <= 0 && this.mode !== 'free' && !this.overtime);
     if (this.mode === 'free') this.phaseT = 1.6;
+    else if (this.replays && !this.endAfterGoal) this.phaseT = 1.3; // short celebration when an instant replay follows
   }
   finish() {
     this.phase = 'over'; this.phaseT = 0;
@@ -531,5 +548,6 @@ export class Game {
     this.winner = this.score[0] > this.score[1] ? 0 : this.score[1] > this.score[0] ? 1 : -1;
     this.events.push({ t: 'over', winner: this.winner });
   }
+  skipReplay() { if (this.phase === 'replay') this.kickoff(); }
   takeEvents() { const e = this.events; this.events = []; return e; }
 }
