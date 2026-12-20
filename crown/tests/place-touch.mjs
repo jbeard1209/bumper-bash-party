@@ -1,4 +1,3 @@
-// Needs the repo served at http://localhost:8123 (python3 -m http.server 8123) and Playwright.
 // tests the three placing schemes with real touch events on a phone-sized screen
 import { chromium } from 'playwright';
 const [,, w = '844', h = '390'] = process.argv;

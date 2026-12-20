@@ -224,8 +224,8 @@ function showTitle() {
           <button class="fe-item" data-act="couch">Couch<small>2 TO 4 ON ONE SCREEN</small></button>
           <button class="fe-item" data-act="puz">Puzzles<small>RATING ${puzState().rating} · ${Object.values(puzState().done).filter((v) => v === 1).length} OF ${PUZZLES.length} SOLVED</small></button>
           <div class="fe-pair"><button class="fe-item" data-act="host">Host online</button><button class="fe-item" data-act="join">Join code</button></div>
-          <div class="fe-pair"><button class="fe-item" data-act="tut">Tutorial</button><button class="fe-item" data-act="how">How to play</button></div>
-          <div class="fe-pair"><button class="fe-item" data-act="deck">Cards</button><button class="fe-item" data-act="set">Settings</button></div>
+          <div class="fe-pair"><button class="fe-item" data-act="tut">Tutorial</button><button class="fe-item" data-act="guide">Pro guide</button></div>
+          <div class="fe-pair"><button class="fe-item" data-act="how">Rules + cards</button><button class="fe-item" data-act="set">Settings</button></div>
         </div>
       </div>
       <div class="fe-tr">${nameCard()}</div>
@@ -242,6 +242,7 @@ function showTitle() {
     if (a === 'join') showJoin();
     if (a === 'deck') showCards();
     if (a === 'how') showHow();
+    if (a === 'guide') showGuide();
     if (a === 'tut') startTutorial();
     if (a === 'puz') showPuzzles();
     if (a === 'set') showSettings();
@@ -381,7 +382,7 @@ function showHow() {
     <div class="steps">
       <div class="st"><b>1</b><h3>Take ground</h3><p>Squares your pieces walk over or cover turn your colour and <b>stay</b> yours. You can drop on any square of your colour, so ground is how you get close.</p></div>
       <div class="st"><b>2</b><h3>Reach a king</h3><p>You can drop on any square in your colour, anywhere on the board, except the squares touching an enemy king (those show a red dotted rim): the last step you have to walk. Its flag goes up black when your fighters are close.</p></div>
-      <div class="st"><b>3</b><h3>Hold the square</h3><p>A fighting piece standing next to an enemy king for <b>${RULES.breach} s</b> takes it (the flag turns red). A defending fighter right next to the attacker pauses the clock. The king hits back, weakly. Last king standing wins; at the bell, the most ground wins.</p></div>
+      <div class="st"><b>3</b><h3>Hold the square</h3><p>A fighting piece standing next to an enemy king for <b>${RULES.breach} s</b> takes it (the flag turns red). A defending fighter right next to the attacker pauses the clock. The king hits back, weakly. Last king standing wins; at the bell, the most ground wins. Level on ground at the bell is sudden death: the first side to pull ahead wins. There are no draws.</p></div>
     </div>
     <ul class="rules">
       <li><b>Every card is in your hand.</b> You can play any of them except the one you just played. Energy charges ${Math.round(1 / RULES.enRate * 10) / 10} s a point, twice as fast in the last minute, and faster for each gold well you hold.</li>
@@ -390,10 +391,10 @@ function showHow() {
           <li><b>Strike:</b> an enemy piece in reach, whichever way it is, gets hit. The nearest first; if two are as near, the one with less health. The piece turns to face it.</li>
           <li><b>Archer and Catapult step back</b> from an enemy fighter right next to them, then shoot. They never walk up to a fight.</li>
           <li><b>Take the king's side:</b> a fighting piece that can step next to an enemy king does, and stays there.</li>
-          <li><b>Go for the nearest enemy</b> within ${RULES.sight} squares, stepping forward or sideways toward it.</li>
+          <li><b>Go for the nearest enemy</b> within ${RULES.sight} squares, in any direction, even right behind it.</li>
           <li><b>Otherwise walk the way you aimed it</b>, stepping round anything in the way. When that way runs out it turns for the nearest enemy king.</li>
-        </ol>Pieces never walk backwards (only the Archer and Catapult step back). The Wall never moves; the Runner never fights and just runs on.</li>
-      <li><b>Aim every drop:</b> click a square and 8 arrows appear round it: click the way the piece should start walking (forward, sideways or a diagonal), or the square again for the way shown. Or press and drag to drop and aim in one move. <kbd>Q</kbd>/<kbd>E</kbd> or a two-finger scroll turns it too.</li>
+        </ol>The Wall never moves; the Runner never fights and just runs on.</li>
+      <li><b>Placing:</b> tap a card, then tap a square. The piece faces the nearest enemy, or their king, by itself; press and swipe on the square to aim it yourself. The setup screen has two other ways (one drag, or four big arrows) under <b>Placing a piece</b>.</li>
       <li>If you switch on the Fall back button in the setup, <kbd>R</kbd> (2 energy) turns all your pieces for home for 6 s.</li>
       <li><b>You only choose the start:</b> where a piece lands and which way it sets off. After that it plays itself: when its way runs out (an edge, a rock, nothing to do) it turns for the nearest enemy king.</li>
       <li><b>The line under every piece's tag</b> says how it fights: ✊ hits next to it · 🎯4 shoots 4 squares · 💥3x3 lobs a splash · ⤴ hops over pieces · »6 charge hit · ⟲ strikes all round · 🛡 tank or blocker · 🏃 no attack (the line shows on the piece under your pointer). No hidden bonuses: who beats whom comes from reach, speed and size. Big pieces are tough, small ones are fragile; the Hopper floats because it jumps over things.</li>
@@ -403,9 +404,49 @@ function showHow() {
       <li>Enemy pieces on your ground make it striped (contested); after ${RULES.capture} s alone it turns theirs. Your home squares never change hands.</li>
     </ul>
     <div class="howcards">${ALL_CARDS.map((id) => `<div class="hc">${cardHTML(id, 0, 'mini')}${zonePic(id)}<p><b>${esc(CARDS[id].name)}</b> ${esc(CARDS[id].blurb)}<br><small>${esc(statLine(id))}</small></p></div>`).join('')}</div>
-    <div class="row"><button class="btn ghost big" id="htut">Play the tutorial</button><button class="btn go big" data-back>Got it</button></div></div>`);
+    <div class="row"><button class="btn ghost big" id="htut">Play the tutorial</button><button class="btn big" id="hcards">All cards</button><button class="btn big" id="hguide">Pro guide</button><button class="btn go big" data-back>Got it</button></div></div>`);
+  $('#hguide').addEventListener('click', () => { sfx('click'); showGuide(showHow); });
+  $('#hcards').addEventListener('click', () => { sfx('click'); showCards(showHow); });
   $('[data-back]').addEventListener('click', () => { sfx('click'); showTitle(); });
   $('#htut').addEventListener('click', () => { sfx('click'); startTutorial(); });
+}
+
+// ---------------------------------------------------------------- pro guide
+// Every number here was measured (Dec 20): 2,100 Master v Master matches, 960 matches where one Master was made to
+// open a set way against a free Master, and equal-energy fights of every piece against every other. See README.
+const GUIDE_BEATS = ['pike', 'hopper', 'archer', 'assassin', 'catapult', 'lancer', 'ram', 'champion'];
+function showGuide(back = showTitle) {
+  const nm = (id) => `<b style="color:${KIND_CSS[id]}">${esc(CARDS[id].name)}</b>`;
+  const bar = (label, pct, note = '') => `<div class="gbar"><span>${label}</span><i><u style="width:${pct}%;background:${pct >= 48 ? '#46d39a' : pct >= 40 ? '#ffc83d' : '#ff6a80'}"></u></i><b>${pct}%</b>${note ? `<small>${note}</small>` : ''}</div>`;
+  screen(`<div class="panel how guide"><h2>Pro guide</h2>
+    <p class="sub">What the strongest bot does, measured over <b>2,100 Master against Master matches</b> and 960 test matches. At the top, half of all matches are over in <b>47 seconds</b>: this is a race.</p>
+    <div class="gsec"><h3><em>1</em> Open with a Runner, straight away</h3>
+      <p>We made a Master open one set way against a Master playing freely (120 matches each). 50% would be dead even.</p>
+      ${bar('Runner, then Hopper', 51)}${bar('Runner, then anything', 45)}${bar('Runner, then Catapult', 44)}${bar('Runner, then Pikeman', 43)}${bar('Runner, then Archer', 38)}${bar('Pikeman first', 36)}${bar('Hopper first', 33)}${bar('Save up for a Champion', 16)}
+      <p>The Runner costs 1, so it is out first, and the lane it paints is where your next pieces can land. Waiting for 3 or 4 energy before your first card gives that lane away.</p></div>
+    <div class="gsec"><h3><em>2</em> Ground is your reach</h3>
+      <p>You can drop on any square of your colour. Winners finished with <b>65 squares to 50</b>, and dropped their Pikemen about <b>6 squares</b> from the enemy king; losers were dropping them 13 away, next to their own. Every square you paint moves your whole army forward. Keep a Runner going whenever you have 1 energy spare.</p></div>
+    <div class="gsec"><h3><em>3</em> How kings actually fall</h3>
+      <p>Two kings in three fell to a <b>Pikeman</b> dropped close on painted ground, nearly all the rest to a <b>Hopper</b>. The finish is cheap: paint to within 2 squares of their king, drop a fighter there, and it walks the last step and holds for ${RULES.breach} seconds. Drop a second one beside it so one defender cannot pause the clock.</p></div>
+    <div class="gsec"><h3><em>4</em> What beats what</h3>
+      <p>Equal energy on each side, nothing else on the board. There are no hidden bonuses: it comes from reach, speed, health and how many bodies you get for the price.</p>
+      <div class="gtab">${GUIDE_BEATS.map((id) => `<div class="gr"><span class="gn">${chip(id, '')}${esc(CARDS[id].name)}</span><span class="gg">beats ${MATCH[id].g.map((k) => chip(k, 'g') + esc(CARDS[k].name)).join(' ')}</span><span class="gb">loses to ${MATCH[id].b.map((k) => chip(k, 'b') + esc(CARDS[k].name)).join(' ')}</span></div>`).join('')}</div>
+      <p>In real matches the same shows up: Hoppers killed three Pikemen for every Hopper lost to one, Archers won 63% of their fights with Hoppers, and a Catapult behind other pieces killed three Pikemen for each time Pikemen got to it.</p></div>
+    <div class="gsec"><h3><em>5</em> The right answer</h3>
+      <p>When an enemy piece is close, this is what won most often for the Master that answered it:</p>
+      <ul><li>Against a ${nm('pike')}: a ${nm('hopper')} (won 62% of those matches; answering with your own Pikeman won 44%).</li>
+      <li>Against a ${nm('hopper')}: an ${nm('archer')} or your own Hopper (52%). A Pikeman is the wrong answer (32%).</li>
+      <li>Against a ${nm('catapult')}: jump it with a ${nm('hopper')} (50%). Walking Pikemen at it won 32%.</li>
+      <li>Against an ${nm('archer')}: a ${nm('hopper')} lands next to it (55%).</li></ul></div>
+    <div class="gsec"><h3><em>6</em> Defend early, not at the throne</h3>
+      <p>Once an enemy fighter was within 3 squares of a king, the side dropping a Pikeman or Runner there still lost <b>4 matches in 5</b>. By then it is late. Fight for the middle so their colour never reaches you, and if a fighter does get beside your king, drop your own fighter right next to it: that pauses the clock.</p></div>
+    <div class="gsec"><h3><em>7</em> Things the best bot almost never does</h3>
+      <ul><li><b>Lean on the Firebomb.</b> It threw one in only every fourth match, and the side that threw it lost more often than it won. 3 energy for one Pikeman is a bad trade: save it for a group.</li>
+      <li><b>Sit on energy at the start.</b> The side that played first won 61%.</li>
+      <li><b>Play the big pieces.</b> Champion, Ram, Lancer and Wall came out in fewer than 1 match in 20. In a 47 second race they arrive too late. They are much better against calmer opponents, where a match lasts minutes.</li></ul></div>
+    <div class="row"><button class="btn ghost big" id="gtut">Play the tutorial</button><button class="btn go big" data-back>Got it</button></div></div>`);
+  $('[data-back]').addEventListener('click', () => { sfx('click'); back(); });
+  $('#gtut').addEventListener('click', () => { sfx('click'); startTutorial(); });
 }
 function showSettings() {
   screen(`<div class="panel"><h2>Settings</h2>
@@ -1034,6 +1075,16 @@ function endMatch(w, why) {
     if (!S.over || S.m !== m) return;
     hud(false);
     spec.hideBar(true);
+    if (S.tut) {
+      tutPanel(null);
+      screen(`<div class="panel results"><div class="crownbig">♛</div><h2 style="color:${TEAM[0].css}">Tutorial complete!</h2>
+        <p class="sub">That is the whole game: paint ground, place on your colour, let pieces fight, take the square by their king.</p>
+        <div class="row"><button class="btn go big" id="tplay">Play a match</button><button class="btn big" id="tguide">Pro guide</button><button class="btn ghost" id="menu">Menu</button></div></div>`);
+      $('#tplay').addEventListener('click', () => { sfx('click'); showSetup(false); });
+      $('#tguide').addEventListener('click', () => { sfx('click'); showGuide(); });
+      $('#menu').addEventListener('click', () => { sfx('click'); showTitle(); });
+      return;
+    }
     const can = S.role !== 'guest';
     const canRev = can && !S.tut && m.rec && m.rec.length >= 2;
     const wn = w < 0 ? '' : m.teams ? `${esc(teamNames(m, m.key[w]))} win` : `${esc(m.p[w].name)} wins`;
@@ -1302,7 +1353,7 @@ function coach(m) {
   if (S.puz) return;
   if (!S.hintT || S.locals.length !== 1 || S.role === 'guest') return;
   const l = S.locals[0], p = m.p[l.seat];
-  if (m.t > 2 && !S.said.a) { S.said.a = 1; hintOnce('drop', 'Click a card, then a square in your colour, then click an arrow to choose which way it walks (sideways works too).'); }
+  if (m.t > 2 && !S.said.a) { S.said.a = 1; hintOnce('drop', S.place === 'arrows' ? 'Click a card, then a square in your colour, then one of the 4 arrows for the way it walks.' : S.place === 'drag' ? 'Drag a card onto a square in your colour, hold a moment, pull the way it should walk, and let go.' : 'Click a card, then a square in your colour. It faces the nearest enemy by itself; press and swipe on the square to aim it yourself.'); }
   if (m.t > 25 && !S.said.b) { S.said.b = 1; hintOnce('ground', `Your pieces paint the squares they cover. You can drop on any square in your colour, anywhere on the board (just not touching an enemy king), so paint a path toward theirs.`); }
   if (p.played > 3 && m.t > 60 && !S.said.c) { S.said.c = 1; hintOnce('hoverzone', 'Hover any piece to see the squares it strikes. Once a piece runs out of its starting way, it turns for the nearest enemy king by itself.'); }
 }
