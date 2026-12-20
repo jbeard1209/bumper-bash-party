@@ -13,6 +13,7 @@ import { makeSpectator, runFor } from '../../shared/spectate.js';
 import { Show, PHASE_T } from './game.js';
 import { World, mkPlayer } from './sim.js';
 import { buildRound, ROUNDS, SIDES } from './rounds.js';
+import { COURSE_IDS } from './courses.js';
 import { COLORS, HATS } from './character.js';
 import { initAudio, sfx, playMusic, stopMusic, vol, setVolumes, setMusicRate, beatHit } from './audio.js';
 import { makeTension } from '../../shared/tension.js';
@@ -211,7 +212,7 @@ const GO = {
 };
 
 // One Round: any round on its own (it plays as a final: last one standing / first over the line)
-const PICKABLE = ['sprint', 'doors', 'tilt', 'hammer', 'gates', 'wreck', 'flipper', 'hex', 'spin', 'boulder', 'yard', 'twister', 'beat', 'tails', 'eggs', 'summit'];
+const PICKABLE = ['sprint', 'doors', 'tilt', 'hammer', 'gates', 'wreck', 'flipper', ...COURSE_IDS, 'hex', 'spin', 'boulder', 'yard', 'twister', 'beat', 'tails', 'eggs', 'summit'];
 // personal best race times, per round, on this device
 const bests = store('wr_best') || {};
 function bestLine(id) { return ROUNDS[id].type === 'race' || id === 'summit' ? (bests[id] ? `Your best: ${bests[id].toFixed(1)} s.` : 'No best time yet.') : ''; }
@@ -739,7 +740,7 @@ function renderHudFrame() {
   const tl = S.timeLeft;
   const mm = Math.floor(tl / 60), ss = Math.floor(tl % 60);
   const showTimer = S.phase === 'play' && Rd.type !== 'lobby';
-  const roundTag = S.totalRounds === 1 ? 'Single round · win it!' : S.lastRound && S.mode === 'party' ? 'FINAL · last one standing wins' : S.cutNext ? `Round ${S.roundNo + 1}/6 · bottom ${S.cutNext} cut after this` : S.totalRounds ? `Round ${S.roundNo + 1}/${S.totalRounds}` : `Round ${S.roundNo + 1}`;
+  const roundTag = S.totalRounds === 1 ? 'Single round · win it!' : S.lastRound && S.R.type !== 'final' ? 'FINAL · last one standing wins' : S.cutNext ? `Round ${S.roundNo + 1}/6 · bottom ${S.cutNext} cut after this` : S.totalRounds ? `Round ${S.roundNo + 1}/${S.totalRounds}` : `Round ${S.roundNo + 1}`;
   setHTML('#hud-round', `<span class="ic">${Rd.icon}</span>${esc(Rd.name)}<small>${roundTag}</small>`);
   setHTML('#hud-timer', showTimer ? `${mm}:${String(ss).padStart(2, '0')}` : '');
   $('#hud-timer').classList.toggle('low', showTimer && tl < 10);
@@ -833,7 +834,7 @@ function showIntro() {
   const S = app.show, Rd = S.R;
   const type = { race: 'RACE', survival: 'SURVIVAL', tag: 'HUNT', team: 'TEAMS', final: 'THE FINAL' }[Rd.type];
   const single = S.totalRounds === 1;
-  const partyFinal = S.mode === 'party' && S.lastRound && Rd.type !== 'final' && !single;
+  const partyFinal = S.lastRound && Rd.type !== 'final' && !single; // Party or Knockout: the final is last one standing
   const mySide = app.locals.length && SIDES[app.locals[0].side];
   const goal = Rd.type === 'team' && S.mode !== 'knockout' ? `The team with more eggs wins${mySide ? `. You're on <b style="color:${mySide.css}">${mySide.name}</b>` : ''}` : Rd.type === 'final' ? 'First to the crown wins the show' : single ? ({ race: 'First over the finish line wins', survival: 'Last one standing wins', tag: 'Hold a tail at the buzzer to win' }[Rd.type] || 'Win the round') : partyFinal ? 'Last one standing wins the show' : S.mode === 'knockout' ? `Top ${S.Q} of ${S.world.players.length} go through` : 'Everyone scores points by placing';
   const tip = Rd.respawnFalls ? '🛟 Stay on the course. Fall in and you pop back up, but every fall costs you: fewest falls wins.'
