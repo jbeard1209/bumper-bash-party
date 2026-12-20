@@ -1,6 +1,6 @@
 # Game Night (bumper-bash-party)
 
-Nine browser games plus a hub, plain HTML/JS with three.js, no build step. Served by GitHub Pages
+Ten browser games plus a hub, plain HTML/JS with three.js, no build step. Served by GitHub Pages
 straight from `main`, so anything merged is live on phones within minutes. The owner does not read
 code: checks and your own playtesting are the only review.
 
@@ -23,12 +23,17 @@ Run what covers your change, and paste the output in the PR, not just "tests pas
   `node longshot/test/match.test.mjs`, `node popoff/tests/match.mjs`,
   `node shardfall/test/autoaim.test.mjs`, `node throwdown/tests/sim-test.mjs`,
   `node crown/tests/checkpuzzles.mjs`, `node wobble-rush/tests/rules.mjs`,
-  `node tests/lock-guard.test.mjs`
+  `node tests/lock-guard.test.mjs`, `node tests/static-check.mjs` (merge leftovers, missing files,
+  broken imports, a game missing from the check lists)
 - Browser checks (need Playwright; each serves the repo itself):
   `node tests/start-button-check.mjs webkit chromium`, and the same for `rotate-check`,
-  `offline-check`, `render-check`, `errlog-check`.
+  `offline-check`, `render-check`, `errlog-check`, `lock-check`, `hub-check` (nothing covers the
+  home screen cards).
 - CI runs all of these on every PR. A new rule test must be added to
   `.github/workflows/logic-check.yml` or it will not run.
+- **Live is not main.** Players get the last finished Pages deploy. Before saying a game is locked,
+  unlocked or live, run `node tools/live-status.mjs`. If it shows more than one deploy waiting,
+  hold merges: each new merge cancels the deploy in front of it.
 - Changing game rules or bots: add or extend a rule test, and run bot-vs-bot matches.
 - Changing anything visible: open the game at phone size, upright and sideways, and look at a screenshot.
 
