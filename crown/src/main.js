@@ -98,33 +98,33 @@ function zonePic(id, cls = 'pat') {
   return s + '</svg>';
 }
 // how each card meets the others, drawn on the card itself: green rings = what it beats (for its cost),
-// red rings = what beats it. No hidden bonuses: it all follows from roles you can see (range beats slow
-// melee, fast divers beat range, big tanks beat divers, splash beats cheap crowds, hoppers skip front lines)
+// red rings = what beats it. No hidden bonuses: measured in cost-matched army fights (equal energy on
+// each side, every pairing), keeping the clearest wins and losses
 const MATCH = {
   scout:    { g: [], b: ['pike', 'archer'] },
   wall:     { g: ['scout', 'lancer'], b: ['ram', 'hopper'] },
-  pike:     { g: ['scout', 'hopper'], b: ['catapult', 'keg'] },
-  archer:   { g: ['ram', 'pike'], b: ['lancer', 'assassin'] },
-  hopper:   { g: ['archer', 'catapult'], b: ['pike', 'champion'] },
-  lancer:   { g: ['archer', 'catapult'], b: ['ram', 'wall'] },
-  assassin: { g: ['archer', 'catapult'], b: ['ram', 'champion'] },
-  ram:      { g: ['lancer', 'assassin'], b: ['archer', 'catapult'] },
-  catapult: { g: ['pike', 'archer'], b: ['hopper', 'assassin'] },
-  champion: { g: ['hopper', 'assassin'], b: [] },
-  keg:      { g: ['pike', 'archer', 'catapult'], b: [] },
+  pike:     { g: ['lancer', 'ram'], b: ['archer', 'hopper'] },
+  archer:   { g: ['pike', 'assassin'], b: ['champion', 'ram'] },
+  hopper:   { g: ['pike', 'assassin'], b: ['lancer', 'catapult'] },
+  lancer:   { g: ['hopper', 'champion'], b: ['pike'] },
+  assassin: { g: ['champion', 'ram'], b: ['hopper'] },
+  ram:      { g: ['archer', 'catapult'], b: ['assassin', 'hopper'] },
+  catapult: { g: ['hopper', 'assassin'], b: ['ram'] },
+  champion: { g: ['archer', 'hopper'], b: ['assassin'] },
+  keg:      { g: ['pike', 'archer', 'scout'], b: [] },
 };
 // one plain line per card, shown while you hold it
 const TIP = {
   scout: 'Fast, never fights. Paints every square it runs over.',
   wall: 'Stands still for 20 s and blocks paths and shots.',
-  pike: 'Cheap. Jabs all 3 squares in front: a wide front line.',
+  pike: 'Cheap and sturdy. Jabs all 3 squares in front: a wide front line.',
   archer: 'Shoots the first enemy up to 4 squares ahead. Fragile.',
   hopper: 'Jumps 2 squares over anything. Hits its 4 corners.',
-  lancer: 'Fast. First hit after a run-up is a 6-damage charge.',
+  lancer: 'Fast. First hit after a run-up is a 5-damage charge.',
   assassin: 'Slips along diagonals and stabs all round, fast.',
-  ram: 'Slow, huge health. Walks through fire and hits straight ahead.',
+  ram: 'The siege piece: slow, huge health, one huge hit (7). Crowds wear it down.',
   catapult: 'Lobs a boulder 2 to 4 ahead: splash on a 3x3. Blind up close.',
-  champion: 'Strong all round, turns to fight. Only one at a time.',
+  champion: 'Strong all round: hits all 8 squares round it and 2 ahead. One at a time.',
   keg: 'Throw anywhere: 6 damage to every enemy in the 3x3. Never a king.',
 };
 const chip = (id, cls) => `<b class="mc ${cls}" style="--kc:${KIND_CSS[id]}" title="${esc(CARDS[id].name)}">${KIND_ICON[id]}</b>`;
@@ -193,8 +193,13 @@ function infoHTML(id, side = 0, u = null) {
 function seg(name, opts, cur) {
   return `<div class="seg" data-seg="${name}">${opts.map(([v, l]) => `<button class="${String(v) === String(cur) ? 'on' : ''}" data-v="${v}">${l}</button>`).join('')}</div>`;
 }
+// the same choice row in the shared setup layout (shared/frontend.css .gs)
+function gseg(name, opts, cur) {
+  return `<div class="gs-seg" data-seg="${name}">${opts.map(([v, l]) => `<button class="gs-opt${String(v) === String(cur) ? ' on' : ''}" data-v="${v}">${l}</button>`).join('')}</div>`;
+}
+const grow = (label, html) => `<div class="gs-row"><span class="gs-l">${label}</span>${html}</div>`;
 function bindSegs(root, on) {
-  root.querySelectorAll('.seg').forEach((sg) => sg.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+  root.querySelectorAll('.seg, .gs-seg').forEach((sg) => sg.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
     sg.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); sfx('select'); on(sg.dataset.seg, b.dataset.v);
   })));
 }
@@ -275,32 +280,46 @@ const teamOf = (m, s) => (m.teams ? m.key[s] : s);
 function teamNames(m, k) { return m.p.filter((q) => m.key[q.side] === k).map((q) => q.name).join(' & '); }
 function modeSeg(total, humansN) {
   if (total !== 4) return '';
-  return `<div class="opt"><span>Mode</span>${seg('mode', [['ffa', 'Free-for-all'], ['teams', '2v2 teams']], S.mode)}</div>
-    ${S.mode === 'teams' && humansN === 2 ? `<div class="opt"><span>You two</span>${seg('together', [[1, 'Same team'], [0, 'Rivals']], S.together ? 1 : 0)}</div>` : ''}
-    ${S.mode === 'teams' ? '<p class="sub small">2v2: teammates share ground, can drop on each other’s colour and never hit each other. A team is out when both kings fall.</p>' : ''}`;
+  return `${grow('Mode', gseg('mode', [['ffa', 'Free-for-all'], ['teams', '2v2 teams']], S.mode))}
+    ${S.mode === 'teams' && humansN === 2 ? grow('You two', gseg('together', [[1, 'Same team'], [0, 'Rivals']], S.together ? 1 : 0)) : ''}
+    ${S.mode === 'teams' ? '<p class="gs-tip">2v2: teammates share ground, can drop on each other’s colour and never hit each other. A team is out when both kings fall.</p>' : ''}`;
 }
+const setupUi = { more: false };
 function showSetup(couch) {
   S.couch = couch;
   const draw = () => {
     const humans = couch ? S.humans : 1, cpus = couch ? S.extra : S.foes;
     const total = Math.min(6, humans + cpus);
     const binds = couch ? couchBindings(humans) : [];
-    screen(`<div class="panel setup">
-      <h2>${couch ? 'Couch match' : 'Match vs CPU'}</h2>
-      ${couch ? '' : `<div class="opt"><span>Who plays</span>${seg('watch', [[0, 'You + CPUs'], [1, '👀 Watch CPUs']], S.watch ? 1 : 0)}</div>
-        ${S.watch ? '<p class="sub small">CPUs only: every seat is played by the computer. Watch it play out, speed it up with 1–4, or press K to skip to the result.</p>' : ''}`}
-      ${couch ? `<div class="opt"><span>Players here</span>${seg('humans', [2, 3, 4].map((n) => [n, n]), S.humans)}</div>
-        <div class="who">${binds.map((b, i) => `<div class="pl" style="--tc:${TEAM[i].css}"><span class="dot"></span><b>P${i + 1}</b> ${esc(bindName2(b))}</div>`).join('')}</div>
-        <div class="opt"><span>Add CPUs</span>${seg('extra', [0, 1, 2, 3, 4].filter((n) => n + S.humans <= 6).map((n) => [n, n]), Math.min(S.extra, 6 - S.humans))}</div>`
-        : `<div class="opt"><span>${S.watch ? 'CPUs' : 'Opponents'}</span>${seg('foes', [1, 2, 3, 4, 5].map((n) => [n, S.watch ? `${n + 1}` : `${n}<small>${n + 1}P</small>`]), S.foes)}</div>`}
-      ${cpus ? `<div class="opt"><span>CPU skill</span>${seg('level', Object.keys(LEVELS).map((k) => [k, LEVEL_LABEL[k]]), S.level)}</div><p class="sub small">${LEVEL_NOTE[S.level]}</p>` : ''}
-      ${modeSeg(total, couch ? humans : S.watch ? 0 : 1)}
-      <div class="opt"><span>Length</span>${seg('len', Object.entries(LENGTHS).map(([k, v]) => [k, `${v.name}<small>${v.time / 60} min</small>`]), S.len)}</div>
-      ${couch ? '' : `<div class="opt"><span>Dropping a piece</span>${seg('aimring', [[1, 'Click, then pick a direction'], [0, 'One click (drag to aim)']], S.aimRing ? 1 : 0)}</div>`}
-      <div class="opt"><span>Fall back button</span>${seg('fallback', [[0, 'Off'], [1, 'On (2 energy: all your pieces head home)']], S.fallback ? 1 : 0)}</div>
-      <p class="sub small">${total} players · board for ${total}${total === 4 ? ' (a quad, a throne on every side)' : total === 2 ? ' (a long field)' : ' (a round arena)'}</p>
-      <div class="row"><button class="btn ghost" data-back>Back</button><button class="btn go big" id="go">${!couch && S.watch ? 'Watch 👀' : 'Start'}</button></div>
+    const body = $('#screen .gs-body'), y = body ? body.scrollTop : 0;
+    const board = total === 4 ? 'a quad, a throne on every side' : total === 2 ? 'a long field' : 'a round arena';
+    screen(`<div class="gs" style="--acc:${window.BRAND ? window.BRAND.games.crown.accent : '#ffc83d'}">
+      <header class="gs-head"><h2>${couch ? 'Couch match' : 'Match vs CPU'}</h2></header>
+      <div class="gs-body">
+        <section class="gs-sec"><h3>Match</h3>
+          ${couch ? '' : grow('Who plays', gseg('watch', [[0, 'You + CPUs'], [1, '👀 Watch CPUs']], S.watch ? 1 : 0))}
+          ${!couch && S.watch ? '<p class="gs-tip">CPUs only: every seat is played by the computer. Watch it play out, speed it up with 1–4, or press K to skip to the result.</p>' : ''}
+          ${couch ? `${grow('Players here', gseg('humans', [2, 3, 4].map((n) => [n, n]), S.humans))}
+            <div class="who">${binds.map((b, i) => `<div class="pl" style="--tc:${TEAM[i].css}"><span class="dot"></span><b>P${i + 1}</b> ${esc(bindName2(b))}</div>`).join('')}</div>
+            ${grow('Add CPUs', gseg('extra', [0, 1, 2, 3, 4].filter((n) => n + S.humans <= 6).map((n) => [n, n]), Math.min(S.extra, 6 - S.humans)))}`
+            : grow(S.watch ? 'CPUs' : 'Opponents', gseg('foes', [1, 2, 3, 4, 5].map((n) => [n, S.watch ? `${n + 1}` : `${n}`]), S.foes))}
+          ${cpus ? `${grow('CPU skill', gseg('level', Object.keys(LEVELS).map((k) => [k, LEVEL_LABEL[k]]), S.level))}<p class="gs-tip">${LEVEL_NOTE[S.level]}</p>` : ''}
+          ${modeSeg(total, couch ? humans : S.watch ? 0 : 1)}
+          ${grow('Length', gseg('len', Object.entries(LENGTHS).map(([k, v]) => [k, `${v.name} <small>${v.time / 60} min</small>`]), S.len))}
+        </section>
+        <details class="gs-sec gs-more"${setupUi.more ? ' open' : ''}><summary>More options</summary>
+          ${couch ? '' : grow('Dropping a piece', gseg('aimring', [[1, 'Click, then pick a direction'], [0, 'One click (drag to aim)']], S.aimRing ? 1 : 0))}
+          ${grow('Fall back button', gseg('fallback', [[0, 'Off'], [1, 'On']], S.fallback ? 1 : 0))}
+          <p class="gs-tip">Fall back costs 2 energy and sends all your pieces home.</p>
+        </details>
+      </div>
+      <footer class="gs-foot">
+        <div class="gs-sum"><b>${total} players</b>${cpus ? ` · ${LEVEL_LABEL[S.level]} CPUs` : ''} · ${LENGTHS[S.len].name} · ${board}</div>
+        <div class="gs-btns"><button class="gs-back" data-back>Back</button><button class="gs-go" id="go">${!couch && S.watch ? 'Watch 👀' : 'Start'}</button></div>
+      </footer>
     </div>`);
+    const nb = $('#screen .gs-body'); if (nb) nb.scrollTop = y;
+    const more = $('#screen .gs-more'); if (more) more.addEventListener('toggle', () => { setupUi.more = more.open; });
     bindSegs($('#screen'), (k, v) => {
       if (k === 'level') { S.level = v; save('cs_level', v); }
       if (k === 'len') { S.len = v; save('cs_len', v); }
@@ -356,19 +375,26 @@ function showHow() {
     <p class="sub">You never move a piece by hand. You choose <b>what</b> to drop, <b>where</b>, and <b>which way it faces</b>. Then it walks and fights on its own.</p>
     <div class="steps">
       <div class="st"><b>1</b><h3>Take ground</h3><p>Squares your pieces walk over or cover turn your colour and <b>stay</b> yours. You can drop on any square of your colour, so ground is how you get close.</p></div>
-      <div class="st"><b>2</b><h3>Reach a king</h3><p>No drops within ${RULES.yard} squares of an enemy king: you have to walk in. Its flag goes up black when your fighters are close.</p></div>
+      <div class="st"><b>2</b><h3>Reach a king</h3><p>You can drop on any square in your colour, anywhere on the board, except the squares touching an enemy king (those show a red dotted rim): the last step you have to walk. Its flag goes up black when your fighters are close.</p></div>
       <div class="st"><b>3</b><h3>Hold the square</h3><p>A fighting piece standing next to an enemy king for <b>${RULES.breach} s</b> takes it (the flag turns red). A defending fighter right next to the attacker pauses the clock. The king hits back, weakly. Last king standing wins; at the bell, the most ground wins.</p></div>
     </div>
     <ul class="rules">
       <li><b>Every card is in your hand.</b> You can play any of them except the one you just played. Energy charges ${Math.round(1 / RULES.enRate * 10) / 10} s a point, twice as fast in the last minute, and faster for each gold well you hold.</li>
-      <li><b>Pieces walk forward and sideways.</b> They stop to strike anything in reach, hold back from a fight they would lose alone, and walk up to a king's side. Only the Wall stands still.</li>
-      <li><b>Aim every drop:</b> click a square and 8 arrows appear round it: click the way the piece should start walking (forward, sideways or a diagonal), or the square again for the way shown. Or press and drag to drop and aim in one move. <kbd>Q</kbd>/<kbd>E</kbd> or a two-finger scroll turns it too. Send pieces sideways to take back a flank.</li>
-      <li><b>Flank:</b> a hit from behind a piece does <b>+1 damage</b> (shown as FLANK). Pieces only face one way, so get round the back of their line. Walls and the Champion have no weak side. If you switch on the Fall back button in the setup, <kbd>R</kbd> (2 energy) turns all your pieces for home for 6 s.</li>
+      <li><b>How every piece thinks</b> (the same rules, in this order, every time):
+        <ol class="prules">
+          <li><b>Strike:</b> an enemy piece in reach, whichever way it is, gets hit. The nearest first; if two are as near, the one with less health. The piece turns to face it.</li>
+          <li><b>Archer and Catapult step back</b> from an enemy fighter right next to them, then shoot. They never walk up to a fight.</li>
+          <li><b>Take the king's side:</b> a fighting piece that can step next to an enemy king does, and stays there.</li>
+          <li><b>Go for the nearest enemy</b> within ${RULES.sight} squares, stepping forward or sideways toward it.</li>
+          <li><b>Otherwise walk the way you aimed it</b>, stepping round anything in the way. When that way runs out it turns for the nearest enemy king.</li>
+        </ol>Pieces never walk backwards (only the Archer and Catapult step back). The Wall never moves; the Runner never fights and just runs on.</li>
+      <li><b>Aim every drop:</b> click a square and 8 arrows appear round it: click the way the piece should start walking (forward, sideways or a diagonal), or the square again for the way shown. Or press and drag to drop and aim in one move. <kbd>Q</kbd>/<kbd>E</kbd> or a two-finger scroll turns it too.</li>
+      <li>If you switch on the Fall back button in the setup, <kbd>R</kbd> (2 energy) turns all your pieces for home for 6 s.</li>
       <li><b>You only choose the start:</b> where a piece lands and which way it sets off. After that it plays itself: when its way runs out (an edge, a rock, nothing to do) it turns for the nearest enemy king.</li>
       <li><b>The line under every piece's tag</b> says how it fights: ✊ hits next to it · 🎯4 shoots 4 squares · 💥3x3 lobs a splash · ⤴ hops over pieces · »6 charge hit · ⟲ strikes all round · 🛡 tank or blocker · 🏃 no attack (the line shows on the piece under your pointer). No hidden bonuses: who beats whom comes from reach, speed and size. Big pieces are tough, small ones are fragile; the Hopper floats because it jumps over things.</li>
       <li><b>Zoom in</b> to watch a fight up close: pinch the trackpad or the screen, or use the + and − buttons under pause. Zoomed in, a two-finger scroll moves the view.</li>
       <li><b>One spell:</b> the Firebomb. Throw it anywhere; it bursts a moment later and hurts every enemy piece in a 3x3. It never hurts a king.</li>
-      <li>Every piece shows its health. On each card, <b style="color:#3ee37f">green rings</b> show what it beats and a <b style="color:#ff6a80">red ring</b> what beats it; hold a card to read them by name. The Cards page lists every number.</li>
+      <li>Every piece shows its health left out of its full health (7/18). On each card, <b style="color:#3ee37f">green rings</b> show what it beats and a <b style="color:#ff6a80">red ring</b> what beats it; hold a card to read them by name. The Cards page lists every number.</li>
       <li>Enemy pieces on your ground make it striped (contested); after ${RULES.capture} s alone it turns theirs. Your home squares never change hands.</li>
     </ul>
     <div class="howcards">${ALL_CARDS.map((id) => `<div class="hc">${cardHTML(id, 0, 'mini')}${zonePic(id)}<p><b>${esc(CARDS[id].name)}</b> ${esc(CARDS[id].blurb)}<br><small>${esc(statLine(id))}</small></p></div>`).join('')}</div>
@@ -654,7 +680,7 @@ function canPlaceMsg(m, l, x, y) {
   if (C.kind === 'spell') return m.canAimAt(l.seat, x, y) ? '' : 'Too far from your ground';
   if (!m.floor(x, y)) return 'Not a floor square';
   if (m.occ[m.idx(x, y)] !== 0) return 'That square is taken';
-  if (!m.canDropAt(l.seat, x, y)) return m.own[m.idx(x, y)] === -2 ? 'Contested: nobody can drop there' : m.own[m.idx(x, y)] === teamOf(m, l.seat) && m.inYard(l.seat, x, y) ? `Too close to their king: walk in from ${RULES.yard + 1} squares out` : 'Only on your home or ground you own';
+  if (!m.canDropAt(l.seat, x, y)) return m.own[m.idx(x, y)] === -2 ? 'Contested: nobody can drop there' : m.own[m.idx(x, y)] === teamOf(m, l.seat) && m.inYard(l.seat, x, y) ? 'Touching their king: drop one square further out and walk in' : 'Only on your home or ground you own';
   return '';
 }
 function tryPlace(l, x, y, f = l.f) {
@@ -1096,7 +1122,7 @@ const TUT = [
   { h: 'Drop your first piece', p: () => `${T_GLYPH.Click} a card in your hand, then ${T_GLYPH.click} a glowing square next to your king.`, done: (m, p) => p.played >= 1 },
   { h: 'Take ground', p: () => 'After its 1 s load-up, your piece walks forward and paints the squares it covers. They STAY your colour. Now drop a piece on that new ground, outside your home.', done: (m, p, T) => T.away },
   { h: 'Choose a facing', p: () => 'Pieces walk the way they face. Click a square, then click one of the arrows round it to choose the way it starts walking: try sideways. (Or press and drag in one move.)', done: (m, p, T) => T.aimed },
-  { h: 'Take their king', p: () => `Win by holding a square next to the Rival’s king with a fighting piece for ${RULES.breach} s. You can’t drop within ${RULES.yard} squares of a king, so drop just outside and let your piece walk in. The king hits back, weakly.`, done: () => false },
+  { h: 'Take their king', p: () => `Win by holding a square next to the Rival’s king with a fighting piece for ${RULES.breach} s. You can drop on any square in your colour except the ones touching a king, so drop close and let your piece walk the last step. The king hits back, weakly.`, done: () => false },
 ];
 function startTutorial() {
   initAudio(); S.couch = false;
@@ -1139,7 +1165,7 @@ function coach(m) {
   if (!S.hintT || S.locals.length !== 1 || S.role === 'guest') return;
   const l = S.locals[0], p = m.p[l.seat];
   if (m.t > 2 && !S.said.a) { S.said.a = 1; hintOnce('drop', 'Click a card, then a square in your colour, then click an arrow to choose which way it walks (sideways works too).'); }
-  if (m.t > 25 && !S.said.b) { S.said.b = 1; hintOnce('ground', `Your pieces paint the squares they cover. You can drop on any square you own (not within ${RULES.yard} of an enemy king), so build a chain out toward theirs.`); }
+  if (m.t > 25 && !S.said.b) { S.said.b = 1; hintOnce('ground', `Your pieces paint the squares they cover. You can drop on any square in your colour, anywhere on the board (just not touching an enemy king), so paint a path toward theirs.`); }
   if (p.played > 3 && m.t > 60 && !S.said.c) { S.said.c = 1; hintOnce('hoverzone', 'Hover any piece to see the squares it strikes. Once a piece runs out of its starting way, it turns for the nearest enemy king by itself.'); }
 }
 

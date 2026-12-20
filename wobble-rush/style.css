@@ -41,6 +41,7 @@ button { font-family: inherit; }
 .muted { color: var(--ink2); opacity: 0.8; } .small { font-size: 14px; } .warn { color: #d14b00; font-weight: 800; }
 .err { min-height: 20px; color: #d12a5a; font-weight: 800; }
 .row { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.row.go-row { flex-wrap: nowrap; align-items: center; } .row.go-row > .btn { white-space: nowrap; }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 @media (max-width: 700px) { .cols { grid-template-columns: 1fr; } }
 @keyframes pop { from { transform: scale(0.85) translateY(20px); opacity: 0; } to { transform: none; opacity: 1; } }

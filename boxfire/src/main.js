@@ -1,5 +1,6 @@
 // Boxfire: menus, the game loop, your camera and gun, the HUD and online glue.
-import { Renderer, isTouch, QUALITY } from './render.js';
+import { Renderer, isTouch, QUALITY, botSub } from './render.js';
+import { BOT_STYLES } from './bots.js';
 import { loadAll } from './assets.js';
 import { loadMap, MAP_LIST, CELL, remixCode, remixSeed, newRemixSeed } from './maps.js';
 import { Game, MODES, TEAM_COLORS, TEAM_NAMES, bountyOf } from './game.js';
@@ -40,6 +41,7 @@ const S = {
   hurt: 0, sendT: 0, snapT: 0, outbox: [],
   killer: null, endInfo: null,
 };
+if (!S.setup.botStyle) S.setup.botStyle = 'mixed'; // older saved setups have no bot style
 if (!S.setup.goalScale) S.setup.goalScale = 1;
 const saveSetup = () => localStorage.setItem('bf_setup', JSON.stringify(S.setup));
 
@@ -358,7 +360,7 @@ function applySnap(d) {
     seen.add(s.id);
     let p = g.byId(s.id);
     if (!p) p = g.addPlayer({ id: s.id, name: s.n, kind: s.id === S.myId ? 'local' : s.k === 'b' ? 'remoteBot' : 'remote' });
-    p.name = s.n; p.color = s.c; p.team = s.tm;
+    p.name = s.n; p.color = s.c; p.team = s.tm; if (s.bs) { p.style = s.bs; p.skill = s.bl; }
     p.score = s.s; p.kills = s.ki; p.deaths = s.de; p.tier = s.ti; p.leader = !!s.l; p.overdriveT = s.od ? 1 : 0;
     p.respawnT = s.rs; p.rung = s.rg; p.rungKills = s.rk;
     p.spawnShield = s.ss ? 1 : 0; p.shield = s.sh || 0; p.streak = s.sk || 0; p.nades = s.nd ?? p.nades; p.radarT = s.rd ? 1 : 0; p.pingT = s.pg ? 1 : 0; p.level = s.lv || 1;
@@ -1254,7 +1256,7 @@ function ordinal(n) { const t = n % 100, u = n % 10; return n + (t >= 11 && t <=
 function scoreboardHTML(g) {
   const rows = [...g.players].sort((a, b) => b.score - a.score || b.kills - a.kills);
   const scoreName = g.s.mode === 'hill' ? 'Points' : g.s.mode === 'ladder' ? 'Progress' : 'Score';
-  const row = (p) => `<tr class="${p.id === S.myId ? 'me' : ''}"><td><i style="background:${p.color}"></i>${p.leader ? '♛ ' : ''}${esc(p.name)}${p.kind === 'bot' || p.kind === 'remoteBot' ? ' <em>bot</em>' : ''}</td><td>${p.score}</td><td>${p.kills}</td><td>${p.deaths}</td></tr>`;
+  const row = (p) => `<tr class="${p.id === S.myId ? 'me' : ''}"><td><i style="background:${p.color}"></i>${p.leader ? '♛ ' : ''}${esc(p.name)}${p.kind === 'bot' || p.kind === 'remoteBot' ? ` <em>${botSub(p) ? botSub(p).text : 'bot'}</em>` : ''}</td><td>${p.score}</td><td>${p.kills}</td><td>${p.deaths}</td></tr>`;
   let body = '';
   if (g.mode.teams) {
     for (const t of [0, 1]) body += `<tr class="th"><td colspan="4" style="color:${TEAM_COLORS[t]}">${TEAM_NAMES[t]} · ${g.teamScore[t]}</td></tr>` + rows.filter((p) => p.team === t).map(row).join('');
@@ -1360,7 +1362,12 @@ function renderScreen(busy) {
   if (S.view === 'play') { screen.innerHTML = ''; return; }
   hud.classList.add('hidden');
   if (S.view === 'menu') screen.innerHTML = menuHTML();
-  if (S.view === 'setup') screen.innerHTML = setupHTML(busy);
+  if (S.view === 'setup') {
+    const ob = screen.querySelector('.gs-body'), y = ob ? ob.scrollTop : 0;
+    screen.innerHTML = setupHTML(busy);
+    const nb = screen.querySelector('.gs-body'); if (nb) nb.scrollTop = y;
+    const md = screen.querySelector('.gs-more'); if (md) md.addEventListener('toggle', () => { S.moreOpen = md.open; });
+  }
   if (S.view === 'lobby') screen.innerHTML = lobbyHTML(busy);
   if (S.view === 'end') screen.innerHTML = endHTML();
   bindScreen();
@@ -1427,36 +1434,51 @@ function remixBlock() {
   </div>`;
 }
 
+// one choice row in the shared setup layout (shared/frontend.css .gs)
+function gRow(label, key, opts) {
+  return `<div class="gs-row"><span class="gs-l">${label}</span><div class="gs-seg">${opts.map(([v, t]) => `<button class="gs-opt${S.setup[key] === v || (v === false && !S.setup[key]) ? ' on' : ''}" data-set="${key}" data-val="${v}">${t}</button>`).join('')}</div></div>`;
+}
 function setupHTML(busy) {
   const host = S.role === 'host';
   const code = host && S.host && S.host.open ? S.host.code : null;
   const link = code ? `${location.origin}${location.pathname}#${code}` : '';
-  return `<div class="panel wide">
-    <div class="head"><button class="back" data-act="back">←</button><h2>${host ? 'Online room' : 'Play vs bots'}</h2></div>
-    ${host ? `<div class="room">${busy || !code ? `<div class="busy">${busy || 'Opening a room…'}</div>` : `<div class="code-label">Room code</div><div class="code">${code}</div><div class="share">Friends type this code on the home screen, or open <a href="${link}" target="_blank">this link</a> <button class="mini" data-act="copy">Copy link</button></div>`}
-      <div class="plist">${S.host ? lobbyNames().map((p) => `<span class="pl">${esc(p.name)}${p.host ? ' <em>host</em>' : ''}</span>`).join('') : ''}</div></div>` : ''}
-    <div class="cols">
-      <div>
-        <h3>Mode</h3>
-        <div class="modes">${Object.entries(MODES).map(([k, m]) => `<button class="card ${S.setup.mode === k ? 'on' : ''}" data-set="mode" data-val="${k}"><b>${m.name}</b><small>${m.blurb}</small></button>`).join('')}</div>
-        <h3>Arena</h3>
-        <div class="maps">${MAP_LIST.map((m) => `<button class="card map-${m.id} ${S.setup.map === m.id ? 'on' : ''}" data-set="map" data-val="${m.id}"><b>${m.name}</b><small>${m.blurb}</small></button>`).join('')}</div>
+  const watch = !host && S.setup.watch && canWatch();
+  const map = MAP_LIST.find((m) => m.id === S.setup.map);
+  const diff = { rookie: 'Rookie', chill: 'Easy', normal: 'Normal', sharp: 'Hard', elite: 'Elite', mixed: 'Mixed' }[S.setup.difficulty] || '';
+  const maxBots = watch ? 10 : 9;
+  return `<div class="gs" style="--acc:${window.BRAND ? window.BRAND.games.boxfire.accent : '#ff922b'}">
+    <header class="gs-head"><h2>${host ? 'Online room' : 'Play vs bots'}</h2>${code ? `<p class="gs-sub">Code <b>${code}</b></p>` : ''}</header>
+    <div class="gs-body">
+      ${host ? `<section class="gs-sec"><h3>Room</h3>${busy || !code ? `<p class="gs-tip">${busy || 'Opening a room…'}</p>` : `<div class="code">${code}</div><p class="gs-tip">Friends type this code on the Boxfire home screen, or open <a href="${link}" target="_blank">this link</a> <button class="gs-opt" data-act="copy">Copy link</button></p>`}
+        <p class="gs-tip">${S.host ? lobbyNames().map((p) => `${esc(p.name)}${p.host ? ' (host)' : ''}`).join(' · ') : ''}</p></section>` : ''}
+      <section class="gs-sec"><h3>Mode</h3>
+        <div class="gs-tiles wide">${Object.entries(MODES).map(([k, m]) => `<button class="gs-tile${S.setup.mode === k ? ' on' : ''}" data-set="mode" data-val="${k}">${m.name}</button>`).join('')}</div>
+        <p class="gs-tip">${MODES[S.setup.mode].blurb}</p>
+      </section>
+      <section class="gs-sec"><h3>Match</h3>
+        ${!host && canWatch() ? gRow('Who plays', 'watch', [[false, 'You + bots'], [true, '👀 Watch bots']]) : ''}
+        ${watch ? '<p class="gs-tip">Bots only: watch them play it out from a chase camera, then see the results. Speed it up or skip to the end.</p>' : ''}
+        ${S.setup.mode === 'siege' ? '<p class="gs-tip">Bots come in waves: a few easy ones first, then bigger, smarter, tougher groups. Invite a friend with Host online room to play together.</p>' : `
+          ${gRow('Bots', 'bots', Array.from({ length: maxBots + 1 }, (_, n) => [n, String(n)]))}
+          ${gRow('Bot skill', 'difficulty', [['rookie', 'Rookie'], ['chill', 'Easy'], ['normal', 'Normal'], ['sharp', 'Hard'], ['elite', 'Elite'], ['mixed', 'Mixed']])}`}
+        ${gRow('Length', 'goalScale', [[0.5, 'Short'], [1, 'Normal'], [1.6, 'Long']])}
+        ${S.setup.mode === 'squad' ? gRow('Humans', 'sameTeam', [[true, 'Same team'], [false, 'Split up']]) : ''}
+      </section>
+      ${watch ? '' : `<section class="gs-sec"><h3>Your gun</h3>
+        ${S.setup.mode === 'ladder' ? '<p class="gs-tip">Weapon Ladder picks your guns for you.</p>' : `<div class="gs-tiles wide">${LOADOUTS.map((k) => { const w = WEAPONS[k]; return `<button class="gs-tile${S.loadout === k ? ' on' : ''}" data-load="${k}" style="box-shadow:inset 0 -4px 0 ${w.color}${S.loadout === k ? ', inset 0 0 0 3px var(--acc)' : ''}"><b>${w.short}</b><small>${w.desc}</small></button>`; }).join('')}</div>`}
+      </section>`}
+      <details class="gs-sec gs-more"${S.moreOpen ? ' open' : ''}><summary>Arena · ${map ? esc(map.name) : ''}${S.setup.mode === 'siege' ? '' : ' · bot style'}</summary>
+        <div class="gs-tiles wide">${MAP_LIST.map((m) => `<button class="gs-tile${S.setup.map === m.id ? ' on' : ''}" data-set="map" data-val="${m.id}"><b>${m.name}</b><small>${m.blurb}</small></button>`).join('')}</div>
         ${remixBlock()}
-      </div>
-      <div>
-        <h3>Match</h3>
-        ${!host && canWatch() ? optionRow('Who plays', 'watch', [[false, 'You + bots'], [true, '👀 Watch bots']]) : ''}
-        ${!host && canWatch() && S.setup.watch ? '<p class="note">Bots only: watch them play it out from a chase camera, then see the results. Speed it up or skip to the end.</p>' : ''}
-        ${S.setup.mode === 'siege' ? '<p class="note">Bots come in waves: a few easy ones first, then bigger, smarter, tougher groups. Invite a friend with Host online room to play together.</p>' : `<div class="opt"><span>Bots</span><div class="stepper"><button data-act="bots-">−</button><b>${S.setup.bots}</b><button data-act="bots+">+</button></div></div>
-        ${optionRow('Bot skill', 'difficulty', [['rookie', 'Rookie'], ['chill', 'Easy'], ['normal', 'Normal'], ['sharp', 'Hard'], ['elite', 'Elite']])}`}
-        ${optionRow('Length', 'goalScale', [[0.5, 'Short'], [1, 'Normal'], [1.6, 'Long']])}
-        ${S.setup.mode === 'squad' ? optionRow('Humans', 'sameTeam', [[true, 'Same team'], [false, 'Split up']]) : ''}
-        ${!host && S.setup.watch && canWatch() ? '' : `<h3>Your gun</h3>
-        ${S.setup.mode === 'ladder' ? '<p class="note">Weapon Ladder picks your guns for you.</p>' : loadoutCards(S.loadout)}`}
-        <p class="note">Catch-up is always on: whoever is behind hits harder and respawns faster, the leader wears a crown everyone can see, and players on a streak carry a ★ bounty worth extra.</p>
-      </div>
+        ${S.setup.mode === 'siege' ? '' : `${gRow('Bot style', 'botStyle', [['mixed', 'Mixed'], ['anchor', 'Cautious'], ['flanker', 'Tactical'], ['rusher', 'Aggressive']])}
+        <p class="gs-tip">${S.setup.botStyle && BOT_STYLES[S.setup.botStyle] ? BOT_STYLES[S.setup.botStyle].blurb : 'A mix of cautious, tactical and aggressive bots.'} Hard and Elite bots back off to cover to heal and reload, hold angles and flank. Mixed skill puts Rookies through Elites in one match.</p>`}
+        <p class="gs-tip">Catch-up is always on: whoever is behind hits harder and respawns faster, the leader wears a crown, and players on a streak carry a ★ bounty worth extra.</p>
+      </details>
     </div>
-    <button class="btn primary big" data-act="start" ${host && !code ? 'disabled' : ''}>${!host && S.setup.watch && canWatch() ? 'Watch match 👀' : 'Start match'}</button>
+    <footer class="gs-foot">
+      <div class="gs-sum"><b>${MODES[S.setup.mode].name}</b> · ${map ? esc(map.name) : ''}${S.setup.mode === 'siege' ? ' · waves' : ` · ${S.setup.bots} bots · ${diff}`}</div>
+      <div class="gs-btns"><button class="gs-back" data-act="back">Back</button><button class="gs-go" data-act="start" ${host && !code ? 'disabled' : ''}>${watch ? 'Watch match 👀' : 'Start match'}</button></div>
+    </footer>
   </div>`;
 }
 

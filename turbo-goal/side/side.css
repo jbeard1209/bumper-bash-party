@@ -1,0 +1,49 @@
+/* Side Kick additions on top of Turbo Goal's style.css */
+.logo.sk .l1 { background: linear-gradient(180deg, #ffffff 0%, #b8f0ff 50%, #22c7ff 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.logo.sk .l2 { margin-left: .35em; background: linear-gradient(180deg, #fff6d6 0%, #ffd23f 50%, #ff7a1a 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.menu .btn small { opacity: .7; font-size: .7em; margin-left: 6px; }
+
+/* car name tags */
+#labels { position: absolute; inset: 0; pointer-events: none; }
+.clabel { position: absolute; left: 0; top: 0; will-change: transform; font-family: var(--hd); font-size: 13px; padding: 1px 7px; border-radius: 6px; white-space: nowrap; color: #fff; background: rgba(8,10,22,.55); border-bottom: 2px solid currentColor; }
+.clabel.t0 { border-color: var(--blue); } .clabel.t1 { border-color: var(--orange); }
+.clabel.me { background: none; border: 0; font-size: 20px; color: #ffe066; text-shadow: 0 0 10px rgba(255,224,102,.8), 0 2px 3px #000; padding: 0; }
+
+/* keyboard boost gauge */
+.kboost { position: absolute; left: 20px; bottom: 18px; width: 104px; height: 104px; }
+.kboost.p2 { left: auto; right: 20px; }
+.kboost svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.kboost circle { fill: none; stroke-width: 10; stroke-dasharray: 251; stroke-linecap: round; }
+.kboost .bg { stroke: rgba(10,12,24,.65); }
+.kboost .fg { stroke: #ffb02e; filter: drop-shadow(0 0 6px #ff9d1a); transition: stroke-dashoffset .1s; }
+.kboost b { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--hd); font-size: 32px; font-weight: 400; text-shadow: 0 2px 8px #000; }
+.kboost small { position: absolute; left: 0; right: 0; bottom: 20px; text-align: center; font-size: 10px; letter-spacing: 2px; opacity: .8; }
+.kboost.low b { color: #ff6b6b; }
+#sbsub { top: 60px; }
+.gflash { position: fixed; inset: 0; pointer-events: none; z-index: 4; animation: gflash .7s ease-out forwards; }
+@keyframes gflash { from { opacity: 1; } to { opacity: 0; } }
+
+/* touch controls: floating stick on the left, Jump + Boost on the right */
+#tcontrols { position: fixed; inset: 0; z-index: 6; pointer-events: none; }
+#tcontrols .tzone { position: absolute; left: 0; top: 60px; bottom: 0; width: 50%; pointer-events: auto; touch-action: none; }
+#tcontrols .tstick { position: absolute; left: 22%; top: 72%; width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%; background: rgba(10,14,30,.28); border: 2px solid rgba(255,255,255,.22); pointer-events: none; opacity: .55; transition: opacity .15s; }
+#tcontrols .tstick.on { opacity: 1; }
+#tcontrols .tknob { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px; border-radius: 50%; background: rgba(255,255,255,.55); box-shadow: 0 4px 14px rgba(0,0,0,.35); }
+#tcontrols .tbtn { position: absolute; pointer-events: auto; touch-action: none; border-radius: 50%; border: 2px solid rgba(255,255,255,.45); color: #fff; font-family: var(--hd); font-size: 15px; letter-spacing: 1px; background: rgba(10,14,30,.5); display: grid; place-items: center; -webkit-user-select: none; user-select: none; padding: 0; }
+#tcontrols .tbtn.down { background: rgba(255,255,255,.38); transform: scale(.94); }
+#tcontrols .tjump { width: 104px; height: 104px; right: calc(24px + env(safe-area-inset-right, 0px)); bottom: 26px; border-color: rgba(120,220,255,.75); }
+#tcontrols .tboost { width: 92px; height: 92px; right: calc(150px + env(safe-area-inset-right, 0px)); bottom: 70px; border-color: rgba(255,176,46,.8); }
+#tcontrols .tboost span { position: relative; font-size: 13px; }
+#tcontrols .tring { position: absolute; inset: -6px; width: calc(100% + 12px); height: calc(100% + 12px); transform: rotate(-90deg); }
+#tcontrols .tring circle { fill: none; stroke-width: 6; stroke-dasharray: 276; stroke-linecap: round; }
+#tcontrols .tring .rbg { stroke: rgba(0,0,0,.25); }
+#tcontrols .tring .rfg { stroke: #ffb02e; }
+@media (max-height: 420px) {
+  #tcontrols .tjump { width: 88px; height: 88px; bottom: 16px; right: calc(16px + env(safe-area-inset-right, 0px)); }
+  #tcontrols .tboost { width: 78px; height: 78px; right: calc(124px + env(safe-area-inset-right, 0px)); bottom: 48px; }
+  #sb .sbt { font-size: 26px; min-width: 110px; padding: 0 12px; } #clock { font-size: 22px; padding: 4px 14px; min-width: 90px; }
+  #sbsub { top: 44px; font-size: 12px; }
+  #feed { top: 8px; right: 8px; width: min(300px, 34vw); } .fi { font-size: 13px; padding: 4px 8px; }
+}
+body.touchui #feed { top: 56px; }
+body.sidekick #feed { top: 74px; }

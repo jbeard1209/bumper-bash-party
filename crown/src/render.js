@@ -900,7 +900,7 @@ export class View {
       const p = m.p[i]; let lvl = 0;
       if (!p.out) {
         if (p.breach > 0) lvl = 2;
-        else { const tt = m.b.thrones[i]; for (const u of m.units) if (u.hp > 0 && (m.key ? m.key[u.side] !== m.key[i] : u.side !== i) && canBreach(CARDS[u.card]) && cheb(u.x, u.y, tt.x, tt.y) <= RULES.yard) { lvl = 1; break; } }
+        else { const tt = m.b.thrones[i]; for (const u of m.units) if (u.hp > 0 && (m.key ? m.key[u.side] !== m.key[i] : u.side !== i) && canBreach(CARDS[u.card]) && cheb(u.x, u.y, tt.x, tt.y) <= RULES.warn) { lvl = 1; break; } }
       }
       d.up += ((lvl ? 1 : 0) - d.up) * Math.min(1, dt * 5);
       d.flag.visible = d.up > 0.02;
@@ -943,7 +943,7 @@ export class View {
         const [x, y] = this.toScreen(e.position.x, (PIECE_H[u.card] || 1) * PIECE_SCALE * (ROLE_SCALE[u.card] || 1) + (C.move === 'hop' ? 0.55 : 0.25), e.position.z);
         const f = Math.max(0, u.hp / u.max), fs = (hov ? 12.5 : 10) * sc;
         g.font = `800 ${fs}px system-ui`;
-        const hpT = String(u.hp), dmT = hov && C.dmg ? '⚔' + C.dmg : '';
+        const hpT = u.hp + '/' + u.max, dmT = hov && C.dmg ? '⚔' + C.dmg : '';
         const wHp = g.measureText(hpT).width, wDm = dmT ? g.measureText(dmT).width : 0;
         const ic = hov ? 15 * sc : 0, pad = 2.5 * sc, bw = (hov ? 20 : 16) * sc;
         const W = (ic ? ic + pad * 2 : pad * 1.5) + wHp + pad + bw + (dmT ? pad * 2 + wDm : 0) + pad * 1.5, H = (hov ? 16 : 13) * sc;

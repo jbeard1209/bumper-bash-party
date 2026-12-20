@@ -449,3 +449,4 @@ body.holding #toasts { opacity: 0; transition: opacity .12s; }
 .card.v6.dim { filter: grayscale(.85) brightness(.55); border-color: rgba(255,255,255,.3); box-shadow: none; }
 .card.v6.dim .fill { background: rgba(10,6,24,.35); }
 .card.v6.dim .cost { background: radial-gradient(circle at 35% 30%, #ddd, #999 60%, #666); }
+.rules .prules { margin: 6px 0 6px 18px; padding: 0; } .rules .prules li { margin: 3px 0; }

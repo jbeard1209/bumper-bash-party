@@ -31,6 +31,7 @@
 #gn-home.off{opacity:0;pointer-events:none;transform:scale(.85)}
 #gn-home.ask{background:#e8264f;box-shadow:inset 0 0 0 2px rgba(255,255,255,.5),0 4px 18px rgba(232,38,79,.5)}
 @media (max-width:420px),(max-height:420px){#gn-home{height:40px;padding:0 12px 0 9px;font-size:14px}}
+#gn-home.mini{width:40px;min-width:40px;padding:0;justify-content:center}#gn-home.mini span{display:none}#gn-home.mini.ask{width:auto;padding:0 12px 0 9px}#gn-home.mini.ask span{display:inline}
 /* the games' own small "All games" links are replaced by this one button */
 a.fe-back[href="../"],.foot>a[href="../"]:only-child,a.hub[href="../"],a.chip.back[href="../"]{display:none!important}
 /* title screens: the logo column starts below the button */
@@ -85,7 +86,7 @@ a.fe-back[href="../"],.foot>a[href="../"]:only-child,a.hub[href="../"],a.chip.ba
         for (const e of document.elementsFromPoint(x, y)) {
           if (e.tagName === 'CANVAS' || e === document.body || e === document.documentElement) break;
           const root = e.closest(ROOTS);
-          if (!root || e.closest(NOT) || e.closest('.fe-tl,.fe-tr,.fe-bl,[data-gn-ok]')) break;
+          if (!root || e.closest(NOT) || e.closest('.fe-tl,.fe-tr,.fe-bl,.gs,[data-gn-ok]')) break;
           const er = e.getBoundingClientRect(); if (er.width * er.height > area * ROW_MAX) continue;
           const cs = getComputedStyle(e);
           const inky = (!e.children.length && (e.textContent || '').trim()) || /^(BUTTON|INPUT|SELECT|IMG|svg|A|H1|H2|H3)$/.test(e.tagName) || cs.backgroundImage !== 'none';
@@ -106,6 +107,9 @@ a.fe-back[href="../"],.foot>a[href="../"]:only-child,a.hub[href="../"],a.chip.ba
         }
       }
     } finally { btn.style.visibility = ''; }
+    // the main Start button must never be pushed off the bottom by a nudge
+    const GO = '[data-a="start"],[data-a="go"],[data-a="ladgo"],[data-go="start"],[data-act="go"],[data-act="start"],#lb-start,#b-go,#go,#hgo,#ready';
+    const goBottoms = () => [...document.querySelectorAll(GO)].filter(vis).map((g) => g.getBoundingClientRect().bottom);
     for (const [row, ink] of seen) {
       if (row.dataset.gnNudge) continue;
       const r = row.getBoundingClientRect(), cs = getComputedStyle(row);
@@ -118,9 +122,16 @@ a.fe-back[href="../"],.foot>a[href="../"]:only-child,a.hub[href="../"],a.chip.ba
         if (row.getBoundingClientRect().height > r.height + 4) row.style.paddingLeft = '';
         else continue;
       }
+      const before = goBottoms();
       row.style.paddingTop = `${parseFloat(cs.paddingTop) + dy}px`;
+      const after = goBottoms();
+      if (after.some((b, i) => b > innerHeight + 1 && b > (before[i] ?? 0) + 1)) {
+        // no room to move it down either: shrink the button to its icon over this screen instead
+        row.style.paddingTop = '';
+        row.dataset.gnNudge = 'mini';
+      }
     }
-  };
+    btn.classList.toggle('mini', [...document.querySelectorAll('[data-gn-nudge="mini"]')].some(vis));  };
 
   let played = false, askT = 0;
   const update = () => {

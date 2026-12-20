@@ -24,6 +24,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const hypot = Math.hypot;
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const BOT_NAMES = ['Sprocket', 'Rusty', 'Widget', 'Cogsworth', 'Byte', 'Servo', 'Zappy', 'Gearbox', 'Pixel', 'Bolt', 'Ratchet', 'Fuse', 'Turbo', 'Dynamo'];
 const TEAM_NAMES = ['Blue', 'Red'];
 const TEAM_HEX = ['#3d8bff', '#ff4d5e'];
@@ -270,6 +271,20 @@ function toSimInput(raw, p) {
   return inp;
 }
 
+// How far a shot really travels along angle a before a wall stops it (walls that stop bolts: # X C;
+// Nova's lance breaks plain walls so only X and C stop it).
+const SHOT_STOP = new Set(['#', 'X', 'C']), LANCE_STOP = new Set(['X', 'C']);
+function shotReach(g, p, a, len, stop) {
+  if (!g || !g.grid) return len;
+  const c = Math.cos(a), s = Math.sin(a);
+  for (let d = 0.35; d < len; d += 0.12) if (stop.has(g.grid.at(p.x + c * d, p.y + s * d))) return Math.max(0.4, d);
+  return len;
+}
+
+// The aim preview is built from the same attack data the sim fires with, so it always shows what
+// really comes out: one line as wide as the bolt, a fan with one ray per pellet for spread shots,
+// a wedge for slashes, a lane for charges and lances, a landing circle (and its path) for lobs and
+// placed supers, a ring around you for Ember's super. Rays stop where walls would stop the shot.
 function guideFor(raw, p) {
   if (!raw.guide || !p.alive) return null;
   const h = HEROES[p.hero], sup = raw.guide === 'sup';
@@ -277,18 +292,35 @@ function guideFor(raw, p) {
   const inp = toSimInput({ ...raw, sup }, p);
   if (inp.tx == null) return null;
   const g = match && match.g;
-  if (g && g.ball && g.ball.carrier === p.id) return { kind: 'line', x: p.x, y: p.y, a: Math.atan2(inp.ty - p.y, inp.tx - p.x), len: sup ? 11 : 7, width: 0.6, sup };
-  const spec = sup ? h.super : h.attack;
   const a = Math.atan2(inp.ty - p.y, inp.tx - p.x);
+  const out = { sup, x: p.x, y: p.y, parts: [] };
+  const P = out.parts;
+  if (g && g.ball && g.ball.carrier === p.id) { P.push({ t: 'rect', a, len: sup ? 11 : 7, w: 0.6 }); return out; }
+  const spec = sup ? h.super : h.attack;
   const range = spec.range || spec.radius;
   const t = spec.type;
-  if (['bolt', 'cone', 'slash', 'lance', 'charge'].includes(t)) {
-    const width = t === 'cone' || t === 'slash' ? 1.2 : t === 'lance' ? 1.0 : t === 'charge' ? 0.9 : (spec.count > 1 ? 0.9 : Math.max(0.35, (spec.width || 0.2) * 2));
-    return { kind: 'line', x: p.x, y: p.y, a, len: range, width, sup };
+  if (t === 'bolt' || t === 'cone' || t === 'lance') {
+    const n = spec.count || 1, spread = spec.burst ? 0 : (spec.spread || 0);
+    const reach = (spec.range || 6) + 0.35, w = Math.max(0.3, (spec.width || 0.2) * 2);
+    const stop = t === 'lance' && p.hero === 'nova' ? LANCE_STOP : SHOT_STOP;
+    if (n > 1 && spread > 0.15) {
+      // spray: the whole fan the pellets cover, plus each pellet's own path
+      P.push({ t: 'sector', a, r: reach, half: spread / 2 + Math.atan2(spec.width || 0.2, reach) });
+      for (let i = 0; i < n; i++) { const ai = a + (i / (n - 1) - 0.5) * spread; P.push({ t: 'rect', a: ai, len: shotReach(g, p, ai, reach, stop), w: Math.min(w, 0.3), ray: true }); }
+    } else P.push({ t: 'rect', a, len: shotReach(g, p, a, reach, stop), w: n > 1 ? w + 0.12 : w });
+    return out;
   }
-  if (t === 'ring') return { kind: 'circle', tx: p.x, ty: p.y, r: spec.radius, sup };
-  const d = Math.min(range, hypot(inp.tx - p.x, inp.ty - p.y));
-  return { kind: 'circle', tx: p.x + Math.cos(a) * d, ty: p.y + Math.sin(a) * d, r: spec.radius || 0.6, sup };
+  if (t === 'slash') { P.push({ t: 'sector', a, r: spec.range + 0.45, half: spec.arc / 2 }); return out; }
+  if (t === 'charge') { P.push({ t: 'rect', a, len: spec.range, w: RULES.radius * 2 + 0.2 }); return out; }
+  if (t === 'ring') { P.push({ t: 'circle', x: p.x, y: p.y, r: spec.radius }); return out; }
+  // thrown or placed: lobs, Pip's big bomb, Moss's totem, Tide's whirlpool, Vex's leap, Gizmo's turret
+  const min = t === 'turret' ? 0.8 : 1;
+  const d = clamp(hypot(inp.tx - p.x, inp.ty - p.y), min, range);
+  const tx = p.x + Math.cos(a) * d, ty = p.y + Math.sin(a) * d;
+  P.push({ t: 'rect', a, len: d, w: 0.1, ray: true });
+  if (t === 'turret') { P.push({ t: 'circle', x: tx, y: ty, r: 0.6 }); P.push({ t: 'circle', x: tx, y: ty, r: spec.reach, faint: true }); }
+  else P.push({ t: 'circle', x: tx, y: ty, r: spec.radius || 0.6 });
+  return out;
 }
 
 const STEP = 1 / 60;
@@ -985,56 +1017,65 @@ function mapThumb(id) {
   return c.toDataURL();
 }
 
+const lobbyUi = { more: false };
 function showLobby() {
   const st = S.settings;
   if (!mapsForMode(st.mode).includes(st.map)) st.map = mapsForMode(st.mode)[0];
-  const scr = $('#screen'); scr.className = 'show lobby';
+  const scr = $('#screen');
+  const oldBody = scr.querySelector('.gs-body'), y = oldBody ? oldBody.scrollTop : 0;
+  scr.className = 'show gs-host';
   const online = S.role === 'host';
   const guestList = [...S.guests.values()];
   const watch = !!st.watch && !online;
   const humanCount = watch ? 0 : S.locals.length + guestList.length;
   const maxBots = 10 - humanCount;
   if (st.bots > maxBots) st.bots = maxBots;
+  const row = (l, h) => `<div class="gs-row"><span class="gs-l">${l}</span>${h}</div>`;
+  const sg = (cls, items) => `<div class="gs-seg">${items.map(([attr, v, label, on]) => `<button class="gs-opt ${cls}${on ? ' on' : ''}" data-${attr}="${v}">${label}</button>`).join('')}</div>`;
+  const skill = st.level[0].toUpperCase() + st.level.slice(1);
   scr.innerHTML = `
-    <div class="lobbywrap">
-      <div class="panel players" ${watch ? 'style="opacity:.45" title="Not playing: you are watching the bots"' : ''}>
-        <div class="ptitle">${online ? `Room code <span class="code">${S.net ? S.net.code : '…'}</span>` : 'Players'}</div>
-        ${online ? `<div class="hint">${S.net && S.net.open ? 'On their own phone or computer, friends open Bolt Brawl, tap <b>Play online</b> and type the code, or just open this link:' : 'Opening your room…'}<br><input class="linkbox" readonly value="${location.origin + location.pathname}?room=${S.net ? S.net.code : ''}"><button class="btn small" id="lb-copy">${navigator.share && isTouch ? 'Share link' : 'Copy link'}</button></div>` : (watch ? '' : '<button class="btn small invite" id="lb-invite">🌐 Invite friends online</button>')}
-        <div class="plist">
-          ${S.locals.map((l, i) => `
-            <div class="pcard" style="--hc:${HEROES[l.hero].color}">
-              <img src="${pic(l.hero, l.skin)}" class="pick" data-i="${i}">
-              <div class="pinfo">
-                <input class="pname-in" data-i="${i}" value="${esc(l.name)}" maxlength="14">
-                <div class="phero">${HEROES[l.hero].name} · <small>${HEROES[l.hero].role}</small></div>
-                <select class="scheme" data-i="${i}">${Object.entries(SCHEMES).filter(([k]) => k !== 'touch' || isTouch).map(([k, v]) => `<option value="${k}" ${k === l.scheme ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
-              </div>
-              <button class="btn small pick" data-i="${i}">Hero</button>
-              ${i > 0 ? `<button class="x" data-i="${i}">✕</button>` : ''}
+    <div class="gs" style="--acc:${window.BRAND ? window.BRAND.games.shardfall.accent : '#a45cff'}">
+      <header class="gs-head"><h2>${online ? 'Online room' : 'Match setup'}</h2>${online ? `<p class="gs-sub">Code <b>${S.net ? S.net.code : '…'}</b></p>` : ''}</header>
+      <div class="gs-body">
+        <section class="gs-sec"><h3>Mode</h3>
+          <div class="gs-tiles">${MODE_IDS.map((id) => `<button class="gs-tile mode-t${id === st.mode ? ' on' : ''}" data-id="${id}"><span class="ti">${MODES[id].icon}</span>${MODES[id].name}</button>`).join('')}</div>
+          <p class="gs-tip">${MODES[st.mode].desc}</p>
+        </section>
+        <section class="gs-sec"><h3>Match</h3>
+          ${online ? '' : row('Who plays', sg('wt', [['w', 0, 'You + bots', !watch], ['w', 1, '👀 Watch bots', watch]]))}
+          ${watch ? '<p class="gs-tip">Bots only: sit back and watch them play it out, then see the results. Speed it up or skip to the end.</p>' : ''}
+          ${row('Bots', sg('bn', Array.from({ length: maxBots + 1 }, (_, n) => ['b', n, n, n === st.bots])))}
+          ${row('Bot skill', sg('lv', ['chill', 'normal', 'sharp'].map((l) => ['l', l, l[0].toUpperCase() + l.slice(1), l === st.level])))}
+          ${st.mode === 'showdown' ? row('Format', sg('duo', [[false, 'Solo'], [true, 'Duos']].map(([k, n]) => ['d', k ? 1 : 0, n, k === duosOn(st, humanCount)]))) : ''}
+          ${st.mode === 'showdown' && duosOn(st, humanCount) ? `<p class="gs-tip">Duos: robots play in pairs. If your partner is knocked out early they come back next to you after 8 seconds, as long as you're still standing. ${duoCountText(st, humanCount)}</p>` : ''}
+          ${humanCount > 1 && (MODES[st.mode].teams || duosOn(st, humanCount)) ? row('Humans', sg('hm', [['together', MODES[st.mode].teams ? 'Same team' : 'Same duo'], ['rivals', 'Rivals']].map(([k, n]) => ['h', k, n, k === st.humans]))) : ''}
+        </section>
+        ${watch ? '' : `<section class="gs-sec"><h3>${online ? 'Players' : S.locals.length > 1 ? 'Players on this device' : 'Your robot'}</h3>
+          ${online ? `<p class="gs-tip">${S.net && S.net.open ? 'On their own phone or computer, friends open Bolt Brawl, tap <b>Play online</b> and type the code, or open this link:' : 'Opening your room…'}</p><div class="gs-seg" style="margin-bottom:8px"><input class="gs-in linkbox" readonly value="${location.origin + location.pathname}?room=${S.net ? S.net.code : ''}"><button class="gs-opt" id="lb-copy">${navigator.share && isTouch ? 'Share link' : 'Copy link'}</button></div>` : ''}
+          <div class="gs-plist">
+            ${S.locals.map((l, i) => `<div class="gs-p" style="--c:${HEROES[l.hero].color}">
+              <img class="gs-face pick" src="${pic(l.hero, l.skin)}" data-i="${i}" alt="${HEROES[l.hero].name}">
+              <input class="gs-in pname-in" data-i="${i}" value="${esc(l.name)}" maxlength="14" aria-label="Name">
+              <button class="gs-opt pick" data-i="${i}">${HEROES[l.hero].name} ▸</button>
+              <select class="gs-in scheme" data-i="${i}">${Object.entries(SCHEMES).filter(([k]) => k !== 'touch' || isTouch).map(([k, v]) => `<option value="${k}" ${k === l.scheme ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
+              ${i > 0 ? `<button class="gs-opt x" data-i="${i}" aria-label="Remove">✕</button>` : ''}
             </div>`).join('')}
-          ${guestList.map((g) => `<div class="pcard guest" style="--hc:${HEROES[g.hero || 'tusk'].color}"><img src="${pic(g.hero || 'tusk', g.skin)}"><div class="pinfo"><div class="pname-st">${esc(g.name)}</div><div class="phero">${HEROES[g.hero || 'tusk'].name} · online</div></div></div>`).join('')}
-        </div>
-        ${S.locals.length < 2 && humanCount < 10 ? `<button class="btn" id="addp">＋ Add a second player on this device</button>` : ''}
-        <div class="hint small">${S.locals.length > 1 ? 'Two players on one screen: one uses mouse + WASD (or left keys), the other uses the arrow keys or a gamepad.' : 'Gamepads work too. Plug one in and pick it under the controls menu.'}</div>
+            ${guestList.map((g) => `<div class="gs-p" style="--c:${HEROES[g.hero || 'tusk'].color}"><img class="gs-face" src="${pic(g.hero || 'tusk', g.skin)}" alt=""><span class="gs-nm">${esc(g.name)}<small>${HEROES[g.hero || 'tusk'].name} · ONLINE</small></span></div>`).join('')}
+          </div>
+          <div class="gs-seg" style="margin-top:8px">${S.locals.length < 2 && humanCount < 10 ? '<button class="gs-opt" id="addp">＋ Second player on this device</button>' : ''}${online ? '' : '<button class="gs-opt" id="lb-invite">🌐 Invite friends online</button>'}</div>
+          <p class="gs-tip">${S.locals.length > 1 ? 'Two players on one screen: one uses mouse + WASD (or left keys), the other uses the arrow keys or a gamepad.' : 'Tap your robot to pick a hero. Gamepads work too: plug one in and pick it in the controls list.'}</p>
+        </section>`}
+        <details class="gs-sec gs-more"${lobbyUi.more ? ' open' : ''}><summary>Arena · ${esc(MAPS[st.map].name)}</summary>
+          <div class="gs-tiles wide">${mapsForMode(st.mode).map((id) => `<button class="gs-tile map-t${id === st.map ? ' on' : ''}" data-id="${id}"><img src="${mapThumb(id)}" alt="">${MAPS[id].name}</button>`).join('')}</div>
+        </details>
       </div>
-      <div class="panel setup">
-        <div class="ptitle">Mode</div>
-        <div class="modes">${MODE_IDS.map((id) => `<button class="mode ${id === st.mode ? 'sel' : ''}" data-id="${id}"><span class="mi">${MODES[id].icon}</span><span class="mn">${MODES[id].name}</span></button>`).join('')}</div>
-        <div class="mdesc">${MODES[st.mode].desc}</div>
-        <div class="ptitle sm">Arena</div>
-        <div class="maps">${mapsForMode(st.mode).map((id) => `<button class="map ${id === st.map ? 'sel' : ''}" data-id="${id}"><img src="${mapThumb(id)}"><span>${MAPS[id].name}</span></button>`).join('')}</div>
-        <div class="opts">
-          ${online ? '' : `<div class="opt"><span>Who plays</span><div class="seg"><button class="wt ${watch ? '' : 'sel'}" data-w="0">You + bots</button><button class="wt ${watch ? 'sel' : ''}" data-w="1">👀 Watch bots</button></div></div>`}
-          ${watch ? '<div class="hint small">Bots only: sit back and watch them play it out, then see the results. Speed it up or skip to the end.</div>' : ''}
-          <div class="opt"><span>Bots</span><div class="stepper"><button id="bminus">−</button><b>${st.bots}</b><button id="bplus">＋</button></div></div>
-          <div class="opt"><span>Bot skill</span><div class="seg">${['chill', 'normal', 'sharp'].map((l) => `<button class="lv ${l === st.level ? 'sel' : ''}" data-l="${l}">${l[0].toUpperCase() + l.slice(1)}</button>`).join('')}</div></div>
-          ${st.mode === 'showdown' ? `<div class="opt"><span>Format</span><div class="seg">${[[false, 'Solo'], [true, 'Duos']].map(([k, n]) => `<button class="duo ${k === duosOn(st, humanCount) ? 'sel' : ''}" data-d="${k ? 1 : 0}">${n}</button>`).join('')}</div></div>` : ''}
-          ${st.mode === 'showdown' && duosOn(st, humanCount) ? `<div class="hint small">Duos: robots play in pairs. If your partner is knocked out early they come back next to you after 8 seconds, as long as you're still standing. ${duoCountText(st, humanCount)}</div>` : ''}
-          ${humanCount > 1 && (MODES[st.mode].teams || duosOn(st, humanCount)) ? `<div class="opt"><span>Humans</span><div class="seg">${[['together', MODES[st.mode].teams ? 'Same team' : 'Same duo'], ['rivals', 'Rivals']].map(([k, n]) => `<button class="hm ${k === st.humans ? 'sel' : ''}" data-h="${k}">${n}</button>`).join('')}</div></div>` : ''}
-        </div>
-        <div class="row end"><button class="btn ghost" id="lb-back">Back</button><button class="btn big go" id="lb-start" ${humanCount + st.bots < 2 ? 'disabled' : ''}>${watch ? 'Watch match 👀' : 'Start match ▶'}</button></div>
-      </div>
+      <footer class="gs-foot">
+        <div class="gs-sum"><b>${MODES[st.mode].name}</b> · ${esc(MAPS[st.map].name)} · ${watch ? `${st.bots} bots` : `${humanCount === 1 ? 'You' : humanCount + ' players'} + ${st.bots} bot${st.bots === 1 ? '' : 's'}`} · ${skill}</div>
+        <div class="gs-btns"><button class="gs-back" id="lb-back">Back</button><button class="gs-go" id="lb-start" ${humanCount + st.bots < 2 ? 'disabled' : ''}>${watch ? 'Watch match 👀' : 'Start match ▶'}</button></div>
+      </footer>
     </div>`;
+  const nb = scr.querySelector('.gs-body'); if (nb) nb.scrollTop = y;
+  const md = scr.querySelector('.gs-more'); if (md) md.addEventListener('toggle', () => { lobbyUi.more = md.open; });
   const rerender = () => { saveSettings(); saveLocals(); if (S.role === 'host') sendLobby(); showLobby(); };
   scr.querySelectorAll('.pick').forEach((b) => b.onclick = () => { sfx('click'); const i = +b.dataset.i; heroPicker(S.locals[i].hero, (h, k) => { S.locals[i].hero = h; S.locals[i].skin = k; rerender(); }, `${S.locals[i].name}: pick your hero`, S.locals[i].skin); });
   scr.querySelectorAll('.pname-in').forEach((inp) => inp.onchange = () => { S.locals[+inp.dataset.i].name = inp.value.trim().slice(0, 14) || 'Player'; saveLocals(); if (S.role === 'host') sendLobby(); });
@@ -1044,18 +1085,16 @@ function showLobby() {
     sfx('click');
     const used = S.locals[0].scheme;
     const scheme = padCount() > 0 ? 'pad0' : used === 'keysR' ? 'keysL' : 'keysR';
-    if (scheme === 'keysR' && used === 'mouse') { /* fine: mouse+WASD and arrows */ }
     S.locals.push({ name: 'Player 2', hero: HERO_IDS.find((h) => h !== S.locals[0].hero) || 'tusk', scheme });
     rerender();
   };
-  scr.querySelectorAll('.mode').forEach((b) => b.onclick = () => { sfx('click'); st.mode = b.dataset.id; st.map = mapsForMode(st.mode)[0]; rerender(); });
-  scr.querySelectorAll('.map').forEach((b) => b.onclick = () => { sfx('click'); st.map = b.dataset.id; rerender(); });
+  scr.querySelectorAll('.mode-t').forEach((b) => b.onclick = () => { sfx('click'); st.mode = b.dataset.id; st.map = mapsForMode(st.mode)[0]; rerender(); });
+  scr.querySelectorAll('.map-t').forEach((b) => b.onclick = () => { sfx('click'); st.map = b.dataset.id; rerender(); });
   scr.querySelectorAll('.lv').forEach((b) => b.onclick = () => { sfx('click'); st.level = b.dataset.l; rerender(); });
+  scr.querySelectorAll('.bn').forEach((b) => b.onclick = () => { sfx('click'); st.bots = Math.max(0, Math.min(maxBots, +b.dataset.b)); rerender(); });
   scr.querySelectorAll('.wt').forEach((b) => b.onclick = () => { sfx('click'); st.watch = b.dataset.w === '1'; if (st.watch && st.bots < 2) st.bots = 5; rerender(); });
   scr.querySelectorAll('.hm').forEach((b) => b.onclick = () => { sfx('click'); st.humans = b.dataset.h; rerender(); });
   scr.querySelectorAll('.duo').forEach((b) => b.onclick = () => { sfx('click'); st.duos = b.dataset.d === '1'; rerender(); });
-  $("#bminus").onclick = () => { st.bots = Math.max(0, st.bots - 1); rerender(); };
-  $("#bplus").onclick = () => { st.bots = Math.min(maxBots, st.bots + 1); rerender(); };
   $('#lb-back').onclick = () => { sfx('click'); leaveOnline(); showHome(); };
   const inv = $('#lb-invite'); if (inv) inv.onclick = () => { sfx('click'); hostOnline(); };
   const cp = $('#lb-copy'); if (cp) cp.onclick = async () => {
@@ -1157,7 +1196,7 @@ function showHow() {
   scr.innerHTML = `<div class="panel howp">
     <div class="ptitle">How to play</div>
     <div class="howsteps">
-      <div><b>1 · Move and aim</b>${isTouch ? 'Left stick moves. Drag the right stick to aim and let go to shoot.' : 'WASD moves, the mouse aims, click attacks (or hold F to shoot the nearest enemy, no aiming). Shift dodges.'}</div>
+      <div><b>1 · Move and aim</b>${isTouch ? 'Left stick moves. Tap the attack button to shoot the nearest enemy, or drag it to aim and let go to shoot.' : 'WASD moves, the mouse aims, click attacks (or hold F to shoot the nearest enemy, no aiming). Shift dodges.'}</div>
       <div><b>2 · Charge your ★ Super</b>Every hit fills your Super bar. When it glows, press ${isTouch ? 'the ★ button' : 'Space'} for your hero's big move.</div>
       <div><b>3 · Win the mode</b>Each mode has its own goal, shown at the top of the screen and when the match starts.</div>
     </div>

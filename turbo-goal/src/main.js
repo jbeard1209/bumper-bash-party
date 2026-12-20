@@ -1026,7 +1026,26 @@ function closeScreen() { screen.classList.remove('show'); screen.innerHTML = '';
 function titleScreen() {
   startAttract();
   showHud(false);
-  openScreen(`
+  const B = window.BRAND;
+  const rank = (() => { const r = rankOf(ladderStore().pts); return r.icon + ' ' + r.full; })();
+  // the shared title kit (shared/frontend.css .fe-title), like every other game; old menu kept as a fallback
+  openScreen(B ? `
+    <div class="fe-title enter" style="--acc:${B.games['turbo-goal'].accent}">
+      <div class="fe-tl">
+        <div class="fe-kick">${B.games['turbo-goal'].kicker}</div>
+        ${B.logo('turbo-goal')}
+        <div class="fe-tagline">Rocket cars. Giant ball. Pure chaos.</div>
+        ${welcomeHTML()}
+        <div class="fe-menu">
+          <button class="fe-item primary" data-a="quick">Quick play<small>VS BOTS · CLASSIC</small></button>
+          <div class="fe-pair"><button class="fe-item" data-a="surprise">🎲 Surprise me</button><button class="fe-item" data-a="custom">Custom match</button></div>
+          <button class="fe-item" data-a="online">Play online<small>ROOM CODE</small></button>
+          <div class="fe-pair"><button class="fe-item" data-a="ranked">Ranked<small class="rk">${rank}</small></button><button class="fe-item" data-a="stats">My stats</button></div>
+          <div class="fe-pair"><button class="fe-item" data-a="practice">Free play</button><button class="fe-item" data-a="training">Training</button></div>
+          <div class="fe-pair"><button class="fe-item" data-a="help">How to play</button><button class="fe-item" data-a="settings">Settings</button></div>
+        </div>
+      </div>
+    </div>` : `
     <div class="title">
       <div class="logo"><span class="l1">TURBO</span><span class="l2">GOAL</span></div>
       <div class="tag">Rocket cars. Giant ball. Pure chaos.</div>
@@ -1037,6 +1056,7 @@ function titleScreen() {
         <button class="btn big" data-a="custom">🏟️ Custom Match</button>
         <button class="btn big" data-a="ranked">🏆 Ranked <small class="rk">${(() => { const r = rankOf(ladderStore().pts); return r.icon + ' ' + r.full; })()}</small></button>
         <button class="btn big" data-a="online">🌐 Play Online</button>
+        <button class="btn big" data-a="side">↔️ Side Kick <small class="rk">2D side view</small></button>
         <div class="row">
           <button class="btn" data-a="practice">🏋️ Free Play</button>
           <button class="btn" data-a="training">🎯 Training</button>
@@ -1058,6 +1078,7 @@ function titleScreen() {
     stats: () => statsScreen(),
     surprise: () => { cfg.mode = pickNew(Object.keys(MODES).filter((m) => m !== 'practice'), cfg.mode); cfg.arena = pickNew(Object.keys(ARENAS), cfg.arena); saveCfg(); startLocal(); },
     online: () => onlineScreen(),
+    side: () => { location.href = 'side/'; },
     help: () => helpScreen(titleScreen),
     settings: () => settingsScreen(),
   });
@@ -1108,53 +1129,45 @@ function skillOpts(name, cur) {
   return LEVELS.map((k) => opt(name, k, SKILLS[k].name, cur)).join('') +
     opt(name, 'mixed', 'Mixed', cur, 'title="Bots of different levels, weak to strong. Both teams get the same mix."');
 }
+let setupMore = false;
 function setupScreen(forHost = false) {
-  const modes = Object.values(MODES).map((m) => `
-    <button class="card ${cfg.mode === m.id ? 'on' : ''}" data-a="set" data-k="mode" data-v="${m.id}"><div class="ci">${m.icon}</div><div class="cn">${m.name}</div><div class="cb">${m.blurb}</div></button>`).join('');
-  const arenas = Object.values(ARENAS).map((a) => `
-    <button class="card arena th-${a.theme} ${cfg.arena === a.id ? 'on' : ''}" data-a="set" data-k="arena" data-v="${a.id}"><div class="cn">${a.name}</div><div class="cb">${a.blurb}</div></button>`).join('');
+  const g = (name, value, label, cur, extra = '') => `<button class="gs-opt${String(cur) === String(value) ? ' on' : ''}" data-a="set" data-k="${name}" data-v="${value}" ${extra}>${label}</button>`;
+  const seg = (h) => `<div class="gs-seg">${h}</div>`;
+  const row = (l, h) => `<div class="gs-row"><span class="gs-l">${l}</span>${h}</div>`;
+  const gskill = (name, cur) => seg(LEVELS.map((k) => g(name, k, SKILLS[k].name, cur)).join('') + g(name, 'mixed', 'Mixed', cur, 'title="Bots of different levels, weak to strong. Both teams get the same mix."'));
+  const modes = Object.values(MODES).map((m) => `<button class="gs-tile${cfg.mode === m.id ? ' on' : ''}" data-a="set" data-k="mode" data-v="${m.id}" title="${esc(m.blurb)}"><span class="ti">${m.icon}</span><b>${m.name}</b></button>`).join('');
+  const arenas = Object.values(ARENAS).map((a) => `<button class="gs-tile${cfg.arena === a.id ? ' on' : ''}" data-a="set" data-k="arena" data-v="${a.id}"><b>${a.name}</b><small>${a.blurb}</small></button>`).join('');
   const nLocal = hasTouch ? 1 : cfg.locals;
-  const carPick = (i) => `
-    <div class="carpick"><div class="cpt">${nLocal > 1 ? 'Player ' + (i + 1) : 'Your car'}</div>
-      <div class="row">${BODIES.map((b, k) => opt('body' + i, k, b.name, cfg['body' + i])).join('')}</div>
-      <div class="row paints">${PAINTS.map((p) => `<button class="sw ${cfg['paint' + i] === p.id ? 'on' : ''}" title="${p.name}" data-a="set" data-k="paint${i}" data-v="${p.id}" style="--c:${p.hex !== undefined ? '#' + p.hex.toString(16).padStart(6, '0') : 'linear-gradient(135deg,' + TEAM_HEX[0] + ' 50%,' + TEAM_HEX[1] + ' 50%)'}"></button>`).join('')}</div>
-    </div>`;
+  const paintCss = (p) => (p.hex !== undefined ? '#' + p.hex.toString(16).padStart(6, '0') : `linear-gradient(135deg,${TEAM_HEX[0]} 50%,${TEAM_HEX[1]} 50%)`);
+  const carPick = (i) => `<div class="gs-card"><h3>${nLocal > 1 ? 'Player ' + (i + 1) : 'Your car'}</h3>
+      ${row('Body', seg(BODIES.map((b, k) => g('body' + i, k, b.name, cfg['body' + i])).join('')))}
+      ${row('Paint', seg(PAINTS.map((p) => `<button class="gs-opt sw${cfg['paint' + i] === p.id ? ' on' : ''}" title="${p.name}" aria-label="${p.name}" data-a="set" data-k="paint${i}" data-v="${p.id}" style="--sw:${paintCss(p)}"></button>`).join('')))}</div>`;
+  const watch = !forHost && cfg.watch && cfg.mode !== 'practice';
+  const mode = MODES[cfg.mode] || Object.values(MODES)[0];
+  const sum = [mode.name, `${cfg.size}v${cfg.size}`, watch ? `${skillName(cfg.skill)} vs ${skillName(cfg.skill1 || cfg.skill)} bots` : `${skillName(cfg.skill)} bots`, `${cfg.minutes} min`, (ARENAS[cfg.arena] || {}).name].filter(Boolean).join(' · ');
+  const body = screen.querySelector('.tg-setup .gs-body');
+  const keep = body ? body.scrollTop : 0;
   openScreen(`
-    <div class="panel wide setup">
-      <h2>${forHost ? 'Online match setup' : 'Custom match'}</h2>
-      <div class="sec">Mode</div><div class="cards">${modes}</div>
-      <div class="sec">Arena</div><div class="cards">${arenas}</div>
-      ${forHost || cfg.mode === 'practice' ? '' : `<div class="sec">Who plays</div>
-      <div class="row">${opt('watch', 'false', 'You + bots', !!cfg.watch)}${opt('watch', 'true', '👀 Watch bots', !!cfg.watch)}</div>
-      ${cfg.watch ? '<div class="note">Bots only: watch them play from the broadcast camera, or follow any car with ball cam. Speed it up or skip to the result. Pick a different skill for each team to see who wins.</div>' : ''}`}
-      <div class="grid2">
-        <div>
-          <div class="sec">Team size</div>
-          <div class="row">${[1, 2, 3, 4, 5].map((n) => opt('size', n, `${n}v${n}`, cfg.size)).join('')}</div>
-          ${forHost || hasTouch ? '' : `<div class="sec">Players on this screen</div>
-          <div class="row">${opt('locals', 1, '1 player', cfg.locals)}${opt('locals', 2, '2 players (split screen)', cfg.locals)}</div>`}
-          <div class="sec">Humans play</div>
-          <div class="row">${opt('together', 'true', 'Together vs bots', cfg.together)}${opt('together', 'false', 'Against each other', cfg.together)}</div>
-        </div>
-        <div>
-          <div class="sec">${cfg.watch && !forHost ? 'Blue bot skill' : 'Bot skill'}</div>
-          <div class="row">${skillOpts('skill', cfg.skill)}</div>
-          ${cfg.watch && !forHost ? `<div class="sec">Orange bot skill</div>
-          <div class="row">${skillOpts('skill1', cfg.skill1 || cfg.skill)}</div>` : ''}
-          <div class="sec">Match length</div>
-          <div class="row">${[3, 5, 7].map((m) => opt('minutes', m, m + ' min', cfg.minutes)).join('')}</div>
-          <div class="sec">Demolitions</div>
-          <div class="row">${opt('demos', 'true', 'On', cfg.demos)}${opt('demos', 'false', 'Off', cfg.demos)}</div>
-        </div>
-      </div>
-      <div class="sec">Cars</div>
-      <div class="row">${carPick(0)}${nLocal > 1 && !forHost ? carPick(1) : ''}</div>
-      <div class="note">Catch-up is always on: the team that is behind gets extra kickoff boost, boost that refills, and harder hits.</div>
-      <div class="row center">
-        <button class="btn" data-a="back">Back</button>
-        <button class="btn primary big" data-a="go">${forHost ? 'Create room' : cfg.watch && cfg.mode !== 'practice' ? 'Watch match 👀' : 'Start match'}</button>
-      </div>
-    </div>`, {
+    <div class="gs tg-setup"><div class="gs-head"><h2>${forHost ? 'Online match setup' : 'Custom match'}</h2></div><div class="gs-body">
+      <section class="gs-sec"><h3>Mode</h3><div class="gs-tiles">${modes}</div><p class="gs-tip">${mode.blurb}</p></section>
+      <section class="gs-sec"><h3>Match</h3>
+        ${forHost || cfg.mode === 'practice' ? '' : row('Who plays', seg(g('watch', 'false', 'You + bots', !!cfg.watch) + g('watch', 'true', '👀 Watch bots', !!cfg.watch)))}
+        ${row('Team size', seg([1, 2, 3, 4, 5].map((n) => g('size', n, `${n}v${n}`, cfg.size)).join('')))}
+        ${forHost || hasTouch || watch ? '' : row('On this screen', seg(g('locals', 1, '1 player', cfg.locals) + g('locals', 2, '2 (split screen)', cfg.locals)))}
+        ${watch || (nLocal < 2 && !forHost) ? '' : row('Humans play', seg(g('together', 'true', 'Together', cfg.together) + g('together', 'false', 'Against each other', cfg.together)))}
+        ${row(watch ? 'Blue bots' : 'Bot skill', gskill('skill', cfg.skill))}
+        ${watch ? row('Orange bots', gskill('skill1', cfg.skill1 || cfg.skill)) : ''}
+        ${row('Length', seg([3, 5, 7].map((m) => g('minutes', m, m + ' min', cfg.minutes)).join('')))}
+        ${watch ? '<p class="gs-tip">Bots only: watch from the broadcast camera, or follow any car with ball cam. Speed it up or skip to the result.</p>' : ''}
+      </section>
+      ${watch ? '' : `<section class="gs-sec"><h3>${nLocal > 1 && !forHost ? 'Cars' : 'Your car'}</h3><div class="gs-cards">${carPick(0)}${nLocal > 1 && !forHost ? carPick(1) : ''}</div></section>`}
+      <details class="gs-sec gs-more"${setupMore ? ' open' : ''}><summary>More options · ${(ARENAS[cfg.arena] || {}).name || 'Arena'}</summary>
+        <h3>Arena</h3><div class="gs-tiles wide">${arenas}</div>
+        ${row('Demolitions', seg(g('demos', 'true', 'On', cfg.demos) + g('demos', 'false', 'Off', cfg.demos)))}
+        <p class="gs-tip">Catch-up is always on: the team that is behind gets extra kickoff boost, boost that refills, and harder hits.</p>
+      </details>
+    </div>
+    <div class="gs-foot"><div class="gs-sum">${sum}</div><div class="gs-btns"><button class="gs-back" data-a="back">Back</button><button class="gs-go" data-a="go">${forHost ? 'Create room' : watch ? 'Watch match 👀' : 'Start match'}</button></div></div></div>`, {
     set: (b) => {
       let v = b.dataset.v;
       if (v === 'true' || v === 'false') v = v === 'true';
@@ -1162,13 +1175,13 @@ function setupScreen(forHost = false) {
       cfg[b.dataset.k] = v;
       if (b.dataset.k === 'arena' && v === 'titan' && cfg.size < 3) cfg.size = 4;
       saveCfg();
-      const y = screen.scrollTop;
       setupScreen(forHost);
-      screen.scrollTop = y;
     },
     back: () => (forHost ? onlineScreen() : titleScreen()),
     go: () => (forHost ? hostLobby() : startLocal(!!cfg.watch)),
   });
+  const bd = screen.querySelector('.tg-setup .gs-body'); if (bd) bd.scrollTop = keep;
+  const more = screen.querySelector('.tg-setup .gs-more'); if (more) more.addEventListener('toggle', () => { setupMore = more.open; });
 }
 
 function helpScreen(back, tab = 'kb') {
