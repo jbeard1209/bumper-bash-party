@@ -2,6 +2,7 @@
 import { HEROES, HERO_IDS, MODES, MODE_IDS, MAPS, mapsForMode, RULES, THEMES, heroNumbers, SKINS, SKIN_IDS, featured } from './data.js';
 import { Game } from './sim.js';
 import { BotBrain } from './bots.js';
+import { Highlights } from './highlight.js';
 import { Renderer, loadAssets, heroPortraits, skinPortrait, isTouch } from './render.js';
 import { initInput, readScheme, endFrame, buildTouch, setTouchSuper, SCHEMES, CONTROL_ROWS, keyPressed, padCount, padIndexFor } from './input.js';
 import { ControlsPanel } from '../../shared/controls.js';
@@ -210,14 +211,17 @@ function startMatch(setup, opts = {}) {
   R.updateCamera(focusPoints(), 0, true);
   document.body.classList.add('playing');
   hideScreens();
+  // play of the match: record as we go (not for bots-only watching, which has its own skip controls)
+  match.rec = match.watch ? null : new Highlights();
   buildHud();
-  announce(`${MODES[setup.mode].icon} ${modeName(match.g)}`, modeDesc(match.g), 3.2);
+  startBriefing();
   sfx('spawn');
 }
 
 function clearMatch() {
   marks.update([]);
   R.celebrate = null; R.focusCelebrate = false;
+  $('#brief').className = ''; $('#brief').innerHTML = ''; $('#potm').className = ''; document.body.classList.remove('replaying', 'briefing');
   if (!match) return;
   $('#labels').innerHTML = '';
   match = null;
@@ -237,6 +241,7 @@ function rotateBlocking() { return uprightPhone.matches && !document.body.classL
 document.getElementById('rot-anyway').onclick = () => { document.body.classList.add('allow-portrait'); store.set('allowPortrait', 1); };
 function focusPoints() {
   if (!match) return [];
+  if (match.replay) return replayFocus();
   if (R.focusCelebrate && R.celebrate) {
     const win = match.g.players.filter((p) => p.alive && R.celebrate.has(p.team));
     if (win.length) return win.map((p) => ({ x: p.x, y: p.y }));
@@ -357,8 +362,9 @@ function updateMatch(dt) {
   if (keyPressed('Escape') || keyPressed('KeyP')) togglePause();
   const guides = [];
   m.locals.forEach((l, i) => { const p = g.byId(l.id); guides.push(p ? guideFor(raws[i], p) : null); });
-  R.setAimGuides(m.paused ? [] : guides);
-  if (m.paused) return;
+  R.setAimGuides(m.paused || m.briefing ? [] : guides);
+  if (m.briefing) briefingTick();
+  if (m.paused || m.briefing) return;
 
   if (m.guest) {
     // send input; predict own movement
@@ -414,6 +420,7 @@ function updateMatch(dt) {
     if (S.role === 'host') m.evBuf.push(...evs);
   }
   if (window.__bench) window.__steps = (window.__steps || []), window.__steps.push(nSteps);
+  if (m.rec && g.time - (m.recAt ?? -1) >= 0.05) { m.recAt = g.time; m.rec.snap(snapshot(g), g); }
   if (S.role === 'host' && S.net) {
     m.netT -= dt;
     if (m.netT <= 0) {
@@ -470,9 +477,12 @@ function snapshot(g) {
   return s;
 }
 
-function applySnapshot(s) {
+function applySnapshot(s, fromReplay) {
   const m = match; if (!m || !m.guest) return;
+  if (m.replay && !fromReplay) return; // the play of the match is showing: live updates wait
   const g = m.g;
+  if (m.rec && !fromReplay) m.rec.snap(s, g);
+  if (m.briefing && !fromReplay && m.briefT0 != null && s.time > m.briefT0 + 0.3) endBriefing(); // the host has started
   // the fast channel is unordered: skip a snapshot older than one already applied
   if (m.lastSnap != null && s.time < m.lastSnap) return;
   const age = m.lastSnap != null ? Math.max(1 / 60, s.time - m.lastSnap) : 0;
@@ -522,6 +532,8 @@ function applySnapshot(s) {
   if (M.st != null) { if (!g.storm) g.storm = { r: M.st }; g.storm.r = M.st; } else g.storm = null;
   if (M.over && !g.over) g.over = M.over;
   g.time = s.time;
+  if (fromReplay) return;
+  if (m.briefT0 == null) m.briefT0 = s.time;
   applyRel(s);
   // the 'over' event can be lost in a dropped packet: the match state says it's over, so finish it here
   if (g.over && match && !match.over) onMatchOver();
@@ -529,7 +541,7 @@ function applySnapshot(s) {
 
 // reliable part of the host's stream: events (hits, KOs, goals) and map changes (crates broken)
 function applyRel(s) {
-  const m = match; if (!m || !m.guest) return;
+  const m = match; if (!m || !m.guest || m.replay) return;
   const g = m.g;
   if (s.grid && s.gv !== g.grid.version) { g.grid.t = s.grid.split(''); g.grid.version = s.gv; g.grid.crateHp = new Map(g.grid.t.map((c, i) => [c, i]).filter(([c]) => c === 'C').map(([, i]) => [i, 1])); }
   for (const e of s.ev || []) handleEvent(e);
@@ -585,6 +597,7 @@ function advanceGuestView(dt) {
 function handleEvent(e) {
   if (!match) return;
   const g = match.g;
+  if (match.rec) match.rec.event(e, g);
   if (R && R.W) R.fx(e, g);
   const near = (x, y) => { const f = focusPoints()[0]; return !f || x == null || hypot(f.x - x, f.y - y) < 16; };
   const mine = (id) => match.localIds.has(id);
@@ -624,7 +637,7 @@ function handleEvent(e) {
     case 'spawn': if (mine(e.id)) sfx('spawn'); break;
     case 'countdown': announce(`${TEAM_NAMES[e.team]} team is counting down!`, 'Knock out their shard carriers!', 2.2, TEAM_HEX[e.team]); sfx('beep', { f: 660 }); break;
     case 'countdownStop': toast('Countdown stopped!'); break;
-    case 'round': announce(e.winner >= 0 ? `${TEAM_NAMES[e.winner]} wins round ${e.round}` : `Round ${e.round}: draw`, '', 2.4, e.winner >= 0 ? TEAM_HEX[e.winner] : '#fff'); break;
+    case 'round': announce(`${TEAM_NAMES[e.winner]} wins round ${e.round}`, e.tie ? 'Both teams went down together: more damage dealt takes the round' : '', e.tie ? 3.4 : 2.4, TEAM_HEX[e.winner]); break;
     case 'roundStart': announce(`Round ${e.round}`, e.underdog >= 0 ? `${TEAM_NAMES[e.underdog]} gets a shield and super charge` : '', 2, '#fff'); break;
     case 'storm': announce('The storm is closing in!', 'Stay inside the circle', 2.2, '#c77dff'); break;
     case 'underdog': toast(`⚡ Underdog boost: ${e.teams.map((t) => match.g.def.teams ? TEAM_NAMES[t] : (match.g.players.find((p) => p.team === t) || {}).name).join(', ')} ${e.pct ? `+${e.pct}% damage, speed, toughness and super charge` : 'hit harder and charge supers faster'}`); break;
@@ -641,9 +654,12 @@ function handleEvent(e) {
       break;
     }
     case 'kickoff': sfx('whistle'); break;
-    case 'overtime': announce('Overtime!', 'Next goal wins', 2.4, '#ffd43b'); sfx('whistle'); break;
+    case 'overtime': announce('Overtime!', OT_TEXT[g.mode] || 'Next score wins', 3, '#ffd43b'); sfx('whistle'); break;
   }
 }
+
+// sudden death: what ends the overtime in each mode (no match ends in a draw)
+const OT_TEXT = { ball: 'Next goal wins', shards: 'First team to hold more shards wins', bounty: 'Next star wins', zone: 'Next team to gain ground in the zone wins', core: 'Next hit on a core wins' };
 
 // ======================= HUD =======================
 function buildHud() {
@@ -664,21 +680,6 @@ function buildHud() {
       <div class="supbar"><i></i><span>SUPER</span></div><div class="dodgebar"><i></i><span>DODGE</span></div></div>`);
     c.dataset.id = l.id; cards.appendChild(c);
   }
-  // start-of-match briefing: the goal, your hero's moves, your controls
-  const keyChips = (help) => help.split(' · ').map((part) => { const m = part.match(/^(.+?) (move|aim|attack|super|dodge)\b(.*)$/); return m ? `<span><kbd>${esc(m[1])}</kbd>${esc(m[2] + m[3])}</span>` : `<span>${esc(part)}</span>`; }).join('');
-  const brief = $('#brief');
-  const tw = g.setup.twist && TWISTS[g.setup.twist];
-  brief.innerHTML = `<div class="bmode">${MODES[g.mode].icon} ${modeName(g)}</div><div class="bgoal">${esc(modeDesc(g))}</div>
-    ${tw ? `<div class="btw">${tw.icon} Monthly twist: <b>${esc(tw.name)}</b> · ${esc(tw.blurb)}</div>` : ''}
-    ${match.locals.map((l) => { const p = g.byId(l.id); const H = HEROES[p.hero]; return `<div class="bhero"><img src="${pic(p.hero, p.skin)}"><div><b>${esc(p.name)} · ${H.name}</b><div class="bmoves"><span class="tag">Attack</span>${H.attack.name} <span class="tag sup">★ Super</span>${H.super.name}: ${esc(H.super.desc)}</div><div class="bkeys">${keyChips(SCHEMES[l.scheme].help)}</div></div></div>`; }).join('')}
-    ${match.watch ? `<div class="btip">👀 Bots only. Follow a player with ← / →, change the speed with 1 to 4, or press K to skip to the result.</div>` : ''}
-    <div class="btip">${g.mode === 'core' ? 'Every hit on the enemy core counts. Lobs fly over walls onto it. If yours is under attack, go back and defend.' : g.mode === 'ball' ? 'With the ball: Attack kicks it, ★ Super is a power kick that smashes walls. Knock the carrier out (or hit them with a Super) to win it back.' : 'Hits charge your ★ Super. Hide in bushes. Stand still out of a fight to heal.'}</div>`;
-  brief.classList.remove('show', 'out'); void brief.offsetWidth; brief.classList.add('show');
-  // the card sits over the arena, so it gets out of the way as soon as you start playing
-  const shownAt = performance.now();
-  const dismiss = () => { if (performance.now() - shownAt < 1800) return; brief.classList.add('out'); removeEventListener('keydown', dismiss); removeEventListener('pointerdown', dismiss); };
-  addEventListener('keydown', dismiss); addEventListener('pointerdown', dismiss);
-  setTimeout(() => { removeEventListener('keydown', dismiss); removeEventListener('pointerdown', dismiss); }, 9500);
   $('#hud-help').textContent = '';
   // always-visible controls card, one block per player on this device
   const two = match.locals.length > 1;
@@ -707,7 +708,7 @@ function updateHud(dt) {
     if (g.mode === 'core') { s0 = `🔋 ${g.score[0]}%`; s1 = `${g.score[1]}% 🔋`; }
     sc[0].textContent = s0; sc[1].textContent = s1;
     top.querySelector('.sc0').classList.toggle('ud', g.underdog.has(0)); top.querySelector('.sc1').classList.toggle('ud', g.underdog.has(1));
-    timer.textContent = g.mode === 'knockout' ? `Round ${g.round || 1}` : g.mode === 'ball' && g.overtime ? 'OT' : fmt(g.timeLeft || 0);
+    timer.textContent = g.mode === 'knockout' ? `Round ${g.round || 1}` : g.overtime ? 'OT' : fmt(g.timeLeft || 0);
     tension.update(g.timeLeft, !g.over && g.mode !== 'knockout');
     let st = '';
     if (g.countdown) st = `<b style="color:${TEAM_HEX[g.countdown.team]}">${TEAM_NAMES[g.countdown.team]} wins in ${Math.ceil(Math.max(0, g.countdown.t))}</b>`;
@@ -719,6 +720,7 @@ function updateHud(dt) {
       const c = g.ball && g.ball.carrier ? g.byId(g.ball.carrier) : null;
       st = g.goalPause > 0 ? 'Kickoff in a moment…' : g.overtime ? '<b style="color:#ffd43b">Overtime: next goal wins</b>' : c ? `<b style="color:${TEAM_HEX[c.team]}">${esc(c.name)} has the ball</b>` : 'Loose ball!';
     }
+    if (g.overtime && g.mode !== 'ball' && !g.countdown) st = `<b style="color:#ffd43b">Overtime: ${OT_TEXT[g.mode].toLowerCase()}</b>`;
     sub.innerHTML = st;
   } else {
     const teams = new Set(g.players.filter((p) => p.alive || p.respawnT > 0).map((p) => p.team));
@@ -783,10 +785,174 @@ function announce(title, sub = '', dur = 2.5, color = '#fff') {
 function bigToast(t, color) { const b = el('div', 'bigtoast', esc(t)); b.style.setProperty('--c', color); $('#fx').appendChild(b); setTimeout(() => b.remove(), 1300); }
 function toast(t) { const b = el('div', 'toast', esc(t)); $('#toasts').appendChild(b); setTimeout(() => b.classList.add('fade'), 2600); setTimeout(() => b.remove(), 3100); }
 
+
+// ======================= start-of-match briefing =======================
+// The match does not start until you have seen the cards: the goal, your robot, your controls. One
+// card at a time in the middle of the screen, each stays long enough to read, a tap (or any key)
+// goes to the next. Nothing else is on top of them and the clock only starts after the last one.
+// Online, the host starts once every player has finished their cards (or after BRIEF_MAX seconds).
+const BRIEF_CARD = 7, BRIEF_MAX = 24;
+function startBriefing() {
+  const m = match, g = m.g, brief = $('#brief');
+  const keyChips = (help) => help.split(' · ').map((part) => { const k = part.match(/^(.+?) (move|aim|attack|super|dodge)\b(.*)$/); return k ? `<span><kbd>${esc(k[1])}</kbd>${esc(k[2] + k[3])}</span>` : `<span>${esc(part)}</span>`; }).join('');
+  const tw = g.setup.twist && TWISTS[g.setup.twist];
+  const tip = g.mode === 'core' ? 'Every hit on the enemy core counts. Lobs fly over walls onto it. If yours is under attack, go back and defend.' : g.mode === 'ball' ? 'With the ball: Attack kicks it, ★ Super is a power kick that smashes walls. Knock the carrier out (or hit them with a Super) to win it back.' : 'Hits charge your ★ Super. Hide in bushes. Stand still out of a fight to heal.';
+  if (m.watch) {
+    // bots only: nothing to learn before it starts, so one small card that does not hold the match up
+    brief.innerHTML = `<div class="bcard small"><div class="bmode">${MODES[g.mode].icon} ${modeName(g)}</div><div class="btip">👀 Bots only. Follow a player with ← / →, change the speed with 1 to 4, or press K to skip to the result.</div></div>`;
+    brief.className = 'show passive';
+    setTimeout(() => { if (match === m) brief.className = ''; }, 6000);
+    return;
+  }
+  const cards = [
+    `<div class="bk">The goal</div><div class="bmode">${MODES[g.mode].icon} ${modeName(g)}</div><div class="bgoal">${esc(modeDesc(g))}</div>${tw ? `<div class="btw">${tw.icon} Monthly twist: <b>${esc(tw.name)}</b> · ${esc(tw.blurb)}</div>` : ''}${g.def.time ? '<div class="btip">Level when the clock runs out? It goes to overtime until someone wins.</div>' : ''}`,
+    `<div class="bk">Your robot${m.locals.length > 1 ? 's' : ''}</div>` + m.locals.map((l) => { const p = g.byId(l.id); const H = HEROES[p.hero]; return `<div class="bhero"><img src="${pic(p.hero, p.skin)}"><div><b>${esc(p.name)} · ${H.name}</b><div class="bmoves"><div><span class="tag">Attack</span>${H.attack.name}</div><div><span class="tag sup">★ Super</span>${H.super.name}: ${esc(H.super.desc)}</div></div></div></div>`; }).join(''),
+    `<div class="bk">Controls</div>` + m.locals.map((l) => { const p = g.byId(l.id); return `<div class="bctl">${m.locals.length > 1 ? `<b>${esc(p.name)}</b>` : ''}<div class="bkeys">${keyChips(SCHEMES[l.scheme].help)}</div></div>`; }).join('') + `<div class="btip">${tip}</div>`,
+  ];
+  m.briefing = { i: -1, cards, t0: performance.now(), shownAt: 0, done: false };
+  if (S.role === 'host') m.briefWait = new Set([...S.guests.keys()]);
+  document.body.classList.add('briefing');
+  const next = (ev) => {
+    const B = m.briefing; if (match !== m || !B || B.done) return;
+    // a tap that was already on its way when the card appeared doesn't skip it
+    if (ev && B.i === 0 && performance.now() - B.shownAt < 1800) return;
+    if (ev && ev.type === 'keydown' && (ev.metaKey || ev.ctrlKey || ev.altKey)) return;
+    clearTimeout(B.timer);
+    B.i++;
+    if (B.i >= cards.length) { briefingRead(); return; }
+    B.shownAt = performance.now();
+    brief.innerHTML = `<div class="bcard" style="--t:${BRIEF_CARD}s">${cards[B.i]}<div class="bfoot"><span class="bdots">${cards.map((_, k) => `<i class="${k === B.i ? 'on' : ''}"></i>`).join('')}</span><span class="bnext">${isTouch ? 'Tap' : 'Click or press a key'} for ${B.i === cards.length - 1 ? 'the match' : 'the next card'}</span></div><div class="bbar"><i></i></div></div>`;
+    brief.className = 'show';
+    B.timer = setTimeout(() => next(), BRIEF_CARD * 1000);
+  };
+  m.briefing.next = next;
+  brief.onpointerdown = (e) => { e.preventDefault(); next(e); };
+  m.briefing.key = (e) => { if (e.repeat || e.code === 'Escape' || e.code === 'KeyP') return; next(e); };
+  addEventListener('keydown', m.briefing.key);
+  next();
+}
+// this device has been through its cards: local matches start, online ones wait for the others
+function briefingRead() {
+  const m = match, B = m.briefing; if (!B || B.done) return;
+  B.done = true; B.readAt = performance.now();
+  removeEventListener('keydown', B.key);
+  if (S.role === 'local') { endBriefing(); return; }
+  if (S.role === 'guest' && S.net) S.net.send({ t: 'ready' });
+  $('#brief').innerHTML = '<div class="bcard small"><div class="btip">Waiting for the other players to get ready…</div></div>';
+  $('#brief').className = 'show passive';
+  briefingTick();
+}
+// host: start when everyone is ready, or when the longest allowed read is up
+function briefingTick() {
+  const m = match, B = m && m.briefing; if (!B) return;
+  // a controller: any face button goes to the next card
+  if (!B.done && navigator.getGamepads) {
+    let down = false;
+    for (const gp of navigator.getGamepads()) if (gp) for (let i = 0; i < 4; i++) if (gp.buttons[i] && gp.buttons[i].pressed) down = true;
+    if (down && !B.padDown) B.next({ type: 'pad' });
+    B.padDown = down;
+  }
+  if (S.role === 'guest') { if (performance.now() - B.t0 > (BRIEF_MAX + 6) * 1000) endBriefing(); return; }
+  if (S.role !== 'host') return;
+  if (m.briefWait) for (const peer of [...m.briefWait]) if (!S.guests.has(peer)) m.briefWait.delete(peer);
+  const late = performance.now() - B.t0 > BRIEF_MAX * 1000;
+  if ((B.done && (!m.briefWait || !m.briefWait.size)) || late) { if (S.net) S.net.send({ t: 'brief' }); endBriefing(); }
+}
+function endBriefing() {
+  const m = match, B = m && m.briefing; if (!B) return;
+  clearTimeout(B.timer); removeEventListener('keydown', B.key);
+  m.briefing = null; m.briefWait = null;
+  const brief = $('#brief'); brief.className = ''; brief.innerHTML = ''; brief.onpointerdown = null;
+  document.body.classList.remove('briefing');
+  announce('GO!', '', 1.1, '#ffd43b');
+}
+
+// ======================= play of the match =======================
+// After the result is announced, replays the best moment of the match (see highlight.js) before the
+// results screen. The clip plays back recorded snapshots through the same path an online guest uses
+// to draw the host's game, so it costs less than a live match. Tap, click or any key skips it.
+function afterMatch(m, title, color) {
+  if (match !== m) return;
+  const clip = m.rec && !m.watch ? m.rec.finish() : null;
+  m.rec = null;
+  const star = clip && m.g.byId(clip.pid);
+  if (!clip || !star) { showResults(title, color); return; }
+  startReplay(clip, star, () => showResults(title, color));
+}
+const REPLAY_G = ['projectiles', 'areas', 'turrets', 'pickups', 'score', 'timeLeft', 'overtime', 'goalPause', 'countdown', 'zoneState', 'zoneProg', 'roundWins', 'round', 'intermission', 'underdog', 'placements', 'storm', 'time'];
+function startReplay(clip, star, done) {
+  const m = match, g = m.g;
+  // keep the real end-of-match state: the results screen reads its numbers from it
+  const saved = { players: g.players.map((p) => ({ ...p })), g: {}, ball: g.ball ? { ...g.ball } : null, grid: g.grid.t.slice(), gv: g.grid.version, crateHp: new Map(g.grid.crateHp), guest: m.guest, localIds: m.localIds, celebrate: R.celebrate, focusCelebrate: R.focusCelebrate };
+  for (const k of REPLAY_G) saved.g[k] = g[k];
+  if (g.storm) saved.g.storm = { ...g.storm }; // snapshots change the storm in place
+  m.replay = { clip, star: star.id, t: clip.t0, si: 0, ei: 0, done, saved, cut: true, gridV: null };
+  m.guest = true; m.localIds = new Set(); m.lastSnap = null;
+  R.celebrate = null; R.focusCelebrate = false;
+  R.setAimGuides([]); marks.update([]);
+  for (const p of g.players) { p.rx = p.sx = null; p.svx = p.svy = 0; p.posSeq = -1; }
+  document.body.classList.add('replaying');
+  const H = HEROES[star.hero], col = g.def.teams ? TEAM_HEX[star.team] : '#ffd43b';
+  const el = $('#potm');
+  el.innerHTML = `<div class="pm-top"><div class="pm-k">▶ Play of the match</div><div class="pm-who"><img src="${pic(star.hero, star.skin)}"><div><b style="color:${col}">${esc(star.name)}</b><span>${esc(clip.label)} · ${H.name}</span></div></div></div><div class="pm-bot"><div class="pm-bar"><i></i></div><button class="btn small" id="pm-skip">Skip ▸</button></div>`;
+  el.className = 'show';
+  const skip = (e) => { if (e && e.type === 'keydown' && (e.metaKey || e.ctrlKey || e.altKey)) return; if (e) e.preventDefault(); endReplay(); };
+  m.replay.skip = skip;
+  el.onpointerdown = skip; addEventListener('keydown', skip);
+}
+function updateReplay(dt) {
+  const m = match, rp = m.replay, g = m.g, c = rp.clip;
+  // slow motion around the moment itself
+  const rate = rp.t > c.keyT - 0.45 && rp.t < c.keyT + 0.3 ? 0.4 : 1;
+  rp.t += dt * rate;
+  while (rp.si < c.snaps.length && c.snaps[rp.si].t <= rp.t) {
+    const r = c.snaps[rp.si++];
+    if (r.gv !== rp.gridV) { rp.gridV = r.gv; g.grid.t = r.grid.split(''); g.grid.version = 1e6 + rp.si; }
+    applySnapshot(r.s, true);
+  }
+  while (rp.ei < c.evs.length && c.evs[rp.ei].t <= rp.t) replayEvent(c.evs[rp.ei++].e);
+  advanceGuestView(dt * rate);
+  const bar = $('#potm .pm-bar i'); if (bar) bar.style.transform = `scaleX(${Math.min(1, (rp.t - c.t0) / Math.max(0.1, c.t1 - c.t0))})`;
+  if (rp.t >= c.t1 + 0.5) endReplay();
+}
+// effects and the main sounds only: no banners, scores or rumble a second time
+function replayEvent(e) {
+  if (R && R.W) R.fx(e, match.g);
+  if (e.e === 'shot') sfx(e.turret ? 'turret' : 'shot', { hero: e.hero, vol: 0.5 });
+  else if (e.e === 'boom') sfx(e.sup ? 'bigboom' : e.heal ? 'heal' : 'boom');
+  else if (e.e === 'super') sfx('super');
+  else if (e.e === 'ko') sfx('ko');
+  else if (e.e === 'goal') sfx('goal');
+  else if (e.e === 'kick') sfx('kick', { power: e.power });
+}
+function replayFocus() {
+  const g = match.g, s = g.byId(match.replay.star);
+  if (!s) return [];
+  const pts = [{ x: s.x, y: s.y }];
+  for (const q of g.players) if (q !== s && q.alive && q.team !== s.team && hypot(q.x - s.x, q.y - s.y) < 6) pts.push({ x: q.x, y: q.y });
+  return pts;
+}
+function endReplay() {
+  const m = match, rp = m && m.replay; if (!rp) return;
+  const g = m.g, sv = rp.saved;
+  removeEventListener('keydown', rp.skip);
+  const el = $('#potm'); el.className = ''; el.innerHTML = ''; el.onpointerdown = null;
+  document.body.classList.remove('replaying');
+  g.players.forEach((p, i) => { Object.assign(p, sv.players[i]); p.rx = p.sx = null; });
+  for (const k of REPLAY_G) g[k] = sv.g[k];
+  if (sv.ball) Object.assign(g.ball, sv.ball);
+  g.grid.t = sv.grid; g.grid.crateHp = sv.crateHp; g.grid.version = 2e6 + Math.floor(performance.now());
+  m.guest = sv.guest; m.localIds = sv.localIds; m.lastSnap = null; m.replay = null;
+  R.celebrate = sv.celebrate || new Set([g.over.winner]); R.focusCelebrate = true;
+  R.updateCamera(focusPoints(), 0, true);
+  rp.done();
+}
+
 // ======================= results =======================
 function onMatchOver() {
   const m = match; if (!m || m.over) return;
   m.over = true;
+  if (m.rec && !m.guest) m.rec.snap(snapshot(m.g), m.g, true); // the final frame, for the play of the match
   const g = m.g, w = g.over.winner;
   const lp = localPlayers();
   const myTeams = new Set(lp.map((p) => p.team));
@@ -829,7 +995,7 @@ function onMatchOver() {
     m.ladder.res = applyResult(L, w < 0 ? 'draw' : me.team === w ? 'win' : 'loss', top === me);
     store.set('ladder', L);
   }
-  setTimeout(() => showResults(title, color), 2800);
+  setTimeout(() => afterMatch(m, title, color), 2800);
 }
 
 function mvpScore(p, g) { return p.kills * 300 + p.damage / 10 + (p.healing || 0) / 8 - p.deaths * 80 + (g.mode === 'shards' ? p.shards * 120 : 0) + (p.goals || 0) * 500 + (p.coreDmg || 0) / 6; }
@@ -1283,6 +1449,7 @@ const hostHandlers = {
     },
     onData: (c, d) => {
       if (d.t === 'pick' && HEROES[d.hero]) { const g = S.guests.get(c.conn.peer); if (g) { g.hero = d.hero; g.skin = skinOk(d.skin); if (!match) showLobby(); sendLobby(); } }
+      if (d.t === 'ready' && match && match.briefWait) match.briefWait.delete(c.conn.peer);
       if (d.t === 'in' && match) {
         const p = match.g.players.find((q) => q.guestPeer === c.conn.peer);
         if (!p) return;
@@ -1333,6 +1500,7 @@ let guestLobby = null;
 function onGuestMessage(d) {
   if (d.t === 'lobby') { guestLobby = d; if (!match) showGuestLobby(); }
   if (d.t === 'start') { guestLobby = null; startMatch(d.setup, { guest: true, you: d.you }); }
+  if (d.t === 'brief' && match && match.briefing) endBriefing();
   if (d.t === 's') applySnapshot(d);
   if (d.t === 'ev') applyRel(d);
 }
@@ -1427,13 +1595,15 @@ function loop(now) {
   try {
     if (match) {
       // a local match waits while the phone is held upright and the 'turn sideways' card shows
-      updateMatch(S.role === 'local' ? (rotateBlocking() ? 0 : stop.step(dt)) : dt);
-      const lp = localPlayers();
+      const rp = match.replay;
+      if (rp) updateReplay(dt); else updateMatch(S.role === 'local' ? (rotateBlocking() ? 0 : stop.step(dt)) : dt);
+      if (!match) return;
+      const lp = rp ? [] : localPlayers();
       R.sync(match.g, dt, lp);
-      R.updateCamera(focusPoints(), dt);
+      R.updateCamera(focusPoints(), dt, rp && rp.cut);
+      if (rp) rp.cut = false;
       R.updateLabels(match.g, lp, match.localIds);
-      edgeMarks(match.g, lp);
-      updateHud(dt);
+      if (!rp) { if (match.briefing) marks.update([]); else edgeMarks(match.g, lp); updateHud(dt); }
     } else if (attract) updateAttract(dt);
   } catch (err) { if (!loop.errs || loop.errs++ < 5) { loop.errs = loop.errs || 1; console.error(err); } }
   R.render();
@@ -1447,7 +1617,7 @@ $('#p-quit').onclick = () => { $('#pause').classList.add('hidden'); if (S.role =
 
 // debugging / tests
 window.__sf = {
-  ff(sec) { const m = match; if (!m) return; const g = m.g; const ab = m.locals.map((l) => new BotBrain(g, g.byId(l.id))); for (let t = 0; t < sec && !g.over; t += STEP) { const inp = new Map(); for (const b of [...m.brains, ...ab]) inp.set(b.p.id, b.update(STEP)); g.update(STEP, inp); for (const e of g.events.splice(0)) handleEvent(e); } },
+  ff(sec) { const m = match; if (!m) return; const g = m.g; const ab = m.locals.map((l) => new BotBrain(g, g.byId(l.id))); for (let t = 0; t < sec && !g.over; t += STEP) { const inp = new Map(); for (const b of [...m.brains, ...ab]) inp.set(b.p.id, b.update(STEP)); g.update(STEP, inp); for (const e of g.events.splice(0)) handleEvent(e); if (m.rec && g.time - (m.recAt ?? -1) >= 0.05) { m.recAt = g.time; m.rec.snap(snapshot(g), g); } } },
   S, hostHandlers, guestMsg: (d) => onGuestMessage(d), snapshot: () => snapshot(match.g), get match() { return match; }, startMatch: (s) => startMatch(s), buildSetup, launch, get R() { return R; } };
 
 boot();
@@ -1470,4 +1640,4 @@ applyHudScale('#hud');
 const resGov = makeResGovernor({ renderer: () => R && R.r, composer: () => R && R.composer, bloom: () => R && R.bloom, shadows: true });
 
 // phones have no Esc key: a pause button while you play (under your robot's card, top left)
-touchPause({ show: () => !!match && !match.g.over && $('#pause').classList.contains('hidden') && !match.watch, press: () => togglePause(), at: { top: '62px', left: '10px' } });
+touchPause({ show: () => !!match && !match.g.over && $('#pause').classList.contains('hidden') && !match.watch && !match.briefing, press: () => togglePause(), at: { top: '62px', left: '10px' } });

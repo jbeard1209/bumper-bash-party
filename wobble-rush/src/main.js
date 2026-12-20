@@ -14,6 +14,7 @@ import { Show, PHASE_T } from './game.js';
 import { World, mkPlayer } from './sim.js';
 import { buildRound, ROUNDS, SIDES } from './rounds.js';
 import { COURSE_IDS } from './courses.js';
+import { canGhost, GhostRec, GhostPlay, loadGhost, saveGhost, fitGhost } from './bestghost.js';
 import { COLORS, HATS } from './character.js';
 import { initAudio, sfx, playMusic, stopMusic, vol, setVolumes, setMusicRate, beatHit } from './audio.js';
 import { makeTension } from '../../shared/tension.js';
@@ -218,7 +219,7 @@ const PICKABLE = ['sprint', 'doors', 'tilt', 'hammer', 'gates', 'wreck', 'flippe
 const bests = store('wr_best') || {};
 function bestLine(id) { return ROUNDS[id].type === 'race' || id === 'summit' ? (bests[id] ? `Your best: ${bests[id].toFixed(1)} s.` : 'No best time yet.') : ''; }
 function renderSetup() {
-  app.mode = 'menu'; marks.update([]); ctlPanel.show(false);
+  app.mode = 'menu'; if (R.bestW) R.setBest(null); marks.update([]); ctlPanel.show(false);
   const host = app.net && app.net.kind === 'host';
   const humans = cfg.watch && !host ? 0 : 1 + (cfg.two ? 1 : 0) + (host ? [...app.net.host.clients.values()].filter((c) => c.id !== null).length : 0);
   const maxBots = Math.max(0, 10 - humans);
@@ -369,6 +370,13 @@ function onRoundStart(msg) {
   app.views = [];
   for (let i = 0; i < nViews; i++) app.views.push({ x: 0, y: 0, z: 0, yaw: 0, pitch: S.R.cam.pitch, dist: S.R.cam.dist, fov: 62, shake: 0, user: 0, target: app.locals[i] || null });
   app.lastPhase = null; app.spect = [0, 0];
+  // your best run on this course, replayed as a golden ghost, and a recorder for this run
+  app.rec = null; app.best = null; app.bestT = 0; R.setBest(null); app.otShown = false;
+  if (canGhost(S.R) && app.locals.length && !app.watch) {
+    app.rec = app.locals.map(() => new GhostRec(S.R));
+    const g = loadGhost(S.R.id), fit = fitGhost(g, S.R);
+    if (fit) { app.best = new GhostPlay(fit, g.t, { color: g.c, hat: g.h }); app.bestT = g.t; R.setBest(app.best.p); }
+  }
   showIntro();
   setControlsPanel(); ctlPanel.show(true);
   // Beat Bounce plays its own beat (from the round clock), so the regular soundtrack stops
@@ -480,6 +488,10 @@ function stepGame(dt) {
   });
   const before = S.phase;
   S.tick(dt);
+  if (app.rec && S.phase === 'play') app.locals.forEach((p, i) => { if (!p.done && !p.ghost) app.rec[i].add(S.world.t, p); });
+  // level when the clock ran out: say so once (host and guests both see the flag)
+  if (S.overtime && !app.otShown && S.phase === 'play') { app.otShown = true; sfx('qualify'); app.views.forEach((v, i) => viewMsg(i, 'OVERTIME!', 'good', 2.4)); feed(S.R.type === 'team' ? '⏱ Level! Next score wins' : '⏱ Time is up: last one standing wins'); }
+  if (app.best) app.best.at(S.phase === 'play' || S.phase === 'over' ? S.world.t : 0);
   for (const e of S.world.events) { handleEvent(e, false); if (S.authority && app.net && ['finish', 'out', 'smash', 'thud', 'steal', 'crown', 'splash', 'whack', 'boing', 'tile', 'jump', 'eggpick', 'eggsteal', 'eggnest', 'eggraid'].includes(e.type)) S.netEvents.push({ type: e.type, id: e.id, x: +e.x.toFixed(1), y: +e.y.toFixed(1), z: +e.z.toFixed(1), rank: e.rank, from: e.from, side: e.side, gold: e.gold }); }
   S.world.events.length = 0;
   // the tile you're standing on starts to shake: rattle, so you hear it even when not looking down
@@ -611,6 +623,9 @@ function handleEvent(e, remote) {
         const id = S.R.id, tm = S.world.t, old = bests[id];
         const pb = !old || tm < old - 0.05;
         if (pb) { bests[id] = tm; store('wr_best', bests); }
+        // keep this run as the ghost to race next time if it beats the stored one
+        const rec = app.rec && app.rec[mine];
+        if (rec && p && (!app.bestT || tm < app.bestT - 0.05)) { if (saveGhost(id, rec.done(tm, p, p))) app.bestT = tm; app.rec[mine] = null; }
         viewMsg(mine, `${ordinal(e.rank)}! ${tm.toFixed(1)} s${pb ? (old ? ' · NEW BEST' : '') : ` · best ${old.toFixed(1)}`}`, 'good', 2.2);
       } else sfx('boing', near * 0.5);
       feed(`${p ? p.name : '?'} finished ${ordinal(e.rank)}`);
@@ -755,9 +770,9 @@ function renderHudFrame() {
   const showTimer = S.phase === 'play' && Rd.type !== 'lobby';
   const roundTag = S.totalRounds === 1 ? 'Single round · win it!' : S.lastRound && S.R.type !== 'final' ? 'FINAL · last one standing wins' : S.cutNext ? `Round ${S.roundNo + 1}${S.totalRounds ? "/" + S.totalRounds : ""} · bottom ${S.cutNext} cut after this` : S.totalRounds ? `Round ${S.roundNo + 1}/${S.totalRounds}` : `Round ${S.roundNo + 1}`;
   setHTML('#hud-round', `<span class="ic">${Rd.icon}</span>${esc(Rd.name)}<small>${roundTag}</small>`);
-  setHTML('#hud-timer', showTimer ? `${mm}:${String(ss).padStart(2, '0')}` : '');
-  $('#hud-timer').classList.toggle('low', showTimer && tl < 10);
-  tension.update(tl, showTimer);
+  setHTML('#hud-timer', showTimer ? (S.overtime ? 'OT' : `${mm}:${String(ss).padStart(2, '0')}`) : '');
+  $('#hud-timer').classList.toggle('low', showTimer && (tl < 10 || S.overtime));
+  tension.update(S.overtime ? 99 : tl, showTimer);
   const P = W.players, act = P.filter((p) => !p.out);
   let info = '';
   // counts players over the line (it read like "levels completed" before, so it says players)
@@ -768,7 +783,8 @@ function renderHudFrame() {
   else if (Rd.type === 'final') info = `👑 Grab the crown!`;
   else if (Rd.type === 'team' && Rd.teamScores) { const ts = Rd.teamScores(); info = `🥚 <b style="color:${SIDES[0].css}">${SIDES[0].name} ${ts[0]}</b> · <b style="color:${SIDES[1].css}">${SIDES[1].name} ${ts[1]}</b>`; }
   // Beat Bounce: the bar as four dots (the fourth is the drop), and the tempo
-  if (Rd.sudden && S.phase === 'play' && W.t > Rd.sudden) info += ' <b class="sudden">⚡ SUDDEN DEATH</b>';
+  if (S.overtime && S.phase === 'play') info += ' <b class="sudden">⏱ OVERTIME</b>';
+  else if (Rd.sudden && S.phase === 'play' && W.t > Rd.sudden) info += ' <b class="sudden">⚡ SUDDEN DEATH</b>';
   if (Rd.beatAt && S.phase === 'play') { const b = Rd.beatAt(W.t), k = b.bt >= 0 ? ((b.n % 4) + 4) % 4 : -1; info += ` <span class="beatdots">${[0, 1, 2, 3].map((i) => `<i class="${i <= k ? 'on' : ''}${i === 3 ? ' drop' : ''}"></i>`).join('')}</span> ${Math.round(b.bpm)} bpm`; }
   setHTML('#hud-info', info);
   // standings (party)
@@ -855,9 +871,10 @@ function showIntro() {
     : partyFinal && Rd.type === 'survival' ? '🛟 Stay on the course. Fall into the goo and you are out of the show.'
     : Rd.type === 'race' && S.mode === 'party' && !single ? '🏁 Reach the finish before the clock runs out. Not finishing scores nothing and costs you 3 points. Once you finish you turn into a 👻 ghost and can run it again for fun.' : ROUND_TIPS[Rd.type] || '';
   const beatTip = Rd.beatAt ? ' Listen: orange tiles count 1, 2, 3 with the beat and drop on 4.' : '';
+  const bestTip = app.best ? ` ⭐ The golden ghost is your best run here (${app.bestT.toFixed(1)} s). Beat it!` : '';
   const el = $('#intro');
   el.innerHTML = `<div class="card t-${Rd.type}"><div class="ricon">${Rd.icon}</div><div class="rtype">${type}</div><div class="rname">${esc(Rd.name)}</div><div class="rdesc">${esc(Rd.desc)}</div><div class="rgoal">${goal}</div>
-    <div class="rtip">${tip}${beatTip}</div>
+    <div class="rtip">${tip}${beatTip}${bestTip}</div>
     ${app.watch ? '<div class="rkeys">👀 Watching the CPUs · ← / → follow · 1–4 speed · K skip</div>' : `<div class="rkeys">${controlChips()}</div>`}
     <div class="rno">${S.totalRounds ? `Round ${S.roundNo + 1} of ${S.totalRounds}` : `Round ${S.roundNo + 1}`}</div></div>`;
   el.classList.remove('hidden'); el.classList.remove('out'); void el.offsetWidth; el.classList.add('in');
@@ -885,7 +902,7 @@ function showResults() {
   }
   const nextTxt = S.results.last ? 'Crowning the champion…' : 'Next round soon…';
   const tm = S.results.teams;
-  const teamLine = tm ? `<div class="teamres">${tm.win < 0 ? 'A draw!' : `<b style="color:${SIDES[tm.win].css}">${SIDES[tm.win].name}</b> wins the eggs`} <span>${SIDES[0].name} ${tm.s[0]} · ${tm.s[1]} ${SIDES[1].name}</span></div>` : '';
+  const teamLine = tm ? `<div class="teamres">${tm.win < 0 ? '' : `<b style="color:${SIDES[tm.win].css}">${SIDES[tm.win].name}</b> wins the eggs`} <span>${SIDES[0].name} ${tm.s[0]} · ${tm.s[1]} ${SIDES[1].name}</span></div>` : '';
   show(`<div class="panel results"><h2>${esc(S.R.name)} · results</h2>${teamLine}<div class="cols"><div class="rlist">${rows}</div><div>${standings}</div></div>
     <div class="row">${S.authority ? `<button class="btn primary" data-go="next">${S.results.last ? 'See the champion' : 'Next round'}</button>` : `<span class="muted">${nextTxt}</span>`}</div></div>`);
   screen.classList.add('overlay');

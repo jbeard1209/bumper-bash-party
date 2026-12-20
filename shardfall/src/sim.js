@@ -168,7 +168,8 @@ export class Game {
       this.storm = { r: R, r0: R, start: 22, end: 150, rEnd: 3.2, final: 200 };
     }
     if (m === 'knockout') this.storm = null;
-    if (m === 'ball') { this.goalPause = 0; this.overtime = 0; this.resetBall(); }
+    this.overtime = 0;
+    if (m === 'ball') { this.goalPause = 0; this.resetBall(); }
     if (m === 'core') this.placeCores();
     this.placeAll();
   }
@@ -855,11 +856,12 @@ export class Game {
       this.coreShield = Math.max(0, (this.coreShield || 0) - dt);
       const c0 = this.core(0), c1 = this.core(1);
       // cores slowly mend when nobody has hit them for a while
-      for (const c of [c0, c1]) if (c && c.hp > 0 && this.time - (c.hitT || -99) > 6) c.hp = Math.min(c.maxHp, c.hp + c.maxHp * 0.004 * dt);
+      for (const c of [c0, c1]) if (c && c.hp > 0 && !this.overtime && this.time - (c.hitT || -99) > 6) c.hp = Math.min(c.maxHp, c.hp + c.maxHp * 0.004 * dt);
       this.score = [c0 ? Math.ceil(c0.hp / c0.maxHp * 100) : 0, c1 ? Math.ceil(c1.hp / c1.maxHp * 100) : 0];
       if (this.timeLeft <= 0 && !this.over) {
         const f0 = c0 ? c0.hp / c0.maxHp : 0, f1 = c1 ? c1.hp / c1.maxHp : 0;
-        this.finish(f0 > f1 + 0.001 ? 0 : f1 > f0 + 0.001 ? 1 : -1, 'kept more of their core');
+        // level at the buzzer: overtime, cores stop mending and the next hit on a core decides it
+        this.settle(f0 > f1 + 0.0001 ? 0 : f1 > f0 + 0.0001 ? 1 : -1, dt, 'kept more of their core', 'hit the enemy core in overtime');
       }
     }
     if (m === 'shards') {
@@ -877,10 +879,10 @@ export class Game {
         this.countdown.t -= dt;
         if (this.countdown.t <= 0) this.finish(lead, 'held the shards');
       } else if (this.countdown) { this.countdown = null; this.emit({ e: 'countdownStop' }); }
-      if (this.timeLeft <= 0 && !this.over) this.finish(lead, 'had more shards at the buzzer');
+      if (this.timeLeft <= 0 && !this.over) this.settle(lead, dt, 'had more shards at the buzzer', 'took the lead in overtime');
     }
     if (m === 'bounty') {
-      if (this.timeLeft <= 0) this.finish(this.score[0] > this.score[1] ? 0 : this.score[1] > this.score[0] ? 1 : -1, 'collected more stars');
+      if (this.timeLeft <= 0 && !this.over) this.settle(this.score[0] > this.score[1] ? 0 : this.score[1] > this.score[0] ? 1 : -1, dt, 'collected more stars', 'won the next star in overtime');
     }
     if (m === 'zone') {
       const inZ = [0, 0];
@@ -890,16 +892,11 @@ export class Game {
       this.score = this.zoneProg.map(Math.floor);
       if (this.zoneProg[0] >= 100) this.finish(0, 'took the zone');
       else if (this.zoneProg[1] >= 100) this.finish(1, 'took the zone');
-      else if (this.timeLeft <= 0) this.finish(this.zoneProg[0] > this.zoneProg[1] ? 0 : this.zoneProg[1] > this.zoneProg[0] ? 1 : -1, 'held the zone longer');
+      else if (this.timeLeft <= 0 && !this.over) this.settle(this.zoneProg[0] > this.zoneProg[1] ? 0 : this.zoneProg[1] > this.zoneProg[0] ? 1 : -1, dt, 'held the zone longer', 'took the zone in overtime');
     }
     if (m === 'ball') {
       if (this.timeLeft <= 0 && !this.over) {
-        if (this.score[0] !== this.score[1]) this.finish(this.score[0] > this.score[1] ? 0 : 1, 'scored more goals');
-        else {
-          if (!this.overtime) { this.overtime = 0.001; this.emit({ e: 'overtime' }); }
-          this.overtime += dt;
-          if (this.overtime > BALL.overtime) this.finish(-1, 'ran out of time');
-        }
+        this.settle(this.score[0] > this.score[1] ? 0 : this.score[1] > this.score[0] ? 1 : -1, dt, 'scored more goals', 'scored the winning goal');
       }
     }
     if (m === 'knockout') {
@@ -911,23 +908,26 @@ export class Game {
       }
       const alive = [0, 1].map((t) => this.players.some((p) => p.team === t && p.alive));
       if (!alive[0] || !alive[1]) {
-        const w = alive[0] ? 0 : alive[1] ? 1 : -1;
-        if (w >= 0) this.roundWins[w]++;
+        // both teams down in the same instant: no drawn rounds, the team that dealt more damage takes it
+        const tie = !alive[0] && !alive[1];
+        const w = alive[0] ? 0 : alive[1] ? 1 : this.tieBreak([0, 1]);
+        this.roundWins[w]++;
         this.score = this.roundWins.slice();
-        this.emit({ e: 'round', winner: w, round: this.round });
+        this.emit({ e: 'round', winner: w, round: this.round, tie: tie || undefined });
         if (this.roundWins[0] >= 2 || this.roundWins[1] >= 2) this.finish(this.roundWins[0] >= 2 ? 0 : 1, 'won the knockout');
         else { this.intermission = 3; this.lastRoundLoser = w >= 0 ? 1 - w : -1; }
       }
     }
     if (m === 'showdown') {
-      const teams = new Set(this.players.filter((p) => p.alive || p.respawnT > 0).map((p) => p.team));
+      const teams = new Set(this.players.filter((p) => p.alive || p.respawnT > 0).map((p) => p.team)), outNow = [];
       for (const p of this.players) {
-        if (!this.placements.includes(p.team) && !teams.has(p.team)) { this.placements.push(p.team); this.emit({ e: 'out', team: p.team, place: teams.size + 1 }); }
+        if (!this.placements.includes(p.team) && !teams.has(p.team)) { this.placements.push(p.team); outNow.push(p.team); this.emit({ e: 'out', team: p.team, place: teams.size + 1 }); }
       }
       if (teams.size <= 1) {
-        const w = teams.size ? [...teams][0] : -1;
-        if (w >= 0) this.placements.push(w);
-        this.finish(w, 'last one standing');
+        // the last ones went down in the same instant: no draw, the one that dealt more damage wins
+        const w = teams.size ? [...teams][0] : this.tieBreak(outNow.length ? outNow : this.placements.slice(-1));
+        this.placements = this.placements.filter((t) => t !== w); this.placements.push(w);
+        this.finish(w, teams.size ? 'last one standing' : 'dealt more damage in a double knockout');
       }
     }
   }
@@ -1075,8 +1075,31 @@ export class Game {
     this.underdogKey = key;
   }
 
+  // No match ends in a draw. When the clock runs out level, the mode goes to sudden-death overtime:
+  // the first team to get ahead by the mode's own rule wins. If a whole minute of overtime passes
+  // with nothing between them, the team that dealt more damage in the match takes it.
+  settle(lead, dt, reason, otReason) {
+    if (lead >= 0) return this.finish(lead, this.overtime ? otReason : reason);
+    if (!this.overtime) { this.overtime = 0.001; this.emit({ e: 'overtime' }); }
+    this.overtime += dt;
+    if (this.overtime > RULES.overtimeMax) this.finish(this.tieBreak([0, 1]), 'dealt more damage (overtime ran out)');
+  }
+  // among sides that are exactly level: most damage dealt, then fewest knockouts suffered, then a coin toss
+  tieBreak(teams) {
+    const stat = (t, f) => this.players.reduce((s, p) => s + (p.team === t ? f(p) : 0), 0);
+    let best = [];
+    let bk = null;
+    for (const t of teams) {
+      const k = [stat(t, (p) => p.damage), -stat(t, (p) => p.deaths)];
+      const c = bk ? (k[0] - bk[0] || k[1] - bk[1]) : 1;
+      if (c > 0) { best = [t]; bk = k; } else if (c === 0) best.push(t);
+    }
+    return best[Math.floor(Math.random() * best.length)];
+  }
+
   finish(winner, reason) {
     if (this.over) return;
+    if (winner == null || winner < 0) winner = this.tieBreak([...new Set(this.players.map((p) => p.team))]); // safety net: never a draw
     this.over = { winner, reason, t: this.time };
     this.emit({ e: 'over', winner });
   }
