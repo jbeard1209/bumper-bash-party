@@ -161,8 +161,14 @@ export function buildTouch(root) {
   aimStick(root.querySelector('#tj-sup'), 'sup', 'supNow');
   root.querySelector('#tb-dodge').addEventListener('touchstart', (e) => { e.preventDefault(); touch.dodgeNow = true; }, { passive: false });
 }
-export function setTouchSuper(ready, cd) {
-  const el = document.getElementById('tj-sup'); if (el) el.classList.toggle('ready', ready);
+export function setTouchSuper(ready, cd, charge = ready ? 1 : 0) {
+  const el = document.getElementById('tj-sup');
+  if (el) {
+    // the ring around the super button fills up as the super charges (2% steps, so the page is only touched on change)
+    const f = Math.round(Math.min(1, Math.max(0, charge)) * 50) * 2;
+    if (el._f !== f) { el.style.setProperty('--f', f + '%'); el._f = f; }
+    if (el._r !== ready) { el.classList.toggle('ready', ready); el._r = ready; }
+  }
   const d = document.getElementById('tb-dodge'); if (d) d.classList.toggle('cool', cd > 0);
 }
 
