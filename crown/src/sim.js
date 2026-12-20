@@ -55,7 +55,7 @@ export const canBreach = (c) => c.kind === 'unit' && c.dmg > 0 && !c.runner;
 export const dmgVs = (c, tc) => c.dmg * ((c.vs && c.vs[tc]) || 1);
 
 export const RULES = {
-  enStart: 0, openEn: 0, enRate: 1 / 2.4, enMax: EN_MAX, rush: 60, rushMul: 2, // the last minute charges twice as fast
+  enStart: 0, openEn: 0, enRate: 1 / 2.7, enMax: EN_MAX, rush: 60, rushMul: 2, otMax: 45, // the last minute charges twice as fast
   catchUp: 0.06, catchUpCap: 0.3,  // +6 % energy per 10 % of the board behind the leader (max +30 %)
   wellBoost: 0.15,                 // each gold well you own: +15 % energy
   load: 1.0,                       // a dropped piece powers up this long before it acts or claims
@@ -393,7 +393,7 @@ export class Match {
     }
   }
   eliminate(s, by) {
-    const p = this.p[s]; if (p.out) return;
+    const p = this.p[s]; if (p.out || this.over) return;
     p.out = true; p.place = this.alive; this.alive--; p.breach = 0;
     for (const u of this.units) if (u.side === s && u.hp > 0) { u.hp = 0; if (this.occ[this.idx(u.x, u.y)] === u.id) this.occ[this.idx(u.x, u.y)] = 0; }
     this.spells = this.spells.filter(k => k.side !== s);
@@ -509,7 +509,6 @@ export class Match {
   chooseMove(u) {
     const c = CARDS[u.card]; const jump = c.move === 'hop' ? 2 : 1;
     const opts = this.moveOpts(u).filter((f) => this.freeStep(u, N8[f], jump));
-    if (!opts.length) return null;
     const at = (f) => [u.x + N8[f][0] * jump, u.y + N8[f][1] * jump];
     const kg = this.nearKing(u.side, u.x, u.y); const kt = kg.s >= 0 ? this.b.thrones[kg.s] : null;
     // 1. a king-side square in one move
@@ -523,11 +522,15 @@ export class Match {
         const dist = (x, y) => cheb(x, y, tv.x, tv.y) * 10 + Math.hypot(x - tv.x, y - tv.y);
         const cur = dist(u.x, u.y);
         let bf = null, bd = cur - 0.01;
-        for (const f of opts) { const [x, y] = at(f); if (jump === 2 && cheb(x, y, tv.x, tv.y) === 0) continue; const dd = dist(x, y) + (f === u.f ? -0.001 : 0); if (dd < bd && (jump === 1 || cheb(x, y, tv.x, tv.y) < cheb(u.x, u.y, tv.x, tv.y))) { bd = dd; bf = f; } }
+        // going for an enemy, a piece may step ANY way, back included (it turns on the one behind it);
+        // the Assassin keeps its slanted step
+        const all = (c.move === 'diag' ? [1, 7, 2, 6, 3, 5] : [0, 1, 7, 2, 6, 3, 5, 4]).map((k) => (u.f + k) % 8).filter((f) => this.freeStep(u, N8[f], jump));
+        for (const f of all) { const [x, y] = at(f); if (jump === 2 && cheb(x, y, tv.x, tv.y) === 0) continue; const dd = dist(x, y) + (f === u.f ? -0.001 : 0); if (dd < bd && (jump === 1 || cheb(x, y, tv.x, tv.y) < cheb(u.x, u.y, tv.x, tv.y))) { bd = dd; bf = f; } }
         if (bf != null) return bf;
       }
     }
     // 3. the aimed way, else round the blocker toward the nearest enemy king
+    if (!opts.length) return null;
     if (opts.includes(u.f)) return u.f;
     const kd = (f) => { if (!kt) return 0; const [x, y] = at(f); return Math.hypot(x - kt.x, y - kt.y); };
     for (const ks of [[1, 7], [2, 6]]) { const o = ks.map((k) => (u.f + k) % 8).filter((f) => opts.includes(f)).sort((a, b) => kd(a) - kd(b)); if (o.length) return o[0]; }
@@ -696,12 +699,22 @@ export class Match {
     });
     if (this.over) return;
     if (this.t >= this.time) {
+      // the bell: most ground wins. Level on ground = sudden death, the first side to pull ahead wins. No draws.
       const c2 = this.groundCount();
       const best = this.p.filter(q => !q.out).sort((a, b) => c2[this.key[b.side]] - c2[this.key[a.side]]);
       const tie = best.length > 1 && c2[this.key[best[0].side]] === c2[this.key[best[1].side]] && this.foe(best[0].side, best[1].side);
-      this.finish(tie ? -1 : best[0].side, 'time');
+      if (!tie) this.finish(best[0].side, this.ot ? 'sudden' : 'time');
+      else if (!this.ot) { this.ot = true; if (!this.quiet) this.ev.push({ e: 'sudden' }); }
+      else if (this.t >= this.time + RULES.otMax) this.finish(this.tiebreak(best.filter(q => c2[this.key[q.side]] === c2[this.key[best[0].side]])), 'sudden');
     }
   }
+  // sudden death that stays level to the very end (next to impossible): most piece health, then most energy, then a seeded coin
+  tiebreak(tied) {
+    const hp = (k) => this.units.reduce((a, u) => a + (u.hp > 0 && this.key[u.side] === k ? u.hp : 0), 0);
+    const en = (k) => this.p.reduce((a, q) => a + (!q.out && this.key[q.side] === k ? q.en : 0), 0);
+    return tied.slice().sort((a, b) => hp(this.key[b.side]) - hp(this.key[a.side]) || en(this.key[b.side]) - en(this.key[a.side]) || mix(a.side * 31 + this.units.length) - mix(b.side * 31 + this.units.length) || a.side - b.side)[0].side;
+  }
+  sudden() { return !this.over && this.t >= this.time; }
 
   groundCount() {
     const cnt = new Array(this.n).fill(0); let fl = 0;

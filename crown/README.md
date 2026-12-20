@@ -196,3 +196,27 @@ so your own throne is always nearest you.
   great/mistake/blunder plays + turning point + rivals' biggest (max ~10). The 3D board rests while it is open (S.reviewing).
 - Test: `node crown/tests/review.mjs` (in logic-check.yml). Bot calibration: Master 60-80% Best, Normal ~36-45%.
 - Guests of an online match get no review (the sim runs on the host).
+
+## Overnight batch (Dec 20 morning): turn-around, placing, names, tutorial, pro guide, no draws
+
+- **Turn around:** `chooseMove` rule 2 chases the nearest enemy within `RULES.sight` in all 8 directions (it used to
+  ignore anything behind the piece). Rule test `tests/rules.mjs`: an enemy 1, 2 or 3 squares behind a Pikeman gets attacked.
+- **No draws:** level on ground at the bell starts sudden death (`m.ot`, event `sudden`, `m.sudden()`): the first side to
+  pull ahead wins at once (`endReason 'sudden'`). Still level `RULES.otMax` (45 s) later: most piece health, then most
+  energy, then a seeded coin (`tiebreak`). `tests/rules.mjs` plays 230 short matches (2, 3, 4, 2v2, 6 players): 0 draws.
+- **Energy:** 1 point per 2.7 s (was 2.4). Ladder after: Sharp v Normal 49-11, Elite v Sharp 45-15, Master v Elite 43-17.
+- **Placing** (`S.place`, `cs_place`, setup row "Placing a piece"): `auto` (tap card, tap square; faces the nearest enemy
+  within sight + 1, else the nearest enemy king; press and swipe to aim yourself), `drag` (one drag: hold 0.3 s on a square
+  to lock it, pull a direction, let go), `arrows` (4 big arrows). `tests/place-touch.mjs` (real touch events, needs a server).
+- **Names** over every piece (`drawLabels`); crowded names step up a line, a repeated name in one spot is written once.
+- **Tutorial:** 8 scripted lessons (`TUT` in main.js), one job each, only that lesson's cards lit, the Rival never plays
+  cards, energy never runs out, your king cannot fall. `tests/tut-touch.mjs` plays all 8 by touch at 844x390 and 390x844.
+- **Character:** kings talk in speech bubbles (`view.say`), pieces shout when they land (`view.bark`), "Double!" /
+  "Close call!" call-outs. Setting "Kings and pieces talk" (`cs_chat`).
+- **Pro guide** (`showGuide`): numbers from 2,100 Master v Master matches (median 47 s, all ended by taking a king),
+  960 forced-opening matches (one Master made to open a set way v a free Master, 120 each: Runner then Hopper 51%,
+  Runner 45%, Runner then Catapult 44%, then Pikeman 43%, then Archer 38%, Pikeman first 36%, Hopper first 33%, save for
+  Champion 16%) and the equal-energy army matrix (the MATCH rings were redone from it).
+- **Open finding:** Master plays Runner, Pikeman and Hopper almost only; Champion never, Ram / Lancer / Wall in fewer than
+  1 match in 20. At the top the game is a cheap-piece race.
+- Puzzles rebuilt for the new move rule: 131 (613-1565), `checkpuzzles` 131/131.

@@ -558,7 +558,7 @@ export class View {
     const B = this.boardFor(m.b); this.mb = m.b; this._pts = null;
     if (this.B !== B) { if (this.B) this.world.remove(this.B.G); this.B = B; this.world.add(B.G); } this.resetZoom();
     for (const e of this.ents.values()) this.world.remove(e);
-    this.ents.clear(); this.floats.length = 0;
+    this.ents.clear(); this.floats.length = 0; this.says = {};
     this.local = localSeats; this.attract = false;
     B.cur.fill(0); B.flash.fill(0); if (B.prevOwn) B.prevOwn.fill(-1); B.ovCol.fill(0);
     for (const t of B.thrones) { const d = t.userData; d.dead = 0; d.inner.rotation.x = 0; d.inner.position.y = 0; d.body.material = this.m.team[d.side]; t.visible = d.side < m.n; }
@@ -610,6 +610,9 @@ export class View {
     m.userData.a.copy(a); m.userData.b.copy(b); m.userData.t = 0; m.userData.dur = dur; m.visible = true; m.position.copy(a);
   }
   // a damage number rising off a piece, in the attacker's colour
+  // a king's speech bubble (a few words, a few seconds) and a piece's shout when it lands
+  say(side, txt) { (this.says || (this.says = {}))[side] = { txt, t0: this.time }; }
+  bark(id, h, txt) { const e = this.ents.get(id); if (!e) return; if (this.floats.length > 60) this.floats.shift(); this.floats.push({ id, x: e.position.x, z: e.position.z, h: h * 1.16 + 1.25, txt, css: '#fff', bark: true, t: -0.15 }); }
   float(id, h, txt, css, big = false, delay = 0) { const e = this.ents.get(id); if (!e) return; if (this.floats.length > 60) this.floats.shift(); this.floats.push({ id, x: e.position.x, z: e.position.z, h: h * 1.16 + 0.75, txt, css, big, t: -delay }); }
   shake(a) { this.shakeA = Math.max(this.shakeA, a * (this.shakeScale ?? 1)); }
   flashTiles(x, y, r, color) {
@@ -778,7 +781,8 @@ export class View {
     } else if (ui.pick) {
       // the direction ring of a drop waiting for its second click
       const P = ui.pick;
-      this.arrows.forEach((a, f) => { a.visible = true; a.position.set(this.gx(P.x), 0.05, this.gz(P.y)); a.material = f === P.f ? this.m.arrowOn[P.side] : this.m.arrowOff; a.scale.setScalar(f === P.f ? 1.9 : 1.4); });
+      // (four: only up, down, left and right, drawn large for thumbs)
+      this.arrows.forEach((a, f) => { a.visible = !P.four || f % 2 === 0; a.position.set(this.gx(P.x), 0.05, this.gz(P.y)); a.material = f === P.f ? this.m.arrowOn[P.side] : this.m.arrowOff; a.scale.setScalar((f === P.f ? 1.9 : 1.4) * (P.four ? 1.6 : 1)); });
     } else for (const a of this.arrows) a.visible = false;
     for (const cu of ui.cursors || []) {
       if (cu.x == null) continue;
@@ -922,6 +926,7 @@ export class View {
   }
   // 2D layer: health, power-up rings, shrine owners and timers, throne health
   drawLabels(m, ui) {
+    this._nm = [];
     const g = this.g2, S = this.lblS || 1;
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, this.lbl.width, this.lbl.height);
     if (!m || this.attract || this.hideLabels || !this.B) return;
@@ -962,6 +967,18 @@ export class View {
         bx += bw + pad * 2;
         if (dmT) { g.fillStyle = '#ffd34d'; g.fillText(dmT, bx, y + 0.5); }
         g.textAlign = 'center';
+        // the piece's name, always, right above its health (white with a dark edge, so it reads on any ground)
+        if (this.showNames !== false) {
+          const nf = (hov ? 12.5 : 11.5) * sc; g.font = `900 ${nf}px system-ui`; let ny = by - nf * 0.62;
+          // crowded pieces: a name that would sit on another one steps up a line (same name twice in one spot is written once)
+          const nw = g.measureText(C.name).width / 2 + 2 * sc; const seen = this._nm; let skip = false;
+          for (let k = 0; k < 2 && !skip; k++) { const hit = seen.find((q) => Math.abs(q.x - x) < q.w + nw && Math.abs(q.y - ny) < nf * 0.9); if (!hit) break; if (hit.n === C.name && Math.abs(hit.x - x) < nw) skip = true; else ny -= nf * 0.95; }
+          if (!skip) {
+            seen.push({ x, y: ny, w: nw, n: C.name });
+            g.lineWidth = 3 * sc; g.strokeStyle = 'rgba(18,10,38,.92)'; g.lineJoin = 'round'; g.strokeText(C.name, x, ny);
+            g.fillStyle = '#fff'; g.fillText(C.name, x, ny);
+          }
+        }
         const rt = hov && (this.roleTxt[u.card] || (this.roleTxt[u.card] = ROLE_TAG(u.card, C)));
         if (rt) {
           const rf = 9.5 * sc; g.font = `800 ${rf}px system-ui`; const rw = g.measureText(rt).width + 8 * sc, rh = 12 * sc, ry = by + H + 1.5 * sc;
@@ -983,9 +1000,23 @@ export class View {
       if (f.t < 0) continue; const k = f.t / 1.1;
       const [x, y] = this.toScreen(f.x, f.h + 0.2 + k * 0.9, f.z);
       g.globalAlpha = Math.min(1, (1 - k) * 2.2);
+      if (f.bark) { g.font = `italic 800 ${12.5 * sc}px system-ui`; g.lineWidth = 3.5 * sc; g.strokeStyle = 'rgba(20,10,40,.92)'; g.fillStyle = '#fff6c9'; g.strokeText(f.txt, x, y); g.fillText(f.txt, x, y); continue; }
       g.font = `900 ${(f.big ? 20 : 15) * sc * (1 + Math.max(0, 0.25 - f.t) * 1.6)}px 'Lilita One', 'Arial Black', system-ui`;
       g.lineWidth = 4 * sc; g.strokeStyle = 'rgba(20,10,40,.92)'; g.fillStyle = f.css;
       g.strokeText(f.txt, x + 12 * sc, y); g.fillText(f.txt, x + 12 * sc, y);
+    }
+    g.globalAlpha = 1;
+    // kings talk: a small speech bubble over the throne
+    for (const k in this.says || {}) {
+      const q = this.says[k], age = this.time - q.t0, th = m.b.thrones[k]; if (age > 2.8 || !th) { delete this.says[k]; continue; }
+      const cw = this.lbl.width / S; let [x, y] = this.toScreen(this.gx(th.x), 2.7, this.gz(th.y));
+      const pop = Math.min(1, age * 7); g.globalAlpha = Math.min(1, (2.8 - age) * 3);
+      g.font = `800 ${12.5 * sc}px system-ui`; const w = g.measureText(q.txt).width + 16 * sc, h = 22 * sc * pop;
+      x = Math.max(w / 2 + 4, Math.min(cw - w / 2 - 4, x)); y = Math.max(h + 50, y);
+      g.fillStyle = '#fff'; rr(g, x - w / 2, y - h, w, h, 9 * sc); g.fill();
+      g.beginPath(); g.moveTo(x - 5 * sc, y - 1); g.lineTo(x, y + 6 * sc); g.lineTo(x + 5 * sc, y - 1); g.closePath(); g.fill();
+      g.lineWidth = 2 * sc; g.strokeStyle = TEAM[k] ? TEAM[k].css : '#333'; rr(g, x - w / 2, y - h, w, h, 9 * sc); g.stroke();
+      if (pop >= 1) { g.fillStyle = '#1b1238'; g.textAlign = 'center'; g.fillText(q.txt, x, y - h / 2 + 0.5); }
     }
     g.globalAlpha = 1;
     // aiming the Firebomb: a bold outline round the 3x3 it will hit (wider than a fingertip, so it shows
