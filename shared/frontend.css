@@ -402,3 +402,12 @@ html[data-gn-game] .gs-head { padding-left: calc(122px + env(safe-area-inset-lef
 .gs-card .gs-row { grid-template-columns: 1fr; gap: 4px; }
 .gs-card > .gs-in { max-width: none; }
 .gs-card .gs-more > summary { font-size: 10px; }
+.gs select.gs-in { line-height: 36px; padding-right: 30px; background: rgba(0,0,0,.3) no-repeat right 12px center / 10px url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 10 6%27%3E%3Cpath d=%27M0 0l5 6 5-6z%27 fill=%27%23fff%27/%3E%3C/svg%3E"); cursor: pointer; }
+/* player list rows: [face] [name] [kind] [x] */
+.gs-plist { display: flex; flex-direction: column; gap: 6px; }
+.gs-p { display: flex; align-items: center; gap: 8px; padding: 5px; border-radius: 12px; background: rgba(0,0,0,.2); box-shadow: inset 4px 0 0 var(--c, var(--acc)); }
+.gs .gs-p > input.gs-in { flex: 1 1 0; min-width: 0; max-width: none; width: auto; }
+.gs .gs-p > select.gs-in { flex: 0 0 140px; width: 140px; max-width: 45%; }
+.gs-p .gs-nm { flex: 1; font-weight: 900; padding: 0 6px; }
+.gs-p .gs-nm small { margin-left: 6px; font-size: 10px; letter-spacing: .1em; opacity: .6; }
+.gs .gs-face { all: unset; flex: none; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-size: 20px; cursor: pointer; background: var(--c, var(--acc)); }
