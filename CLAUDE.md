@@ -24,7 +24,7 @@ Run what covers your change, and paste the output in the PR, not just "tests pas
   `node shardfall/test/autoaim.test.mjs`, `node shardfall/test/nodraw.test.mjs`, `node shardfall/test/tutorial.test.mjs`,
   `node shardfall/test/highlight.test.mjs`, `node throwdown/tests/sim-test.mjs`,
   `node crown/tests/checkpuzzles.mjs`, `node crown/tests/rules.mjs`, `node wobble-rush/tests/rules.mjs`, `node wobble-rush/tests/school.mjs`, `node turbo-goal/tests/tutorial.test.mjs`, `node turbo-goal/side/tests/tutorial.mjs`, `node kart/tests/flyover.test.mjs`,
-  `node boxfire/tests/arena-size.test.mjs`, `node boxfire/tests/team-play.test.mjs`,
+  `node boxfire/tests/arena-size.test.mjs`, `node boxfire/tests/team-play.test.mjs`, `node boxfire/tests/tutorial.test.mjs`,
   `node kart/tests/lessons.test.mjs` (the tutorial's road),
   `node kart/tests/dodge.test.mjs` (every Bumper Bash hazard dodgeable with 0.3 s reactions; run it after any change to speeds or what is on the road, both live in `kart/src/course.js`),
   `node tests/lock-guard.test.mjs`, `node tests/static-check.mjs` (merge leftovers, missing files,

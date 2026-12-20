@@ -460,3 +460,11 @@ body.bf-upright #rotate { display: flex; position: fixed; inset: 0; z-index: 60;
 #rotate small { font-size: 15px; font-weight: 700; opacity: .75; max-width: 280px; line-height: 1.4; }
 @keyframes bfTurn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
 @media (prefers-reduced-motion: reduce) { #rotate b { animation: none; } }
+
+/* ---- tutorial ---- */
+.fe-pair.three > .fe-item { padding: 0 8px; font-size: 16px; justify-content: center; text-align: center; }
+body.bf-tut #topbar, body.bf-tut #feed, body.bf-tut #callout { display: none; }
+body.bf-tut .tut.top { top: calc(env(safe-area-inset-top, 0px) + 8px); }
+@media (max-height: 520px) { body.bf-tut .tut.top { width: min(440px, calc(100vw - 340px)); } }
+body.bf-upright .tut { display: none !important; }
+.tutdone { max-width: 540px; }
