@@ -322,3 +322,4 @@ body.tg-upright #rotate { display: flex; position: fixed; inset: 0; z-index: 80;
 #rotate small { font-family: var(--tx); font-size: 15px; font-weight: 600; opacity: .75; max-width: 280px; line-height: 1.4; }
 @keyframes tgTurn { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
 @media (prefers-reduced-motion: reduce) { #rotate b { animation: none; } }
+#screen:has(> .tg-setup) { padding: 0; overflow: hidden; }
