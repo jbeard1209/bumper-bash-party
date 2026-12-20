@@ -334,7 +334,6 @@ kbd.k-surge { background: #ff3df0; color: #fff; } kbd.k-block { background: #36e
 }
 body.td-onground .combo { display: none; }
 body.td-onground .pausebtn { transform: translateX(calc(-50% + 130px)); } /* clear of the position name */
-<<<<<<< HEAD
 
 /* who's who on the mat */
 .ftag { position: absolute; left: 0; top: 0; display: none; pointer-events: none; font: 700 12px/1 'Oswald', sans-serif; letter-spacing: .06em; color: #fff; padding: 3px 7px; border-radius: 6px; box-shadow: 0 2px 0 rgba(0,0,0,.5); will-change: transform; }
@@ -345,7 +344,7 @@ body.td-onground .pausebtn { transform: translateX(calc(-50% + 130px)); } /* cle
 /* phones sideways: keep the one-line "what this position means" under the name */
 @media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
   .gpos span { display: block; font-size: 11px; margin-top: 1px; }
-=======
+}
 /* setup screen on the shared .gs layout */
 .td-setup .vs { margin: 0; }
 .td-setup .corner { min-width: 0; padding: 10px 12px; }
@@ -354,5 +353,4 @@ body.td-onground .pausebtn { transform: translateX(calc(-50% + 130px)); } /* cle
 @media (max-width: 600px) {
   .td-setup .vs { flex-direction: column; align-items: stretch; gap: 8px; }
   .td-setup .swap { align-self: center; }
->>>>>>> 5df35f009a160011d902253678bc18db47844f8f
 }
