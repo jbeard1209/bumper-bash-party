@@ -584,6 +584,8 @@ function runGame(dt, t) {
 
   if (!frozen) {
     const sdt = solo ? stop.step(dt) : dt;
+    if (me && !me.alive && S.wasAlive) cancelAim(); // sights come down when you die
+    if (me) S.wasAlive = me.alive;
     if (me && me.alive && me.kind !== 'bot') controlMe(g, me, active && !S.replay ? inp : null, sdt);
     if (S.watch && spec.skipping && !g.over) runFor(30, () => { g.update(1 / 60); return !!g.over; });
     else if (S.watch && !g.over) for (let i = 0; i < spec.speed; i++) g.update(sdt);
@@ -921,7 +923,7 @@ function objectiveText(g) {
 }
 const PAD_CHIPS = [['L stick', 'move'], ['R stick', 'look'], ['RT', 'shoot'], ['LT', 'aim'], ['X', 'reload'], ['L3', 'sprint'], ['A', 'jump'], ['B', 'crouch'], ['RB', 'grenade'], ['LB', 'dash'], ['Y', 'swap gun']];
 const CONTROL_CHIPS = isTouch
-  ? [['Left thumb', 'move'], ['Drag right side', 'look'], ['FIRE', 'shoot'], ['AIM', 'zoom in'], ['R', 'reload'], ['💣', 'grenade'], ['»', 'dash']]
+  ? [['Left thumb', 'move'], ['Drag right side', 'look'], ['FIRE', 'shoot'], ['AIM', 'tap: sights on / off'], ['R', 'reload'], ['💣', 'grenade'], ['»', 'dash']]
   : [['WASD', 'move'], ['Mouse', 'look'], ['Click', 'shoot'], ['Q', 'aim / scope'], ['R', 'reload'], ['Shift', 'sprint'], ['C', 'crouch'], ['Z / X', 'lean'], ['Space', 'jump'], ['G', 'grenade'], ['E', 'dash'], ['F', 'swap gun'], ['Tab', 'scores']];
 // always-on reference card, top right (H hides it; the choice is remembered)
 const KEY_ROWS = [['Click', 'shoot'], ['Q (tap or hold)', 'aim / scope'], ['R', 'reload'], ['F or 1 / 2', 'swap gun'], ['W A S D', 'move'], ['Shift (hold)', 'sprint'], ['C (hold)', 'crouch'], ['Z / X (hold)', 'lean left / right'], ['Space', 'jump'], ['G', 'grenade'], ['E', 'dash'], ['V', 'order bot teammates'], ['Tab (hold)', 'scores'], ['Esc', 'pause']];

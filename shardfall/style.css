@@ -156,6 +156,11 @@ input[type=range] { width: 200px; accent-color: var(--gold); }
 .pammo { position: absolute; top: 0; left: 0; transform: translateX(-50%); display: flex; gap: 3px; width: 92px; }
 .pammo b { flex: 1; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #ff9f1c var(--f), rgba(13,9,34,.85) var(--f)); border: 1.5px solid #0d0922; }
 .plabel:not(.me) .pammo b { height: 6px; }
+/* your own super meter under the ammo (only on your robot) */
+.psbar { display: none; position: absolute; top: 12px; left: 0; transform: translateX(-50%); width: 92px; height: 6px; border-radius: 3px; background: rgba(13,9,34,.85); border: 1.5px solid #0d0922; overflow: hidden; }
+.plabel.me .psbar { display: block; }
+.psbar b { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: linear-gradient(90deg, #f59f00, #ffe066); }
+.plabel.sup .psbar { border-color: #ffd43b; box-shadow: 0 0 6px #ffd43b; }
 /* mode count on top: bounty stars, gems, cubes, ball */
 .pextra { position: absolute; bottom: 44px; left: 0; transform: translateX(-50%); font-family: var(--font); font-size: 22px; color: #fff; white-space: nowrap; text-shadow: 0 2px 0 rgba(0,0,0,.7); }
 .pextra:not(:empty) { background: rgba(20,10,40,.72); border: 2px solid rgba(255,212,59,.7); border-radius: 999px; padding: 1px 10px; }
@@ -247,7 +252,9 @@ body.playing #touch { display: block; }
 #tj-move.floating { bottom: auto; }
 .tatk { right: 40px; bottom: 50px; background: rgba(255, 159, 28, .25); border-color: rgba(255, 190, 90, .6); }
 .tatk .tknob { background: rgba(255, 190, 90, .9); }
-.tsup { right: 190px; bottom: 34px; width: 96px; height: 96px; opacity: .5; }
+.tsup { right: 190px; bottom: 34px; width: 96px; height: 96px; opacity: .85; --f: 0%; }
+/* charge ring: gold fills clockwise around the button as the super charges */
+.tsup::before { content: ''; position: absolute; inset: -7px; border-radius: 50%; background: conic-gradient(#ffd43b var(--f), rgba(13,9,34,.55) var(--f)); -webkit-mask: radial-gradient(circle, transparent calc(50% - 6px), #000 calc(50% - 5px)); mask: radial-gradient(circle, transparent calc(50% - 6px), #000 calc(50% - 5px)); pointer-events: none; }
 .tsup .tknob { width: 46px; height: 46px; background: rgba(255,255,255,.4); }
 .tsup.ready { opacity: 1; background: rgba(255, 212, 59, .3); border-color: #ffd43b; animation: glow .6s ease-in-out infinite alternate; }
 .tsup.ready .tknob { background: #ffd43b; }
@@ -387,6 +394,7 @@ body.watching #touch, body.watching #hud-me, body.watching #hud-dead { display: 
   .phn { font-size: 12px; }
   .pammo { width: 76px; }
   .pammo b { height: 6px; }
+  .psbar { width: 76px; top: 10px; height: 5px; }
   .pname { font-size: 13px; bottom: 21px; }
   .pextra { font-size: 18px; bottom: 39px; }
 }

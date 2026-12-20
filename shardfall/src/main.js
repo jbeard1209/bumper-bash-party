@@ -679,14 +679,19 @@ function updateHud(dt) {
   // my cards
   for (const c of $('#hud-me').children) {
     const p = g.byId(+c.dataset.id); if (!p) continue;
-    c.querySelector('.supbar i').style.width = (p.superCharge * 100) + '%';
-    c.querySelector('.supbar').classList.toggle('ready', p.superCharge >= 1);
+    const pct = Math.floor(Math.min(1, Math.max(0, p.superCharge)) * 100);
+    if (c._pct !== pct) {
+      c._pct = pct;
+      c.querySelector('.supbar i').style.width = pct + '%';
+      c.querySelector('.supbar').classList.toggle('ready', pct >= 100);
+      c.querySelector('.supbar span').textContent = pct >= 100 ? '★ SUPER READY' : `SUPER ${pct}%`;
+    }
     c.querySelector('.dodgebar i').style.width = ((1 - Math.max(0, p.dodgeCd) / RULES.dodgeCd) * 100) + '%';
     c.classList.toggle('dead', !p.alive);
     const was = m.lastSuperReady.get(p.id);
     if (p.superCharge >= 1 && !was) sfx('superReady');
     m.lastSuperReady.set(p.id, p.superCharge >= 1);
-    if (isTouch) setTouchSuper(p.superCharge >= 1, p.dodgeCd);
+    if (isTouch) setTouchSuper(p.superCharge >= 1, p.dodgeCd, p.superCharge);
   }
   // respawn / dead message
   const lp = localPlayers();

@@ -244,6 +244,7 @@ body:has(#death:not(.hidden)) #touch { visibility: hidden; }
 #t-jump { right: 140px; bottom: 40px; }
 #t-crouch { right: 30px; bottom: 26px; font-size: 12px; letter-spacing: 0; }
 #t-scope { right: 140px; bottom: 140px; }
+#t-scope.on { background: rgba(255,204,51,0.85); border-color: #fff; color: #14172a; box-shadow: 0 0 14px rgba(255,204,51,0.7); font-size: 11px; }
 .tbtn.sm { width: 46px; height: 46px; right: 220px; bottom: 50px; }
 @media (pointer: coarse) {
   #keys { display: none; } #keys:not(.off) ~ #feed { top: 150px; }

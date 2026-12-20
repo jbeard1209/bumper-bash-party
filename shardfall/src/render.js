@@ -1020,10 +1020,10 @@ export class Renderer {
     if (view.mode === 'bounty') { carry.geometry = new THREE.OctahedronGeometry(0.15); carry.material = new THREE.MeshStandardMaterial({ color: '#ffd43b', emissive: '#b8860b', emissiveIntensity: 1, flatShading: true }); }
     this.arena.add(g);
     const label = document.createElement('div'); label.className = 'plabel';
-    label.innerHTML = '<div class="pname"></div><div class="pbar"><i class="phurt"></i><i class="php"></i><span class="phn"></span><em class="psup">★</em></div><div class="pammo"></div><div class="pextra"></div>';
+    label.innerHTML = '<div class="pname"></div><div class="pbar"><i class="phurt"></i><i class="php"></i><span class="phn"></span><em class="psup">★</em></div><div class="pammo"></div><div class="psbar"><b></b></div><div class="pextra"></div>';
     document.getElementById('labels').appendChild(label);
     const v = { g, model, ring, shield, superFx, carry, label, yaw: -p.face + Math.PI / 2, dead: !p.alive, deathT: p.alive ? 0 : 9, hurtW: 1, ghost: false };
-    v.lname = label.querySelector('.pname'); v.lhp = label.querySelector('.php'); v.lhurt = label.querySelector('.phurt'); v.lammo = label.querySelector('.pammo'); v.lextra = label.querySelector('.pextra'); v.lhn = label.querySelector('.phn');
+    v.lname = label.querySelector('.pname'); v.lhp = label.querySelector('.php'); v.lhurt = label.querySelector('.phurt'); v.lammo = label.querySelector('.pammo'); v.lextra = label.querySelector('.pextra'); v.lhn = label.querySelector('.phn'); v.lsb = label.querySelector('.psbar b');
     this.heroes.set(p.id, v);
     return v;
   }
@@ -1055,6 +1055,8 @@ export class Renderer {
       if (v._uw !== uw) { v.lhurt.style.width = uw; v._uw = uw; }
       const hpN = Math.ceil(p.hp); if (v._hpN !== hpN) { v.lhn.textContent = hpN.toLocaleString(); v._hpN = hpN; }
       const sup = p.superCharge >= 1; if (v._sup !== sup) { v.label.classList.toggle('sup', sup); v._sup = sup; }
+      // your own robot: a gold super meter under the ammo, so you can see how close the super is
+      if (isLocal) { const sw = Math.round(Math.min(1, Math.max(0, p.superCharge)) * 50) * 2 + '%'; if (v._sw !== sw) { v.lsb.style.width = sw; v._sw = sw; } }
       {
         const H = HEROES[p.hero].attack;
         // build the ammo pips once, then only update each pip's fill
