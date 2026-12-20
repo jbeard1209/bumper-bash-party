@@ -10,11 +10,13 @@ let RAID = 6; export function setRaid(v) { RAID = v; }
 export const LEVELS = {
   easy:   { name: 'Chill',  calm: 45, think: 2.2, react: 0.8, horizon: 0,  cands: 0,  noise: 1, search: false },
   normal: { name: 'Normal', think: 1.6, react: 0.4, horizon: 4,  cands: 10, noise: 0, search: true, opp: 'rule', save: 0.5 },
-  hard:   { name: 'Sharp',  think: 1.4, react: 0.2, horizon: 4,  cands: 22, noise: 0, search: true, opp: 'rule', save: 0.5 },
+  // Sharp: values banked energy 1.3x (Normal 1x), so it waits for stronger pushes (Dec 20 rules: beat Normal 57-23)
+  hard:   { name: 'Sharp',  think: 1.4, react: 0.2, horizon: 4,  cands: 22, noise: 0, search: true, opp: 'rule', save: 0.5,
+            w: { def: 1, att: 1, army: 1, foe: 1, press: 1, danger: 1, en: 1.3 } },
   // Elite: the same rules, energy and view as everyone. Thinking faster or weighing more moves didn't make
   // a bot stronger; valuing banked energy 2.2x (patience, then big pushes) did
   elite:  { name: 'Elite',  think: 1.2, react: 0.15, horizon: 4, cands: 24, noise: 0, search: true, opp: 'rule', save: 0.5,
-            w: { def: 1, att: 1, army: 1, foe: 1, press: 1, danger: 1, en: 2.2 } }, // banks energy for strong pushes (beat Sharp 73-17)
+            w: { def: 1, att: 1, army: 1, foe: 1, press: 1, danger: 1, en: 2.6 } }, // banks energy hardest (Dec 20 rules: beat Sharp 55-25, Normal 27-3)
 };
 export function makeCpu(m, side, level, opts = {}) {
   const L = LEVELS[level] || LEVELS.normal;
