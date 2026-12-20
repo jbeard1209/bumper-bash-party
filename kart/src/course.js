@@ -129,6 +129,29 @@ export function genChunk(id, r, ci, z0) {
   if (c.rollers && r() < c.rollers) out.push({ type: 'roller', lane: Math.floor(r() * 5), z: z0 + 30 + 220, v: ROLLER_V });
   return out;
 }
+// ---------------------------------------------------------------- the tutorial's road
+// One stretch of road per lesson, so the road always shows the thing the card is asking for.
+// One row per chunk (40 m, about 1.5 s apart at top speed), always at the same place in the chunk.
+export const LESSONS = ['go', 'lane', 'dodge', 'jump', 'trick', 'dash', 'zap', 'finish'];
+export const LESSON_ROW = 22; // how far into its chunk a lesson's row sits
+// the three ways to block three lanes that leave every lane a gap right beside it
+const DODGE_ROWS = [[0, 2, 4], [0, 2, 3], [1, 2, 4]];
+export function lessonChunk(lesson, r, ci, z0) {
+  const z = z0 + LESSON_ROW, all = [0, 1, 2, 3, 4];
+  switch (lesson) {
+    // a wall of crates with a gap: the only way on is to steer (every lane has a gap right beside it)
+    case 'dodge': return DODGE_ROWS[(ci + Math.floor(r() * 2)) % DODGE_ROWS.length].map((lane) => ({ type: 'block', lane, z }));
+    // low walls right across the road: the only way on is to hop
+    case 'jump': return all.map((lane) => ({ type: 'wall', lane, z }));
+    // crates right across the road: the only way on is to Dash through (sparks first, to pay for it)
+    case 'dash': return [...all.map((lane) => ({ type: 'block', lane, z })), ...all.flatMap((lane) => sparkLine(lane, z0 + 2, 2))];
+    // a short real race: thinner rows than a Grand Prix, same fairness rule
+    case 'finish': return barrierChunk(r, ci, z0, B({ step: 40, off: LESSON_ROW, blocked: [2, 3], pads: 0.5, ramps: 0, itemEvery: 99, itemPhase: 98 }));
+    // open road for the lessons about the kart itself
+    default: return sparkLine(Math.floor(r() * LANES), z, 3);
+  }
+}
+
 // the same list of chunks the game builds from a seed (chunk 0, the start line, is always empty)
 export function buildCourse(id, seed, chunks) {
   const items = [];

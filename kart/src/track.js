@@ -105,6 +105,18 @@ export class Track {
     }
   }
 
+  // throw away the road from the chunk after z onward, so the next ensure() builds it afresh
+  // (the tutorial changes what is on the road when the lesson changes)
+  rebuildFrom(z) {
+    const from = Math.floor(z / CHUNK) + 1;
+    for (const [ci, ch] of this.chunks) {
+      if (ci < from) continue;
+      this.root.remove(ch.group); ch.group.traverse((o) => { if (o.geometry && !o.geometry.userData.shared) o.geometry.dispose(); }); this.chunks.delete(ci);
+    }
+    for (const id of this.taken) if (id >= from * 1000) this.taken.delete(id);
+    return from * CHUNK; // the new road starts here
+  }
+
   // chunk geometry is built once per shape and shared by every chunk (kept relative to the chunk's
   // start), so scrolling the track never uploads new vertex data to the GPU
   geo(key, make) {

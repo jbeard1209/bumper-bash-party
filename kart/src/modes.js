@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { LANES, LANE_W, laneX, ZAP_COST, DASH_COST } from './kart.js';
 import { Track, OBST } from './track.js';
-import { genChunk, COURSES, KART_FRONT, KART_BACK, KART_HALF_W, RAMP_V, BOOST_TIME } from './course.js';
+import { genChunk, lessonChunk, LESSONS, LESSON_ROW, COURSES, KART_FRONT, KART_BACK, KART_HALF_W, RAMP_V, BOOST_TIME } from './course.js';
 import { mesh } from './world.js';
 import { sfx } from './audio.js';
 
@@ -1095,81 +1095,116 @@ export class NeonRaceMode extends RaceMode {
   };
 }
 
-export const PRACTICE_STEPS = ['go', 'lane', 'jump', 'trick', 'dash', 'grab', 'hold', 'steal'];
-export class PracticeMode extends StarMode {
+// The tutorial: a short guided race. main.js runs the lesson cards (shared/tutor.js) and tells this
+// mode which lesson is on; this mode puts that lesson's road in front of the player (course.js
+// lessonChunk) and says when the player has done the move (this.passed).
+export const PRACTICE_STEPS = LESSONS;
+const TUT_FINISH = 330; // metres of real racing in the last lesson
+export class PracticeMode extends RaceMode {
   static info = {
-    ...StarMode.info, id: 'practice', name: 'Practice', icon: '🎓',
-    howto: 'Learn the moves one at a time, with no clock and no score. Follow the hint at the top of the screen. Press Esc any time to quit.',
-    tip: 'The CPUs go easy on you until the last step.',
+    ...RaceMode.info, id: 'practice', name: 'Tutorial', icon: '🎓', fly: '',
+    howto: 'Learn to race one move at a time.', tip: 'Skip is always in the corner.',
   };
+  get finishZ() { return this.finAt ?? 1e9; }
   constructor(game, seed) {
     super(game, seed);
-    this.noDouble = true;
-    this.step = 0; this.stepT = 0; this.doneT = -1;
-    this.laneMoves = 0; this.tricks = 0; this.botHad = false;
+    this.duration = 1e9;
+    this.lesson = 'go'; this.passed = false; this.touch = false;
+    this.roadFrom = 0; this.rowAt = 0; this.stuckT = 0;
+    this.n = { lanes: 0, clean: 0, hops: 0, tricks: 0 };
   }
   get timeLeft() { return null; }
-  isOver() { return this.doneT === 0; }
+  isOver() { return false; } // main.js ends it when the last lesson is passed
   get player() { return this.game.karts.find((k) => !k.isBot); }
-  get stepId() { return PRACTICE_STEPS[this.step] || 'done'; }
+  get stepId() { return this.lesson; }
+  gen(r, ci, z0) {
+    const items = lessonChunk(z0 >= this.roadFrom ? this.lesson : 'open', r, ci, z0);
+    return this.finAt ? items.filter((it) => it.z < this.finAt - 14) : items;
+  }
   spawn(karts) {
     super.spawn(karts);
-    for (const k of karts) if (k.isBot) { k.noGrab = true; k.z -= 8; }
+    // the other karts wait off the road until the lessons that need them
+    for (const k of karts) if (k.isBot) { k.out = true; k.syncMesh(0, 0); }
   }
-  onTrick(k, n) { super.onTrick(k, n); if (n > 0 && !k.isBot) this.tricks++; }
-  onBump(back, front, rel, attacker) { if (attacker && attacker.isBot && this.stepId !== 'steal') return; super.onBump(back, front, rel, attacker); }
-  botWantsZap(k) { return this.stepId === 'steal' && super.botWantsZap(k); }
-  advance() {
+  // main.js calls this when a lesson's card comes up
+  setLesson(id, touch) {
     const p = this.player;
-    this.step++; this.stepT = 0;
-    sfx.item();
-    if (p) { this.game.popText && this.game.popText(p, 'NICE! ✓'); this.game.particles.emit(p.x, 2, p.z, 0x69db7c, 14, 5); }
-    const id = this.stepId;
-    if (id === 'dash' && p) p.energy = Math.max(p.energy, DASH_COST + 10);
-    if (id === 'steal' && p) {
-      // the star gets knocked loose; a CPU picks it up and you take it back
-      const s = this.stars[0];
-      this.toss(s, p.x, p.z, s.y, p.z + 14);
-      p.noGrab = true;
+    this.lesson = id; this.passed = false; this.touch = !!touch; this.stuckT = 0;
+    this.n = { lanes: 0, clean: 0, hops: 0, tricks: 0 };
+    this.sawFast = false; this.dirty = false; this.zapped = false;
+    if (!p) return;
+    if (id === 'finish') this.finAt = (Math.floor((p.z + 40) / 40) + 1) * 40 + TUT_FINISH;
+    this.track.finishZ = this.finAt ?? null;
+    // new road from the next stretch on; clear what is left of the old lesson in between
+    this.roadFrom = this.track.rebuildFrom(p.z + 28);
+    for (const it of this.track.allItems()) if (it.z > p.z + 5 && (it.type === 'wall' || it.type === 'block')) this.track.take(it);
+    this.rowAt = this.roadFrom + LESSON_ROW;
+    const bots = this.game.karts.filter((k) => k.isBot);
+    if (id === 'dash') p.energy = Math.max(p.energy, DASH_COST + 10);
+    if (id === 'zap') {
+      // one kart pulls out just ahead, close enough to Zap
+      const t = bots[0];
+      if (t) { t.out = false; t.place(p.lane, p.z + 11); t.speed = p.speed; this.target = t; }
       p.energy = Math.max(p.energy, ZAP_COST + 5);
-      for (const k of this.game.karts) if (k.isBot) { k.noGrab = false; k.z = Math.max(k.z, p.z - 4); }
     }
-    if (id === 'done') this.doneT = 2.5;
+    if (id === 'finish') {
+      // everyone lines up beside you for a real race to the line
+      const free = [0, 1, 2, 3, 4].filter((l) => l !== p.lane);
+      bots.forEach((k, i) => { k.out = false; k.place(free[i % free.length], p.z - 1 - i); k.speed = p.speed; k.energy = 0; });
+      this.target = null;
+    }
+  }
+  onTrick(k, n) { super.onTrick(k, n); if (n > 0 && !k.isBot) this.n.tricks++; }
+  onCrash(k) { super.onCrash(k); if (k && !k.isBot) this.dirty = true; }
+  closeCall(k, it, over) { const first = !(it.close && it.close.has(k)); super.closeCall(k, it, over); if (first && over && !k.isBot && it.type === 'wall') this.n.hops++; }
+  onZap(k, t) { super.onZap(k, t); if (!k.isBot) this.zapped = true; }
+  // the other karts never Zap or shove the learner before the race at the end
+  botWantsZap(k) { return this.lesson === 'finish' && super.botWantsZap(k); }
+  botWantsDash(k) { return this.lesson === 'finish' && super.botWantsDash(k); }
+  botControls(k, dt, skill) {
+    if (k === this.target) return { go: 1, back: 0, left: false, right: false, jump: false, action: false };
+    return super.botControls(k, dt, skill);
   }
   modeUpdate(dt, karts, t) {
-    const p = this.player;
     super.modeUpdate(dt, karts, t);
+    const p = this.player;
     if (!p) return;
-    this.stepT += dt;
-    if (p.lane !== this.lastLane) { if (this.lastLane !== undefined) this.laneMoves++; this.lastLane = p.lane; }
-    const s = this.stars[0];
-    // until it's time to grab the star, it waits further down the road
-    if (this.step < PRACTICE_STEPS.indexOf('grab') && s.state === 'loose') s.z = Math.max(s.z, p.z + 70);
-    if (s.state === 'loose') s.looseT = 0; // and it doesn't run away while you learn
-    // not getting anywhere (parked, or pushing against a barrier): the hint says how to get past
+    if (p.lane !== this.lastLane) { if (this.lastLane !== undefined) this.n.lanes++; this.lastLane = p.lane; }
+    // not getting anywhere (parked against a barrier): the card adds a line on how to get past
     const moved = p.z - (this.prevZ ?? p.z); this.prevZ = p.z;
-    this.stuckT = moved < dt * 3 && p.stun <= 0 && !p.falling ? (this.stuckT || 0) + dt : 0;
-    if (this.doneT > 0) { this.doneT = Math.max(0, this.doneT - dt); return; }
-    const held = this.holderStar(p);
+    this.stuckT = moved < dt * 3 && p.stun <= 0 && !p.falling && this.lesson !== 'go' ? this.stuckT + dt : 0;
+    if (this.stuckT > 0.4) this.dirty = true;
+    // the kart to Zap stays just ahead until it is hit
+    const tg = this.target;
+    if (tg && !this.zapped) { tg.z = Math.max(p.z + 8, Math.min(p.z + 12, tg.z)); tg.speed = p.speed; }
+    if (this.passed) return;
+    // crossing a row of barriers: was it clean, and was it a Dash?
+    let crossed = false, dashed = false;
+    while (p.z - 2 > this.rowAt) { crossed = true; this.rowAt += 40; }
+    if (crossed) { dashed = p.phasing; this.n.clean = this.dirty ? 0 : this.n.clean + 1; this.dirty = false; }
     let ok = false;
-    switch (this.stepId) {
-      case 'go': ok = p.speed > 14; break;
-      case 'lane': ok = this.laneMoves >= 2; break;
-      case 'jump': ok = p.y > 1.2; break;
-      case 'trick': ok = this.tricks > 0; break;
-      case 'dash': ok = p.dashT > 0; if (p.energy < DASH_COST) p.energy = DASH_COST + 5; break;
-      case 'grab': ok = !!held; break;
-      case 'hold': ok = this.score(p) >= 5; break;
-      case 'steal':
-        if (s.holder && s.holder.isBot) { this.botHad = true; p.noGrab = false; }
-        if (this.stepT > 6) p.noGrab = false;
-        ok = !!held && (this.botHad || this.stepT > 6);
+    switch (this.lesson) {
+      case 'go':
+        if (p.speed > 18) this.sawFast = true;
+        ok = this.touch ? this.sawFast && p.speed < 12 : p.speed > 14;
         break;
+      case 'lane': ok = this.n.lanes >= 2; break;
+      case 'dodge': ok = this.n.clean >= 2; break;
+      case 'jump': ok = this.n.hops >= 2; break;
+      case 'trick': ok = this.n.tricks > 0; break;
+      case 'dash': ok = crossed && dashed; if (p.energy < DASH_COST && p.dashT <= 0) p.energy = DASH_COST + 5; break;
+      case 'zap': ok = this.zapped; if (p.energy < ZAP_COST) p.energy = ZAP_COST + 5; break;
+      case 'finish': ok = !!p.finished; break;
+      default: break;
     }
-    if (ok && this.stepT > 0.6) this.advance();
+    if (ok) {
+      this.passed = true;
+      sfx.item();
+      this.game.particles.emit(p.x, 2, p.z, 0x69db7c, 14, 5);
+    }
   }
-  hudText(k) { return k.isBot ? '' : `${Math.min(this.step, PRACTICE_STEPS.length)}/${PRACTICE_STEPS.length}`; }
-  standing(k) { return k.isBot ? 0 : 1; }
+  hudText(k) { return this.lesson === 'finish' ? super.hudText(k) : ''; }
+  standing(k) { return this.lesson === 'finish' ? super.standing(k) : k.isBot ? 0 : 1; }
 }
 
 export const RACE_MODES = [RaceMode, FrostRaceMode, SkyRaceMode, NeonRaceMode];

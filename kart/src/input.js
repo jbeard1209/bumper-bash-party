@@ -75,6 +75,9 @@ export function setupTouch() {
   const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
   if (!isTouch) return;
   touch.enabled = true;
+  // a phone or tablet drives itself from the green light (a laptop with a touch screen waits for a first touch,
+  // so its keyboard still works)
+  touch.active = matchMedia('(pointer: coarse)').matches;
   const ui = document.createElement('div');
   ui.id = 'touch';
   ui.className = 'hidden';
