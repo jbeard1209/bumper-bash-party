@@ -98,30 +98,31 @@ function zonePic(id, cls = 'pat') {
   return s + '</svg>';
 }
 // how each card meets the others, drawn on the card itself: green rings = what it beats (for its cost),
-// red rings = what beats it. Worked out from the rules (the triple-damage bonuses, reach, splash, hops)
+// red rings = what beats it. No hidden bonuses: it all follows from roles you can see (range beats slow
+// melee, fast divers beat range, big tanks beat divers, splash beats cheap crowds, hoppers skip front lines)
 const MATCH = {
-  scout:    { g: [], b: ['wall', 'archer'] },
+  scout:    { g: [], b: ['pike', 'archer'] },
   wall:     { g: ['scout', 'lancer'], b: ['ram', 'hopper'] },
-  pike:     { g: ['lancer', 'ram'], b: ['archer', 'keg'] },
-  archer:   { g: ['pike', 'scout'], b: ['assassin', 'lancer'] },
-  hopper:   { g: ['wall', 'archer'], b: ['assassin'] },
-  lancer:   { g: ['archer', 'catapult'], b: ['pike'] },
+  pike:     { g: ['scout', 'hopper'], b: ['catapult', 'keg'] },
+  archer:   { g: ['ram', 'pike'], b: ['lancer', 'assassin'] },
+  hopper:   { g: ['archer', 'catapult'], b: ['pike', 'champion'] },
+  lancer:   { g: ['archer', 'catapult'], b: ['ram', 'wall'] },
   assassin: { g: ['archer', 'catapult'], b: ['ram', 'champion'] },
-  ram:      { g: ['wall', 'archer'], b: ['pike', 'assassin'] },
-  catapult: { g: ['pike', 'archer'], b: ['assassin', 'lancer'] },
-  champion: { g: ['lancer', 'assassin'], b: [] },
+  ram:      { g: ['lancer', 'assassin'], b: ['archer', 'catapult'] },
+  catapult: { g: ['pike', 'archer'], b: ['hopper', 'assassin'] },
+  champion: { g: ['hopper', 'assassin'], b: [] },
   keg:      { g: ['pike', 'archer', 'catapult'], b: [] },
 };
 // one plain line per card, shown while you hold it
 const TIP = {
   scout: 'Fast, never fights. Paints every square it runs over.',
-  wall: 'Stands still for 20 s and blocks. Bites whatever hits it.',
-  pike: 'Jabs the 3 squares in front. Triple damage to Lancer and Ram.',
+  wall: 'Stands still for 20 s and blocks paths and shots.',
+  pike: 'Cheap. Jabs all 3 squares in front: a wide front line.',
   archer: 'Shoots the first enemy up to 4 squares ahead. Fragile.',
   hopper: 'Jumps 2 squares over anything. Hits its 4 corners.',
   lancer: 'Fast. First hit after a run-up is a 6-damage charge.',
   assassin: 'Slips along diagonals and stabs all round, fast.',
-  ram: 'Slow, huge health. Hits straight ahead; smashes Walls.',
+  ram: 'Slow, huge health. Walks through fire and hits straight ahead.',
   catapult: 'Lobs a boulder 2 to 4 ahead: splash on a 3x3. Blind up close.',
   champion: 'Strong all round, turns to fight. Only one at a time.',
   keg: 'Throw anywhere: 6 damage to every enemy in the 3x3. Never a king.',
@@ -364,7 +365,7 @@ function showHow() {
       <li><b>Aim every drop:</b> click a square and 8 arrows appear round it: click the way the piece should start walking (forward, sideways or a diagonal), or the square again for the way shown. Or press and drag to drop and aim in one move. <kbd>Q</kbd>/<kbd>E</kbd> or a two-finger scroll turns it too. Send pieces sideways to take back a flank.</li>
       <li><b>Flank:</b> a hit from behind a piece does <b>+1 damage</b> (shown as FLANK). Pieces only face one way, so get round the back of their line. Walls and the Champion have no weak side. If you switch on the Fall back button in the setup, <kbd>R</kbd> (2 energy) turns all your pieces for home for 6 s.</li>
       <li><b>You only choose the start:</b> where a piece lands and which way it sets off. After that it plays itself: when its way runs out (an edge, a rock, nothing to do) it turns for the nearest enemy king.</li>
-      <li><b>The line under every piece's tag</b> says how it fights: ✊ hits next to it · 🎯4 shoots 4 squares · 💥3x3 lobs a splash · ⤴ hops over pieces · »6 charge hit · ⟲ strikes all round · 🛡 tank or blocker · 🏃 no attack · <b>×3🐎🐏</b> triple damage to those pieces. Big pieces are tough, small ones are fragile; the Hopper floats because it jumps over things.</li>
+      <li><b>The line under every piece's tag</b> says how it fights: ✊ hits next to it · 🎯4 shoots 4 squares · 💥3x3 lobs a splash · ⤴ hops over pieces · »6 charge hit · ⟲ strikes all round · 🛡 tank or blocker · 🏃 no attack (the line shows on the piece under your pointer). No hidden bonuses: who beats whom comes from reach, speed and size. Big pieces are tough, small ones are fragile; the Hopper floats because it jumps over things.</li>
       <li><b>Zoom in</b> to watch a fight up close: pinch the trackpad or the screen, or use the + and − buttons under pause. Zoomed in, a two-finger scroll moves the view.</li>
       <li><b>One spell:</b> the Firebomb. Throw it anywhere; it bursts a moment later and hurts every enemy piece in a 3x3. It never hurts a king.</li>
       <li>Every piece shows its health. On each card, <b style="color:#3ee37f">green rings</b> show what it beats and a <b style="color:#ff6a80">red ring</b> what beats it; hold a card to read them by name. The Cards page lists every number.</li>

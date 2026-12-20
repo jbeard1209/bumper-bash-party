@@ -42,7 +42,7 @@ export const PIECE_H = { scout: 0.75, pike: 1.0, lancer: 1.05, hopper: 0.8, arch
 export const ROLE_SCALE = { scout: 0.8, pike: 0.95, lancer: 1.08, hopper: 0.95, archer: 0.9, assassin: 0.9, ram: 1.25, catapult: 1.1, champion: 1.3, wall: 1.0, keg: 1 };
 // the role line under every head tag: how it fights and what it beats (numbers, no advice)
 //   ✊ melee · 🎯n shoots n squares · 💥 splash · ⤴ jumps over · » charge · ⟲ turns to strike all round
-//   🛡 tank / blocker · 🏃 no attack · ×3🐎 triple damage to that piece
+//   🛡 tank / blocker · 🏃 no attack
 export const ROLE_TAG = (k, C) => {
   const r = [];
   if (!C.dmg) r.push(C.runner ? '🏃' : '🛡');
