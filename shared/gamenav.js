@@ -141,8 +141,30 @@ a.fe-back[href="../"],.foot>a[href="../"]:only-child,a.hub[href="../"],a.chip.ba
     const r = l.getBoundingClientRect();
     if (r.right > innerWidth - 6 || (l.style.fontSize && l.dataset.gnW !== String(innerWidth))) { l.dataset.gnW = String(innerWidth); window.BRAND.fit(l); }
   };
+  // title menu labels are never cut off: a side note that doesn't fit is dropped, then the label shrinks a little
+  const fitItems = () => {
+    const key = String(innerWidth) + 'x' + innerHeight;
+    for (const it of document.querySelectorAll('.fe-title .fe-item')) {
+      if (it.dataset.gnFit === key || !it.offsetWidth) continue;
+      it.dataset.gnFit = key;
+      const sm = it.querySelector('small');
+      it.style.fontSize = ''; if (sm) sm.style.display = '';
+      if (sm && (sm.scrollWidth > sm.clientWidth + 1 || it.scrollWidth > it.clientWidth + 1)) sm.style.display = 'none';
+      // the label's ink against the button's slanted right edge
+      const tight = () => {
+        if (it.scrollWidth > it.clientWidth + 1) return true;
+        const r = document.createRange(); r.selectNodeContents(it);
+        if (sm && sm.style.display !== 'none') r.setEndBefore(sm);
+        return r.getBoundingClientRect().right > it.getBoundingClientRect().right - 12;
+      };
+      if (tight()) {
+        const base = parseFloat(getComputedStyle(it).fontSize);
+        for (let f = 0.94; f >= 0.6 && tight(); f -= 0.06) it.style.fontSize = (base * f).toFixed(1) + 'px';
+      }
+    }
+  };
   const update = () => {
-    fitLogo();
+    fitLogo(); fitItems();
     if (document.getElementById('fe-lock')) { btn.classList.add('off'); return; }
     const p = playing(), m = !p && menuUp();
     // a match has started once no menu is up; back on the title screen it's over
