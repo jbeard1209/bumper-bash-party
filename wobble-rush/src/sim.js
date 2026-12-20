@@ -260,6 +260,7 @@ export class World {
       for (const c of this.cols) {
         if (!c.active || !c.solid) continue;
         if (c.hazard && p.shield > 0) continue; // just respawned: hazards pass through you
+        if (p.ghost && c.kind === 'door') continue; // ghosts drift through doors (and never break or reveal one)
         const dx = c.x - p.x, dy = c.y - (p.y + 0.8), dz = c.z - p.z;
         const lim = c.br + 1.4;
         if (dx * dx + dy * dy + dz * dz > lim * lim) continue;
@@ -297,7 +298,7 @@ export class World {
         p.vy = c.bounce; p.ground = null; p.state = 'run'; this.ev('boing', p);
       }
       if (c.kind === 'pad') { p.vy = c.padV || 16; p.ground = null; this.ev('boing', p); }
-      if (this.round && this.round.onTouch) this.round.onTouch(p, c, true, this);
+      if (this.round && this.round.onTouch && !p.ghost) this.round.onTouch(p, c, true, this);
       return;
     }
     if (vn < 0) { p.vx -= vn * nx; p.vy -= vn * ny; p.vz -= vn * nz; }
@@ -315,7 +316,7 @@ export class World {
       if (p.state !== 'stumble' || this.t - p.lastHit > 0.35) { this.ev('whack', p); }
       p.state = 'stumble'; p.st = 0.55; p.ground = null; p.lastHit = this.t;
     }
-    if (this.round && this.round.onTouch) this.round.onTouch(p, c, false, this);
+    if (this.round && this.round.onTouch && !p.ghost) this.round.onTouch(p, c, false, this);
   }
 
   groundBelow(x, y, z, filter) {
@@ -332,9 +333,9 @@ export class World {
   playerContacts(dt) {
     const P = this.players;
     for (let i = 0; i < P.length; i++) {
-      const a = P[i]; if (a.out || a.hidden || a.respawnT > 0) continue;
+      const a = P[i]; if (a.out || a.hidden || a.respawnT > 0 || a.ghost) continue; // ghosts touch nobody
       for (let j = i + 1; j < P.length; j++) {
-        const b = P[j]; if (b.out || b.hidden || b.respawnT > 0) continue;
+        const b = P[j]; if (b.out || b.hidden || b.respawnT > 0 || b.ghost) continue;
         const dx = b.x - a.x, dz = b.z - a.z, dy = b.y - a.y;
         if (Math.abs(dy) > 1.4) continue;
         const d = Math.hypot(dx, dz), min = 0.9;

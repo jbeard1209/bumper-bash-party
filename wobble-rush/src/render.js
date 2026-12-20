@@ -406,10 +406,10 @@ export class Renderer {
           ring.visible = w.root.visible && !p.hidden && g.y > -1e8 && p.y - g.y < 6;
           if (ring.visible) ring.position.set(p.x, g.y + 0.05, p.z);
         }
-        animateWobbler(w, p, dt, t, { celebrate: p.done || (show.phase === 'over' && p.qualified), sad: show.phase === 'over' && !p.qualified && !p.done, showTag: opts.tags !== false, fx: this.fx });
+        animateWobbler(w, p, dt, t, { celebrate: (p.done && !(p.ghost && Math.hypot(p.vx, p.vz) > 1.5)) || (show.phase === 'over' && p.qualified), sad: show.phase === 'over' && !p.qualified && !p.done, showTag: opts.tags !== false, fx: this.fx });
         // blob shadow on whatever is below
         const g = W.groundBelow(p.x, p.y + 0.3, p.z);
-        const vis = w.root.visible && g.y > -1e8 && p.y - g.y < 12;
+        const vis = w.root.visible && !p.ghost && g.y > -1e8 && p.y - g.y < 12; // ghosts cast no shadow
         w.blob.visible = vis;
         if (vis) { const h = p.y - g.y; w.blob.position.set(p.x, g.y + 0.03, p.z); const s = 1.15 / (1 + h * 0.12); w.blob.scale.set(s, s, s); w.blob.material.opacity = Math.max(0.15, 0.9 - h * 0.08); }
       }

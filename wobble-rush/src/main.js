@@ -601,6 +601,8 @@ function handleEvent(e, remote) {
       } else sfx('boing', near * 0.5);
       feed(`${p ? p.name : '?'} finished ${ordinal(e.rank)}`);
       break;
+    case 'ghostrun': if (mine >= 0) { sfx('respawn'); viewMsg(mine, '👻 GHOST RUN!', 'ghost', 1.6); } R.fx.puff(e.x, e.y + 0.8, e.z, 14, 0xcfeeff, 2, 0.7, 1.2); break;
+    case 'ghostlap': if (mine >= 0) { R.fx.puff(e.x, e.y + 1, e.z, 20, 0xcfeeff, 3, 0.8, 1.5); viewMsg(mine, `👻 Ghost lap ${e.tm.toFixed(1)} s`, 'ghost', 1.8); } break;
     case 'out': sfx('out', mine >= 0 ? 1 : 0.25); feed(`${p ? p.name : '?'} is out`); if (mine >= 0) { viewMsg(mine, 'OUT!', 'bad'); buzz(mine, 1, 300); } break;
     case 'steal': {
       sfx('steal', Math.max(0.3, near)); R.fx.puff(e.x, e.y + 1, e.z, 14, 0xff8a3d, 4, 0.5, 1.5);
@@ -768,10 +770,14 @@ function renderHudFrame() {
     let s = '';
     if (Rd.type === 'race' && S.phase === 'play') {
       const order = [...P].sort((a, b) => S.progress(b) - S.progress(a));
-      const pos = order.indexOf(p) + 1; s += `<div class="pos">${ordinal(pos)}</div>`;
-      if (!p.done) s += courseBar(Rd, p);
+      const pos = order.indexOf(p) + 1;
+      if (!p.done) s += `<div class="pos">${ordinal(pos)}</div>` + courseBar(Rd, p);
     }
-    if (Rd.type === 'race' && p.done && (S.phase === 'play' || S.phase === 'over')) s += `<div class="boost done">🏁 You finished ${ordinal(p.rank || 1)}!</div>`;
+    if (Rd.type === 'race' && p.done && (S.phase === 'play' || S.phase === 'over')) {
+      s += `<div class="boost done">🏁 You finished ${ordinal(p.rank || 1)}!</div>`;
+      // you're safe, so you're a ghost: run it again for fun, you can't touch anyone or change anything
+      if (p.ghost && S.phase === 'play') s += `<div class="boost ghosty">👻 You're a ghost · run it again for fun${p.ghostRun ? '' : '…'}<small>You can't touch anyone or change the result</small></div>`;
+    }
     if (p.speedMul > 1.005) s += `<div class="boost">⚡ Underdog boost +${Math.round((p.speedMul - 1) * 100)}%</div>`;
     else if (p.speedMul < 0.995) s += `<div class="boost crown">👑 Leader's crown −${Math.round((1 - p.speedMul) * 100)}%</div>`;
     if (Rd.type === 'tag') s += `<div class="boost ${p.tail ? '' : 'bad'}">${p.tail ? '🦊 You have a tail! Run!' : '🎯 Steal a tail!'}</div>`;
@@ -811,7 +817,7 @@ function toast(t) { const el = $('#toast'); el.textContent = t; el.classList.add
 
 // plain-language "what do I do" line per round type, plus the keys that matter
 const ROUND_TIPS = {
-  race: '🏁 Run to the finish line. Dive for a burst of speed and to slide under bars.',
+  race: '🏁 Run to the finish line. Dive for a burst of speed and to slide under bars. Finish and you turn into a 👻 ghost who can run it again for fun.',
   survival: '🛟 Stay on the course. Fall into the goo and you are out of this round.',
   tag: '🦊 Have a tail when time runs out. Dive into someone with a tail to steal it.',
   team: '🥚 Walk into an egg to pick it up, carry it to your team\'s nest. Dive into a carrier to steal theirs. Walk into their nest to take one back.',
@@ -832,7 +838,7 @@ function showIntro() {
   const goal = Rd.type === 'team' && S.mode !== 'knockout' ? `The team with more eggs wins${mySide ? `. You're on <b style="color:${mySide.css}">${mySide.name}</b>` : ''}` : Rd.type === 'final' ? 'First to the crown wins the show' : single ? ({ race: 'First over the finish line wins', survival: 'Last one standing wins', tag: 'Hold a tail at the buzzer to win' }[Rd.type] || 'Win the round') : partyFinal ? 'Last one standing wins the show' : S.mode === 'knockout' ? `Top ${S.Q} of ${S.world.players.length} go through` : 'Everyone scores points by placing';
   const tip = Rd.respawnFalls ? '🛟 Stay on the course. Fall in and you pop back up, but every fall costs you: fewest falls wins.'
     : partyFinal && Rd.type === 'survival' ? '🛟 Stay on the course. Fall into the goo and you are out of the show.'
-    : Rd.type === 'race' && S.mode === 'party' && !single ? '🏁 Reach the finish before the clock runs out. Not finishing scores nothing and costs you 3 points.' : ROUND_TIPS[Rd.type] || '';
+    : Rd.type === 'race' && S.mode === 'party' && !single ? '🏁 Reach the finish before the clock runs out. Not finishing scores nothing and costs you 3 points. Once you finish you turn into a 👻 ghost and can run it again for fun.' : ROUND_TIPS[Rd.type] || '';
   const beatTip = Rd.beatAt ? ' Listen: orange tiles count 1, 2, 3 with the beat and drop on 4.' : '';
   const el = $('#intro');
   el.innerHTML = `<div class="card t-${Rd.type}"><div class="ricon">${Rd.icon}</div><div class="rtype">${type}</div><div class="rname">${esc(Rd.name)}</div><div class="rdesc">${esc(Rd.desc)}</div><div class="rgoal">${goal}</div>

@@ -135,7 +135,8 @@ export function makeWobbler(colorIdx = 0, hatIdx = 0, name = '') {
     hop: 0, look: 0, lookT: 1 + Math.random() * 3, lookTo: 0, dust: 0, wasDone: false,
     phase: Math.random() * 6, blink: 2 + Math.random() * 3, sq: 0, sqv: 0, lean: 0, side: 0, leanV: 0, sideV: 0,
     lvx: 0, lvz: 0, wasGround: true, spin: 0, dive: 0, celebrate: 0, flop: 0,
-    dispose() { body.dispose(); bodyMat.dispose(); limbMat.dispose(); handMat.dispose(); if (tag) { tag.material.map.dispose(); tag.material.dispose(); } },
+    ghostOn: false, ghostMats: null, ghostTag: null, name,
+    dispose() { if (this.tagMat && tag) tag.material = this.tagMat; if (this.ghostMats) for (const m of this.ghostMats) m.dispose(); if (this.ghostTag) { this.ghostTag.map.dispose(); this.ghostTag.dispose(); } body.dispose(); bodyMat.dispose(); limbMat.dispose(); handMat.dispose(); if (tag) { tag.material.map.dispose(); tag.material.dispose(); } },
   };
   return W;
 }
@@ -179,12 +180,44 @@ function buildHat(i, base, light, dark) {
 }
 
 // p: sim player; dt: frame time; t: clock
+// A finished racer becomes a ghost: a see-through, softly glowing copy of itself with no shadow.
+// Each Wobbler gets its own ghost materials (the eye/mouth materials are shared between Wobblers, so
+// they're cloned rather than changed). Your own ghost is a little more solid so you can follow it.
+const GHOST_TINT = new THREE.Color(0xbfe6ff);
+function setGhost(W, on, mine) {
+  W.ghostOn = on;
+  if (!W.ghostMats) {
+    W.ghostMats = []; const made = new Map();
+    W.root.traverse((o) => {
+      if (!o.isMesh) return;
+      o.userData.mat = o.material; o.userData.cast = o.castShadow;
+      let g = made.get(o.material);
+      if (!g) {
+        g = o.material.clone(); g.transparent = true; g.userData.op = (mine ? 0.62 : 0.45) * (o.material.opacity ?? 1);
+        g.opacity = g.userData.op;
+        if (g.emissive) { g.emissive = GHOST_TINT.clone(); g.emissiveIntensity = 0.18; }
+        if (g.color && !g.vertexColors) g.color = g.color.clone().lerp(GHOST_TINT, 0.2);
+        made.set(o.material, g); W.ghostMats.push(g);
+      }
+      o.userData.ghost = g;
+    });
+    if (W.tag) W.ghostTag = new THREE.SpriteMaterial({ map: textLabel('👻 ' + (W.name || ''), { size: 58, color: '#dff4ff' }), depthWrite: false, transparent: true, opacity: 0.9 });
+  }
+  W.root.traverse((o) => {
+    if (!o.isMesh || !o.userData.ghost) return;
+    o.material = on ? o.userData.ghost : o.userData.mat; o.castShadow = on ? false : o.userData.cast;
+  });
+  if (W.tag && W.ghostTag) { if (!W.tagMat) W.tagMat = W.tag.material; W.tag.material = on ? W.ghostTag : W.tagMat; }
+}
+
 export function animateWobbler(W, p, dt, t, extra = {}) {
   const r = W.root;
   r.position.set(p.x, p.y, p.z);
   r.rotation.y = p.yaw;
   r.visible = !p.hidden && !p.out;
   if (!r.visible) return;
+  if (!!p.ghost !== W.ghostOn) setGhost(W, !!p.ghost, !!p.local);
+  if (W.ghostOn) { const k = 0.85 + 0.15 * Math.sin(t * 4 + W.phase * 0.1); for (const m of W.ghostMats) m.opacity = m.userData.op * k; }
   W.squash.visible = !(p.shield > 0 && Math.floor(t * 14) % 2); // flicker while respawn-shielded
   const hs = Math.hypot(p.vx, p.vz);
   const grounded = p.local ? !!p.ground : p.remoteGround !== false && Math.abs(p.vy || 0) < 0.1;

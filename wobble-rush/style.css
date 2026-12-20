@@ -127,6 +127,9 @@ input[type=range] { flex: 1; accent-color: var(--pink); }
 .vbadge .boost { background: linear-gradient(90deg, #ffd23f, #ff9f1c); color: var(--ink); border-radius: 99px; padding: 4px 14px; font-size: 14px; box-shadow: 0 3px 0 rgba(43, 29, 74, 0.2); }
 .vbadge .boost.crown { background: #fff; } .vbadge .boost.bad { background: rgba(43, 29, 74, 0.75); color: #fff; }
 .vbadge .boost.done { background: linear-gradient(90deg, #7ee8a2, #3fd18a); }
+.vbadge .boost.ghosty { background: rgba(225, 244, 255, 0.82); color: #33416b; border: 2px dashed rgba(120, 170, 230, 0.9); text-align: center; line-height: 1.2; }
+.vbadge .boost.ghosty small { display: block; font-size: 11px; opacity: 0.8; }
+.vm.ghost { color: #dff4ff; text-shadow: 0 0 14px #8fd0ff, 0 3px 0 rgba(43, 29, 74, 0.35); }
 .vbadge .course { display: flex; flex-direction: column; align-items: center; gap: 3px; background: rgba(43, 29, 74, 0.72); border-radius: 14px; padding: 7px 14px 5px; backdrop-filter: blur(6px); }
 .vbadge .course .trk { position: relative; width: 190px; height: 10px; border-radius: 99px; background: rgba(255, 255, 255, 0.22); margin-right: 14px; }
 .vbadge .course .trk b { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 99px; background: linear-gradient(90deg, #ff5fa2, #ffd23f); transition: width 0.15s linear; }
