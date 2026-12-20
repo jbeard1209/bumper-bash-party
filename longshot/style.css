@@ -477,3 +477,8 @@ button.statrow { border: 0; background: none; padding: 0; cursor: pointer; text-
 .vc { display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 12px; font-weight: 800; border-radius: 9px; padding: 5px 4px; background: rgba(255,255,255,.04); }
 .vc.win { background: color-mix(in srgb, var(--tc) 30%, transparent); box-shadow: inset 0 0 0 2px var(--tc); }
 @media (max-width: 480px) { .vhead, .vr { grid-template-columns: 1fr 82px 82px; } .vc { font-size: 10.5px; } }
+/* every tappable chip is at least 40pt tall */
+button.chip, a.chip { min-height: 40px; box-sizing: border-box; }
+button.statrow { min-height: 40px; box-sizing: border-box; }
+/* small phones: the top chips stay clear of the Home button */
+@media (max-width: 360px) { .tophead { gap: 5px; } .tophead .chip { padding: 8px 9px; font-size: 13px; } .tophead .chip.icon { width: 40px; padding: 8px 0; } }
