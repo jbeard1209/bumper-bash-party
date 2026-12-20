@@ -287,3 +287,118 @@
 .fe-tl .rv.wb small { font-weight: 800; font-size: 13px; opacity: .8; }
 .fe-tl .rv.wb span { color: var(--acc); }
 @media (max-height: 520px) and (orientation: landscape) { .fe-tl .rv.wb { display: none; } }
+
+/* ---------------------------------------------------------------- standard setup screen
+   One layout for every game's match setup (and lobbies), so each game reads the same:
+   a fixed header (room for the Home button, title), a scrolling body of compact rows
+   (label + one row of choices that wraps), extra options folded under "More options",
+   and a solid footer that reserves its own space: a one-line summary, Back left, Start right.
+
+   <div class="gs" style="--acc:#hex">
+     <header class="gs-head"><h2>Match setup</h2><p class="gs-sub">optional</p></header>
+     <div class="gs-body">
+       <section class="gs-sec"><h3>Basics</h3>
+         <div class="gs-row"><span class="gs-l">CPU skill</span><div class="gs-seg">
+           <button class="gs-opt on" data-...>Normal</button>...</div></div>
+         <p class="gs-tip">...</p>
+       </section>
+       <details class="gs-sec gs-more"><summary>More options</summary> rows... </details>
+     </div>
+     <footer class="gs-foot"><div class="gs-sum">You + 5 CPUs · Normal</div>
+       <div class="gs-btns"><button class="gs-back">Back</button><button class="gs-go" id="…">Start match</button></div></footer>
+   </div>
+   Games keep their own ids / data-* on the buttons; only the classes are shared. */
+.gs {
+  --acc: #ffd23f; --ink: #160d33; --gs-bg: #17112f; --gs-card: rgba(255,255,255,.06); --gs-line: rgba(255,255,255,.12);
+  position: fixed; inset: 0; z-index: 20; display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+  width: min(880px, 100%); height: min(760px, 100%); margin: auto; box-sizing: border-box;
+  color: #fff; text-align: left; font: 800 15px/1.3 'Nunito', system-ui, -apple-system, sans-serif;
+  background: var(--gs-bg); box-shadow: 0 20px 70px rgba(0,0,0,.55);
+  pointer-events: auto;
+}
+@media (min-width: 900px) and (min-height: 600px) { .gs { inset: 4vh 0; height: auto; max-height: 760px; border-radius: 22px; overflow: hidden; box-shadow: 0 20px 70px rgba(0,0,0,.55), inset 0 0 0 2px var(--gs-line); } }
+.gs *, .gs *::before, .gs *::after { box-sizing: border-box; }
+.gs-head {
+  display: flex; align-items: center; gap: 12px; min-height: calc(64px + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) calc(18px + env(safe-area-inset-right, 0px)) 0 calc(18px + env(safe-area-inset-left, 0px));
+  background: linear-gradient(90deg, color-mix(in srgb, var(--acc) 26%, var(--gs-bg)), var(--gs-bg) 70%); border-bottom: 2px solid var(--gs-line);
+}
+/* the shared Home button sits in the top-left corner: keep that part of the header empty */
+html[data-gn-game] .gs-head { padding-left: calc(122px + env(safe-area-inset-left, 0px)); }
+@media (min-width: 900px) and (min-height: 600px) { html[data-gn-game] .gs-head { padding-left: 24px; } }
+.gs-head h2 { margin: 0; font: 400 26px/1.05 'Lilita One', 'Arial Black', sans-serif; letter-spacing: .02em; text-transform: uppercase; color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,.35); }
+.gs-head .gs-sub { margin: 0 0 0 auto; font-size: 13px; opacity: .75; text-align: right; }
+.gs-head .gs-x { margin-left: auto; }
+.gs-body { overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 12px calc(18px + env(safe-area-inset-right, 0px)) 18px calc(18px + env(safe-area-inset-left, 0px)); }
+.gs-sec { margin: 0 0 12px; padding: 10px 14px; border-radius: 14px; background: var(--gs-card); }
+.gs-sec > h3, .gs-more > summary { margin: 0 0 6px; font: 900 11px/1.2 'Nunito', sans-serif; letter-spacing: .16em; text-transform: uppercase; color: color-mix(in srgb, var(--acc) 75%, #fff); }
+.gs-more > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; margin: 0; padding: 4px 0; min-height: 32px; }
+.gs-more > summary::-webkit-details-marker { display: none; }
+.gs-more > summary::after { content: '▾'; font-size: 14px; transition: transform .15s; }
+.gs-more[open] > summary { margin-bottom: 6px; }
+.gs-more[open] > summary::after { transform: rotate(180deg); }
+.gs-row { display: grid; grid-template-columns: minmax(96px, 150px) 1fr; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--gs-line); }
+.gs-sec > h3 + .gs-row, .gs-more > summary + .gs-row, .gs-row:first-child { border-top: 0; }
+.gs-l { font-weight: 900; font-size: 14px; color: rgba(255,255,255,.88); }
+.gs-l small { display: block; font-weight: 800; font-size: 11px; opacity: .6; }
+.gs-seg { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.gs .gs-opt {
+  all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-width: 40px; height: 36px; padding: 0 12px; border-radius: 10px; cursor: pointer; white-space: nowrap;
+  font: 900 14px/1 'Nunito', system-ui, sans-serif; color: #fff; background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 2px rgba(255,255,255,.08);
+  transition: background .12s, transform .08s; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+.gs .gs-opt small { font-size: 10px; opacity: .7; font-weight: 800; }
+.gs .gs-opt:hover { background: rgba(255,255,255,.18); }
+.gs .gs-opt:active { transform: scale(.96); }
+.gs .gs-opt:focus-visible, .gs .gs-opt.pad-focus { outline: 3px solid #fff; outline-offset: 1px; }
+.gs .gs-opt.on { background: var(--acc); color: var(--ink); box-shadow: 0 3px 0 color-mix(in srgb, var(--acc) 60%, #000); }
+.gs .gs-opt:disabled { opacity: .35; cursor: default; }
+.gs .gs-opt.sw { width: 34px; min-width: 34px; padding: 0; border-radius: 50%; background: var(--sw); }
+.gs .gs-opt.sw.on { box-shadow: 0 0 0 3px var(--gs-bg), 0 0 0 5px #fff; }
+.gs input.gs-in, .gs select.gs-in { all: unset; box-sizing: border-box; height: 36px; padding: 0 12px; border-radius: 10px; background: rgba(0,0,0,.3); box-shadow: inset 0 0 0 2px var(--gs-line); font: 900 15px 'Nunito', sans-serif; color: #fff; min-width: 0; width: 100%; max-width: 260px; }
+.gs input.gs-in:focus { box-shadow: inset 0 0 0 2px var(--acc); }
+.gs-tip { margin: 6px 0 0; font-size: 13px; font-weight: 700; line-height: 1.35; color: rgba(255,255,255,.66); }
+.gs-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; }
+.gs-card { padding: 10px 12px; border-radius: 12px; background: rgba(0,0,0,.22); box-shadow: inset 0 0 0 2px var(--c, var(--gs-line)); }
+.gs-card > b { font-size: 15px; }
+.gs-foot {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 10px calc(18px + env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px)) calc(18px + env(safe-area-inset-left, 0px));
+  background: color-mix(in srgb, var(--gs-bg) 88%, #000); border-top: 2px solid var(--gs-line);
+}
+.gs-sum { flex: 1 1 180px; min-width: 0; font-size: 13px; font-weight: 800; color: rgba(255,255,255,.75); }
+.gs-sum b { color: #fff; }
+.gs-btns { display: flex; gap: 10px; margin-left: auto; }
+.gs .gs-back, .gs .gs-go {
+  all: unset; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; height: 50px; padding: 0 20px; border-radius: 14px; cursor: pointer; white-space: nowrap;
+  font: 400 20px/1 'Lilita One', 'Arial Black', sans-serif; letter-spacing: .03em; text-transform: uppercase; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+.gs .gs-back { color: #fff; background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 2px var(--gs-line); font-size: 17px; }
+.gs .gs-go { min-width: 170px; color: var(--ink); background: linear-gradient(180deg, color-mix(in srgb, var(--acc) 60%, #fff), var(--acc) 60%); box-shadow: 0 4px 0 color-mix(in srgb, var(--acc) 55%, #000), 0 8px 24px color-mix(in srgb, var(--acc) 35%, transparent); }
+.gs .gs-go:active, .gs .gs-back:active { transform: translateY(2px); }
+.gs .gs-go:disabled { opacity: .45; cursor: default; }
+.gs .gs-go:focus-visible, .gs .gs-back:focus-visible, .gs .gs-go.pad-focus, .gs .gs-back.pad-focus { outline: 3px solid #fff; outline-offset: 2px; }
+/* phones held upright: labels above their choices, full-width footer buttons */
+@media (max-width: 560px) {
+  .gs-row { grid-template-columns: 1fr; gap: 5px; }
+  .gs-head h2 { font-size: 22px; }
+  .gs-foot { gap: 8px; }
+  .gs-sum { flex-basis: 100%; }
+  .gs-btns { width: 100%; }
+  .gs .gs-go { flex: 1; min-width: 0; }
+}
+/* phones held sideways: tighter */
+@media (max-height: 480px) {
+  .gs-head { min-height: calc(56px + env(safe-area-inset-top, 0px)); }
+  .gs-head h2 { font-size: 21px; }
+  .gs-body { padding-top: 8px; }
+  .gs-sec { padding: 6px 12px; margin-bottom: 8px; }
+  .gs-row { padding: 4px 0; }
+  .gs .gs-opt { height: 32px; font-size: 13px; padding: 0 10px; }
+  .gs-foot { padding-top: 6px; padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px)); }
+  .gs .gs-back, .gs .gs-go { height: 42px; font-size: 17px; }
+}
+.gs-card .gs-row { grid-template-columns: 1fr; gap: 4px; }
+.gs-card > .gs-in { max-width: none; }
+.gs-card .gs-more > summary { font-size: 10px; }

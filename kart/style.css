@@ -286,3 +286,4 @@ body.kart-watch #touch { display: none !important; }
   #hud-center { font-size: 64px; }
   #t-swipe span { display: block; margin: 0 auto 0 104px; font-size: 11px; }
 }
+#screen.gs-host { padding: 0; background: rgba(20, 10, 50, .45); }

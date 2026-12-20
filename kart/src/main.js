@@ -548,26 +548,37 @@ function scoreRound() {
 
 // ---------------------------------------------------------------- screens
 function controlCards(count) {
-  let h = '<div class="controls">';
+  let h = '<div class="gs-cards">';
   for (let i = 0; i < count; i++) {
     const c = CONTROL_HELP[i];
     const st = settings.styles[i];
     const css = PLAYER_CSS[st.paint] || PLAYER_CSS[i];
-    h += `<div class="ctl" style="--c:${css}"><b>${esc(settings.names[i])}</b><br>`;
-    if (i === 0 && touch.enabled) h += 'Your kart drives itself. Hold BRAKE to slow down<br>Swipe left/right to change lanes<br>Tap or swipe up to jump<br>⚡ button: Action';
-    else {
-      h += c ? `Go: ${c.go} · Brake: ${c.back}<br>Change lanes: ${c.dash}<br>Jump: ${c.jump}<br>⚡ Action: ${c.action}` : `Gamepad ${i + 1}`;
-      h += `<br><span class="tip">Gamepad: stick to steer, RT to go, A jump, X action</span>`;
-    }
     const cl = settings.classes[i] || 'allround';
-    h += `<div class="classpick">${CLASS_IDS.map((id) => `<button class="${id === cl ? 'sel' : 'alt'} small" data-cls="${i}:${id}" title="${CLASSES[id].desc}">${CLASSES[id].icon} ${CLASSES[id].name}</button>`).join('')}</div><div class="tip">${CLASSES[cl].desc}</div>`;
-    // the kart's look: paint (one colour per player), boost trail and horn
-    h += `<div class="stylepick"><span class="sl">Paint</span>${PLAYER_CSS.map((c2, p) => `<button class="sw${st.paint === p ? ' on' : ''}" data-paint="${i}:${p}" style="--sw:${c2}" title="${PAINT_NAMES[p]}" aria-label="${PAINT_NAMES[p]} paint"></button>`).join('')}</div>`;
-    h += `<div class="stylepick"><span class="sl">Trail</span>${Object.entries(TRAILS).map(([id, t]) => `<button class="${st.trail === id ? 'sel' : 'alt'} small" data-trail="${i}:${id}">${t.icon} ${t.name}</button>`).join('')}</div>`;
-    h += `<div class="stylepick"><span class="sl">Horn</span>${Object.entries(HORNS).map(([id, t]) => `<button class="${st.horn === id ? 'sel' : 'alt'} small" data-horn="${i}:${id}">${t.icon} ${t.name}</button>`).join('')}</div>`;
-    h += `<div class="rec"><button class="alt small" data-taunt="${i}">🎤 ${hasTaunt(i) ? 'Re-record' : 'Record'} taunt</button><button class="alt small" data-pose="${i}">💃 ${hasPose(i) ? 'Re-record' : 'Record'} dance</button></div></div>`;
+    const keys = i === 0 && touch.enabled ? 'Drives itself · hold BRAKE · swipe to change lanes · tap to jump · ⚡ Action'
+      : c ? `Go ${c.go} · Brake ${c.back} · Lanes ${c.dash} · Jump ${c.jump} · ⚡ ${c.action}` : `Gamepad ${i + 1}`;
+    h += `<div class="gs-card" style="--c:${css}">
+      <input class="gs-in" data-name="${i}" value="${esc(settings.names[i])}" maxlength="12" aria-label="Player ${i + 1} name">
+      <p class="gs-tip">${keys}</p>
+      <div class="gs-row"><span class="gs-l">Ride</span><div class="gs-seg">${CLASS_IDS.map((id) => `<button class="gs-opt${id === cl ? ' on' : ''}" data-cls="${i}:${id}" title="${CLASSES[id].desc}">${CLASSES[id].icon} ${CLASSES[id].name}</button>`).join('')}</div></div>
+      <p class="gs-tip">${CLASSES[cl].desc}</p>
+      <div class="gs-row"><span class="gs-l">Paint</span><div class="gs-seg">${PLAYER_CSS.map((c2, p) => `<button class="gs-opt sw${st.paint === p ? ' on' : ''}" data-paint="${i}:${p}" style="--sw:${c2}" title="${PAINT_NAMES[p]}" aria-label="${PAINT_NAMES[p]} paint"></button>`).join('')}</div></div>
+      <details class="gs-more" data-more="style${i}"${uiOpen['style' + i] ? ' open' : ''}><summary>Trail, horn, taunt and dance</summary>
+        <div class="gs-row"><span class="gs-l">Trail</span><div class="gs-seg">${Object.entries(TRAILS).map(([id, t]) => `<button class="gs-opt${st.trail === id ? ' on' : ''}" data-trail="${i}:${id}">${t.icon} ${t.name}</button>`).join('')}</div></div>
+        <div class="gs-row"><span class="gs-l">Horn</span><div class="gs-seg">${Object.entries(HORNS).map(([id, t]) => `<button class="gs-opt${st.horn === id ? ' on' : ''}" data-horn="${i}:${id}">${t.icon} ${t.name}</button>`).join('')}</div></div>
+        <div class="gs-row"><span class="gs-l">Record</span><div class="gs-seg"><button class="gs-opt" data-taunt="${i}">🎤 ${hasTaunt(i) ? 'Re-record' : 'Record'} taunt</button><button class="gs-opt" data-pose="${i}">💃 ${hasPose(i) ? 'Re-record' : 'Record'} dance</button></div></div>
+      </details>
+    </div>`;
   }
   return h + '</div>';
+}
+// which "More options" folds are open, kept across the re-render every choice does
+const uiOpen = {};
+function setupShell(render) {
+  // re-render without jumping: keep the body's scroll and the open folds
+  const body = screenEl.querySelector('.gs-body'); const y = body ? body.scrollTop : 0;
+  render();
+  const nb = screenEl.querySelector('.gs-body'); if (nb) nb.scrollTop = y;
+  screenEl.querySelectorAll('details[data-more]').forEach((d) => d.addEventListener('toggle', () => { uiOpen[d.dataset.more] = d.open; }));
 }
 
 function showMenu() {
@@ -632,7 +643,7 @@ function showHowTo() {
 }
 
 function optButtons(key, vals, labels, rerender) {
-  return vals.map((v, i) => `<button class="${settings[key] === v ? 'sel' : 'alt'}" data-k="${key}" data-v="${v}">${labels[i]}</button>`).join('');
+  return `<div class="gs-seg">${vals.map((v, i) => `<button class="gs-opt${settings[key] === v ? ' on' : ''}" data-k="${key}" data-v="${v}">${labels[i]}</button>`).join('')}</div>`;
 }
 function bindOpts(rerender) {
   screenEl.querySelectorAll('button[data-k]').forEach((b) => {
@@ -640,28 +651,43 @@ function bindOpts(rerender) {
   });
 }
 
-function showSetup() {
+function showSetup() { setupShell(renderSetup); }
+function renderSetup() {
   game.state = 'menu';
-  screenEl.className = '';
+  screenEl.className = 'gs-host';
   const watch = !!settings.watch;
   const maxCpu = MAX_KARTS - (watch ? 0 : settings.humans);
   if (settings.cpus > maxCpu) settings.cpus = maxCpu;
   const total = (watch ? 0 : settings.humans) + settings.cpus;
+  const skill = { easy: 'Chill', normal: 'Normal', hard: 'Spicy' }[settings.bots];
+  const len = { quick: 'Quick', normal: 'Normal', long: 'Marathon' }[settings.length];
+  const who = watch ? `<b>${settings.cpus}</b> CPU karts` : `<b>${settings.humans === 1 ? 'You' : settings.humans + ' players'}</b> + <b>${settings.cpus}</b> CPU kart${settings.cpus === 1 ? '' : 's'}`;
+  const row = (label, html) => `<div class="gs-row"><span class="gs-l">${label}</span>${html}</div>`;
   screenEl.innerHTML = `
-    <div class="panel">
-      <h2>Match setup</h2>
-      <div class="row"><span class="label">Who plays</span>${optButtons('watch', [0, 1], ['You + CPUs', '👀 Watch CPUs'])}</div>
-      ${watch ? '<div class="tip">CPU karts only: watch them play a whole match, then see who wins. Speed it up or skip to the winner.</div>' : `<div class="row"><span class="label">Players</span>${optButtons('humans', [1, 2, 3, 4], ['1', '2', '3', '4'])}</div>`}
-      <div class="row"><span class="label">CPU karts</span>${optButtons('cpus', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter((n) => n <= maxCpu), ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10'])}</div>
-      <div class="row"><span class="label">CPU skill</span>${optButtons('bots', ['easy', 'normal', 'hard'], ['Chill', 'Normal', 'Spicy'])}</div>
-      <div class="row"><span class="label">Match length</span>${optButtons('length', ['quick', 'normal', 'long'], ['Quick', 'Normal', 'Marathon'])}</div>
-      ${watch ? '' : `<div class="row"><span class="label">Next round</span>${optButtons('vote', [1, 0], ['🗳️ Vote', '🎲 Surprise me'])}</div>`}
-      <div class="row"><span class="label">Replays</span>${optButtons('replays', [1, 0], ['⏪ Winning grab', 'Off'])}</div>
-      ${watch ? '' : `<div class="row">${Array.from({ length: settings.humans }, (_, i) => `<input data-name="${i}" value="${esc(settings.names[i])}" maxlength="12" class="namebox" style="border-color:${PLAYER_CSS[settings.styles[i].paint] || PLAYER_CSS[i]}">`).join('')}</div>
-      ${controlCards(settings.humans)}`}
-      ${!watch && PHONE && settings.humans > 1 ? '<div class="tip">On a phone the touch controls drive Player 1. Players 2 to 4 need a gamepad each.</div>' : ''}
-      <div class="tip">${total < 2 ? 'Add a CPU kart or another player to start.' : total === 2 ? 'Just the two of you? It works as a tense 1v1 chase. Add CPU karts for more chaos.' : 'CPU karts turn every round into a real free-for-all.'}</div>
-      <div class="go-row"><button class="alt" id="b-back">Back</button><button id="b-go" ${total < 2 ? 'disabled' : ''}>${watch ? 'Watch match 👀' : 'Start match!'}</button></div>
+    <div class="gs" style="--acc:${window.BRAND ? window.BRAND.games.kart.accent : '#ff3d6e'}">
+      <header class="gs-head"><h2>Match setup</h2></header>
+      <div class="gs-body">
+        <section class="gs-sec"><h3>Match</h3>
+          ${row('Who plays', optButtons('watch', [0, 1], ['You + CPUs', '👀 Watch CPUs']))}
+          ${watch ? '' : row('Players', optButtons('humans', [1, 2, 3, 4], ['1', '2', '3', '4']))}
+          ${row('CPU karts', optButtons('cpus', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].filter((n) => n <= maxCpu), ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10']))}
+          ${row('CPU skill', optButtons('bots', ['easy', 'normal', 'hard'], ['Chill', 'Normal', 'Spicy']))}
+          ${row('Length', optButtons('length', ['quick', 'normal', 'long'], ['Quick', 'Normal', 'Marathon']))}
+          <p class="gs-tip">${watch ? 'CPU karts only: watch a whole match, then see who wins. Speed it up or skip to the winner.' : total < 2 ? 'Add a CPU kart or another player to start.' : total === 2 ? 'Just the two of you? It works as a tense 1v1 chase. Add CPU karts for more chaos.' : 'CPU karts turn every round into a real free-for-all.'}</p>
+        </section>
+        ${watch ? '' : `<section class="gs-sec"><h3>${settings.humans === 1 ? 'Your kart' : 'Racers'}</h3>
+          ${controlCards(settings.humans)}
+          ${PHONE && settings.humans > 1 ? '<p class="gs-tip">On a phone the touch controls drive Player 1. Players 2 to 4 need a gamepad each.</p>' : ''}
+        </section>`}
+        <details class="gs-sec gs-more" data-more="match"${uiOpen.match ? ' open' : ''}><summary>More options</summary>
+          ${watch ? '' : row('Next round', optButtons('vote', [1, 0], ['🗳️ Vote', '🎲 Surprise me']))}
+          ${row('Replays', optButtons('replays', [1, 0], ['⏪ Winning grab', 'Off']))}
+        </details>
+      </div>
+      <footer class="gs-foot">
+        <div class="gs-sum">${who} · ${skill} CPUs · ${len} match</div>
+        <div class="gs-btns"><button class="gs-back" id="b-back">Back</button><button class="gs-go" id="b-go" ${total < 2 ? 'disabled' : ''}>${watch ? 'Watch match 👀' : 'Start match!'}</button></div>
+      </footer>
     </div>`;
   bindOpts(showSetup);
   screenEl.querySelectorAll('input[data-name]').forEach((inp) => {
@@ -676,7 +702,7 @@ function showSetup() {
 
 // paint swaps with whoever already has that colour, so every player stays easy to tell apart
 function bindStyleButtons(rerender) {
-  const keep = () => { const y = screenEl.scrollTop; rerender(); screenEl.scrollTop = y; };
+  const keep = () => { const y = screenEl.scrollTop; rerender(); screenEl.scrollTop = y; }; // setup screens also keep their own scroll (setupShell)
   screenEl.querySelectorAll('button[data-paint]').forEach((b) => { b.onclick = () => {
     const [i, p] = b.dataset.paint.split(':').map(Number);
     const other = settings.styles.findIndex((st, j) => j !== i && j < settings.humans && st.paint === p);
@@ -1237,27 +1263,36 @@ async function startHosting() {
   showHostLobby();
 }
 
-function showHostLobby() {
+function showHostLobby() { setupShell(renderHostLobby); }
+function renderHostLobby() {
   game.state = 'lobby';
   const net = game.net, guests = net.players();
   const maxCpu = Math.max(0, MAX_KARTS - settings.humans - guests.length);
   if (settings.cpus > maxCpu) settings.cpus = maxCpu;
   const link = location.href.split('#')[0] + '#join-' + net.code;
-  screenEl.className = '';
+  const row = (label, html) => `<div class="gs-row"><span class="gs-l">${label}</span>${html}</div>`;
+  const total = settings.humans + settings.cpus + guests.length;
+  screenEl.className = 'gs-host';
   screenEl.innerHTML = `
-    <div class="panel">
-      <h2>Your room code</h2>
-      <div class="roomcode">${net.code}</div>
-      <div class="tip">Or send this link: <span style="user-select:all">${esc(link)}</span> <button class="alt small" id="b-copy">Copy</button></div>
-      <div class="standings" style="text-align:center">
-        <b>On this computer:</b> ${settings.names.slice(0, settings.humans).map(esc).join(', ')}
-        ${guests.length ? '<br><b>Joined online:</b> ' + guests.map((g) => `🌐 ${esc(g.name)}`).join(', ') : '<br><span class="tip">Waiting for friends to join…</span>'}
+    <div class="gs" style="--acc:${window.BRAND ? window.BRAND.games.kart.accent : '#ff3d6e'}">
+      <header class="gs-head"><h2>Online room</h2><p class="gs-sub">Code <b class="roomcode-sm">${net.code}</b></p></header>
+      <div class="gs-body">
+        <section class="gs-sec"><h3>Invite</h3>
+          <div class="roomcode">${net.code}</div>
+          <p class="gs-tip">Friends open Bumper Bash → Play online → type the code. Or send this link: <span style="user-select:all">${esc(link)}</span> <button class="gs-opt" id="b-copy">Copy link</button></p>
+          <p class="gs-tip"><b>On this device:</b> ${settings.names.slice(0, settings.humans).map(esc).join(', ')}${guests.length ? '<br><b>Joined online:</b> ' + guests.map((g) => `🌐 ${esc(g.name)}`).join(', ') : '<br>Waiting for friends to join…'}</p>
+        </section>
+        <section class="gs-sec"><h3>Match</h3>
+          ${row('Players here', optButtons('humans', [1, 2], ['1', '2']))}
+          ${row('CPU karts', optButtons('cpus', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter((n) => n <= maxCpu), ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']))}
+          ${row('CPU skill', optButtons('bots', ['easy', 'normal', 'hard'], ['Chill', 'Normal', 'Spicy']))}
+          ${row('Length', optButtons('length', ['quick', 'normal', 'long'], ['Quick', 'Normal', 'Marathon']))}
+        </section>
       </div>
-      <div class="row"><span class="label">Players on this computer</span>${optButtons('humans', [1, 2], ['1', '2'])}</div>
-      <div class="row"><span class="label">CPU karts</span>${optButtons('cpus', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter((n) => n <= maxCpu), ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'])}</div>
-      <div class="row"><span class="label">CPU skill</span>${optButtons('bots', ['easy', 'normal', 'hard'], ['Chill', 'Normal', 'Spicy'])}</div>
-      <div class="row"><span class="label">Match length</span>${optButtons('length', ['quick', 'normal', 'long'], ['Quick', 'Normal', 'Marathon'])}</div>
-      <div class="go-row"><button class="alt" id="b-back">Close room</button><button id="b-go" ${settings.humans + settings.cpus + guests.length < 2 ? 'disabled' : ''}>Start match!</button></div>
+      <footer class="gs-foot">
+        <div class="gs-sum"><b>${total}</b> racers · ${guests.length} online</div>
+        <div class="gs-btns"><button class="gs-back" id="b-back">Close room</button><button class="gs-go" id="b-go" ${total < 2 ? 'disabled' : ''}>Start match!</button></div>
+      </footer>
     </div>`;
   bindOpts(showHostLobby);
   $('b-copy').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(link).then(() => toast('Link copied!'), () => {}); };

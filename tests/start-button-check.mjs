@@ -39,6 +39,7 @@ for (const engine of process.argv.slice(2).length ? process.argv.slice(2) : ['we
   for (const [vn, [w, h]] of Object.entries(VIEWS)) {
     const ctx = await b.newContext({ viewport: { width: w, height: h }, isMobile: engine === 'chromium', hasTouch: true, userAgent: UA });
     for (const [g, [open, go]] of Object.entries(NAV)) {
+      if (process.env.GAMES && !process.env.GAMES.split(',').includes(g)) continue; // GAMES=kart,crown to check some
       const p = await ctx.newPage(); const errs = [];
       p.on('pageerror', (e) => errs.push(e.message.split('\n')[0]));
       await p.goto(`${base}${g}/?dev`);
@@ -58,6 +59,26 @@ for (const engine of process.argv.slice(2).length ? process.argv.slice(2) : ['we
           return { how: 'button', on: on(e), why: `top ${Math.round(r.top)} bottom ${Math.round(r.bottom)} of ${innerHeight}, under the middle: ${hit ? hit.tagName + (hit.id ? '#' + hit.id : '') + '.' + [...hit.classList].join('.') : 'nothing'}` };
         }, go);
         msg = st.how + (st.on ? ' on screen' : ' OFF SCREEN (' + (st.why || '') + ')');
+        // nothing may cover any part of it or show through it: every point across the button is
+        // the button itself, and it keeps a solid background of its own
+        const clean = await p.evaluate((go) => {
+          const px = document.getElementById('gn-go');
+          const e = px && !px.hidden ? px : [...document.querySelectorAll(go)].find((x) => x.offsetParent);
+          if (!e) return '';
+          const r = e.getBoundingClientRect();
+          for (const fx of [0.12, 0.5, 0.88]) for (const fy of [0.25, 0.5, 0.75]) {
+            const x = r.x + r.width * fx, y = r.y + r.height * fy;
+            if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) continue;
+            const hit = document.elementFromPoint(x, y);
+            if (hit && hit !== e && !e.contains(hit)) return `covered by ${hit.tagName.toLowerCase()}${hit.id ? '#' + hit.id : ''}.${[...hit.classList].join('.')} "${(hit.textContent || '').trim().slice(0, 20)}"`;
+          }
+          const cs = getComputedStyle(e);
+          const a = /rgba?\(([^)]+)\)/.exec(cs.backgroundColor); const alpha = a ? (a[1].split(',')[3] === undefined ? 1 : +a[1].split(',')[3]) : 0;
+          if (e.classList.contains('gn-stick') || (alpha < 0.85 && !/gradient|url/.test(cs.backgroundImage))) return 'see-through background';
+          if (+cs.opacity < 0.95 && !e.disabled) return 'faded (opacity ' + cs.opacity + ')';
+          return '';
+        }, go);
+        if (clean) { st.on = false; msg += ' BUT ' + clean; }
         // tap where it is, without scrolling
         const sel = st.how === 'pinned copy' ? '#gn-go' : go;
         const box = await p.locator(sel).filter({ visible: true }).first().boundingBox();
