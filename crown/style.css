@@ -443,3 +443,9 @@ svg.pat { width: 44px; height: 44px; flex: none; }
 }
 @media (orientation: landscape) and (max-height: 500px) { #zoombtns { right: auto; left: max(12px, env(safe-area-inset-left)); top: calc(max(10px, env(safe-area-inset-top)) + 62px); } #zoombtns button { width: 40px; height: 34px; } }
 body.holding #toasts { opacity: 0; transition: opacity .12s; }
+/* playable vs too expensive, at a glance (Clash-style): cards you can afford are bright and lit, the rest go grey and dark */
+.hand .card.slot.v6:not(.dim) { background: radial-gradient(120% 85% at 50% 45%, color-mix(in srgb, var(--kc) 45%, #8a78e0 55%), #2e2163 85%); border-color: #fff; box-shadow: 0 4px 0 rgba(0,0,0,.3), 0 0 10px rgba(255,255,255,.28); }
+.hand .card.slot.v6:not(.dim) img { filter: drop-shadow(0 3px 3px rgba(0,0,0,.5)) saturate(1.25) brightness(1.15); }
+.card.v6.dim { filter: grayscale(.85) brightness(.55); border-color: rgba(255,255,255,.3); box-shadow: none; }
+.card.v6.dim .fill { background: rgba(10,6,24,.35); }
+.card.v6.dim .cost { background: radial-gradient(circle at 35% 30%, #ddd, #999 60%, #666); }
