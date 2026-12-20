@@ -35,6 +35,7 @@ jobs:
           node longshot/test/match.test.mjs
           node popoff/tests/match.mjs
           node popoff/tests/teams.mjs
+          node popoff/tests/tutorial.mjs
           node shardfall/test/autoaim.test.mjs
           node throwdown/tests/sim-test.mjs
           node crown/tests/checkpuzzles.mjs
