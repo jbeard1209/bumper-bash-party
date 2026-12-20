@@ -273,22 +273,60 @@ body.playing #touch { display: block; }
 }
 
 /* ---------------------------------------------------------------- briefing + transitions */
-#brief { position: absolute; left: 50%; top: 92px; transform: translateX(-50%); width: min(620px, 94vw); background: var(--panel); border: 3px solid #0d0922; border-radius: 18px; padding: 12px 16px; box-shadow: 0 8px 0 rgba(13,9,34,.5); opacity: 0; pointer-events: none; font-family: system-ui, sans-serif; }
-#brief.show { animation: briefIn 9s ease forwards; }
-#brief.show.out { animation: briefOut .3s ease forwards; }
-@keyframes briefOut { 0% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -12px); } }
-@keyframes briefIn { 0% { opacity: 0; transform: translate(-50%, -20px) scale(.95); } 5% { opacity: 1; transform: translate(-50%, 0) scale(1); } 88% { opacity: 1; transform: translate(-50%, 0); } 100% { opacity: 0; transform: translate(-50%, -12px); } }
-#brief .bmode { font-family: var(--font); color: var(--gold); font-size: 22px; text-align: center; }
-#brief .bgoal { text-align: center; font-size: 15px; font-weight: 700; line-height: 1.4; margin: 2px 0 8px; }
-#brief .bhero { display: flex; gap: 10px; align-items: center; background: rgba(255,255,255,.06); border-radius: 12px; padding: 6px 8px; margin-top: 6px; }
-#brief .bhero img { width: 52px; height: 52px; border-radius: 10px; background: rgba(0,0,0,.25); }
-#brief .bhero b { font-family: var(--font); font-weight: normal; font-size: 16px; }
-#brief .bmoves { font-size: 13px; line-height: 1.45; color: #e6e8ff; }
-#brief .tag { display: inline-block; font-size: 10px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; background: rgba(255,255,255,.15); border-radius: 5px; padding: 1px 6px; margin: 0 4px 0 0; }
-#brief .tag.sup { background: var(--gold); color: var(--ink); margin-left: 6px; }
-#brief .bkeys { display: flex; flex-wrap: wrap; gap: 4px 8px; margin-top: 5px; font-size: 12px; color: #dfe1ff; }
-#brief .bkeys kbd { display: inline-block; background: #fff; color: var(--ink); border-radius: 5px; padding: 0 6px; margin-right: 4px; font: 700 11px system-ui, sans-serif; box-shadow: 0 2px 0 #aab; }
-#brief .btip { text-align: center; font-size: 12.5px; color: rgba(255,255,255,.7); margin-top: 8px; }
+/* start-of-match cards: one at a time in the middle of the screen, over a dimmed arena; the match
+   waits behind them. #brief is the full-screen layer that takes the tap, .bcard is the card. */
+#brief { position: fixed; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center; padding: 10px; background: rgba(8, 5, 24, .55); font-family: system-ui, sans-serif; touch-action: none; }
+#brief.show { display: flex; }
+#brief.passive { background: none; pointer-events: none; align-items: flex-start; padding-top: 96px; }
+#brief .bcard { position: relative; width: min(560px, 94vw); max-height: 92vh; overflow: hidden; background: var(--panel); border: 3px solid #0d0922; border-radius: 18px; padding: 14px 18px 16px; box-shadow: 0 8px 0 rgba(13,9,34,.5); animation: bcardIn .28s cubic-bezier(.2, 1.4, .4, 1); }
+#brief .bcard.small { width: min(440px, 92vw); padding: 10px 14px; }
+@keyframes bcardIn { 0% { opacity: 0; transform: translateY(14px) scale(.96); } 100% { opacity: 1; transform: none; } }
+#brief .bk { text-align: center; font-size: 11px; font-weight: 900; letter-spacing: .14em; text-transform: uppercase; color: rgba(255,255,255,.55); margin-bottom: 2px; }
+#brief .bmode { font-family: var(--font); color: var(--gold); font-size: 28px; text-align: center; }
+#brief .bcard.small .bmode { font-size: 20px; }
+#brief .bgoal { text-align: center; font-size: 18px; font-weight: 700; line-height: 1.4; margin: 6px 0 4px; }
+#brief .bhero { display: flex; gap: 12px; align-items: center; background: rgba(255,255,255,.06); border-radius: 12px; padding: 8px 10px; margin-top: 8px; }
+#brief .bhero img { width: 64px; height: 64px; border-radius: 12px; background: rgba(0,0,0,.25); flex: none; }
+#brief .bhero b, #brief .bctl b { font-family: var(--font); font-weight: normal; font-size: 19px; }
+#brief .bmoves { font-size: 15.5px; line-height: 1.45; color: #e6e8ff; }
+#brief .bmoves > div { margin-top: 3px; }
+#brief .tag { display: inline-block; font-size: 11px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; background: rgba(255,255,255,.15); border-radius: 5px; padding: 1px 6px; margin: 0 6px 0 0; }
+#brief .tag.sup { background: var(--gold); color: var(--ink); }
+#brief .bctl { margin-top: 8px; text-align: center; }
+#brief .bkeys { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 14px; margin-top: 6px; font-size: 16px; color: #eef0ff; }
+#brief .bkeys kbd { display: inline-block; background: #fff; color: var(--ink); border-radius: 6px; padding: 1px 8px; margin-right: 6px; font: 700 14px system-ui, sans-serif; box-shadow: 0 2px 0 #aab; }
+#brief .btip { text-align: center; font-size: 14.5px; line-height: 1.4; color: rgba(255,255,255,.78); margin-top: 10px; }
+#brief .bfoot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 12px; font-size: 13px; font-weight: 700; color: rgba(255,255,255,.7); }
+#brief .bdots { display: flex; gap: 6px; }
+#brief .bdots i { width: 9px; height: 9px; border-radius: 50%; background: rgba(255,255,255,.25); }
+#brief .bdots i.on { background: var(--gold); }
+#brief .bnext { animation: bnext 1.1s ease-in-out infinite alternate; }
+@keyframes bnext { 0% { opacity: .55; } 100% { opacity: 1; } }
+/* how long this card stays before it moves on by itself */
+#brief .bbar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.12); }
+#brief .bbar i { display: block; height: 100%; background: var(--gold); transform-origin: left; animation: bbar var(--t, 7s) linear forwards; }
+@keyframes bbar { 0% { transform: scaleX(0); } 100% { transform: scaleX(1); } }
+/* nothing else on top of the cards: no touch sticks, controls card, banners or toasts until the match starts */
+body.briefing #touch, body.briefing #announce, body.briefing #toasts, body.briefing #ctl-panel, body.briefing #hud-me, body.briefing #hud-help { visibility: hidden; }
+@media (max-height: 430px) {
+  #brief .bcard { padding: 10px 16px 14px; }
+  #brief .bmode { font-size: 24px; } #brief .bgoal { font-size: 17px; margin: 4px 0 2px; }
+  #brief .bhero img { width: 54px; height: 54px; } #brief .bmoves { font-size: 14.5px; } #brief .btip { margin-top: 7px; font-size: 14px; }
+}
+
+/* play of the match: a banner at the top, a progress bar and Skip at the bottom, the replay between */
+#potm { position: fixed; inset: 0; z-index: 40; display: none; flex-direction: column; justify-content: space-between; align-items: center; padding: max(10px, env(safe-area-inset-top)) 12px max(14px, env(safe-area-inset-bottom)); touch-action: none; box-shadow: inset 0 0 0 4px rgba(255, 212, 59, .55), inset 0 70px 60px -40px rgba(8,5,24,.7), inset 0 -70px 60px -40px rgba(8,5,24,.7); }
+#potm.show { display: flex; }
+#potm .pm-top { text-align: center; animation: bcardIn .3s ease; }
+#potm .pm-k { font-family: var(--font); color: var(--gold); font-size: 24px; letter-spacing: .04em; text-shadow: 0 3px 0 rgba(13,9,34,.7); }
+#potm .pm-who { display: inline-flex; align-items: center; gap: 10px; margin-top: 4px; background: var(--panel); border: 3px solid #0d0922; border-radius: 14px; padding: 5px 14px 5px 6px; text-align: left; }
+#potm .pm-who img { width: 44px; height: 44px; border-radius: 10px; background: rgba(0,0,0,.25); }
+#potm .pm-who b { display: block; font-family: var(--font); font-weight: normal; font-size: 19px; }
+#potm .pm-who span { font: 700 14px system-ui, sans-serif; color: #e6e8ff; }
+#potm .pm-bot { display: flex; align-items: center; gap: 12px; width: min(520px, 92vw); }
+#potm .pm-bar { flex: 1; height: 6px; border-radius: 3px; background: rgba(255,255,255,.25); overflow: hidden; }
+#potm .pm-bar i { display: block; height: 100%; background: var(--gold); transform-origin: left; transform: scaleX(0); }
+body.replaying #hud, body.replaying #touch, body.replaying #announce, body.replaying #toasts, body.replaying #ctl-panel { visibility: hidden; }
 #screen.show.enter > .panel { animation: sfPanelIn .42s cubic-bezier(.2, 1.3, .35, 1) both; }
 #screen.show.enter > .panel > * { animation: sfFadeUp .4s both; }
 #screen.show.enter > .panel > *:nth-child(2) { animation-delay: .05s; } #screen.show.enter > .panel > *:nth-child(3) { animation-delay: .1s; }
@@ -398,3 +436,5 @@ body.watching #touch, body.watching #hud-me, body.watching #hud-dead { display: 
   .pname { font-size: 13px; bottom: 21px; }
   .pextra { font-size: 18px; bottom: 39px; }
 }
+/* upright phones: the super button used to sit on top of the move stick; it goes above the attack button */
+@media (orientation: portrait) and (max-width: 560px) { .tsup { right: 160px; bottom: 176px; } }
