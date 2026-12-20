@@ -37,6 +37,14 @@ const PALETTES = {
   },
 };
 
+// Map text glyphs: [height in metres, colour slot]. Anything over ~1.3 m can't be climbed, and
+// anything over ~1.7 m hides a standing player, so '#', 'B', 'k' and 'W' are true walls.
+const GLYPHS = {
+  '.': [0, 0], 'W': [7, 2], '#': [4.5, 2], 'B': [5, 3], 'K': [5, 4], 'k': [2.5, 4], 'j': [2.5, 3],
+  'c': [1, 5], 'b': [1.5, 6],
+  '1': [0.5, 6], '2': [1, 6], '3': [1.5, 6], '4': [2, 6],
+};
+
 class Grid {
   constructor(W, D) {
     this.W = W; this.D = D;
@@ -80,6 +88,18 @@ class Grid {
       if (sym === 4) this.rectR(cx, cz, cx + wx, cz + wz, h, c);
       else this.rect2(cx, cz, cx + wx, cz + wz, h, c);
     }
+  }
+
+  // Draw from text: one quarter of a square map (4-way, sym 4) or the top half (2-way, sym 2),
+  // copied round so every side is the same. See GLYPHS for what each letter is.
+  text(rows, sym = 4) {
+    rows.forEach((row, z) => {
+      for (let x = 0; x < row.length; x++) {
+        const gl = GLYPHS[row[x]];
+        if (!gl) continue;
+        if (sym === 4) this.rectR(x, z, x, z, gl[0], gl[1]); else this.rect2(x, z, x, z, gl[0], gl[1]);
+      }
+    });
   }
 }
 
@@ -182,6 +202,91 @@ function canopy() {
   };
 }
 
+
+// ---- tight, tactical arenas: tall walls you can't jump or see over, short sightlines, several
+// routes between any two places, and chest-high cover inside the rooms.
+
+// Killhouse: a concrete training compound. Rooms and corridors around a pillared atrium.
+function killhouse() {
+  const g = new Grid(28, 28);
+  g.border(7, 2);
+  g.text([
+    'WWWWWWWWWWWWWW',
+    'W....#....c..#',
+    'W.c..#.......#',
+    'W.........##..',
+    'W....#....#...',
+    'W##.##.#...c.#',
+    'W......#....#.',
+    'W..#...####.##',
+    'W..#.....b....',
+    'W.c#.c...#....',
+    'W..........B.#',
+    'W.##...#...B..',
+    'W...b..#......',
+    'W......#....#.',
+  ]);
+  return {
+    g, pal: 'frost',
+    pickups: [[14, 14, 'overdrive'], [2.5, 2.5, 'health'], [25.5, 25.5, 'health'], [25.5, 2.5, 'health'], [2.5, 25.5, 'health']],
+    hills: [[14, 14, 3], [8.5, 8.5, 2.5], [19.5, 19.5, 2.5], [19.5, 8.5, 2.5], [8.5, 19.5, 2.5]],
+  };
+}
+
+// Back Alleys: night streets between tall buildings. Three ways across, crossed by narrow alleys.
+function alleys() {
+  const g = new Grid(36, 24);
+  g.border(9, 2);
+  g.text([
+    'WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW',
+    'W...BBBBB....BBBBBB.....c.BBBB.....W',
+    'W.c.BBBBB.........B.......BBBB..c..W',
+    'W.......B..c......B..BBB..........BW',
+    'WBB.....B....BBB.....BBB...k...BBBBW',
+    'WBB..k.......BBB..c..........k.BBBBW',
+    'W......BBBB..BBB.....BBBBB.........W',
+    'W..c...BBBB...........BBBB...BBB...W',
+    'W......BBBB...c..BB...........BBB.cW',
+    'WBBBB.........BBBBB....c.BBB.......W',
+    'WBBBB...BB....BBBBB......BBB...BBBBW',
+    'W.......BB..c...........k......BBBBW',
+  ], 2);
+  return {
+    g, pal: 'neon',
+    pickups: [[18, 12, 'overdrive'], [2, 2, 'health'], [34, 22, 'health'], [33, 2.5, 'health'], [3, 21.5, 'health']],
+    hills: [[18, 12, 3], [11.5, 5.5, 2.5], [24.5, 18.5, 2.5], [25.5, 3.5, 2.5], [10.5, 20.5, 2.5]],
+  };
+}
+
+// Old Quarter: sun-baked courtyard houses around a raised market square. Doorways, back yards
+// and short streets; the square in the middle is the only spot with a view down several ways.
+function quarter() {
+  const g = new Grid(30, 30);
+  g.border(7, 2);
+  g.text([
+    'WWWWWWWWWWWWWWW',
+    'W.....c....#...',
+    'W.###.#....#...',
+    'W.#.....c......',
+    'W.#..#.#.###.#.',
+    'W.##.#...#.....',
+    'W....#...#..c.#',
+    'Wc.......#.###.',
+    'W.#.####.......',
+    'W.#....#..c....',
+    'W.#.c..#.##.#..',
+    'W...........#..',
+    'W.##.#..b...#.1',
+    'W....#......122',
+    'W..c.....##.122',
+  ]);
+  return {
+    g, pal: 'sunbaked',
+    pickups: [[15, 15, 'overdrive'], [3.5, 3.5, 'health'], [26.5, 26.5, 'health'], [26.5, 3.5, 'health'], [3.5, 26.5, 'health']],
+    hills: [[15, 15, 3], [4.5, 9.5, 2.5], [25.5, 20.5, 2.5], [20.5, 4.5, 2.5], [9.5, 25.5, 2.5]],
+  };
+}
+
 // Random arena: one quadrant is built from random blocks and copied around,
 // so the map is always fair. Unreachable bits get flattened.
 function remix(seed) {
@@ -236,10 +341,13 @@ export const MAP_LIST = [
   { id: 'frost', name: 'Frostline Depot', blurb: 'Icy shipping yard with long lanes.' },
   { id: 'neon', name: 'Neon Heights', blurb: 'Night rooftops with glowing jump pads.' },
   { id: 'canopy', name: 'Canopy Ruins', blurb: 'Jungle temple with a king-of-the-hill top.' },
+  { id: 'killhouse', name: 'Killhouse', blurb: 'Tight concrete rooms and corridors. Tall walls, no long sightlines.', tight: true },
+  { id: 'alleys', name: 'Back Alleys', blurb: 'Night streets between tall buildings. Three ways across.', tight: true },
+  { id: 'quarter', name: 'Old Quarter', blurb: 'Courtyard houses round a raised market square.', tight: true },
   { id: 'remix', name: 'Random Remix', blurb: 'A brand-new fair arena every match.' },
 ];
 
-const BUILDERS = { sunbaked, frost, neon, canopy };
+const BUILDERS = { sunbaked, frost, neon, canopy, killhouse, alleys, quarter };
 
 export function loadMap(id, seed = 1) {
   const def = id === 'remix' ? remix(seed) : BUILDERS[id]();
