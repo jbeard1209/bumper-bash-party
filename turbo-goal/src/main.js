@@ -1037,6 +1037,7 @@ function titleScreen() {
         <button class="btn big" data-a="custom">🏟️ Custom Match</button>
         <button class="btn big" data-a="ranked">🏆 Ranked <small class="rk">${(() => { const r = rankOf(ladderStore().pts); return r.icon + ' ' + r.full; })()}</small></button>
         <button class="btn big" data-a="online">🌐 Play Online</button>
+        <button class="btn big" data-a="side">↔️ Side Kick <small class="rk">2D side view</small></button>
         <div class="row">
           <button class="btn" data-a="practice">🏋️ Free Play</button>
           <button class="btn" data-a="training">🎯 Training</button>
@@ -1058,6 +1059,7 @@ function titleScreen() {
     stats: () => statsScreen(),
     surprise: () => { cfg.mode = pickNew(Object.keys(MODES).filter((m) => m !== 'practice'), cfg.mode); cfg.arena = pickNew(Object.keys(ARENAS), cfg.arena); saveCfg(); startLocal(); },
     online: () => onlineScreen(),
+    side: () => { location.href = 'side/'; },
     help: () => helpScreen(titleScreen),
     settings: () => settingsScreen(),
   });
