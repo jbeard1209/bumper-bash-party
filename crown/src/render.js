@@ -778,7 +778,8 @@ export class View {
     } else if (ui.pick) {
       // the direction ring of a drop waiting for its second click
       const P = ui.pick;
-      this.arrows.forEach((a, f) => { a.visible = true; a.position.set(this.gx(P.x), 0.05, this.gz(P.y)); a.material = f === P.f ? this.m.arrowOn[P.side] : this.m.arrowOff; a.scale.setScalar(f === P.f ? 1.9 : 1.4); });
+      // (four: only up, down, left and right, drawn large for thumbs)
+      this.arrows.forEach((a, f) => { a.visible = !P.four || f % 2 === 0; a.position.set(this.gx(P.x), 0.05, this.gz(P.y)); a.material = f === P.f ? this.m.arrowOn[P.side] : this.m.arrowOff; a.scale.setScalar((f === P.f ? 1.9 : 1.4) * (P.four ? 1.6 : 1)); });
     } else for (const a of this.arrows) a.visible = false;
     for (const cu of ui.cursors || []) {
       if (cu.x == null) continue;

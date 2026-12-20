@@ -42,7 +42,10 @@ const S = {
   name: syncName(ls('cs_name', '')),
   level: LEVELS[ls('cs_level')] ? ls('cs_level') : 'easy', // new players start against Chill
   fallback: ls('cs_fallback') === '1', // the Fall back button (off unless chosen)
-  aimRing: ls('cs_aimring') !== '0', // a plain click on a square opens the direction ring
+  // how a piece is placed and aimed: 'auto' (tap card, tap square: it faces the nearest enemy or their king; press and
+  // swipe to aim yourself), 'drag' (drag the card out, hold on a square, pull a direction, let go), 'arrows' (tap card,
+  // tap square, then one of 4 big arrows; toward their king is pre-chosen)
+  place: ['auto', 'drag', 'arrows'].includes(ls('cs_place')) ? ls('cs_place') : 'auto',
   len: LENGTHS[ls('cs_len')] ? ls('cs_len') : 'standard',
   foes: Math.max(1, Math.min(5, +ls('cs_foes', 1) || 1)),
   humans: Math.max(2, Math.min(4, +ls('cs_humans', 2) || 2)),
@@ -247,6 +250,7 @@ function showTitle() {
 }
 function nameCard() { return `<label class="namecard"><small>Your name</small><input id="nm" maxlength="14" placeholder="Player" value="${esc(S.name)}"></label>`; }
 function bindName() { const n = $('#nm'); if (n) n.addEventListener('change', () => { S.name = n.value.trim().slice(0, 14); save('cs_name', S.name); setSharedName(S.name); }); }
+const PLACE_NOTE = { auto: 'Tap a card, tap a square. The piece faces the nearest enemy, or else their king. To aim it yourself, press the square and swipe.', drag: 'Drag a card onto the board and hold it on a square for a moment. When the square lights up, pull the way it should walk and let go.', arrows: 'Tap a card, tap a square, then tap one of 4 big arrows. The arrow toward their king is already chosen: tap anywhere else to accept it.' };
 const LEVEL_NOTE = { easy: 'Relaxed. Good for learning.', normal: 'Plans a few seconds ahead.', hard: 'Plans ahead and never wastes energy.', elite: 'Looks further ahead and waits for the right moment.', master: 'The strongest. Looks 8 seconds ahead at 40 ideas, twice each, before every move. Same rules, energy and view as you.' };
 function couchBindings(n) {
   const pads = padIndices(); const out = ['mouse'];
@@ -309,7 +313,7 @@ function showSetup(couch) {
           ${grow('Length', gseg('len', Object.entries(LENGTHS).map(([k, v]) => [k, `${v.name} <small>${v.time / 60} min</small>`]), S.len))}
         </section>
         <details class="gs-sec gs-more"${setupUi.more ? ' open' : ''}><summary>More options</summary>
-          ${couch ? '' : grow('Dropping a piece', gseg('aimring', [[1, 'Click, then pick a direction'], [0, 'One click (drag to aim)']], S.aimRing ? 1 : 0))}
+          ${couch ? '' : `${grow('Placing a piece', gseg('place', [['auto', 'Auto-aim'], ['drag', 'One drag'], ['arrows', 'Arrows']], S.place))}<p class="gs-tip">${PLACE_NOTE[S.place]}</p>`}
           ${grow('Fall back button', gseg('fallback', [[0, 'Off'], [1, 'On']], S.fallback ? 1 : 0))}
           <p class="gs-tip">Fall back costs 2 energy and sends all your pieces home.</p>
         </details>
@@ -325,7 +329,7 @@ function showSetup(couch) {
       if (k === 'level') { S.level = v; save('cs_level', v); }
       if (k === 'len') { S.len = v; save('cs_len', v); }
       if (k === 'fallback') { S.fallback = +v === 1; save('cs_fallback', +v ? '1' : '0'); }
-      if (k === 'aimring') { S.aimRing = +v === 1; save('cs_aimring', +v ? '1' : '0'); }
+      if (k === 'place') { S.place = v; save('cs_place', v); }
       if (k === 'foes') { S.foes = +v; save('cs_foes', v); }
       if (k === 'humans') { S.humans = +v; save('cs_humans', v); S.extra = Math.min(S.extra, 6 - S.humans); }
       if (k === 'extra') { S.extra = +v; save('cs_extra', v); }
@@ -423,7 +427,7 @@ function setControls() {
   const rowsFor = (l) => {
     const pad = [['Stick / D-pad', 'move cursor'], ['X / Y', 'pick card'], ['LB / RB', 'turn facing'], ['A', 'place'], ['B', 'cancel']];
     if (l.binding === 'mouse' || l.binding.startsWith('solo')) {
-      const rows = [['Click card, click square', S.aimRing ? 'then an arrow' : 'drop it'], ['Press square + drag', 'drop + aim'], ['Q / E or scroll', 'turn facing'], ['Pinch / + −', 'zoom (scroll to move)'], ['Esc', 'cancel / pause']];
+      const rows = [['Click card, click square', S.place === 'arrows' ? 'then an arrow' : 'drop it (auto-aimed)'], ['Press square + drag', 'drop + aim'], ['Q / E or scroll', 'turn facing'], ['Pinch / + −', 'zoom (scroll to move)'], ['Esc', 'cancel / pause']];
       if (S.m && S.m.recallOn && L.length === 1) rows.splice(4, 0, ['R', 'fall back']);
       if (l.binding !== 'mouse') rows.push([l.binding === 'kb2' ? '7-0 or \'' : l.binding === 'kb1' ? '1-4 or Tab' : '1-0 - = / Tab', 'pick card'], ['WASD / arrows', 'move cursor'], ['Space', 'place at cursor']);
       return { keys: rows, pad: [...pad, ['Start', 'pause']], touch: [['Tap a card', 'pick it'], ['Tap a square', 'drop it'], ['Drag from the square', 'aim'], ['Two-finger pinch', 'zoom and move']] };
@@ -459,7 +463,7 @@ function buildHands() {
       const s = +cd.dataset.s;
       l.turn = null;
       if (l.armed && l.sel === s && e.pointerType !== 'touch') { l.armed = false; sfx('click'); }
-      else { l.sel = s; l.armed = true; sfx('select'); }
+      else { l.sel = s; l.armed = true; l.manual = false; sfx('select'); }
       S.drag = { l, s, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
       S.handKeys[+el.dataset.j] = '';
     });
@@ -564,17 +568,29 @@ const pointerOwner = () => S.locals.find((l) => l.binding === 'mouse' || l.bindi
 function hoverAt(x, y) {
   const l = pointerOwner(); if (!l || !S.m || S.over) return null;
   const t = view.tileAt(x, y);
-  if (t) { l.cx = t.x; l.cy = t.y; l.fx = t.fx; l.fy = t.fy; l.mouse = true; l.onBoard = true; } else l.onBoard = false;
+  if (t) { l.cx = t.x; l.cy = t.y; l.fx = t.fx; l.fy = t.fy; l.mouse = true; l.onBoard = true; if (!l.aim) autoAim(l); } else l.onBoard = false;
   return t;
 }
+// the way a piece dropped here would face on its own: toward the nearest enemy piece in sight, else toward the
+// nearest enemy king (four: only up, down, left or right)
+function autoFace(m, seat, x, y, four = false) {
+  let tx = null, ty = null, bd = 1e9;
+  for (const u of m.units) if (u.hp > 0 && m.foe(u.side, seat)) { const d = Math.max(Math.abs(u.x - x), Math.abs(u.y - y)) * 10 + Math.hypot(u.x - x, u.y - y); if (d < bd) { bd = d; tx = u.x; ty = u.y; } }
+  if (tx == null || bd > (RULES.sight + 1) * 10 + 9) { const k = m.nearKing(seat, x, y); if (k.s < 0) return m.b.face[seat]; const t = m.b.thrones[k.s]; tx = t.x; ty = t.y; }
+  if (tx === x && ty === y) return m.b.face[seat];
+  if (four) return Math.abs(tx - x) >= Math.abs(ty - y) ? (tx > x ? 0 : 4) : (ty > y ? 2 : 6);
+  return dirTo(tx - x, ty - y);
+}
+// keep the shown facing on auto while the player has not aimed by hand
+function autoAim(l) { const m = S.m; if (!m || !l.armed || l.manual || l.pick || l.onBoard === false || l.cx == null) return; const id = m.p[l.seat].hand[l.sel]; if (id && CARDS[id].kind === 'unit') l.f = autoFace(m, l.seat, l.cx, l.cy, S.place === 'arrows'); }
 const myUnitAt = (m, l, x, y) => { const o = m.occ[m.idx(x, y)]; if (o <= 0) return null; const u = m.unit(o); return u && u.side === l.seat ? u : null; };
 const turnable = (u) => RULES.turning && u && (CARDS[u.card].runner || !['ring', 'aura', 'none'].includes(CARDS[u.card].zone));
 gameEl.addEventListener('pointermove', (e) => {
   const l = pointerOwner(); if (!l || !S.m) return;
   if (e.pointerType === 'mouse' || S.drag || l.aim || l.turn) hoverAt(e.clientX, e.clientY);
-  if (l.pick && l.onBoard !== false) { const dx = l.fx - l.pick.x, dy = l.fy - l.pick.y; if (Math.hypot(dx, dy) > 0.42) { const f = dirTo(dx, dy); if (f !== l.f) { l.f = f; sfx('tick', { v: 0.05 }); } } }
+  if (l.pick && l.onBoard !== false && e.pointerType === 'mouse') { const dx = l.fx - l.pick.x, dy = l.fy - l.pick.y; if (Math.hypot(dx, dy) > 0.42) { let f = dirTo(dx, dy); if (l.pick.four) f = (Math.round(f / 2) * 2) % 8; if (f !== l.f) { l.f = f; sfx('tick', { v: 0.05 }); } } }
   if (l.aim && l.aim.spell) { if (l.onBoard !== false) { l.aim.x = l.cx; l.aim.y = l.cy; } }
-  else if (l.aim && l.onBoard !== false) { const dx = l.fx - l.aim.x, dy = l.fy - l.aim.y; if (Math.hypot(dx, dy) > 0.42) { const f = dirTo(dx, dy); if (f !== l.f) { l.f = f; sfx('tick', { v: 0.05 }); } l.aim.moved = true; } }
+  else if (l.aim && l.onBoard !== false) { const dx = l.fx - l.aim.x, dy = l.fy - l.aim.y; if (Math.hypot(dx, dy) > 0.42) { const f = dirTo(dx, dy); if (f !== l.f) { l.f = f; sfx('tick', { v: 0.05 }); } l.aim.moved = true; l.manual = true; } }
   if (l.turn && l.turn.drag) { const u = S.m.unit(l.turn.id); if (u) { const dx = l.fx - u.x, dy = l.fy - u.y; if (Math.hypot(dx, dy) > 0.42) { l.turn.f = dirTo(dx, dy); l.turn.moved = true; } } }
 });
 gameEl.addEventListener('pointerleave', () => { const l = pointerOwner(); if (l && !l.aim && !l.pick) l.onBoard = false; });
@@ -593,7 +609,10 @@ gameEl.addEventListener('pointerdown', (e) => {
   if (l.armed && l.pick) {
     // second click of a drop: the square itself keeps the facing shown, a square around it faces that way
     const P = l.pick; const d = Math.max(Math.abs(t.fx - P.x), Math.abs(t.fy - P.y));
-    if (d <= 2.5) { const f = (t.x === P.x && t.y === P.y) ? l.f : dirTo(t.fx - P.x, t.fy - P.y); l.pick = null; tryPlace(l, P.x, P.y, f); return; }
+    let f = (t.x === P.x && t.y === P.y) ? l.f : dirTo(t.fx - P.x, t.fy - P.y);
+    // four big arrows: a tap near the square picks the closest of the four; a tap anywhere else accepts the one shown
+    if (P.four) { if (d > 2.5 || (t.x === P.x && t.y === P.y)) f = l.f; else { const dx = t.fx - P.x, dy = t.fy - P.y; f = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 0 : 4) : (dy > 0 ? 2 : 6); } l.pick = null; tryPlace(l, P.x, P.y, f); return; }
+    if (d <= 2.5) { l.pick = null; tryPlace(l, P.x, P.y, f); return; }
     l.pick = null;
   }
   if (l.armed) {
@@ -609,7 +628,7 @@ gameEl.addEventListener('pointerdown', (e) => {
 gameEl.addEventListener('pointerup', () => {
   const l = pointerOwner(); if (!l || !S.m) return;
   // a drag places at once, facing the drag; a plain click opens the direction ring (click a way to face)
-  if (l.aim) { const a = l.aim; l.aim = null; if (a.moved || a.spell || !S.aimRing) tryPlace(l, a.x, a.y, l.f); else { l.pick = { x: a.x, y: a.y }; sfx('select'); } return; }
+  if (l.aim) { const a = l.aim; l.aim = null; if (a.lock) return; if (a.moved || a.spell || S.place !== 'arrows') tryPlace(l, a.x, a.y, l.f); else { l.f = autoFace(S.m, l.seat, a.x, a.y, true); l.pick = { x: a.x, y: a.y, four: true }; sfx('select'); } return; }
   if (l.turn && l.turn.drag) {
     if (l.turn.moved) { const u = S.m.unit(l.turn.id); if (u && l.turn.f !== u.f) tryTurn(l, u.id, l.turn.f); l.turn = null; }
     else l.turn.drag = false; // a plain click: now click where it should face
@@ -656,20 +675,36 @@ gameEl.addEventListener('wheel', (e) => {
 addEventListener('pointermove', (e) => {
   const d = S.drag; if (!d || d.id !== e.pointerId) return;
   if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 14) d.moved = true;
-  if (d.moved) hoverAt(e.clientX, e.clientY);
+  if (!d.moved) return;
+  const t = hoverAt(e.clientX, e.clientY); const l = d.l;
+  if (d.lock) { // locked on a square: pulling away from it aims
+    if (t) { const dx = t.fx - d.lock.x, dy = t.fy - d.lock.y; if (Math.hypot(dx, dy) > 0.6) { const f = dirTo(dx, dy); if (f !== l.f) { l.f = f; sfx('tick', { v: 0.05 }); } l.manual = true; } }
+  } else if (t && (t.x !== d.hx || t.y !== d.hy)) { d.hx = t.x; d.hy = t.y; d.hT = performance.now(); }
+  else if (!t) d.hx = null;
 });
+// one-drag placing: a dragged card held still on a legal square locks onto it (called every frame)
+function dragDwell() {
+  const d = S.drag; if (!d || !d.moved || d.lock || S.place !== 'drag' || d.hx == null || !S.m || S.over) return;
+  const l = d.l; const id = S.m.p[l.seat].hand[d.s]; if (!id || CARDS[id].kind !== 'unit') return;
+  if (performance.now() - d.hT < 300) return;
+  l.sel = d.s; l.armed = true;
+  if (canPlaceMsg(S.m, l, d.hx, d.hy)) { d.hT = performance.now() + 400; return; }
+  d.lock = { x: d.hx, y: d.hy }; l.manual = false; l.f = autoFace(S.m, l.seat, d.hx, d.hy); l.aim = { x: d.hx, y: d.hy, moved: false, spell: false, lock: true };
+  sfx("select"); rumble(0.2, 30);
+}
 addEventListener('pointerup', (e) => {
   const d = S.drag; if (!d || d.id !== e.pointerId) return; S.drag = null;
   if (!d.moved) return;
   const t = view.tileAt(e.clientX, e.clientY);
-  if (t && S.m && !S.over) { d.l.sel = d.s; d.l.armed = true; tryPlace(d.l, t.x, t.y, d.l.f); }
+  if (d.lock) { d.l.aim = null; if (S.m && !S.over) { d.l.sel = d.s; d.l.armed = true; tryPlace(d.l, d.lock.x, d.lock.y, d.l.f); } return; }
+  if (t && S.m && !S.over) { d.l.sel = d.s; d.l.armed = true; d.l.manual = false; d.l.cx = t.x; d.l.cy = t.y; d.l.onBoard = true; autoAim(d.l); tryPlace(d.l, t.x, t.y, d.l.f); }
 });
 addEventListener('pointercancel', () => { S.drag = null; const l = pointerOwner(); if (l) { l.aim = null; l.pick = null; } });
 gameEl.addEventListener('contextmenu', (e) => e.preventDefault());
 
 function rotate(l, d) {
   if (l.turn) { l.turn.f = (l.turn.f + d + 8) % 8; sfx('tick', { v: 0.05 }); return; }
-  l.f = (l.f + d + 8) % 8; sfx('tick', { v: 0.05 });
+  l.f = (l.f + d + 8) % 8; l.manual = true; sfx('tick', { v: 0.05 });
 }
 function canPlaceMsg(m, l, x, y) {
   const p = m.p[l.seat]; if (p.out) return 'Your king has fallen';
@@ -697,7 +732,7 @@ function tryPlace(l, x, y, f = l.f) {
     Z.placed.push([id, x, y, f]); puzPanel();
   } else if (S.role === 'guest') S.client.send({ t: 'play', slot: l.sel, x, y, f });
   else if (!m.play(l.seat, l.sel, x, y, f)) { sfx('deny'); return false; }
-  sfx('drop');
+  sfx('drop'); l.manual = false;
   if (l.binding === 'mouse' || l.mouse) l.armed = false;
   S.handKeys = S.handKeys.map(() => '');
   return true;
@@ -1201,6 +1236,7 @@ function frame(now) {
       if (S.countT <= 0) { announce('GO!', 'count go', 500); sfx('count', { go: true }); }
     } else if (!S.over) {
       for (const l of S.locals) readLocal(l);
+      dragDwell();
       if (S.watching) {
         S.speed = spec.speed;
         if (spec.skipping) {
@@ -1241,7 +1277,7 @@ function frame(now) {
       const tl = S.locals.find((l) => l.turn);
       S.hoverU = hoverUnit(m);
       const pl = S.locals.find((l) => l.pick && l.armed);
-      ui = { cursors: cursorsFor(m), turn: tl ? tl.turn : null, hover: S.hoverU, pick: pl ? { x: pl.pick.x, y: pl.pick.y, f: pl.f, side: pl.seat } : null };
+      ui = { cursors: cursorsFor(m), turn: tl ? tl.turn : null, hover: S.hoverU, pick: pl ? { x: pl.pick.x, y: pl.pick.y, f: pl.f, side: pl.seat, four: !!pl.pick.four } : null };
     }
   }
   if (S.reviewing) return; // the game review is open: the 3D board rests so the grading gets the whole device
