@@ -10,13 +10,17 @@ let RAID = 6; export function setRaid(v) { RAID = v; }
 export const LEVELS = {
   easy:   { name: 'Chill',  calm: 45, think: 2.2, react: 0.8, horizon: 0,  cands: 0,  noise: 1, search: false },
   normal: { name: 'Normal', think: 1.6, react: 0.4, horizon: 4,  cands: 10, noise: 0, search: true, opp: 'rule', save: 0.5 },
-  // Sharp: values banked energy 1.3x (Normal 1x), so it waits for stronger pushes (Dec 20 rules: beat Normal 57-23)
-  hard:   { name: 'Sharp',  think: 1.4, react: 0.2, horizon: 4,  cands: 22, noise: 0, search: true, opp: 'rule', save: 0.5,
+  // Dec 20 (placement on any own square): what makes a bot stronger is looking further ahead (horizon), not
+  // saving up for one big card (save 0) and valuing banked energy. Each level gets one more step of that.
+  hard:   { name: 'Sharp',  think: 1.4, react: 0.2, horizon: 4,  cands: 22, noise: 0, search: true, opp: 'rule', save: 0,
             w: { def: 1, att: 1, army: 1, foe: 1, press: 1, danger: 1, en: 1.3 } },
-  // Elite: the same rules, energy and view as everyone. Thinking faster or weighing more moves didn't make
-  // a bot stronger; valuing banked energy 2.2x (patience, then big pushes) did
-  elite:  { name: 'Elite',  think: 1.2, react: 0.15, horizon: 4, cands: 24, noise: 0, search: true, opp: 'rule', save: 0.5,
-            w: { def: 1, att: 1, army: 1, foe: 1, press: 1, danger: 1, en: 2.6 } }, // banks energy hardest (Dec 20 rules: beat Sharp 55-25, Normal 27-3)
+  elite:  { name: 'Elite',  think: 1.2, react: 0.15, horizon: 6, cands: 30, noise: 0, search: true, opp: 'rule', save: 0,
+            w: { def: 1, att: 1, army: 1, foe: 1, press: 1, danger: 1, en: 2.6 } },
+  // Master: same rules, energy and view as everyone. Looks 8 s ahead at 40 ideas, twice each (the rival
+  // answers differently in each look) and averages. Longer horizons (12, 16) and a "rival's best answer"
+  // second ply both played worse.
+  master: { name: 'Master', think: 1.2, react: 0.15, horizon: 8, cands: 40, samples: 2, noise: 0, search: true, opp: 'rule', save: 0,
+            w: { def: 1, att: 1, army: 1, foe: 1, press: 1, danger: 1, en: 2.6 } },
 };
 export function makeCpu(m, side, level, opts = {}) {
   const L = LEVELS[level] || LEVELS.normal;
@@ -161,12 +165,12 @@ export function candidates(m, side, K, r, flags = {}) {
 export const ROLL_DT = 0.2;
 const ROLL_POLICY = { name: 'roll', think: 1.6, react: 0, horizon: 0, cands: 0, noise: 0, top: 1 };
 // opp: 'idle' (others do nothing) or 'rule' (others play quick heuristic moves)
-export function startRollout(m, side, cand, secs, opp = 'idle') {
+export function startRollout(m, side, cand, secs, opp = 'idle', salt = 0, self = false) {
   const s = m.clone();
   if (cand) { if (cand.recall) s.recall(side); else if (cand.turn) s.turn(side, cand.id, cand.f); else s.play(side, cand.slot, cand.x, cand.y, cand.f); }
   s.ev = { push() {}, length: 0 }; // events are not needed in look-ahead
   const others = [];
-  if (opp === 'rule') for (const q of s.p) if (q.side !== side && !q.out) others.push(new RuleCpu(s, q.side, ROLL_POLICY, { rng: rng(((m.t * 131) | 0) + q.side * 7 + 1) }));
+  if (opp === 'rule') for (const q of s.p) if ((q.side !== side || self) && !q.out) others.push(new RuleCpu(s, q.side, ROLL_POLICY, { rng: rng(((m.t * 131) | 0) + q.side * 7 + 1 + salt * 7919) }));
   return { s, n: Math.round(secs / ROLL_DT), cand, others };
 }
 // advance a rollout by up to `k` steps; returns true when finished
@@ -240,7 +244,8 @@ export class SearchCpu extends RuleCpu {
       // Fall back is a move too (weighed by the same look-ahead)
       if (this.useRecall !== false && m.canRecall(this.side)) cs.push({ recall: true, card: 'recall' });
       if (!cs.length) return;
-      this.job = { cs, i: 0, best: null, bv: -Infinity, base: null, cur: null };
+      // when the thinking is spread over many frames, every idea is weighed from the same snapshot of the board
+      this.job = { cs, i: 0, best: null, bv: -Infinity, base: null, cur: null, snap: isFinite(this.budget) && !this.L.noSnap ? m.clone() : m };
     }
     const j = this.job; const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
     const t0 = clock();
@@ -249,11 +254,14 @@ export class SearchCpu extends RuleCpu {
         if (j.base != null && j.i >= j.cs.length) break;
         let c = null;
         if (j.base != null) { c = j.cs[j.i++]; if (!c.turn && !c.recall && m.p[this.side].hand.indexOf(c.card) < 0) continue; }
-        j.cur = startRollout(m, this.side, c, this.horizon, this.L.opp || 'idle');
+        j.cur = startRollout(j.snap, this.side, c, this.horizon, this.L.opp || 'idle', j.k || 0, !!this.L.self);
       }
       const done = advance(j.cur, isFinite(this.budget) ? 4 : 1e9);
       if (done) {
         let v = value(j.cur.s, this.side, this.L.w);
+        // several look-aheads per idea (the rival answers differently in each), averaged
+        const S = this.L.samples || 1;
+        if (S > 1) { j.acc = (j.acc || 0) + v; j.k = (j.k || 0) + 1; if (j.k < S) { const c = j.cur.cand; j.cur = startRollout(j.snap, this.side, c, this.horizon, this.L.opp || 'idle', j.k, !!this.L.self); if (clock() - t0 > this.budget) return; continue; } v = j.acc / S; j.acc = 0; j.k = 0; }
         if (j.base == null) j.base = v;
         else { if (this.L.noise) v += (this.r() - 0.5) * 4 * this.L.noise; if (v > j.bv) { j.bv = v; j.best = j.cur.cand; } }
         j.cur = null;
@@ -263,7 +271,7 @@ export class SearchCpu extends RuleCpu {
     this.job = null;
     const p = m.p[this.side];
     // bank energy unless the play beats waiting, or we're nearly full
-    const margin = p.en >= RULES.enMax - 0.5 || (this.goal && j.best && j.best.card === this.goal) ? -99 : 0.4;
+    const margin = p.en >= RULES.enMax - 0.5 || (this.goal && j.best && j.best.card === this.goal) ? -99 : (this.L.margin == null ? 0.4 : this.L.margin);
     if (j.best && j.bv > j.base + margin) {
       const slot = j.best.turn || j.best.recall ? 0 : p.hand.indexOf(j.best.card);
       if (slot >= 0) this.pending = Object.assign({ at: this.t + this.L.react }, j.best);

@@ -434,10 +434,14 @@ svg.pat { width: 44px; height: 44px; flex: none; }
 }
 @media (orientation: portrait) and (max-width: 760px) { .hand .cards { grid-template-columns: repeat(6, auto); gap: 5px; } }
 @media (orientation: landscape) and (max-height: 500px) {
-  .hand .card.slot.v6 { width: 46px; height: 70px; }
-  .hand .card.slot.v6 img { width: 52px; height: 52px; }
-  .card.v6 .nt { font-size: 8px; }
-  .hand .card.slot.v6 .sb { bottom: 14px; }
+  /* sideways phone: bigger cards and text (name, cost, health, damage) so they read at arm's length */
+  .hand .card.slot.v6 { width: 56px; height: 82px; }
+  .hand .card.slot.v6 img { width: 60px; height: 60px; }
+  .card.v6 .nt { font-size: 10.5px; padding: 2px 0 2px; }
+  .card.v6 .cost { top: 14px; width: 21px; height: 21px; font-size: 14px; }
+  .hand .card.slot.v6 .sb { bottom: 17px; } .hand .card.slot.v6 .sb i { font-size: 10.5px; padding: 1px 3px; }
+  .hand .mc { width: 14px; height: 14px; font-size: 9px; }
+  .hand .cards { gap: 4px; }
   #ctip { top: auto; left: max(8px, env(safe-area-inset-left)); bottom: max(6px, env(safe-area-inset-bottom)); transform: translateY(6px); max-width: min(360px, 50vw); }
   #ctip.on { transform: none; }
 }
