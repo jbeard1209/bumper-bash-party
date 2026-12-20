@@ -661,8 +661,7 @@ function showSetup() {
       ${controlCards(settings.humans)}`}
       ${!watch && PHONE && settings.humans > 1 ? '<div class="tip">On a phone the touch controls drive Player 1. Players 2 to 4 need a gamepad each.</div>' : ''}
       <div class="tip">${total < 2 ? 'Add a CPU kart or another player to start.' : total === 2 ? 'Just the two of you? It works as a tense 1v1 chase. Add CPU karts for more chaos.' : 'CPU karts turn every round into a real free-for-all.'}</div>
-      <button id="b-go" ${total < 2 ? 'disabled' : ''}>${watch ? 'Watch match 👀' : 'Start match!'}</button>
-      <button class="alt" id="b-back">Back</button>
+      <div class="go-row"><button class="alt" id="b-back">Back</button><button id="b-go" ${total < 2 ? 'disabled' : ''}>${watch ? 'Watch match 👀' : 'Start match!'}</button></div>
     </div>`;
   bindOpts(showSetup);
   screenEl.querySelectorAll('input[data-name]').forEach((inp) => {
@@ -1258,8 +1257,7 @@ function showHostLobby() {
       <div class="row"><span class="label">CPU karts</span>${optButtons('cpus', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].filter((n) => n <= maxCpu), ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'])}</div>
       <div class="row"><span class="label">CPU skill</span>${optButtons('bots', ['easy', 'normal', 'hard'], ['Chill', 'Normal', 'Spicy'])}</div>
       <div class="row"><span class="label">Match length</span>${optButtons('length', ['quick', 'normal', 'long'], ['Quick', 'Normal', 'Marathon'])}</div>
-      <button id="b-go" ${settings.humans + settings.cpus + guests.length < 2 ? 'disabled' : ''}>Start match!</button>
-      <button class="alt" id="b-back">Close room</button>
+      <div class="go-row"><button class="alt" id="b-back">Close room</button><button id="b-go" ${settings.humans + settings.cpus + guests.length < 2 ? 'disabled' : ''}>Start match!</button></div>
     </div>`;
   bindOpts(showHostLobby);
   $('b-copy').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(link).then(() => toast('Link copied!'), () => {}); };

@@ -252,8 +252,7 @@ function renderSetup() {
         ${cfg.show === 'party' && humans === 2 ? `<div class="seg"><span>Players</span><button class="${cfg.teamUp ? 'on' : ''}" data-duo="1">Team up 🤝</button><button class="${!cfg.teamUp ? 'on' : ''}" data-duo="0">Rivals ⚔️</button></div>
         <p class="muted small">${cfg.teamUp ? 'You two are one team: you both score the better of your two results, get cut together, and win the final together.' : 'Every player for themselves (switch to Team up to play as one team).'}</p>` : ''}
         ${cfg.show === 'knockout' && humans + cfg.bots < 4 ? '<p class="warn small">Knockout needs at least 4 players, so CPU players will fill in.</p>' : ''}
-        <div class="row"><button class="btn big primary" data-go="start">${cfg.watch && !host ? 'Watch the show 👀' : cfg.show === 'single' ? 'Start the round' : 'Start the show'}</button></div>
-        <button class="btn ghost" data-go="title">Back</button>
+        <div class="row go-row"><button class="btn ghost" data-go="title">Back</button><button class="btn big primary" data-go="start">${cfg.watch && !host ? 'Watch the show 👀' : cfg.show === 'single' ? 'Start the round' : 'Start the show'}</button></div>
       </div>
     </div></div>`);
   screen.querySelectorAll('.pname').forEach((el) => el.addEventListener('change', () => { prof[+el.dataset.i].name = el.value.trim().slice(0, 12) || `Player ${+el.dataset.i + 1}`; saveAll(); refreshLobby(); sendLobby(); }));

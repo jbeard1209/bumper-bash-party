@@ -109,6 +109,9 @@ button:hover { transform: translateY(-2px); }
 button:active { transform: translateY(3px); box-shadow: 0 2px 0 #c99700; }
 button.alt { background: #b197fc; box-shadow: 0 5px 0 #6741d9; color: #fff; }
 button.sel { background: #63e6be; box-shadow: 0 5px 0 #099268; }
+.go-row { display: flex; justify-content: center; align-items: center; gap: 10px; flex-wrap: nowrap; }
+.go-row > button { margin: 6px 0 0; white-space: nowrap; }
+@media (max-width: 480px) { .go-row > button { padding: 8px 16px; font-size: 19px; } }
 .row { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
 .label { font-weight: 800; font-size: 20px; margin-right: 8px; min-width: 150px; text-align: right; }
 .controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; margin: 14px 0; text-align: left; }

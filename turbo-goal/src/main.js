@@ -1026,7 +1026,26 @@ function closeScreen() { screen.classList.remove('show'); screen.innerHTML = '';
 function titleScreen() {
   startAttract();
   showHud(false);
-  openScreen(`
+  const B = window.BRAND;
+  const rank = (() => { const r = rankOf(ladderStore().pts); return r.icon + ' ' + r.full; })();
+  // the shared title kit (shared/frontend.css .fe-title), like every other game; old menu kept as a fallback
+  openScreen(B ? `
+    <div class="fe-title enter" style="--acc:${B.games['turbo-goal'].accent}">
+      <div class="fe-tl">
+        <div class="fe-kick">${B.games['turbo-goal'].kicker}</div>
+        ${B.logo('turbo-goal')}
+        <div class="fe-tagline">Rocket cars. Giant ball. Pure chaos.</div>
+        ${welcomeHTML()}
+        <div class="fe-menu">
+          <button class="fe-item primary" data-a="quick">Quick play<small>VS BOTS · CLASSIC</small></button>
+          <div class="fe-pair"><button class="fe-item" data-a="surprise">🎲 Surprise me</button><button class="fe-item" data-a="custom">Custom match</button></div>
+          <button class="fe-item" data-a="online">Play online<small>ROOM CODE</small></button>
+          <div class="fe-pair"><button class="fe-item" data-a="ranked">Ranked<small class="rk">${rank}</small></button><button class="fe-item" data-a="stats">My stats</button></div>
+          <div class="fe-pair"><button class="fe-item" data-a="practice">Free play</button><button class="fe-item" data-a="training">Training</button></div>
+          <div class="fe-pair"><button class="fe-item" data-a="help">How to play</button><button class="fe-item" data-a="settings">Settings</button></div>
+        </div>
+      </div>
+    </div>` : `
     <div class="title">
       <div class="logo"><span class="l1">TURBO</span><span class="l2">GOAL</span></div>
       <div class="tag">Rocket cars. Giant ball. Pure chaos.</div>
