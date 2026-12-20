@@ -1,7 +1,7 @@
 // The rounds. Each builds its colliders into a World and returns rules + hints for
 // the bots and the renderer. Obstacles move as pure functions of round time t, so
 // every device computes the same positions from the same clock.
-import { mkCol, setPose, resetColIds, rng } from './sim.js';
+import { mkCol, setPose, resetColIds, rng, eulerM } from './sim.js';
 import { COURSES, COURSE_IDS } from './courses.js';
 
 export const THEMES = {
@@ -101,11 +101,39 @@ function base(id, seed) {
     decor: [], path: [], checkpoints: [], killY: -8, timeLimit: 120, cam: { dist: 10, height: 4.4, pitch: 0.4 }, arena: false };
 }
 
+// Races that can be run mirrored (left <-> right). Courses whose bots steer by special rules that
+// assume a side (belts, cannons, wind, gates, flippers, seesaws) stay as built.
+export const MIRRORABLE = new Set(['sprint', 'doors', 'hammer', 'wreck', 'glacier', 'pebble', 'stairs', 'windmill', 'twirl', 'boing', 'swing']);
+function mirrorRound(R, w) {
+  const piv = new Set();
+  for (const c of w.cols) {
+    c.x = -c.x; c.ry = -c.ry; c.rz = -c.rz; eulerM(c.rx, c.ry, c.rz, c.m);
+    if (c.conv) c.conv = [-c.conv[0], c.conv[1]];
+    if (c.pivot && !piv.has(c.pivot)) { piv.add(c.pivot); c.pivot.x = -c.pivot.x; }
+    if (c.motion) {
+      const f = c.motion;
+      c.motion = (t) => {
+        const p = Object.assign({}, f(t));
+        if (p.x !== undefined) p.x = -p.x; if (p.ry !== undefined) p.ry = -p.ry; if (p.rz !== undefined) p.rz = -p.rz;
+        return p;
+      };
+    }
+  }
+  for (const n of R.path) n.x = -n.x;
+  for (const c of R.checkpoints) c.x = -c.x;
+  for (const s of R.spawns || []) { s.x = -s.x; s.yaw = -s.yaw; }
+  if (R.spawnsFor) { const f = R.spawnsFor; R.spawnsFor = (n) => f(n).map((s) => Object.assign(s, { x: -s.x, yaw: -s.yaw })); }
+  for (const d of R.decor) { if (d.x !== undefined) d.x = -d.x; if (d.dir !== undefined) d.dir = -d.dir; }
+  R.mirrored = true;
+  R.desc += ' 🪞 Mirrored this time!';
+}
+
 export function buildRound(id, seed, w) {
   resetColIds();
   w.cols = []; w.t = 0;
   const R = base(id, seed);
   ROUNDS[id].build(R, w, kit(w), rng(seed));
+  if (MIRRORABLE.has(id) && (globalThis.__wrMirror ?? rng((seed ^ 0x5bd1e995) >>> 0)() < 0.5)) mirrorRound(R, w); // __wrMirror: tests force it
   w.round = R; R.world = w;
   // freeze the starting pose of moving things
   for (const c of w.cols) if (c.motion) setPose(c, c.motion(0));
@@ -145,17 +173,20 @@ function buildSprint(R, w, K, r) {
   const bumps = [[-5, 48], [0, 49], [5, 48], [-2.5, 54], [2.5, 54], [-6, 60], [0, 61], [6, 60], [-3, 66], [3, 66]];
   for (const [x, z] of bumps) K.cyl(x, 0.75, z, 0.75, 1.5, { look: 'bumper', bounce: 9 });
   [51.5, 57.5, 63.5].forEach((z, i) => K.box(0, 0.8, z, 3.2, 1.6, 1.4, { look: 'pusher', hazard: true, push: 8,
-    motion: (t) => ({ x: 5.6 * Math.sin(1.25 * t + i * 2.1) }) }));
+    motion: (t) => ({ x: 6.2 * Math.sin(1.25 * t + i * 2.1) }) })); // reaches the edges: no safe lane down the side
   // rolling-ball hill
   const a = -0.18, tanA = Math.tan(-a);
   K.box(0, 2.52 - 0.5 * Math.cos(a), 84, 12, 1, 28.5, { look: 'ramp', rx: a });
   const surf = (z) => (z - 84) * tanA + 2.52;
+  // the balls weave as they roll, so every part of the hill (edges and the gaps between lanes) gets
+  // a ball through it now and then: no safe line up the side
   for (let lane = 0; lane < 3; lane++) for (let k = 0; k < 2; k++) {
-    const x = (lane - 1) * 3.6, ph = lane * 7 + k * 16;
-    K.sph(x, 0, 99, 1.15, { look: 'ball', hazard: true, push: 10, alwaysPush: true, motion: (t) => {
+    const x0 = (lane - 1) * 3.4, ph = lane * 7 + k * 16, wv = (lane + k) % 2 ? 1 : -1;
+    K.sph(x0, 0, 99, 1.15, { look: 'ball', hazard: true, push: 10, alwaysPush: true, motion: (t) => {
       const s = (t * 7.5 + ph) % 34; const z = 99.5 - s;
       const y = z >= 70 ? surf(z) + 1.15 : surf(70) + 1.15 - (70 - z) * 2.2;
-      return { x, y, z, rx: -s / 1.15 };
+      const x = x0 + wv * 1.6 * Math.sin(s * 0.42 + lane + k * 1.7);
+      return { x: Math.max(-4.9, Math.min(4.9, x)), y, z, rx: -s / 1.15 };
     } });
   }
   K.plat(0, 5, 106, 14, 16, { look: 'finish' });
@@ -194,7 +225,8 @@ function buildDoors(R, w, K, r) {
     }
   });
   // spinning blockers between rows 3 and 4
-  [-5, 5].forEach((x, i) => K.box(x, 0.9, 34 + 12 + 10, 4.6, 1.8, 0.5, { look: 'pusher', hazard: true, push: 7, alwaysPush: true, motion: (t) => ({ ry: (i ? -1 : 1) * 1.6 * t }) }));
+  // (three of them, so there's no way round: they reach the walls)
+  [-6, 0, 6].forEach((x, i) => K.box(x, 0.9, 34 + 12 + 10, 6, 1.8, 0.5, { look: 'pusher', hazard: true, push: 7, alwaysPush: true, motion: (t) => ({ ry: (i % 2 ? -1 : 1) * 1.5 * t + i * 0.8 }) }));
   R.onTouch = (p, c, grounded, W) => {
     if (c.kind !== 'door' || grounded) return;
     if (c.fake && c.active) { c.active = false; c.brokeAt = W.t; c.hitDir = Math.sign(p.vz || 1); W.ev('smash', p, { col: c.id }); }
@@ -305,13 +337,13 @@ function buildHammer(R, w, K, r) {
     K.box(s * 8, 1, z, 4, 2, 3, { look: 'puncher', hazard: true, push: 11, motion: (t) => {
       const u = (t * 0.55 + ph) % 1;
       const e = u < 0.12 ? u / 0.12 : u < 0.45 ? 1 : u < 0.75 ? 1 - (u - 0.45) / 0.3 : 0;
-      return { x: s * (8 - e * 5.2) };
+      return { x: s * (8 - e * 6.2) }; // punches past the middle: no safe line down the centre
     } });
   }));
   K.plat(0, 0, 96, 16, 20, { look: 'finish' });
-  [-5, 0, 5].forEach((x, i) => {
+  [-5.4, 0, 5.4].forEach((x, i) => { // they reach the edges
     K.cyl(x, 1.2, 90, 0.3, 2.4, { look: 'hub' });
-    K.box(x, 1.2, 90, 4.2, 2.2, 0.3, { look: 'pusher', hazard: true, push: 6, alwaysPush: true, motion: (t) => ({ ry: (i % 2 ? -1 : 1) * 1.3 * t + i }) });
+    K.box(x, 1.2, 90, 5, 2.2, 0.3, { look: 'pusher', hazard: true, push: 6, alwaysPush: true, motion: (t) => ({ ry: (i % 2 ? -1 : 1) * 1.3 * t + i }) });
   });
   finishArch(R, 100, 0, 16);
   R.finishZ = 100; R.finishMinY = -1;
@@ -338,9 +370,9 @@ function buildGates(R, w, K, r) {
   });
   // twirling sweepers and bumpers
   K.plat(0, 0, 66, 16, 20, { look: 'floor2' });
-  [[-4, 61, 1.5], [4, 61, -1.7], [0, 70, 1.9]].forEach(([x, z, sp], i) => {
+  [[-4, 61, 1.5, 7.2], [4, 61, -1.7, 7.2], [0, 70, 1.6, 16.4]].forEach(([x, z, sp, len], i) => { // the last one spans the floor: no way round it
     K.cyl(x, 0.55, z, 0.5, 1.1, { look: 'hub' });
-    K.box(x, 0.42, z, 7.2, 0.56, 0.56, { look: 'sweeper', hazard: true, push: 8, alwaysPush: true, motion: (t) => ({ ry: sp * t + i * 1.3 }) });
+    K.box(x, 0.42, z, len, 0.56, 0.56, { look: 'sweeper', hazard: true, push: 8, alwaysPush: true, motion: (t) => ({ ry: sp * t + i * 1.3 }) });
   });
   for (const [x, z] of [[-6.5, 66], [6.5, 66], [0, 58], [-3, 74], [3, 74]]) K.cyl(x, 0.75, z, 0.7, 1.5, { look: 'bumper', bounce: 9 });
   // the belt runs backwards; pushers slide across it
@@ -830,6 +862,17 @@ function buildYard(R, w, K, r) {
     } });
   }
   for (let k = 0; k < 3; k++) { const a = a0 + 1.05 + k * 2.094; K.cyl(Math.cos(a) * 7.2, 0.6, Math.sin(a) * 7.2, 0.7, 1.2, { look: 'bumper', bounce: 8 }); }
+  // the swings only reach the floor near the middle, so two balls roll round the rim (one each way)
+  // from 10 s on: the edge is never a safe spot to wait out the round
+  // (and a third rolls round the middle ring from 20 s, so there's no quiet spot between them either)
+  for (let k = 0; k < 3; k++) {
+    const dir = k === 1 ? -1 : 1, b0 = a0 + k * Math.PI + (k > 1 ? 1.6 : 0), RR = k > 1 ? 5.6 : 9.2, t0 = k > 1 ? 20 : 10;
+    K.sph(0, -60, 0, 1.6, { look: 'ball', hazard: true, push: 11, alwaysPush: true, motion: (t) => {
+      if (t < t0) return { x: 0, y: -60, z: 0 };
+      const u = t - t0, ang = b0 + dir * (0.38 * u + 0.0025 * u * u) * (9.2 / RR) * (k > 1 ? 0.7 : 1), y = Math.min(1.6, -6 + u * 7.6);
+      return { x: Math.cos(ang) * RR, y, z: Math.sin(ang) * RR, rx: dir * u * 3 };
+    } });
+  }
   R.spawns = ring(0, 0, 0, 8.6, 12); R.spawnsFor = ringStart(0, 0, 0, 8.6);
   R.respawnAt = (p, rr) => { const a = (rr ? rr() : Math.random()) * 6.283; return { x: Math.sin(a) * 5, y: 1.5, z: Math.cos(a) * 5, yaw: a + Math.PI }; };
   R.botMode = 'spin';

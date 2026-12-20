@@ -1,5 +1,6 @@
 // Physics and player movement. No three.js import, so it also runs in node for tests.
-// Colliders are boxes (any rotation), vertical cylinders and spheres. Moving colliders
+// Colliders are boxes (any rotation), vertical cylinders, logs (a cylinder lying along its local x
+// axis: rolling and spinning logs) and spheres. Moving colliders
 // carry players standing on them and knock players they hit.
 
 export const G = -30;
@@ -29,8 +30,10 @@ export function mkCol(o) {
   c.id = colId++;
   c.m = new Float64Array(9); eulerM(c.rx, c.ry, c.rz, c.m);
   c.pm = new Float64Array(c.m); c.px = c.x; c.py = c.y; c.pz = c.z; c.pry = c.ry;
-  c.br = c.shape === 'box' ? Math.hypot(c.hx, c.hy, c.hz) : c.shape === 'cyl' ? Math.hypot(c.r, c.hy) : c.r;
+  c.br = c.shape === 'box' ? Math.hypot(c.hx, c.hy, c.hz) : c.shape === 'cyl' ? Math.hypot(c.r, c.hy) : c.shape === 'log' ? Math.hypot(c.hx, c.r) : c.r;
   c.moving = !!c.motion;
+  // walls and glass are slick on top: you can't walk along them past the obstacles
+  if (c.noStand === undefined) c.noStand = c.look === 'wall' || c.look === 'glass';
   return c;
 }
 export function resetColIds() { colId = 0; }
@@ -91,6 +94,29 @@ function sphereVs(c, sx, sy, sz, r) {
     H.nx = ex / d; H.ny = ey / d; H.nz = ez / d; H.depth = r - d; H.px = px; H.py = py; H.pz = pz;
     return H;
   }
+  if (c.shape === 'log') {
+    // in the log's own frame its axis is x; spinning (rx) doesn't change the shape, only carries you
+    const dx = sx - c.x, dy = sy - c.y, dz = sz - c.z, m = c.m;
+    const lx = m[0] * dx + m[3] * dy + m[6] * dz, ly = m[1] * dx + m[4] * dy + m[7] * dz, lz = m[2] * dx + m[5] * dy + m[8] * dz;
+    const rad = Math.hypot(ly, lz), uy = rad > 1e-6 ? ly / rad : 1, uz = rad > 1e-6 ? lz / rad : 0;
+    let ex, ey, ez, depth, qx, qr;
+    if (Math.abs(lx) <= c.hx && rad <= c.r) {
+      const side = c.r - rad, end = c.hx - Math.abs(lx);
+      if (side < end) { ex = 0; ey = uy; ez = uz; depth = side + r; qx = lx; qr = c.r; }
+      else { ex = lx >= 0 ? 1 : -1; ey = ez = 0; depth = end + r; qx = ex * c.hx; qr = rad; }
+    } else {
+      qx = Math.max(-c.hx, Math.min(c.hx, lx)); qr = Math.min(rad, c.r);
+      ex = lx - qx; ey = ly - uy * qr; ez = lz - uz * qr;
+      const d2 = ex * ex + ey * ey + ez * ez;
+      if (d2 > r * r) return null;
+      const d = Math.sqrt(d2) || 1e-6; ex /= d; ey /= d; ez /= d; depth = r - d;
+    }
+    const qy = uy * qr, qz = uz * qr;
+    H.nx = m[0] * ex + m[1] * ey + m[2] * ez; H.ny = m[3] * ex + m[4] * ey + m[5] * ez; H.nz = m[6] * ex + m[7] * ey + m[8] * ez;
+    H.depth = depth;
+    H.px = c.x + m[0] * qx + m[1] * qy + m[2] * qz; H.py = c.y + m[3] * qx + m[4] * qy + m[5] * qz; H.pz = c.z + m[6] * qx + m[7] * qy + m[8] * qz;
+    return H;
+  }
   // sphere
   const dx = sx - c.x, dy = sy - c.y, dz = sz - c.z;
   const d = Math.hypot(dx, dy, dz), rr = r + c.r;
@@ -107,6 +133,12 @@ export function rayDown(c, x, y, z) {
   if (c.shape === 'cyl') {
     if (Math.hypot(x - c.x, z - c.z) > c.r) return -Infinity;
     const top = c.y + c.hy; return top <= y ? top : -Infinity;
+  }
+  if (c.shape === 'log') { // lying flat: its axis is horizontal
+    const ax = c.m[0], az = c.m[6], al = Math.hypot(ax, az) || 1, dx = x - c.x, dz = z - c.z;
+    const along = (dx * ax + dz * az) / al, perp = (dz * ax - dx * az) / al;
+    if (Math.abs(along) > c.hx || Math.abs(perp) > c.r) return -Infinity;
+    const top = c.y + Math.sqrt(c.r * c.r - perp * perp); return top <= y ? top : -Infinity;
   }
   if (c.shape === 'sph') {
     const dx = x - c.x, dz = z - c.z, h2 = c.r * c.r - dx * dx - dz * dz;
@@ -294,6 +326,14 @@ export class World {
     p.x += nx * depth; p.y += ny * depth; p.z += nz * depth;
     const rvx = p.vx - cvx, rvy = p.vy - cvy, rvz = p.vz - cvz;
     const vn = rvx * nx + rvy * ny + rvz * nz;
+    if (ny > 0.55 && part === 0 && c.noStand) {
+      // slide off the top of a wall, to whichever side of it you're on
+      const lx = c.m[0] * (p.x - c.x) + c.m[6] * (p.z - c.z), s = lx >= 0 ? 1 : -1;
+      if (p.vy < 0) p.vy = 0;
+      p.vx = c.m[0] * s * 5; p.vz = c.m[6] * s * 5;
+      if (this.round && this.round.onTouch && !p.ghost) this.round.onTouch(p, c, false, this);
+      return;
+    }
     if (ny > 0.55 && part === 0) {
       p.ground = c;
       if (p.vy < 0) p.vy = 0;
