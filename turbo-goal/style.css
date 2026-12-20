@@ -331,3 +331,13 @@ body.tg-watch .boost { display: none !important; }
 #skipcard .skc { font-size: 16px; opacity: .85; }
 #skipcard .skb { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .15); overflow: hidden; }
 #skipcard .skb i { display: block; height: 100%; width: 0; background: #ffb703; }
+
+/* ---- tutorial ---- */
+.fe-pair.three > .fe-item { padding: 0 8px; font-size: 16px; justify-content: center; text-align: center; }
+/* not played yet: the Tutorial button stands out (this menu has no room for one more full row on a sideways phone) */
+.fe-item.newtut { background: linear-gradient(100deg, rgba(47,140,255,.55), rgba(20,22,40,.72) 85%); box-shadow: inset 0 0 0 2px #6fb6ff; }
+.fe-item.newtut i { font-style: normal; font-size: 10px; letter-spacing: 1px; margin-left: 6px; padding: 2px 5px; border-radius: 6px; background: #ffd43b; color: #14162a; }
+body.tg-tut #sb, body.tg-tut #sbsub, body.tg-tut #feed, body.tg-tut #pviews { display: none; }
+body.tg-tut .tut.top { top: calc(env(safe-area-inset-top, 0px) + 8px); }
+@media (max-height: 520px) { body.tg-tut .tut.top { width: min(470px, calc(100vw - 300px)); } }
+.tutdone { max-width: 540px; }
