@@ -11,11 +11,15 @@ import { sharedName, setSharedName } from '../../shared/profile.js';
 import { Host, Client } from './net.js';
 import { TOPICS } from './topics.js';
 import { award } from './badges.js';
+import { tiedLeaders, settle, countback, MAX_TB } from './tiebreak.js';
+import { Tutor, tutorSeen, tutorEndHTML } from '../../shared/tutor.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = (n) => Math.round(n).toLocaleString('en-US');
+const TB_INTRO_S = 4;
 const KM_PER_PT = 10, ROUND_S = 25, PROMPTS = 7, UNDERDOG_S = 5, FUEL = 3;
+const listNames = (a) => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1]);
 const URL_SHARE = 'https://jbeard1209.github.io/bumper-bash-party/longshot/';
 const isTouch = matchMedia('(pointer: coarse)').matches;
 const B = window.BRAND;
@@ -142,6 +146,7 @@ function render(html, cls) {
 
 // ================================================================= TITLE
 function title() {
+  stopTutor();
   stopTimer(); S = null; netClose(); controls?.show(false); showGauge(false);
   setAlt(0); setMusic('menu'); musicLevel(0.32);
   const today = dkey(), no = dailyNo();
@@ -162,6 +167,7 @@ function title() {
       <p class="lede">Name something that fits the prompt. <b>Obvious answers</b> barely leave the pad. <b>Rare ones</b> send you into orbit.</p>
     </div>
     <div class="modes">
+      ${tutorSeen('longshot') ? '' : TUT_MODE}
       <button class="mode daily ${done ? 'done' : ''} ${sun ? 'sunday' : ''}" data-mode="daily">
         <span class="mi">${sun ? '☀️' : '📅'}</span><span class="mt">${sun ? 'Sunday special' : 'Today’s launch'} <small>#${no}</small></span>
         <span class="md">${done ? `Done: <b>${fmt(stats.daily.points)} pts</b>. Tap to see it. Next launch in ${nextLaunchIn()}.` : sun ? `All seven prompts from one topic: <b>${sun.icon} ${esc(sun.name)}</b>. Same for everyone today.` : 'Seven prompts, the same for everyone all day.'}</span>
@@ -171,6 +177,7 @@ function title() {
       <button class="mode" data-mode="endless"><span class="mi">♾️</span><span class="mt">Endless climb</span><span class="md">Three fuel cells. A miss costs one, a Moonshot gives one back.</span></button>
       <button class="mode online" data-mode="online"><span class="mi">🌐</span><span class="mt">Play online</span><span class="md">Race friends on their own phones or computers. Same prompts, see each other climb live.</span></button>
       <button class="mode party" data-mode="party"><span class="mi">👥</span><span class="mt">Pass &amp; play</span><span class="md">2 to 8 players on one device. Same prompts, take turns, highest climb wins.</span></button>
+      ${tutorSeen('longshot') ? TUT_MODE : ''}
     </div>
     <button class="statrow" id="statsBtn" aria-label="Your stats">
       <span class="stat"><b>${fmt(stats.bestDive)}</b> pts best launch</span>
@@ -180,7 +187,7 @@ function title() {
       <span class="stat more">📊 All stats ›</span>
     </button>
     <details class="how">
-      <summary>How to play</summary>
+      <summary>All the rules</summary>
       <ul>
         <li>Each prompt asks you to name something: <i>“Name a bird”</i>. You have <b>${ROUND_S} seconds</b>.</li>
         <li>Wrong answers just cost time. Keep trying until the clock runs out, or pass.</li>
@@ -204,6 +211,7 @@ function title() {
 
 // ================================================================= START
 function startMode(mode) {
+  if (mode === 'tutorial') return startTutorial();
   if (mode === 'daily') {
     const today = dkey();
     if (stats.daily && stats.daily.date === today && stats.daily.rounds) return replayDaily();
@@ -261,6 +269,7 @@ function takenBy(i, name) {
 function nextTurn() {
   const P = S.prompts[S.i];
   if (S.mode === 'party') {
+    if (S.tb) { S.cur = S.tb.ids[S.tb.turn]; return handoff(); } // a tiebreak: only the players level at the top
     const n = S.players.length, start = S.i % n;
     S.cur = (start + S.turn) % n;
     return handoff();
@@ -392,10 +401,11 @@ async function joinRoomUI(code, name) {
       if (NET !== N) return;
       if (d.t === 'welcome') N.myId = d.id;
       else if (d.t === 'full') onlineMenu(d.started ? 'That room is in the middle of a game. Join when it ends.' : 'That room is full (8 players).');
-      else if (d.t === 'board') { N.players = d.players; N.inGame = d.inGame; if (d.taken) N.taken = d.taken; if (d.opts) N.opts = d.opts; if (!N.inGame && !(S && S.mode === 'online')) lobby(); else updateLive(); }
-      else if (d.t === 'start') { N.players = d.players; N.inGame = true; N.game = d.g; N.taken = {}; N.opts = d.opts || {}; startOnline(d.ids, N.opts); }
+      else if (d.t === 'tb') { if (d.g === N.game) { N.tb = { n: d.n, who: d.who }; if (d.who.includes(N.myId)) tiebreakIntro(d.id, d.n, d.who); else updateLive(); } }
+      else if (d.t === 'board') { N.players = d.players; N.inGame = d.inGame; N.tb = d.tb || null; N.win = d.win || null; if (d.taken) N.taken = d.taken; if (d.opts) N.opts = d.opts; if (!N.inGame && !(S && S.mode === 'online')) lobby(); else updateLive(); }
+      else if (d.t === 'start') { N.players = d.players; N.inGame = true; N.game = d.g; N.taken = {}; N.tb = null; N.win = null; N.opts = d.opts || {}; startOnline(d.ids, N.opts); }
       else if (d.t === 'opts') { N.opts = d.opts; if (!N.inGame && !(S && S.mode === 'online')) lobby(); }
-      else if (d.t === 'lobby') { N.players = d.players; N.inGame = false; lobby(); }
+      else if (d.t === 'lobby') { N.players = d.players; N.inGame = false; N.tb = null; N.win = null; lobby(); }
     },
     onClose: () => {
       if (NET !== N) return;
@@ -407,10 +417,75 @@ async function joinRoomUI(code, name) {
 }
 function netBoard() {
   const N = NET; if (!N) return;
-  if (N.role === 'host') N.host.send({ t: 'board', players: N.players, inGame: N.inGame, taken: N.taken || {}, opts: roomOpts() });
+  if (N.role === 'host') {
+    hostTieCheck();
+    N.host.send({ t: 'board', players: N.players, inGame: N.inGame, taken: N.taken || {}, opts: roomOpts(), tb: N.tb ? { n: N.tb.n, who: N.tb.who } : null, win: N.win || null });
+  }
   updateLive();
 }
+// Online rooms never end level either. Once everyone is done, the host sends the players tied at
+// the top one more prompt; only they play it. A result that doesn't arrive in time counts as a miss.
+function hostTieCheck() {
+  const N = NET; if (!N || N.role !== 'host' || !N.inGame || N.win) return;
+  const here = (id) => { const p = N.players.find((x) => x.id === id); return !!p && !p.left; };
+  if (N.tb) {
+    const who = N.tb.who.filter(here);
+    if (who.some((id) => !N.tb.res[id]) && performance.now() < N.tb.until) return;
+    const cb = (ids) => countback(ids.map((id) => { const q = N.players.find((x) => x.id === id); return { id, pts: 0, tiers: (q.sq || []).slice(0, PROMPTS) }; }));
+    const out = who.length < 2 ? { winner: who[0] || N.tb.who[0] } : settle(who, N.tb.res, N.tb.n, cb), n = N.tb.n;
+    N.tb = null;
+    for (const p of N.players) p.done = true;
+    if ('winner' in out) { N.win = out.winner; return; }
+    hostTiebreak(out.again, n + 1); return;
+  }
+  const act = N.players.filter((p) => !p.left);
+  if (act.length < 2 || act.some((p) => !p.done)) return;
+  const tied = tiedLeaders(N.players);
+  if (tied.length) hostTiebreak(tied, 1);
+}
+function hostTiebreak(who, n) {
+  const N = NET;
+  N.tbUsed = N.tbUsed || new Set(S && S.prompts ? S.prompts.map((P) => P.id) : []);
+  const o = N.gameOpts || {};
+  const P = pickFresh(BANK.length, o.topic).find((x) => !N.tbUsed.has(x.id)) || pickFresh(BANK.length).find((x) => !N.tbUsed.has(x.id));
+  N.tbUsed.add(P.id);
+  const wait = (TB_INTRO_S + ROUND_S + 15) * 1000;
+  N.tb = { n, id: P.id, who, res: {}, until: performance.now() + wait };
+  for (const p of N.players) if (who.includes(p.id)) p.done = false;
+  N.host.send({ t: 'tb', g: N.game, n, id: P.id, who });
+  const g = N.game; setTimeout(() => { if (NET === N && N.game === g && N.tb && N.tb.n === n) netBoard(); }, wait + 200);
+  if (who.includes('h')) tiebreakIntro(P.id, n, who);
+}
+// "You and Sam are level": a few seconds to read it, then the prompt starts by itself
+function tiebreakIntro(id, n, who) {
+  const N = NET, P = BANK.find((x) => x.id === id);
+  if (!N || !P || !S || S.mode !== 'online') return;
+  stopTimer();
+  S.prompts.push(P); S.i = S.prompts.length - 1; S.tbNet = n;
+  const me = myNetId(), others = who.filter((x) => x !== me).map((x) => (N.players.find((q) => q.id === x) || {}).name || 'Someone');
+  setMusic('play'); musicLevel(0.22); sfx.turn();
+  render(`<div class="panel handoff tbintro">
+    <div class="step">⚡ Tiebreak${n > 1 ? ' ' + n : ''}</div>
+    <div class="who">Level at the top!</div>
+    <p class="sub"><b>${esc(listNames(['You', ...others]))}</b> finished on the same height. One more prompt, just for you. ${n >= MAX_TB ? 'Best answer wins, and if it’s still level the faster answer takes it.' : 'Best answer wins.'}</p>
+    <div class="tbcount" id="tbcount">${TB_INTRO_S}</div>
+  </div>`, 'scr-panel');
+  let left = TB_INTRO_S;
+  const tick = () => {
+    if (!S || S.tbNet !== n || S.prompts[S.i] !== P || NET !== N || !$('#tbcount')) return;
+    left--;
+    if (left <= 0) { unlock(); playRound(P); return; }
+    $('#tbcount').textContent = left; setTimeout(tick, 1000);
+  };
+  setTimeout(tick, 1000);
+}
 function applyRound(p, d) {
+  if (d.tb) { // a tiebreak answer: it decides the winner, the height stays as it was
+    const N = NET;
+    if (N && N.tb && d.tb === N.tb.n && N.tb.who.includes(p.id) && !N.tb.res[p.id]) N.tb.res[p.id] = { pts: d.tpts | 0, ms: +d.ms || Infinity };
+    p.sq[d.i] = d.tier; p.done = true;
+    return;
+  }
   p.sq[d.i] = d.tier; p.pts = d.total; p.at = d.i + 1; p.done = !!d.done;
   // steal mode: the first claim on an answer wins it
   if (d.ans && NET) { NET.taken = NET.taken || {}; const t = NET.taken[d.i] = NET.taken[d.i] || {}; if (!t[d.ans]) t[d.ans] = p.id; }
@@ -418,6 +493,7 @@ function applyRound(p, d) {
 function netRound(rec) {
   const N = NET; if (!N) return;
   const msg = { t: 'round', g: N.game, i: S.i, tier: rec.tier, total: S.players[0].pts, done: isLastTurn(), ans: rec.tier ? rec.answer : null };
+  if (rec.tb) Object.assign(msg, { tb: rec.tb, tpts: rec.pts, ms: rec.ms, done: true, ans: null });
   if (N.role === 'host') { applyRound(N.players[0], msg); netBoard(); } else if (!N.closed) N.client.send(msg);
 }
 const pcolFor = (i) => PCOL[i % PCOL.length];
@@ -425,7 +501,7 @@ function liveHTML() {
   const N = NET; if (!N) return '';
   const me = myNetId();
   const list = N.players.map((p, i) => ({ ...p, c: pcolFor(i) })).sort((a, b) => b.pts - a.pts);
-  return list.map((p, r) => `<span class="lv ${p.id === me ? 'me' : ''} ${p.left ? 'left' : ''}" style="--pc:${p.c}"><i class="rk">${r + 1}</i><b class="nm">${esc(p.name)}</b><span class="pt">${fmt(p.pts)}</span><small>${p.left ? 'left' : p.done ? '✓ done' : `${p.at}/${PROMPTS}`}</small></span>`).join('');
+  return list.map((p, r) => `<span class="lv ${p.id === me ? 'me' : ''} ${p.left ? 'left' : ''}" style="--pc:${p.c}"><i class="rk">${r + 1}</i><b class="nm">${esc(p.name)}</b><span class="pt">${fmt(p.pts)}</span><small>${p.left ? 'left' : p.done ? '✓ done' : N.tb && N.tb.who.includes(p.id) ? '⚡ tiebreak' : `${p.at}/${PROMPTS}`}</small></span>`).join('');
 }
 function lobby() {
   const N = NET; if (!N) return;
@@ -459,7 +535,7 @@ function hostStart() {
   for (const p of N.players) Object.assign(p, { pts: 0, sq: [], at: 0, done: false });
   const o = roomOpts();
   const ids = (o.duel ? dailyFor(dkey()) : pickFresh(PROMPTS, o.topic)).map((P) => P.id);
-  N.inGame = true; N.host.locked = true; N.game++; N.recorded = false; N.taken = {};
+  N.inGame = true; N.host.locked = true; N.game++; N.recorded = false; N.taken = {}; N.tb = null; N.win = null; N.tbUsed = null; N.gameOpts = o;
   N.host.send({ t: 'start', g: N.game, ids, players: N.players, opts: o });
   startOnline(ids, o);
 }
@@ -467,7 +543,7 @@ function hostLobby() {
   const N = NET; if (!N || N.role !== 'host') return;
   N.players = N.players.filter((p) => !p.left);
   for (const p of N.players) Object.assign(p, { pts: 0, sq: [], at: 0, done: false });
-  N.inGame = false; N.host.locked = false;
+  N.inGame = false; N.host.locked = false; N.tb = null; N.win = null;
   N.host.send({ t: 'lobby', players: N.players });
   lobby();
 }
@@ -479,7 +555,8 @@ function startOnline(ids, o = {}) {
 }
 function onlineSummary() {
   const p = S.players[0];
-  if (!S.rerun) {
+  if (!S.rerun && !S.summed) { // (a tiebreak brings you back here: the launch is only saved once)
+    S.summed = true;
     stats.launches++;
     // a daily duel counts as your daily if you haven't played it yet (plain rules only)
     const today = dkey(), asDaily = S.duel && !S.hard && !S.steal && !(stats.daily && stats.daily.date === today) && dailyFor(today).map((P) => P.id).join() === S.prompts.map((P) => P.id).join();
@@ -510,13 +587,18 @@ function updateLive() {
   const players = N ? N.players.map((q, i) => ({ ...q, c: pcolFor(i) })) : [];
   const active = players.filter((q) => !q.left);
   const waiting = active.filter((q) => !q.done);
-  const st = players.slice().sort((a, b) => b.pts - a.pts);
-  const top = st.length ? st[0].pts : 0, winners = st.filter((q) => q.pts === top && !q.left);
-  $('#ohead').textContent = !N ? 'Room closed' : waiting.length ? `Waiting for ${waiting.map((q) => q.name).join(', ')}…` : winners.length > 1 ? 'A tie at the top!' : `${winners[0] ? winners[0].name : 'Nobody'} flies highest`;
-  pod.innerHTML = st.map((q, r) => `<div class="pod ${q.id === myNetId() ? 'me' : ''} ${q.left ? 'left' : ''}" style="--pc:${q.c}"><span class="rk">${!waiting.length && r === 0 && !q.left ? '🏆' : r + 1}</span><span class="nm">${esc(q.name)}</span><span class="sqs">${(q.sq || []).map((t) => (t ? TIERS[t - 1].sq : MISS_SQ)).join('')}${q.done || q.left ? '' : `<small> ${q.at}/${PROMPTS}</small>`}</span><span class="km">${q.left ? 'left' : fmt(q.pts * KM_PER_PT) + ' km'}</span></div>`).join('');
-  if (N && !waiting.length && !N.recorded && active.length > 1) {
+  const level = tiedLeaders(players);
+  // level at the top: the host runs a tiebreak; if the host has gone, the rarest answers decide it
+  const win = N && N.win && players.some((q) => q.id === N.win && !q.left) ? N.win : (level.length && N && N.closed ? countback(players.map((q) => ({ id: q.id, pts: q.pts, left: q.left, tiers: q.sq || [] }))) : null);
+  const pending = !waiting.length && level.length > 1 && !win;
+  const st = players.slice().sort((a, b) => b.pts - a.pts || (b.id === win) - (a.id === win));
+  const top = st.length ? st[0].pts : 0, winners = win ? st.filter((q) => q.id === win) : pending ? [] : st.filter((q) => q.pts === top && !q.left).slice(0, 1);
+  const tbWho = N && N.tb ? N.tb.who.map((id) => (players.find((q) => q.id === id) || {}).name).filter(Boolean) : [];
+  $('#ohead').textContent = !N ? 'Room closed' : waiting.length ? (tbWho.length ? `⚡ Tiebreak: ${listNames(tbWho)} play one more prompt` : `Waiting for ${waiting.map((q) => q.name).join(', ')}…`) : pending ? '⚡ Level at the top: tiebreak starting…' : `${win && level.length ? '⚡ ' : ''}${winners[0] ? winners[0].name : 'Nobody'} ${win && level.length ? 'wins the tiebreak' : 'flies highest'}`;
+  pod.innerHTML = st.map((q, r) => `<div class="pod ${q.id === myNetId() ? 'me' : ''} ${q.left ? 'left' : ''}" style="--pc:${q.c}"><span class="rk">${!waiting.length && !pending && r === 0 && !q.left ? '🏆' : r + 1}</span><span class="nm">${esc(q.name)}</span><span class="sqs">${(q.sq || []).map((t) => (t ? TIERS[t - 1].sq : MISS_SQ)).join('')}${q.done || q.left ? '' : `<small> ${q.at}/${PROMPTS}</small>`}</span><span class="km">${q.left ? 'left' : fmt(q.pts * KM_PER_PT) + ' km'}</span></div>`).join('');
+  if (N && !waiting.length && !pending && !N.recorded && active.length > 1) {
     N.recorded = true;
-    recordResult('longshot', active.map((q) => ({ name: q.name, won: q.pts === top && winners.length === 1, local: q.id === myNetId() })), { mode: 'online' });
+    recordResult('longshot', active.map((q) => ({ name: q.name, won: winners.length === 1 && q.id === winners[0].id, local: q.id === myNetId() })), { mode: 'online' });
     if (winners.some((q) => q.id === myNetId())) {
       sfx.fanfare(); sky.burst(TIERS[5].color, 40);
       if (winners.length === 1 && S.players[0]) { const nb = award(gameFacts(S.players[0], { won: true }), stats, dkey()); saveStats(); showBadges(nb); }
@@ -525,7 +607,7 @@ function updateLive() {
   const row = $('#orow');
   const host = N && N.role === 'host' && !N.closed;
   const html = host
-    ? `<button class="btn go" id="orem" ${waiting.length ? 'disabled' : ''}>Rematch</button><button class="btn" id="olob" ${waiting.length ? 'disabled' : ''}>Room lobby</button><button class="btn ghost" id="home">Leave</button>`
+    ? `<button class="btn go" id="orem" ${waiting.length || pending ? 'disabled' : ''}>Rematch</button><button class="btn" id="olob" ${waiting.length || pending ? 'disabled' : ''}>Room lobby</button><button class="btn ghost" id="home">Leave</button>`
     : `${N && !N.closed ? '<span class="waiting">The host can start a rematch.</span>' : ''}<button class="btn ghost" id="home">${N && !N.closed ? 'Leave' : 'Home'}</button>`;
   if (row.dataset.h !== html) {
     row.dataset.h = html; row.innerHTML = html;
@@ -535,9 +617,9 @@ function updateLive() {
   }
 }
 
-function standings() { return S.players.map((p, k) => ({ ...p, k })).sort((a, b) => b.pts - a.pts); }
+function standings() { return S.players.map((p, k) => ({ ...p, k })).sort((a, b) => b.pts - a.pts || (b.k === S.tbWin) - (a.k === S.tbWin)); }
 function underdog(k) {
-  if (S.mode !== 'party' || S.i === 0) return false;
+  if (S.mode !== 'party' || S.i === 0 || S.tb) return false;
   const min = Math.min(...S.players.map((p) => p.pts)), max = Math.max(...S.players.map((p) => p.pts));
   return max > min && S.players[k].pts === min;
 }
@@ -555,8 +637,9 @@ function handoff() {
   setAlt(p.pts * KM_PER_PT);
   const ud = underdog(S.cur);
   render(`<div class="panel handoff" style="--pc:${p.color}">
-    <div class="step">Prompt ${S.i + 1} of ${S.prompts.length} · turn ${S.turn + 1} of ${S.players.length}</div>
+    <div class="step">${S.tb ? `⚡ Tiebreak${S.tb.n > 1 ? ' ' + S.tb.n : ''} · turn ${S.tb.turn + 1} of ${S.tb.ids.length}` : `Prompt ${S.i + 1} of ${S.prompts.length} · turn ${S.turn + 1} of ${S.players.length}`}</div>
     <div class="who"><span class="dot"></span>${esc(p.name)}, you’re up</div>
+    ${S.tb ? `<div class="ud tbnote">⚡ <b>${esc(listNames(S.tb.ids.map((k) => S.players[k].name)))}</b> are level at the top. One more prompt, just for them. ${S.tb.last ? 'Best answer wins, and if it’s still level the faster answer takes it.' : 'Best answer wins.'}</div>` : ''}
     <p class="sub">Pass the device to <b>${esc(p.name)}</b>. The prompt shows when you tap Ready, and the clock starts right away.</p>
     ${ud ? `<div class="ud">🚀 Underdog boost: <b>+${UNDERDOG_S} seconds</b> this turn</div>` : ''}
     ${boardHTML(S.cur)}
@@ -570,13 +653,13 @@ function handoff() {
 // ================================================================= ROUND
 function playRound(P) {
   compile(P);
-  if (S.mode !== 'party' || S.turn === 0) { stats.seen[P.id] = dkey(); saveStats(); }
+  if ((S.mode !== 'party' || S.turn === 0) && !TUT) { stats.seen[P.id] = dkey(); saveStats(); }
   showGauge(true);
   const p = S.players[S.cur];
   const extra = underdog(S.cur) ? UNDERDOG_S : 0;
   const R = { P, start: performance.now(), dur: (ROUND_S + extra) * 1000, misses: [], tried: new Set(), over: false, extra };
   S.round = R;
-  const head = S.mode === 'endless'
+  const head = S.tb || S.tbNet ? `<span class="prog tbp">⚡ Tiebreak${(S.tb ? S.tb.n : S.tbNet) > 1 ? ' ' + (S.tb ? S.tb.n : S.tbNet) : ''}</span>` : S.mode === 'endless'
     ? `<span class="prog">Prompt ${S.i + 1}</span><span class="fuel" aria-label="${S.fuel} fuel cells">${'<i class="on"></i>'.repeat(S.fuel)}${'<i></i>'.repeat(FUEL - S.fuel)}</span>`
     : `<span class="prog">${S.mode === 'daily' ? `Launch #${S.no} · ` : ''}${S.i + 1} / ${S.prompts.length}</span>${S.sunday ? `<span class="tag sun" title="Sunday special">${S.sunday.icon} ${esc(S.sunday.name)}</span>` : ''}<span class="dots">${S.prompts.map((_, k) => `<i class="${k < S.i ? 'past' : k === S.i ? 'now' : ''}">${k < S.i ? sqFor(p.rounds[k]) : ''}</i>`).join('')}</span>`;
   render(`<div class="round">
@@ -605,6 +688,7 @@ function playRound(P) {
   });
   $('#passBtn').onclick = () => finishRound('pass');
   const q = $('#quitBtn'); if (q) q.onclick = () => { if (confirmQuit()) title(); };
+  if (TUT) TUT.t.dockTo($('.round'), $('.answer'));
   // keep the keyboard up on phones: focus synchronously inside the tap that started the round
   inp.focus({ preventScroll: true });
   controls?.show(true);
@@ -621,9 +705,13 @@ function startTimer() {
   stopTimer();
   let lastSec = -1;
   const clock = $('.clock i'), secs = $('#secs');
+  let prev = performance.now();
   const step = () => {
     const R = S && S.round; if (!R || R.over) return;
-    const left = Math.max(0, R.dur - (performance.now() - R.start));
+    const nowT = performance.now();
+    if (TUT && TUT.hold) R.start += nowT - prev; // tutorial: the clock waits in the lessons that are not about it
+    prev = nowT;
+    const left = Math.max(0, R.dur - (nowT - R.start));
     clock.style.transform = `scaleX(${(left / R.dur).toFixed(4)})`;
     const s = Math.ceil(left / 1000);
     if (s !== lastSec) {
@@ -666,6 +754,7 @@ function submit(text) {
   if (res.ambiguous) res.kind = 'unclear';
   const miss = { kind: res.kind, name: res.name, reason: res.reason, raw, appeal: res.kind === 'unknown' && !res.ambiguous && appealable(R.P) && solo() };
   R.misses.push(miss);
+  if (TUT) TUT.got.miss = true;
   feedback(res.kind, res.name, res.reason);
   sfx.wrong();
   $('#tried').insertAdjacentHTML('beforeend', `<span class="tchip ${res.kind}">${esc(res.name)}</span>`);
@@ -680,6 +769,8 @@ function feedback(kind, name, reason) {
 
 function finishRound(outcome) {
   const R = S && S.round; if (!R || R.over) return;
+  // tutorial: the first two prompts only move on with an answer (their clock is stopped)
+  if (TUT && outcome !== 'hit' && S.i < 2) { toast('Give it a go: any answer that fits counts'); $('#ans')?.focus(); return; }
   R.over = true; stopTimer(); controls?.show(false);
   const p = S.players[S.cur];
   const hit = outcome === 'hit' ? R.hit : null;
@@ -687,7 +778,9 @@ function finishRound(outcome) {
   const rec = { pid: R.P.id, q: R.P.q, tier, pts, answer: hit ? hit.answer.name : null, typo: !!(hit && hit.typo), kindOf: hit ? hit.kindOf || null : null, outcome, misses: R.misses };
   p.rounds[S.i] = rec;
   const before = p.pts * KM_PER_PT;
-  p.pts += pts;
+  rec.ms = Math.round(performance.now() - R.start);
+  // a tiebreak prompt decides the winner but adds nothing to anyone's height
+  if (S.tb) { rec.tb = S.tb.n; S.tb.res[S.cur] = { pts, ms: rec.ms }; } else if (S.tbNet) rec.tb = S.tbNet; else p.pts += pts;
   if (tier === 6 && S.mode !== 'party' && !S.rerun) { stats.moonshots++; saveStats(); }
   // endless: fuel
   let fuelMsg = '';
@@ -699,6 +792,7 @@ function finishRound(outcome) {
   if (hit) { sfx.hit(tier); sky.burst(TIERS[tier - 1].color, 10 + tier * 8); } else if (outcome === 'timeout') sfx.timeout(); else sfx.pass();
   if (S.mode === 'online') netRound(rec);
   resultCard(rec, before, fuelMsg);
+  if (TUT) tutRound(rec);
 }
 
 // the climb ladder: six coloured bands, the rocket flies up to the one the answer reached
@@ -752,7 +846,7 @@ function resultCard(rec, beforeKm, fuelMsg) {
   const total = `<div class="totals"><span class="tot"><b>${fmt(p.pts)}</b> pts total</span><span class="alt">${fmt(p.pts * KM_PER_PT)} km up · ${esc(zone(p.pts * KM_PER_PT))}</span></div>`;
   const missHTML = rec.misses.length ? `<div class="misses"><h4>Didn’t count</h4>${rec.misses.map((m) => `<div class="mrow"><span class="mchip ${m.kind}">${KIND_LABEL[m.kind]}</span> <b>${esc(m.name)}</b> <span>${esc(m.reason)}</span></div>`).join('')}</div>` : '';
   const last = isLastTurn();
-  const showReveal = S.mode !== 'party' || S.turn === S.players.length - 1;
+  const showReveal = S.mode !== 'party' || (S.tb ? last : S.turn === S.players.length - 1);
   render(`<div class="panel result ${T ? 'hit' : 'nohit'}" style="--tc:${T ? T.color : '#55536e'}">
     <div class="rq">${esc(P.q)}</div>
     <div class="rgrid">
@@ -764,7 +858,7 @@ function resultCard(rec, beforeKm, fuelMsg) {
         ${S.mode === 'online' ? `<div class="live col" id="live">${liveHTML()}</div>` : ''}
       </div>
     </div>
-    <button class="btn go big" id="next">${last ? 'See results' : S.mode === 'party' ? 'Next player' : 'Next prompt'} <kbd>Return</kbd></button>
+    <button class="btn go big" id="next">${last ? (TUT ? 'Finish' : 'See results') : S.mode === 'party' ? 'Next player' : 'Next prompt'} <kbd>Return</kbd></button>
     ${missHTML}
     ${showReveal ? revealHTML(P, mineFor(S.i, S.mode === 'party' ? S.players : [p]), true) : `<div class="deeper"><h4>${rec.tier >= 5 ? 'Other deep picks' : 'Could have gone higher with'}</h4>
       ${ex.filter((e) => e.name !== rec.answer).map((e) => `<span class="ex" style="--tc:${TIERS[e.tier - 1].color}">${TIERS[e.tier - 1].sq} ${esc(e.name)}</span>`).join('')}
@@ -778,14 +872,17 @@ function resultCard(rec, beforeKm, fuelMsg) {
   // a short guard so the Return that submitted the answer doesn't also skip this card
   nb.disabled = true; setTimeout(() => { nb.disabled = false; nb.focus({ preventScroll: true }); }, 450);
   nb.onclick = advance;
+  if (TUT) TUT.t.dockTo($('.panel.result'), $('.rgrid'));
 }
 function isLastTurn() {
   if (S.mode === 'endless') return S.fuel <= 0;
+  if (S.tb) return S.tb.turn === S.tb.ids.length - 1;
   if (S.mode === 'party') return S.i === S.prompts.length - 1 && S.turn === S.players.length - 1;
   return S.i === S.prompts.length - 1;
 }
 function advance() {
   if (isLastTurn()) return summary();
+  if (S.tb) { S.tb.turn++; return nextTurn(); }
   if (S.mode === 'party') {
     S.turn++;
     if (S.turn >= S.players.length) { S.turn = 0; S.i++; }
@@ -834,6 +931,7 @@ const modeName = (m) => ({ daily: 'Today’s launch', quick: 'Quick launch', end
 function summary() {
   stopTimer(); controls?.show(false);
   musicLevel(0.32); setMusic('menu');
+  if (S.mode === 'tutorial') return tutorialEnd();
   if (S.mode === 'party') return partySummary();
   if (S.mode === 'online') return onlineSummary();
   const p = S.players[0];
@@ -991,7 +1089,12 @@ function compareScreen(no, back, pasted = '') {
         return `<div class="vr"><span class="vq"><span class="n">${i + 1}</span>${esc(P.q)}</span>${cell(a, a > b)}${cell(b, b > a)}</div>`;
       }).join('');
       const diff = mine.pts - f.pts;
-      const verdict = diff > 0 ? `🏆 You climbed ${fmt(diff * KM_PER_PT)} km higher` : diff < 0 ? `${them} climbed ${fmt(-diff * KM_PER_PT)} km higher` : 'Dead heat: same height';
+      const verdict = diff > 0 ? `🏆 You climbed ${fmt(diff * KM_PER_PT)} km higher` : diff < 0 ? `${them} climbed ${fmt(-diff * KM_PER_PT)} km higher` : (() => {
+        // same height: whoever won more prompts takes it, then whoever had the rarest answers
+        const cb = w !== l ? (w > l ? 'me' : 'them') : countback([{ id: 'me', pts: 0, tiers: mt.slice(0, prompts.length) }, { id: 'them', pts: 0, tiers: f.tiers.slice(0, prompts.length) }]);
+        const same = w === l && JSON.stringify(mt.slice(0, prompts.length).map((x) => x || 0).sort()) === JSON.stringify(f.tiers.slice(0, prompts.length).map((x) => x || 0).sort());
+        return same ? 'Same height, same answers tier for tier: a rematch tomorrow settles it' : cb === 'me' ? `🏆 Same height, but you take it: ${w !== l ? 'you won more prompts' : 'you had the rarest answer'}` : `Same height, but ${them} takes it: ${w !== l ? 'more prompts won' : 'the rarest answer'}`;
+      })();
       body = `<div class="vsbox"><h3>Launch #${f.no}${f.hard ? ' · their run was Hard mode' : ''}</h3>
         <div class="vtot"><div><b>${fmt(mine.pts)}</b><span>You</span></div><div class="vvs">vs</div><div><b>${fmt(f.pts)}</b><span>${them}</span></div></div>
         <div class="verdict">${verdict}</div><p class="sub">Prompts won: you ${w}, ${them} ${l}${prompts.length - w - l ? `, tied ${prompts.length - w - l}` : ''}</p>
@@ -1035,26 +1138,101 @@ function replayDaily() {
   $('#replay').onclick = () => begin({ mode: 'daily', prompts: dailyFor(dkey()), players: [{ name: 'You' }], rerun: true });
   $('#home').onclick = title;
 }
+// Pass & play never ends level: the players tied at the top play tiebreak prompts until one wins.
+function startTiebreak(ids, n) {
+  const used = new Set(S.prompts.map((P) => P.id));
+  const P = pickFresh(BANK.length, S.topic).find((x) => !used.has(x.id)) || pickFresh(BANK.length).find((x) => !used.has(x.id));
+  if (S.tbFrom == null) S.tbFrom = S.prompts.length;
+  S.prompts.push(P); S.i = S.prompts.length - 1; S.turn = 0;
+  S.tb = { ids, n, turn: 0, res: {}, last: n >= MAX_TB };
+  setMusic('play'); musicLevel(0.22);
+  nextTurn();
+}
 function partySummary() {
+  if (S.tb) {
+    const cb = (ids) => countback(ids.map((k) => ({ id: k, pts: 0, tiers: S.players[k].rounds.slice(0, S.tbFrom).map((r) => (r ? r.tier : 0)) })));
+    const out = settle(S.tb.ids, S.tb.res, S.tb.n, cb), n = S.tb.n;
+    S.tb = null;
+    if ('winner' in out) S.tbWin = out.winner; else return startTiebreak(out.again, n + 1);
+  } else if (S.tbWin == null) {
+    const tied = tiedLeaders(S.players.map((p, k) => ({ id: k, pts: p.pts })));
+    if (tied.length) return startTiebreak(tied, 1);
+  }
   const st = standings();
-  const top = st[0].pts, winners = st.filter((p) => p.pts === top);
-  recordResult('longshot', S.players.map((p) => ({ name: p.name, won: p.pts === top && winners.length === 1 })), { mode: 'party' });
+  const top = st[0].pts, winners = [st[0]];
+  recordResult('longshot', S.players.map((p, k) => ({ name: p.name, won: k === st[0].k })), { mode: 'party' });
   setAlt(top * KM_PER_PT);
   sfx.fanfare();
   const deepest = [];
   for (const p of S.players) for (const r of p.rounds) if (r && r.tier >= 5) deepest.push({ p, r });
   render(`<div class="panel summary party">
     <div class="kicker">Pass &amp; play · ${S.prompts.length} prompts</div>
-    <h2 class="band">${winners.length > 1 ? 'A tie at the top!' : `${esc(winners[0].name)} flies highest`}</h2>
+    <h2 class="band">${S.tbWin != null ? `⚡ ${esc(winners[0].name)} wins the tiebreak` : `${esc(winners[0].name)} flies highest`}</h2>
     <div class="podium">${st.map((p, r) => `<div class="pod" style="--pc:${p.color}"><span class="rk">${r === 0 ? '🏆' : r + 1}</span><span class="nm">${esc(p.name)}</span><span class="sqs">${p.rounds.map(sqFor).join('')}</span><span class="km">${fmt(p.pts * KM_PER_PT)} km</span></div>`).join('')}</div>
     <div class="rivals">${rivalryHTML('longshot', S.players.map((p) => p.name))}</div>
     ${deepest.length ? `<div class="deeplist"><h4>Deepest picks</h4>${deepest.sort((a, b) => b.r.tier - a.r.tier).slice(0, 4).map(({ p, r }) => `<span class="ex" style="--tc:${TIERS[r.tier - 1].color}">${TIERS[r.tier - 1].sq} ${esc(r.answer)} <small>${esc(p.name)}</small></span>`).join('')}</div>` : ''}
     <div class="row"><button class="btn go" id="again">Rematch</button><button class="btn ghost" id="home">Home</button></div>
-    <div class="byprompt">${S.prompts.map((P, i) => `<div class="bp"><div class="rq"><span class="n">${i + 1}</span> ${esc(P.q)} <small>Moonshot: ${esc(gem(P))}</small></div>${S.players.map((p) => { const r = p.rounds[i]; const T = r && r.tier ? TIERS[r.tier - 1] : null; return `<div class="bpr" style="--pc:${p.color}"><span class="dot"></span><span class="nm">${esc(p.name)}</span> ${T ? `${T.sq} <b>${esc(r.answer)}</b> <small>${T.name}</small>` : `${MISS_SQ} <small>${r && r.outcome === 'timeout' ? 'out of time' : 'passed'}</small>`}</div>`; }).join('')}${revealHTML(P, mineFor(i, S.players))}</div>`).join('')}</div>
+    <div class="byprompt">${S.prompts.map((P, i) => `<div class="bp"><div class="rq"><span class="n">${S.tbFrom != null && i >= S.tbFrom ? '⚡' : i + 1}</span> ${esc(P.q)} <small>${S.tbFrom != null && i >= S.tbFrom ? 'Tiebreak · ' : ''}Moonshot: ${esc(gem(P))}</small></div>${S.players.filter((p) => !(S.tbFrom != null && i >= S.tbFrom) || p.rounds[i]).map((p) => { const r = p.rounds[i]; const T = r && r.tier ? TIERS[r.tier - 1] : null; return `<div class="bpr" style="--pc:${p.color}"><span class="dot"></span><span class="nm">${esc(p.name)}</span> ${T ? `${T.sq} <b>${esc(r.answer)}</b> <small>${T.name}</small>` : `${MISS_SQ} <small>${r && r.outcome === 'timeout' ? 'out of time' : 'passed'}</small>`}</div>`; }).join('')}${revealHTML(P, mineFor(i, S.players))}</div>`).join('')}</div>
   </div>`, 'scr-panel');
   wireReveal();
   $('#again').onclick = () => begin({ mode: 'party', prompts: pickFresh(PROMPTS, topicPref), players: S.players.map((p) => ({ name: p.name })), opts: { hard: S.hard, steal: S.steal } });
   $('#home').onclick = title;
+}
+
+// ================================================================= TUTORIAL
+// Three real prompts, six lessons, on the shared kit (shared/tutor.js): you do it, it ticks green.
+// Nothing here touches stats, streaks, the answer log or the prompts you have "seen".
+const TUT_IDS = ['fruit', 'dog', 'veg'];
+const TUT_MODE = '<button class="mode tutm" data-mode="tutorial"><span class="mi">🎓</span><span class="mt">Tutorial <small>1 min</small></span><span class="md">New here? Learn it by playing three prompts.</span></button>';
+let TUT = null;
+function stopTutor() { if (TUT) { const t = TUT.t; TUT = null; t.stop('quit'); } }
+function startTutorial() {
+  stopTutor(); unlock();
+  const prompts = TUT_IDS.map((id) => BANK.find((P) => P.id === id)).filter(Boolean);
+  const T = { hold: true, got: {}, t: null };
+  const send = { touch: 'tap <b>Go</b>', keys: 'press <kbd>Return</kbd>' };
+  const onRound = () => !!(S && S.round && !S.round.over);
+  const steps = [
+    { id: 'answer', say: { touch: 'Name any fruit, then tap Go', keys: 'Name any fruit, then press <kbd>Return</kbd>' }, sub: 'The clock waits for you on this one.', point: () => (onRound() ? $('.answer') : null),
+      help: 'Stuck? “Apple” works.', helpAfter: 9, check: () => T.got.hit, enter: () => { T.hold = true; T.got = {}; } },
+    { id: 'ladder', say: 'Rarer answers fly higher', sub: { touch: 'Six heights, 10 to 100 points. Tap <b>Next prompt</b>.', keys: 'Six heights, 10 to 100 points. Press <kbd>Return</kbd>.' }, point: '#next',
+      ok: 'On to prompt two', check: () => !!S && S.i >= 1, enter: () => { T.got = {}; } },
+    { id: 'rare', say: 'Now skip the obvious answer', sub: 'A dog breed most people would forget.', point: () => (onRound() ? $('.answer') : null),
+      help: 'For example: “Whippet”', helpAfter: 12, hold: 1.8, check: () => false, enter: () => { T.hold = true; T.got = {}; } },
+    { id: 'miss', say: 'Next prompt: guess wrong on purpose', sub: 'Type “pizza”. See what a wrong guess costs.', point: () => (onRound() ? $('.answer') : $('#next')),
+      ok: 'No penalty. Only the clock moves.', hold: 1.6, check: () => !!S && S.i === 2 && T.got.miss, enter: () => { T.hold = false; T.got = {}; } },
+    { id: 'clock', say: 'Now a real one. Beat the clock!', sub: `${ROUND_S} seconds a prompt. Stuck? Tap Pass.`, point: () => (onRound() ? $('.prompt .secs') : null),
+      hold: 1.4, check: () => false, enter: (t) => { if (T.over3) t.done(T.over3); } },
+    { id: 'list', say: 'Every answer is listed below', sub: { touch: 'Rarest first. Scroll, then tap <b>Finish</b>.', keys: 'Rarest first. Scroll, then press <kbd>Return</kbd>.' }, point: '#next',
+      ok: 'That’s the whole game!', hold: 0.5, check: () => T.got.end },
+  ];
+  TUT = T;
+  T.t = new Tutor({ game: 'longshot', accent: '#ffd23f', dock: 'top', steps, onEnd: (why) => { if (TUT !== T) return; if (why === 'skip') { TUT = null; title(); } else tutorialEnd(true); } });
+  T.t.start();
+  begin({ mode: 'tutorial', prompts, players: [{ name: 'You' }], rerun: true });
+}
+// a tutorial prompt just ended: tick the lesson it belongs to
+function tutRound(rec) {
+  const T = TUT, t = T.t, tier = rec.tier ? TIERS[rec.tier - 1] : null;
+  if (S.i === 0) { if (t.id === 'answer') t.done(`${tier.name}! +${tier.pts} points`); T.got.hit = true; }
+  else if (S.i === 1 && t.id === 'rare') t.done(rec.tier > 1 ? `${tier.name}! +${tier.pts} points` : 'Liftoff: only +10. Rarer flies higher.');
+  else if (S.i === 2) {
+    T.over3 = tier ? `${tier.name}! +${tier.pts} points` : 'No answer: +0, and no penalty';
+    if (t.id === 'miss') t.done('Straight in! A wrong guess only costs time.');
+    else if (t.id === 'clock') t.done(T.over3);
+  }
+}
+function tutorialEnd(fromKit) {
+  const T = TUT;
+  if (T && !fromKit) { T.got.end = true; return; } // "Finish" pressed: the last lesson ticks, then the kit calls back here
+  TUT = null; stopTimer(); S = null; controls?.show(false); showGauge(false); setAlt(0);
+  setMusic('menu'); musicLevel(0.32); sfx.fanfare();
+  render(`<div class="panel tutdone">${tutorEndHTML({ title: 'Cleared for launch!', icon: '🚀', points: [
+    ['🚀', 'Rarer answers fly higher: 10 to 100 points'], ['⏱️', `${ROUND_S} seconds a prompt. Wrong guesses only cost time`], ['✍️', 'Small typos are fixed for you'], ['🏁', 'Seven prompts. Highest climb wins'],
+  ], buttons: [['Play today’s launch', 'id="tplay"', 'btn go'], ['Again', 'id="tagain"', 'btn'], ['Menu', 'id="tmenu"', 'btn ghost']] })}</div>`, 'scr-panel');
+  $('#tplay').onclick = () => { unlock(); sfx.click(); startMode('daily'); };
+  $('#tagain').onclick = () => { sfx.click(); startTutorial(); };
+  $('#tmenu').onclick = () => { sfx.click(); title(); };
 }
 
 // ================================================================= STATS
