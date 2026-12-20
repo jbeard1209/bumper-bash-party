@@ -25,12 +25,32 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      # A pull request checks only the games it touches (all of them when shared code changes).
+      # Pushes to main and manual runs check every game.
+      - name: Which games does this change touch?
+        id: pick
+        run: |
+          games=all
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            files=$(git diff --name-only HEAD^1 HEAD)
+            if echo "$files" | grep -qE '^(shared/|vendor/|index\.html|sw\.js|tests/|\.github/)'; then games=all
+            else games=$(echo "$files" | grep -oE '^(kart|boxfire|turbo-goal|shardfall|wobble-rush|crown|longshot|popoff|throwdown)/' | sort -u | tr -d '/' | paste -sd, -); fi
+          fi
+          echo "games=$games" >> "$GITHUB_OUTPUT"
+          echo "games to check: ${games:-none}"
       - uses: actions/setup-node@v4
+        if: steps.pick.outputs.games != ''
         with:
           node-version: 22
       - name: Install Playwright with WebKit and Chromium
+        if: steps.pick.outputs.games != ''
         run: |
           npm install --no-save --no-package-lock playwright@1
           npx playwright install --with-deps webkit chromium
       - name: Check every game's Start button on phones
+        if: steps.pick.outputs.games != ''
+        env:
+          GAMES: ${{ steps.pick.outputs.games != 'all' && steps.pick.outputs.games || '' }}
         run: node tests/start-button-check.mjs webkit chromium
