@@ -1,7 +1,7 @@
-{"version":"cefcf7191de8a463","groups":{"core":[["bolt-brawl/index.html",302,"91dea71789fac8439f3f30b4fa9362aef8414ec8"],
+{"version":"90408185a2be735f","groups":{"core":[["bolt-brawl/index.html",302,"91dea71789fac8439f3f30b4fa9362aef8414ec8"],
 ["bonkfall/index.html",238,"82e4195a70b2fbceaa4a451f1f131d2d49d11431"],
 ["gambit/index.html",607,"21bd989fe0b396899a4ab63a88bdf07ec31a954f"],
-["games.json",3686,"e4175f4de8cbe8917738503a9a7ddf2a5f9139a8"],
+["games.json",3670,"8e1bc8aab3dc767b222c8fa9745c0224b41ff03b"],
 ["index.html",43839,"f6432a708f371cc572327caa7f9bbdd7b2d244db"],
 ["manifest.webmanifest",620,"36d6ed195eb682e6400b32adbe5e64ec366d169f"],
 ["music/index.html",6926,"45e85f56cbba1b4086d14e4edb109a9ebe0e937c"],
@@ -374,8 +374,9 @@
 ["throwdown/src/fighter.js",35199,"3782e378e7c6d9ff570cc64b5db23650142ef6dc"],
 ["throwdown/src/grapple.js",6795,"6335f072fcba8064240d86d26585a169a6059eb7"],
 ["throwdown/src/input.js",5603,"8375885be0ea8eb5ee6b0ffd9482a6ecfadcbf0d"],
-["throwdown/src/main.js",96685,"b20c6fbad33122e17391715c3c3efd9e2e048b52"],
+["throwdown/src/main.js",103699,"a3d466227d8943ab14707a357fbcacc5f2f7f730"],
 ["throwdown/src/net.js",3224,"55c2b858877695a8f28e577fbc245789ce4e7056"],
 ["throwdown/src/render.js",24525,"bfd92db20075473bd9762e83639c6cb5456940eb"],
 ["throwdown/src/sim.js",48037,"ad628657ad06829fefd936591b27e1f2661a5b3b"],
-["throwdown/style.css",36283,"13f3cc96eaee4b85fdeec2114c88a09b33bd0632"]]},"external":["https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap","https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;800;900&display=swap","https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Nunito:wght@700;900&display=swap","https://fonts.googleapis.com/css2?family=Rajdhani:wght@600;700&family=Russo+One&display=swap"]}
+["throwdown/src/tutorial.js",2447,"c4049df7e9248516c2b9ca0219b81662f87ef25c"],
+["throwdown/style.css",36842,"9aae71ff2cb2bafa7ef27ef855cbafaef2114865"]]},"external":["https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700;800&display=swap","https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;800;900&display=swap","https://fonts.googleapis.com/css2?family=Oswald:wght@500;700&family=Nunito:wght@700;900&display=swap","https://fonts.googleapis.com/css2?family=Rajdhani:wght@600;700&family=Russo+One&display=swap"]}
