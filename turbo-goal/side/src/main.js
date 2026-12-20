@@ -23,6 +23,9 @@ cfg.name = syncName(cfg.name);
 if (!LEVELS[cfg.level]) cfg.level = 'pro';
 if (!THEMES[cfg.theme]) cfg.theme = 'dusk';
 const saveCfg = () => { setSharedName(cfg.name); store.set('cfg', cfg); };
+// Goal replays: one switch shared with the 3D game (its settings live in 'tg-cfg'), on by default
+const replaysOn = () => { try { const v = JSON.parse(localStorage.getItem('tg-cfg') || '{}'); return v.replays !== false; } catch (e) { return true; } };
+const setReplays = (on) => { try { const v = JSON.parse(localStorage.getItem('tg-cfg') || '{}'); v.replays = !!on; v.replayV2 = 1; localStorage.setItem('tg-cfg', JSON.stringify(v)); } catch (e) { /* private mode */ } };
 const BOT_NAMES = ['Nova', 'Sprocket', 'Blitz', 'Comet', 'Rex', 'Pixel', 'Zephyr', 'Ace', 'Bolt', 'Jinx', 'Vega', 'Echo'];
 
 // ------------------------------------------------------------------ dom
@@ -40,6 +43,7 @@ hud.innerHTML = `
   <div id="sbsub"></div>
   <div id="feed"></div>
   <div id="big"></div>
+  <div id="replaytag">REPLAY <small>${hasTouch ? 'tap to skip' : 'any key skips'}</small></div>
   <div id="labels"></div>
   <div id="kboost" class="kboost"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="40"/><circle class="fg" cx="50" cy="50" r="40"/></svg><b>100</b><small>BOOST</small></div>
   <div id="kboost2" class="kboost p2 hidden"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="40"/><circle class="fg" cx="50" cy="50" r="40"/></svg><b>100</b><small>P2 BOOST</small></div>
@@ -85,10 +89,11 @@ function startMatch(kind, opts = {}) {
   const players = free ? [{ name: cfg.name || 'Player', body: cfg.body0, paint: cfg.paint0, local: 0, team: 0 }]
     : opts.players || buildPlayers({ size, locals, together: cfg.together, level: opts.level || cfg.level, watch: kind === 'watch' || kind === 'attract', remote: opts.remote });
   const game = new Game({ players: players.map((p) => ({ name: p.name, team: p.team, bot: !!p.bot })), mode: free ? 'free' : 'match' });
+  game.replays = kind !== 'attract' && !free && replaysOn();
   const bots = game.cars.map((c, i) => (players[i].bot ? new Bot(c, game, players[i].level || cfg.level) : null));
   const localCars = [];
   players.forEach((p, i) => { if (p.local !== undefined) localCars[p.local] = i; });
-  S = { kind, game, bots, players, localCars, paused: false, prev: snapCars(game), frameEvents: [], free, opts, msgT: 0, labels: [] };
+  S = { kind, game, bots, players, localCars, paused: false, prev: snapCars(game), frameEvents: [], free, opts, msgT: 0, labels: [], rp: newReplay() };
   view.setTheme(opts.theme || cfg.theme);
   view.setCars(players);
   view.clearFx();
@@ -110,6 +115,7 @@ function clearSession() {
   els.labels.innerHTML = '';
   els.big.className = ''; els.big.innerHTML = '';
   els.feed.innerHTML = '';
+  hud.classList.remove('replaying');
   audio.stopEngines();
   showTouch(false);
 }
@@ -164,7 +170,7 @@ function frame(now) {
     const focus = [];
     if (S.kind === 'client') { if (st.cars[S.you]) focus.push(st.cars[S.you]); } else for (const i of S.localCars) if (i !== undefined) focus.push(st.cars[i]);
     if (S.kind === 'watch') { const id = spec.focusId(); if (id !== null && id !== undefined && st.cars[id]) focus.push(st.cars[id]); }
-    st.focus = focus;
+    st.focus = st.replay ? [] : focus;
     view.render(dt, st);
     placeLabels(st);
     updateHud();
@@ -181,7 +187,7 @@ function checkUpright(dt) {
   document.body.classList.toggle('tg-upright', on);
 }
 function simFrame(dt) {
-  const g = S.game;
+  const g = S.game, rawDt = dt;
   if (S.kind === 'watch') { spec.update(); if (spec.skipping && g.phase !== 'over') { let n = 0; while (g.phase !== 'over' && n++ < 6000) { g.update(STEP, botTick); g.takeEvents(); } if (g.phase === 'over') { view.clearFx(); setTimeout(() => endScreen(), 300); } } dt = spec.scale(dt); }
   if (S.paused) return stateFrom(g, null, 1);
   // local players' controls, read once per frame (jump presses are latched until the next tick uses them)
@@ -193,8 +199,67 @@ function simFrame(dt) {
   const ev = g.takeEvents();
   for (const e of ev) handleEvent(e, g.cars);
   if (S.kind === 'host') hostSend(dt, ev);
-  return stateFrom(g, S.prev, Math.min(1, g.acc / STEP));
+  if (!S) return null;
+  const st = stateFrom(g, S.prev, Math.min(1, g.acc / STEP));
+  const rp = S.rp;
+  if (g.phase === 'replay') {
+    if (spec.skipping) { g.skipReplay(); return st; }
+    if (!rp.playing) startReplay(rp);
+    const f = replayFrame(rp, S.kind === 'watch' ? dt : rawDt);
+    if ((replaySkip && rp.shown > 0.3) || rp.t >= rp.end || !f) { g.skipReplay(); stopReplay(rp); replaySkip = false; }
+    return f || st;
+  }
+  if (rp.playing) stopReplay(rp);
+  record(rp, st, g.time);
+  return st;
 }
+// ------------------------------------------------------------------ goal replays
+// The last ~2.3 s before a goal and a beat after it, slowed down as the ball crosses the line,
+// zoomed in on the goal. About 3.5 s; any key or tap skips. Frames are kept at ~30 a second.
+const REPLAY_LEAD = 2.3, REPLAY_TAIL = 0.45;
+let replaySkip = false;
+addEventListener('keydown', (e) => { if (!e.repeat && e.code !== 'Escape' && e.code !== 'KeyP') replaySkip = true; });
+for (const evn of ['pointerdown', 'touchstart']) addEventListener(evn, (e) => { if (!(e.target && e.target.closest && e.target.closest('#gn-tpause, #spec-bar, #screen.show'))) replaySkip = true; }, { capture: true, passive: true });
+function newReplay() { return { frames: [], playing: false, n: 0, goalT: null, lastT: 0, t: 0, start: 0, end: 0, shown: 0, out: null, fx: false }; }
+function record(rp, st, t) {
+  rp.lastT = t;
+  if (rp.n++ % 2) return;
+  rp.frames.push({ t, cars: st.cars.map((c) => ({ x: c.x, y: c.y, th: c.th, vx: c.vx, vy: c.vy, f: c.f, grounded: c.grounded, boosting: c.boosting, turnT: c.turnT, boost: c.boost })), ball: { x: st.ball.x, y: st.ball.y, vx: st.ball.vx, vy: st.ball.vy, ang: st.ball.ang, team: st.ball.team, shot: st.ball.shot, shotKind: st.ball.shotKind } });
+  while (rp.frames.length && rp.frames[0].t < t - 6) rp.frames.shift();
+}
+function startReplay(rp) {
+  const fr = rp.frames;
+  rp.playing = true; rp.shown = 0; rp.fx = false;
+  const last = fr.length ? fr[fr.length - 1].t : 0;
+  const goalT = rp.goalT != null ? rp.goalT : last - 1.3;
+  rp.goalT0 = goalT;
+  rp.end = Math.min(last, goalT + REPLAY_TAIL);
+  rp.start = Math.max(fr.length ? fr[0].t : rp.end, goalT - REPLAY_LEAD);
+  rp.t = rp.start;
+  replaySkip = false;
+  view.clearFx();
+  hud.classList.add('replaying');
+}
+function stopReplay(rp) { rp.playing = false; rp.goalT = null; hud.classList.remove('replaying'); view.clearFx(); }
+function replayFrame(rp, dt) {
+  rp.shown += dt;
+  const near = Math.abs(rp.t - rp.goalT0) < 0.3; // slow motion as it crosses the line
+  const before = rp.t;
+  rp.t = Math.min(rp.end, rp.t + dt * (near ? 0.45 : 1));
+  const fr = rp.frames;
+  if (!fr.length) return null;
+  let i = fr.findIndex((x) => x.t >= rp.t);
+  if (i <= 0) i = Math.max(1, Math.min(fr.length - 1, i < 0 ? fr.length - 1 : 1));
+  const a = fr[Math.max(0, i - 1)], b = fr[Math.min(fr.length - 1, i)];
+  const k = b.t > a.t ? Math.min(1, Math.max(0, (rp.t - a.t) / (b.t - a.t))) : 1;
+  const L = (x, y) => x + (y - x) * k;
+  const cars = b.cars.map((cb, j) => { const ca = a.cars[j] || cb; return { ...cb, x: L(ca.x, cb.x), y: L(ca.y, cb.y), th: lerpA(ca.th, cb.th, k) }; });
+  const ball = { ...b.ball, x: L(a.ball.x, b.ball.x), y: L(a.ball.y, b.ball.y), ang: L(a.ball.ang, b.ball.ang), hidden: false };
+  // the goal explosion again, as the ball goes in
+  if (!rp.fx && before < rp.goalT0 && rp.t >= rp.goalT0 && rp.goal) { rp.fx = true; view.goal(rp.goal.x, rp.goal.y, rp.goal.team); }
+  return { cars, ball, replay: true };
+}
+
 function botTick(gg) {
   if (!S) return;
   for (let i = 0; i < S.bots.length; i++) { const b = S.bots[i]; if (b) gg.setInput(i, b.think(STEP)); }
@@ -222,12 +287,14 @@ function handleEvent(e, cars) {
     case 'reset': if (local) toast('Flip reset!'); break;
     case 'count': if (!quiet) { bigText(`<div class="count">${e.n}</div>`, 0.9); audio.sfx('count'); } break;
     case 'go': if (!quiet) { bigText('<div class="count go">GO!</div>', 0.6); audio.sfx('go'); } break;
+    case 'replay': break;
     case 'kickoff': view.clearFx(); if (!quiet && S.game?.phase !== 'over') { /* countdown follows */ } break;
     case 'overtime': if (!quiet) { bigText('<div class="goaltxt mut">OVERTIME</div><div class="goalsub">Next goal wins</div>', 2.4); audio.sfx('whistle'); } break;
     case 'save': if (!quiet) { feed(`<b class="t${c.team}">${esc(carName(e.car))}</b> saved it!`); audio.sfx('save'); if (local) toast('Save!'); } break;
     case 'shot': break;
     case 'goal': {
       view.goal(e.x, e.y, e.team);
+      if (S.rp) { S.rp.goalT = S.rp.lastT; S.rp.goal = { x: e.x, y: e.y, team: e.team }; }
       if (quiet) break;
       audio.sfx('goal');
       const who = e.scorer >= 0 ? carName(e.scorer) : null;
@@ -423,6 +490,7 @@ function helpScreen(back) {
         <div>🛞 Land your wheels on the ball in the air and you get your flip back.</div>
         <div>🧱 Drive up the walls and along the ceiling. Too slow on the ceiling and you drop.</div>
         <div>👻 Cars pass through each other: only the ball matters.</div>
+        <div>🎬 A short replay plays after each goal: any key or tap skips it (turn it off in Settings).</div>
       </div>
       <div class="row center"><button class="btn primary" data-a="back">Got it</button></div>
     </div>`, { back });
@@ -436,11 +504,14 @@ function settingsScreen() {
       <div class="sec">Graphics</div>
       <div class="row">${opt('quality', 'low', 'Fast')}${opt('quality', 'medium', 'Balanced')}${opt('quality', 'high', 'Sharp')}</div>
       <div class="hint">Graphics changes apply after a reload.</div>
+      <div class="sec">Goal replays</div>
+      <div class="row"><button class="chip ${replaysOn() ? 'on' : ''}" data-a="rep" data-v="1">On (3 s, any key or tap skips)</button><button class="chip ${replaysOn() ? '' : 'on'}" data-a="rep" data-v="0">Off (quick kickoff)</button></div>
       <div class="sec">Sound</div>
       <div class="row"><button class="chip ${audio.isMuted() ? '' : 'on'}" data-a="mute">Sound ${audio.isMuted() ? 'off' : 'on'}</button><button class="chip ${audio.isMusicOn() ? 'on' : ''}" data-a="music">Music ${audio.isMusicOn() ? 'on' : 'off'}</button></div>
       <div class="row center"><button class="btn primary" data-a="back">Done</button><button class="btn" data-a="reload">Apply graphics (reload)</button></div>
     </div>`, {
     refresh: () => settingsScreen(),
+    rep: (b) => { cfg.name = ($('#nm').value || 'Player').slice(0, 14); setReplays(b.dataset.v === '1'); settingsScreen(); },
     mute: () => { audio.toggleMute(); settingsScreen(); },
     music: () => { audio.toggleMusic(); settingsScreen(); },
     back: () => { cfg.name = ($('#nm').value || 'Player').slice(0, 14); saveCfg(); titleScreen(); },
@@ -620,7 +691,7 @@ function clientMsg(d) {
   if (d.t === 'start') {
     clearSession();
     const players = d.players.map((p, i) => ({ ...p, local: i === d.you ? 0 : undefined }));
-    S = { kind: 'client', client: C0, players, you: d.you, localCars: [], snaps: [], cl: { score: [0, 0], clock: MATCH_SECONDS, overtime: false, otT: 0, phase: 'count', mode: 'match', cars: players.map(() => ({ boost: 100 })) }, paused: false, labels: [] };
+    S = { kind: 'client', client: C0, players, you: d.you, localCars: [], snaps: [], rp: newReplay(), cl: { score: [0, 0], clock: MATCH_SECONDS, overtime: false, otT: 0, phase: 'count', mode: 'match', cars: players.map(() => ({ boost: 100 })) }, paused: false, labels: [] };
     view.setTheme(d.theme || 'dusk');
     view.setCars(players); view.clearFx();
     makeLabels();
@@ -661,7 +732,22 @@ function clientFrame(dt) {
   const bb = B.b, ba = A.b;
   const ball = { x: L(ba[0], bb[0]), y: L(ba[1], bb[1]), vx: bb[2], vy: bb[3], ang: bb[4], team: bb[5], shot: !!bb[6], shotKind: bb[6], hidden: B.ph === 'goal' };
   if (S.pendingEv) { const ev = S.pendingEv; S.pendingEv = null; for (const e of ev) handleEvent(e, cars.map((c, i) => ({ ...c, team: S.players[i].team }))); }
-  return { cars, ball };
+  if (!S) return null;
+  const st = { cars, ball }, rp = S.rp;
+  if (B.ph === 'replay') {
+    // a guest can't end the host's replay, but a tap or key takes their own view back to the pitch
+    if (!rp.skipped) {
+      if (!rp.playing) startReplay(rp);
+      const f = replayFrame(rp, dt);
+      if ((replaySkip && rp.shown > 0.3) || rp.t >= rp.end) { rp.skipped = true; stopReplay(rp); replaySkip = false; }
+      else if (f) return f;
+    }
+    return st;
+  }
+  rp.skipped = false;
+  if (rp.playing) stopReplay(rp);
+  record(rp, st, performance.now() / 1000);
+  return st;
 }
 
 // ------------------------------------------------------------------ boot
