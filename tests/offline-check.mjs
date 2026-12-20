@@ -76,6 +76,7 @@ const GAMES = {
     await sleep(2500);
     for (const w of ['apple', 'dog', 'paris']) { await p.keyboard.type(w); await p.keyboard.press('Enter'); await sleep(600); }
   },
+  tbc: async (p) => { await p.locator('[data-mode=test]').first().click({ timeout: 5000 }); await sleep(800); await p.locator('[data-act=start]').first().click({ timeout: 5000 }); },
   popoff: async (p) => {
     await p.locator('text=PLAY').first().click({ timeout: 5000 });
     await sleep(3000);

@@ -28,7 +28,9 @@
 #gn-home:hover{background:rgba(30,26,60,.85)}
 #gn-home:active{transform:scale(.94)}
 #gn-home:focus-visible{outline:3px solid var(--gn-acc,#ffd23f);outline-offset:2px}
-#gn-home.off{opacity:0;pointer-events:none;transform:scale(.85)}
+#gn-home.off{opacity:0;pointer-events:none}
+/* same spot in every game, whatever the game's own button styles say */
+#gn-home{margin:0!important;transform-origin:0 0}
 #gn-home.ask{background:#e8264f;box-shadow:inset 0 0 0 2px rgba(255,255,255,.5),0 4px 18px rgba(232,38,79,.5)}
 @media (max-width:420px),(max-height:420px){#gn-home{height:40px;padding:0 12px 0 9px;font-size:14px}}
 #gn-home.mini{width:40px;min-width:40px;padding:0;justify-content:center}#gn-home.mini span{display:none}#gn-home.mini.ask{width:auto;padding:0 12px 0 9px}#gn-home.mini.ask span{display:inline}

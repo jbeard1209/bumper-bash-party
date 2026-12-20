@@ -220,7 +220,7 @@
   background: rgba(10,8,30,.6); box-shadow: inset 0 0 0 2px rgba(255,255,255,.14); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
 }
 .fe-card .fe-av { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-family: 'Lilita One', sans-serif; font-size: 18px; color: var(--ink); background: linear-gradient(160deg, #fff, var(--acc)); box-shadow: 0 0 0 2px var(--ink); }
-.fe-card input { width: 150px; height: 32px; margin: 0; padding: 0 10px; border: 0 !important; -webkit-appearance: none; appearance: none; border-radius: 8px; color: #fff; background: rgba(255,255,255,.1); font: 900 16px 'Nunito', sans-serif; outline: none; }
+.fe-card input { width: 150px; height: 40px; margin: 0; padding: 0 10px; border: 0 !important; -webkit-appearance: none; appearance: none; border-radius: 8px; color: #fff; background: rgba(255,255,255,.1); font: 900 16px 'Nunito', sans-serif; outline: none; }
 .fe-card input:focus { box-shadow: 0 0 0 2px var(--acc); }
 .fe-card .fe-lv { font-family: 'Lilita One', sans-serif; font-size: 18px; color: var(--acc); }
 .fe-card .fe-xp { width: 150px; }
@@ -230,7 +230,7 @@
 .fe-bl { position: absolute; left: max(6vw, env(safe-area-inset-left)); right: max(4vw, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 22px; font-weight: 800; font-size: 13px; color: rgba(255,255,255,.7); text-shadow: 0 1px 4px rgba(0,0,0,.7); pointer-events: none; }
 .fe-bl > * { pointer-events: auto; }
 .fe-bl .fe-sp { flex: 1; }
-.fe-back { display: inline-flex; align-items: center; gap: 8px; padding: 8px 16px; border-radius: 20px; color: #fff; text-decoration: none; font-weight: 900; background: rgba(10,8,30,.6); box-shadow: inset 0 0 0 2px rgba(255,255,255,.16); }
+.fe-back { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; box-sizing: border-box; padding: 8px 16px; border-radius: 20px; color: #fff; text-decoration: none; font-weight: 900; background: rgba(10,8,30,.6); box-shadow: inset 0 0 0 2px rgba(255,255,255,.16); }
 .fe-back:hover, .fe-back:focus-visible, .fe-back.pad-focus { background: rgba(255,255,255,.18); outline: none !important; }
 .fe-bl kbd { display: inline-grid; place-items: center; min-width: 22px; height: 20px; padding: 0 6px; margin-right: 4px; border-radius: 5px; font: 900 11px 'Nunito', sans-serif; color: var(--ink); background: #fff; box-shadow: 0 2px 0 rgba(0,0,0,.5); }
 /* entrance (add .enter on the first render of the screen only) */
@@ -366,7 +366,7 @@ html[data-gn-game] .gs-head { padding-left: calc(122px + env(safe-area-inset-lef
 .gs .gs-opt:disabled { opacity: .35; cursor: default; }
 .gs .gs-opt.sw { width: 34px; min-width: 34px; padding: 0; border-radius: 50%; background: var(--sw); }
 .gs .gs-opt.sw.on { box-shadow: 0 0 0 3px var(--gs-bg), 0 0 0 5px #fff; }
-.gs input.gs-in, .gs select.gs-in { all: unset; box-sizing: border-box; height: 36px; padding: 0 12px; border-radius: 10px; background: rgba(0,0,0,.3); box-shadow: inset 0 0 0 2px var(--gs-line); font: 900 15px 'Nunito', sans-serif; color: #fff; min-width: 0; width: 100%; max-width: 260px; }
+.gs input.gs-in, .gs select.gs-in { all: unset; box-sizing: border-box; height: 40px; padding: 0 12px; border-radius: 10px; background: rgba(0,0,0,.3); box-shadow: inset 0 0 0 2px var(--gs-line); font: 900 15px 'Nunito', sans-serif; color: #fff; min-width: 0; width: 100%; max-width: 260px; }
 .gs input.gs-in:focus { box-shadow: inset 0 0 0 2px var(--acc); }
 .gs-tip { margin: 6px 0 0; font-size: 13px; font-weight: 700; line-height: 1.35; color: rgba(255,255,255,.66); }
 .gs-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; }
