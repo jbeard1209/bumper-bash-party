@@ -133,7 +133,7 @@ function updateHUD(F, dt) {
   const sec = Math.ceil(F.time);
   H('time').textContent = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
   H('time').parentNode.classList.toggle('low', F.time < 10 && F.phase === 'fight');
-  H('round').textContent = app.train ? 'TRAINING' : F.round >= F.rounds ? `FINAL ROUND` : `ROUND ${F.round} OF ${F.rounds}`;
+  H('round').textContent = app.train ? 'TRAINING' : F.sudden ? 'EXTRA ROUND' : F.round >= F.rounds ? `FINAL ROUND` : `ROUND ${F.round} OF ${F.rounds}`;
   updateGround(F);
 }
 
@@ -343,7 +343,7 @@ function handleEvents(events) {
     const V = app.views;
     switch (e.type) {
       case 'round':
-        if (app.mode === 'fight') { callout(app.train ? 'TRAINING' : e.last ? 'FINAL ROUND' : `ROUND ${e.round}`, 'round', 1.6); sfx('bell'); R.camT = 0; }
+        if (app.mode === 'fight') { callout(app.train ? 'TRAINING' : e.sudden ? 'SUDDEN VICTORY ROUND' : e.last ? 'FINAL ROUND' : `ROUND ${e.round}`, 'round', 1.6); if (e.sudden && !app.train) setTimeout(() => { if (app.fight && app.fight.sudden && app.fight.phase !== 'over') callout('THIS ROUND DECIDES IT', 'small', 2.4); }, 1700); sfx('bell'); R.camT = 0; }
         break;
       case 'fight': callout('FIGHT!', 'go', 0.9); crowd(0.5); break;
       case 'swing': sfx('swing', e.heavy ? 1.3 : 0.8); break;
@@ -406,6 +406,7 @@ function handleEvents(events) {
         // the round's three scorecards, like the broadcast shows them
         setTimeout(() => {
           if (!app.fight || app.fight.phase !== 'end' || !e.cards) return;
+          if (e.sudden) { callout('LEVEL ON THE CARDS: ONE MORE ROUND', 'small', 2.2); return; }
           const who = e.winner < 0 ? 'Even round' : `${app.looks[e.winner].name} takes round ${e.round}`;
           callout(`${who}  ·  ${e.cards.map((c) => c[0] + '-' + c[1]).join('  ')}`, 'small', 2);
         }, 1300);
@@ -773,12 +774,12 @@ function methodHTML(F) {
   const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
   if (r.how === 'dec' || r.how === 'draw') {
     const order = r.winner === 1 ? [1, 0] : [0, 1];
-    return `${esc(r.detail)} <small>${r.totals.map((t) => `${t[order[0]]}-${t[order[1]]}`).join(', ')} · after ${F.rounds} rounds</small>`;
+    return `${esc(r.detail)} <small>${r.totals.map((t) => `${t[order[0]]}-${t[order[1]]}`).join(', ')} · after ${r.sudden ? `${F.rounds - 1} rounds and a sudden-victory round` : `${F.rounds} rounds`}</small>`;
   }
   return `by ${esc(r.detail)} <small>Round ${r.round}, ${clock(r.time)}</small>`;
 }
 // the judges' scorecard: every round, every judge, and what won them over
-const WHY = { dmg: 'damage', landed: 'clean strikes', kd: 'knockdowns', td: 'takedowns', ctl: 'control', sub: 'sub attempts' };
+const WHY = { dmg: 'damage', landed: 'clean strikes', kd: 'knockdowns', td: 'takedowns', ctl: 'control', sub: 'sub attempts', fight: 'did more over the whole fight' };
 function scorecardHTML(F) {
   const n = F.cards[0].length; if (!n) return '';
   const first = [0, 1].map((i) => app.looks[i].name.split(' ')[0]), nm = (i) => esc(first[0] === first[1] ? app.looks[i].name : first[i]);
@@ -788,10 +789,10 @@ function scorecardHTML(F) {
     add('Strikes', d[0].landed, d[1].landed); add('Knockdowns', d[0].kd, d[1].kd); add('Takedowns', d[0].td + d[0].sweep, d[1].td + d[1].sweep); add('Control', d[0].ctl, d[1].ctl, ctlTime); add('Sub attempts', d[0].sub, d[1].sub);
     return out.join(' · ') || 'Nothing landed'; };
   const tot = F.cards.map((c) => c.reduce((a, r) => [a[0] + r[0], a[1] + r[1]], [0, 0]));
-  const stopped = F.result && !['dec', 'draw'].includes(F.result.how);
-  return `<div class="scard"><div class="sc-key"><span class="sc0">${nm(0)}</span> - <span class="sc1">${nm(1)}</span>${stopped ? ' · the cards when it was stopped' : ''}</div>
+  const stopped = F.result && !['dec', 'draw'].includes(F.result.how), sv = !!F.sudden;
+  return `<div class="scard"><div class="sc-key"><span class="sc0">${nm(0)}</span> - <span class="sc1">${nm(1)}</span>${stopped ? ' · the cards when it was stopped' : ''}${sv ? ` · level after ${n - 1} rounds, so the sudden-victory round (SV) ${stopped ? 'was to decide' : 'decided'} it` : ''}</div>
     <table><tr><th></th>${JUDGES.map((J) => `<th>${J.name}<small>${J.likes}</small></th>`).join('')}</tr>
-    ${Array.from({ length: n }, (_, r) => `<tr><th>R${r + 1}</th>${F.cards.map((c, j) => cell(c[r], (F.notes[j] && F.notes[j][r]) || { w: -1, why: [] })).join('')}</tr><tr class="fx"><td colspan="4">${facts(r)}</td></tr>`).join('')}
+    ${Array.from({ length: n }, (_, r) => `<tr${sv && r === n - 1 ? ' class="svr"' : ''}><th>${sv && r === n - 1 ? 'SV' : 'R' + (r + 1)}</th>${F.cards.map((c, j) => cell(c[r], (F.notes[j] && F.notes[j][r]) || { w: -1, why: [] })).join('')}</tr><tr class="fx"><td colspan="4">${facts(r)}</td></tr>`).join('')}
     <tr class="tot"><th>Total</th>${tot.map((t) => `<td><b class="sc${t[0] > t[1] ? 0 : t[1] > t[0] ? 1 : -1}"><i>${t[0]}</i>-<i>${t[1]}</i></b></td>`).join('')}</tr></table></div>`;
 }
 function showResults(w) {
