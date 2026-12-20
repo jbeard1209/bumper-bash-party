@@ -438,3 +438,9 @@ body.watching #touch, body.watching #hud-me, body.watching #hud-dead { display: 
 }
 /* upright phones: the super button used to sit on top of the move stick; it goes above the attack button */
 @media (orientation: portrait) and (max-width: 560px) { .tsup { right: 160px; bottom: 176px; } }
+
+/* tutorial: the lesson card (shared/tutor.js) takes the place of the score bar, which means nothing here */
+body.tutoring #hud-top { display: none; }
+body.tutoring .tut.top { top: calc(env(safe-area-inset-top, 0px) + 8px); }
+@media (max-height: 520px) { body.tutoring .tut.top { width: min(470px, calc(100vw - 380px)); } }
+.tutdone { max-width: 540px; }

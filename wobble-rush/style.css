@@ -303,3 +303,12 @@ body.wr-touch.wr-intro #ctl-panel { display: none; }
 @media (max-height: 500px), (max-width: 560px) { .vbadge .course { padding: 5px 10px 4px; } .vbadge .course .trk { width: 130px; height: 8px; } .vbadge .course small { font-size: 11px; } }
 #hud.split .vbadge .course .trk { width: 140px; }
 .sudden { color: #ffd23f; }
+
+/* ---- tutorial (Wobble School) ---- */
+.fe-pair.three > .fe-item { padding: 0 8px; font-size: 16px; justify-content: center; text-align: center; }
+body.wr-tut #hud-round, body.wr-tut #hud-feed, body.wr-tut #hud-info, body.wr-tut .pos { display: none; }
+body.wr-tut .tut.top { top: calc(env(safe-area-inset-top, 0px) + 8px); }
+/* upright phones: the card sits under the pause button, not over it */
+@media (max-width: 640px) { body.wr-tut .tut.top { top: calc(max(10px, env(safe-area-inset-top, 0px)) + 52px); } }
+@media (max-height: 520px) { body.wr-tut .tut.top { width: min(470px, calc(100vw - 300px)); } }
+.tutdone { max-width: 540px; }

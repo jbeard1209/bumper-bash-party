@@ -19,6 +19,8 @@ import { COLORS, HATS } from './character.js';
 import { initAudio, sfx, playMusic, stopMusic, vol, setVolumes, setMusicRate, beatHit } from './audio.js';
 import { makeTension } from '../../shared/tension.js';
 import { Host, Client } from './net.js';
+import { Tutor, tutorSeen, tutorEndHTML } from '../../shared/tutor.js';
+import { SCHOOL_LESSONS, schoolDone } from './school.js';
 
 const $ = (s) => document.querySelector(s);
 const screen = $('#screen'), hud = $('#hud');
@@ -101,7 +103,7 @@ function bindButtons() {
 const logo = `<div class="logo"><span class="w1">WOBBLE</span><span class="w2">RUSH</span></div>`;
 
 const GO = {
-  title() { app.mode = 'menu'; marks.update([]); ctlPanel.show(false); leaveNet(); document.body.classList.remove('ingame', 'wr-play'); hud.classList.add('hidden'); if (!app.lobby) refreshLobby();
+  title() { stopTutor(); app.mode = 'menu'; marks.update([]); ctlPanel.show(false); leaveNet(); document.body.classList.remove('ingame', 'wr-play'); hud.classList.add('hidden'); if (!app.lobby) refreshLobby();
     const B = window.BRAND;
     show(B ? `<div class="fe-title" style="--acc:${B.games['wobble-rush'].accent}">
       <div class="fe-tl">
@@ -112,7 +114,8 @@ const GO = {
         <div class="fe-menu">
           <button class="fe-item primary" data-go="local">Play<small>1–10 PLAYERS</small></button>
           <button class="fe-item" data-go="online">Play online<small>ROOM CODE</small></button>
-          <div class="fe-pair"><button class="fe-item" data-go="howto">How to play</button><button class="fe-item" data-go="settings">Settings</button></div>
+          ${tutorSeen('wobble-rush') ? '' : '<button class="fe-item" data-go="tutorial">Tutorial<small>NEW? START HERE · 1 MIN</small></button>'}
+          <div class="fe-pair${tutorSeen('wobble-rush') ? ' three' : ''}">${tutorSeen('wobble-rush') ? '<button class="fe-item" data-go="tutorial">Tutorial</button>' : ''}<button class="fe-item" data-go="howto">How to play</button><button class="fe-item" data-go="settings">Settings</button></div>
         </div>
       </div>
       <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>WASD</kbd> move <kbd>Space</kbd> jump <kbd>Shift</kbd> dive <kbd>Q</kbd><kbd>E</kbd> camera</span></div>
@@ -122,6 +125,7 @@ const GO = {
       <div class="menu">
         <button class="btn big primary" data-go="local">Play</button>
         <button class="btn big" data-go="online">Play online</button>
+        <button class="btn" data-go="tutorial">🎓 Tutorial</button>
         <button class="btn" data-go="howto">How to play</button>
         <button class="btn ghost" data-go="settings">Settings</button>
       </div></div>`); },
@@ -168,8 +172,10 @@ const GO = {
     } catch (e) { $('#neterr').textContent = e.message; }
   },
   start() { saveAll(); startShow(); },
+  tutorial() { startTutorial(); },
   howto() {
     show(`<div class="panel">${logo}<h2>How to play</h2>
+      <div class="row" style="justify-content:center;margin:0 0 10px"><button class="btn primary" data-go="tutorial">▶ Play the 1-minute tutorial</button></div>
       <div class="howsteps">
         <div><b>1 · Get through</b>Every round is a short obstacle game: a race, a survival floor, tail tag, a team egg hunt or the final tower.</div>
         <div><b>2 · Jump and dive</b>Jump over gaps and low bars. Dive to go faster, slide under high bars and knock people over.</div>
@@ -206,8 +212,8 @@ const GO = {
     $('#s-sfx').oninput = (e) => { vol.sfx = +e.target.value; setVolumes(); sfx('jump'); };
     screen.querySelectorAll('[data-q]').forEach((b) => b.onclick = () => { cfg.quality = b.dataset.q; saveAll(); screen.querySelectorAll('[data-q]').forEach((x) => x.classList.toggle('on', x === b)); });
   },
-  resume() { app.paused = false; hideScreen(); if (app.watch) spec.hideBar(false); },
-  restart() { if (app.net) return; app.paused = false; hideScreen(); startShow(); },
+  resume() { app.paused = false; hideScreen(); if (app.watch) spec.hideBar(false); if (app.tut && app.tut.t) app.tut.t.show(true); },
+  restart() { if (app.net) return; app.paused = false; hideScreen(); if (app.tut) startTutorial(); else startShow(); },
   leave() { app.paused = false; app.watch = false; spec.stop(); document.body.classList.remove('wr-watch'); playMusic('menu'); if (app.net && app.net.kind === 'host') app.net.host.send({ t: 'menu' }); app.show = null; GO.title(); refreshLobby(); },
   rematch() { if (app.net && app.net.kind === 'client') return; startShow(); },
   next() { if (app.show && app.show.authority) advance(); },
@@ -295,6 +301,7 @@ import { makeBot } from './bots.js';
 function makeBotFor(p) { return makeBot(p, cfg.skill, Math.floor(Math.random() * 1e6)); }
 
 function startShow() {
+  stopTutor();
   initAudio();
   const roster = [];
   const usedC = new Set(), usedH = new Set();
@@ -325,6 +332,56 @@ function startShow() {
   enterGame();
   const msg = app.show.startRound();
   onRoundStart(msg);
+}
+
+// ---------------- tutorial: Wobble School, one move per lesson card ----------------
+function stopTutor() {
+  const T = app.tut; app.tut = null;
+  document.body.classList.remove('wr-tut');
+  if (T && T.t) T.t.stop('quit');
+}
+function startTutorial() {
+  stopTutor(); initAudio(); leaveNet();
+  app.watch = false; spec.stop(); document.body.classList.remove('wr-watch'); app.watchCam = null;
+  const T = app.tut = { did: {}, t: null };
+  app.show = new Show({ roster: [{ id: 0, name: prof[0].name, human: true, color: prof[0].color, hat: prof[0].hat, owner: 'host', slot: 0 }], mode: 'party', seed: 1, authority: true, me: 'host' });
+  app.show.plan = ['school'];
+  const S = app.show;
+  enterGame();
+  onRoundStart(S.startRound());
+  S.setPhase('count'); // no intro card: the lesson cards do the talking
+  const kb = (k) => `<kbd>${k}</kbd>`;
+  const fell = 'Fell in the goo? You pop back at the last flag';
+  const words = {
+    move: { say: { touch: 'Drag the left side to run', keys: `Run with ${kb('W')}${kb('A')}${kb('S')}${kb('D')}` }, sub: 'Head for the gap up ahead' },
+    jump: { say: { touch: 'Tap JUMP to clear the gap', keys: `Press ${kb('Space')} to jump the gap` }, sub: 'Keep running while you jump', point: { touch: '#t-jump' }, help: fell, helpAfter: 9 },
+    dive: { say: { touch: 'Tap DIVE to slide under the bar', keys: `Press ${kb('Shift')} to dive under the bar` }, sub: 'A dive is also a burst of speed', point: { touch: '#t-dive' }, help: 'Run at the bar and dive just before it', helpAfter: 9 },
+    spin: { say: 'Jump over the spinning bars', sub: 'Low bars: jump. High bars: dive.', help: 'Jump when a bar is one step away', helpAfter: 12 },
+    finish: { say: 'Run through the finish arch', sub: 'In a race, first through wins the round', ok: 'Finished!', hold: 1.4 },
+  };
+  const steps = SCHOOL_LESSONS.map((id) => ({
+    id, ...words[id],
+    point: words[id].point && isTouch ? words[id].point.touch : null,
+    check: () => app.tut === T && !!T.did[id],
+    paused: () => app.tut !== T || app.paused || S.phase === 'intro' || S.phase === 'count',
+  }));
+  document.body.classList.add('wr-tut');
+  T.t = new Tutor({ game: 'wobble-rush', accent: '#ff5fa2', dock: 'top', steps, onEnd: (why) => {
+    if (app.tut !== T) return;
+    app.tut = null; document.body.classList.remove('wr-tut');
+    app.paused = false; app.show = null; playMusic('menu');
+    GO.title(); refreshLobby();
+    if (why === 'done') showTutorialDone();
+  } });
+  T.t.start();
+}
+function showTutorialDone() {
+  show(`<div class="panel tutdone">${tutorEndHTML({ title: 'You can wobble!', icon: '👑', points: [
+    ['🎪', '<b>A show is 6 short rounds.</b> A card names each round’s goal.'],
+    ['🏁', '<b>Place well to score.</b> The lowest scores are cut after rounds 3, 4 and 5.'],
+    ['👑', '<b>The final decides it:</b> last one standing wins the show.'],
+    ['💥', '<b>Dive into people</b> to knock them over.'],
+  ], buttons: [['Play a show', 'data-go="local"', 'btn primary'], ['Again', 'data-go="tutorial"', 'btn'], ['All the rules', 'data-go="howto"', 'btn'], ['Menu', 'data-go="title"', 'btn ghost']] })}</div>`);
 }
 
 // always-visible controls card (bottom right of each player's view; top right under Pause on touch)
@@ -372,12 +429,12 @@ function onRoundStart(msg) {
   app.lastPhase = null; app.spect = [0, 0];
   // your best run on this course, replayed as a golden ghost, and a recorder for this run
   app.rec = null; app.best = null; app.bestT = 0; R.setBest(null); app.otShown = false;
-  if (canGhost(S.R) && app.locals.length && !app.watch) {
+  if (canGhost(S.R) && app.locals.length && !app.watch && !app.tut) {
     app.rec = app.locals.map(() => new GhostRec(S.R));
     const g = loadGhost(S.R.id), fit = fitGhost(g, S.R);
     if (fit) { app.best = new GhostPlay(fit, g.t, { color: g.c, hat: g.h }); app.bestT = g.t; R.setBest(app.best.p); }
   }
-  showIntro();
+  if (!app.tut) showIntro();
   setControlsPanel(); ctlPanel.show(true);
   // Beat Bounce plays its own beat (from the round clock), so the regular soundtrack stops
   if (S.R.beatAt) stopMusic(); else playMusic(S.R.type, S.roundNo);
@@ -488,6 +545,8 @@ function stepGame(dt) {
   });
   const before = S.phase;
   S.tick(dt);
+  // tutorial: note each lesson's move the moment it is done (the player may be moved afterwards)
+  if (app.tut) for (const id of SCHOOL_LESSONS) if (!app.tut.did[id] && schoolDone(id, app.locals[0])) app.tut.did[id] = true;
   if (app.rec && S.phase === 'play') app.locals.forEach((p, i) => { if (!p.done && !p.ghost) app.rec[i].add(S.world.t, p); });
   // level when the clock ran out: say so once (host and guests both see the flag)
   if (S.overtime && !app.otShown && S.phase === 'play') { app.otShown = true; sfx('qualify'); app.views.forEach((v, i) => viewMsg(i, 'OVERTIME!', 'good', 2.4)); feed(S.R.type === 'team' ? '⏱ Level! Next score wins' : '⏱ Time is up: last one standing wins'); }
@@ -574,7 +633,7 @@ function onPhase(ph) {
   if (ph === 'over') {
     if (S.authority && app.net && app.net.kind === 'host') app.net.host.send({ t: 'res', r: S.results });
     const R0 = S.R;
-    for (const p of app.locals) {
+    if (!app.tut) for (const p of app.locals) {
       const q = p.qualified;
       const cutNow = S.results && S.results.cut && S.results.cut.includes(p.id);
       const label = R0.type === 'final' || S.lastRound ? (q ? 'CHAMPION!' : 'SO CLOSE!') : cutNow ? 'ELIMINATED' : q ? 'QUALIFIED!' : S.mode === 'knockout' ? 'ELIMINATED' : 'ROUND OVER';
@@ -583,7 +642,7 @@ function onPhase(ph) {
     }
     if (!app.locals.length) bigText('ROUND OVER', 'go');
   }
-  if (ph === 'results') showResults();
+  if (ph === 'results' && !app.tut) showResults();
 }
 
 // ---------------- events → sound, particles, messages ----------------
@@ -618,7 +677,8 @@ function handleEvent(e, remote) {
     case 'respawn': if (mine >= 0) sfx('respawn'); R.fx.puff(e.x, e.y + 0.5, e.z, 12, 0xffffff, 2, 0.6, 1); break;
     case 'finish':
       R.fx.confetti(e.x, e.y + 1, e.z, mine >= 0 ? 160 : 50);
-      if (mine >= 0) {
+      if (mine >= 0 && app.tut) { sfx('qualify'); buzz(mine, 0.45, 120); }
+      else if (mine >= 0) {
         sfx('qualify'); buzz(mine, 0.45, 120);
         const id = S.R.id, tm = S.world.t, old = bests[id];
         const pb = !old || tm < old - 0.05;
@@ -628,7 +688,7 @@ function handleEvent(e, remote) {
         if (rec && p && (!app.bestT || tm < app.bestT - 0.05)) { if (saveGhost(id, rec.done(tm, p, p))) app.bestT = tm; app.rec[mine] = null; }
         viewMsg(mine, `${ordinal(e.rank)}! ${tm.toFixed(1)} s${pb ? (old ? ' · NEW BEST' : '') : ` · best ${old.toFixed(1)}`}`, 'good', 2.2);
       } else sfx('boing', near * 0.5);
-      feed(`${p ? p.name : '?'} finished ${ordinal(e.rank)}`);
+      if (!app.tut) feed(`${p ? p.name : '?'} finished ${ordinal(e.rank)}`);
       break;
     case 'ghostrun': if (mine >= 0) { sfx('respawn'); viewMsg(mine, '👻 GHOST RUN!', 'ghost', 1.6); } R.fx.puff(e.x, e.y + 0.8, e.z, 14, 0xcfeeff, 2, 0.7, 1.2); break;
     case 'ghostlap': if (mine >= 0) { R.fx.puff(e.x, e.y + 1, e.z, 20, 0xcfeeff, 3, 0.8, 1.5); viewMsg(mine, `👻 Ghost lap ${e.tm.toFixed(1)} s`, 'ghost', 1.8); } break;
@@ -767,8 +827,8 @@ function renderHudFrame() {
   const intro = S.phase === 'intro'; if (document.body.classList.contains('wr-intro') !== intro) document.body.classList.toggle('wr-intro', intro);
   const tl = S.timeLeft;
   const mm = Math.floor(tl / 60), ss = Math.floor(tl % 60);
-  const showTimer = S.phase === 'play' && Rd.type !== 'lobby';
-  const roundTag = S.totalRounds === 1 ? 'Single round · win it!' : S.lastRound && S.R.type !== 'final' ? 'FINAL · last one standing wins' : S.cutNext ? `Round ${S.roundNo + 1}${S.totalRounds ? "/" + S.totalRounds : ""} · bottom ${S.cutNext} cut after this` : S.totalRounds ? `Round ${S.roundNo + 1}/${S.totalRounds}` : `Round ${S.roundNo + 1}`;
+  const showTimer = S.phase === 'play' && Rd.type !== 'lobby' && !app.tut;
+  const roundTag = app.tut ? 'Tutorial' : S.totalRounds === 1 ? 'Single round · win it!' : S.lastRound && S.R.type !== 'final' ? 'FINAL · last one standing wins' : S.cutNext ? `Round ${S.roundNo + 1}${S.totalRounds ? "/" + S.totalRounds : ""} · bottom ${S.cutNext} cut after this` : S.totalRounds ? `Round ${S.roundNo + 1}/${S.totalRounds}` : `Round ${S.roundNo + 1}`;
   setHTML('#hud-round', `<span class="ic">${Rd.icon}</span>${esc(Rd.name)}<small>${roundTag}</small>`);
   setHTML('#hud-timer', showTimer ? (S.overtime ? 'OT' : `${mm}:${String(ss).padStart(2, '0')}`) : '');
   $('#hud-timer').classList.toggle('low', showTimer && (tl < 10 || S.overtime));
@@ -948,8 +1008,9 @@ function togglePause() {
   if (app.paused) {
     releasePointer();
     show(`<div class="panel narrow"><h2>Paused</h2>${app.net ? '<p class="muted small">Online games keep running.</p>' : ''}
-      <button class="btn primary big" data-go="resume">Resume</button>${app.net ? '' : '<button class="btn" data-go="restart">Restart show</button>'}<button class="btn" data-go="settings">Settings</button><button class="btn ghost" data-go="leave">Leave show</button></div>`);
+      <button class="btn primary big" data-go="resume">Resume</button>${app.net ? '' : `<button class="btn" data-go="restart">${app.tut ? 'Restart tutorial' : 'Restart show'}</button>`}<button class="btn" data-go="settings">Settings</button><button class="btn ghost" data-go="leave">${app.tut ? 'Leave tutorial' : 'Leave show'}</button></div>`);
   } else hideScreen();
+  if (app.tut && app.tut.t) app.tut.t.show(!app.paused);
 }
 $('#hud-pause').addEventListener('click', () => togglePause());
 // switching tabs or apps pauses a local show

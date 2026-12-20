@@ -20,6 +20,8 @@ import { makeSpectator, runFor } from '../../shared/spectate.js';
 import { Host, Client } from './net.js';
 import { TIERS, freshLadder, rankOf, ladderBotLevel, nextLadderMatch, applyResult, skillAt } from './ladder.js';
 import { touchPause } from '../../shared/touchpause.js';
+import { Tutor, tutorSeen, tutorEndHTML } from '../../shared/tutor.js';
+import { tutorialSetup, prepare as tutPrepare, keepGoing as tutKeepGoing, Sparring, lessonIds, lessonStart, lessonStep, lessonDone, sparStage, TUT_YOU, TUT_BOT } from './tutorial.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
@@ -197,12 +199,13 @@ function startMatch(setup, opts = {}) {
   }
   match = {
     g, setup, guest, localIds, locals,
-    brains: guest ? [] : g.players.filter((p) => !p.human).map((p) => new BotBrain(g, p)),
+    brains: guest ? [] : opts.tutorial ? [new Sparring(g, g.byId(TUT_BOT))] : g.players.filter((p) => !p.human).map((p) => new BotBrain(g, p)),
     guestInputs: new Map(), acc: 0, netT: 0, evBuf: [], over: false, endShown: false, startT: performance.now(),
     paused: false, lastSuperReady: new Map(), ladder: opts.ladder || null,
   };
   if (guest) { match.snapTime = 0; match.predict = new Map(); }
   match.watch = !guest && !opts.ladder && g.players.every((p) => !p.human);
+  if (opts.tutorial) { tutPrepare(g); match.tut = { spar: match.brains[0], L: null, t: null }; }
   if (match.watch) spec.start(); else spec.stop();
   document.body.classList.toggle('watching', match.watch);
   R.buildArena(g);
@@ -212,9 +215,9 @@ function startMatch(setup, opts = {}) {
   document.body.classList.add('playing');
   hideScreens();
   // play of the match: record as we go (not for bots-only watching, which has its own skip controls)
-  match.rec = match.watch ? null : new Highlights();
+  match.rec = match.watch || match.tut ? null : new Highlights();
   buildHud();
-  startBriefing();
+  if (match.tut) announce('GO!', '', 1.1, '#ffd43b'); else startBriefing(); // the tutorial's cards do the explaining
   sfx('spawn');
 }
 
@@ -223,6 +226,8 @@ function clearMatch() {
   R.celebrate = null; R.focusCelebrate = false;
   $('#brief').className = ''; $('#brief').innerHTML = ''; $('#potm').className = ''; document.body.classList.remove('replaying', 'briefing');
   if (!match) return;
+  if (match.tut && match.tut.t) { const t = match.tut.t; match.tut.t = null; t.stop('quit'); }
+  document.body.classList.remove('tutoring');
   $('#labels').innerHTML = '';
   match = null;
   spec.stop();
@@ -363,6 +368,7 @@ function updateMatch(dt) {
   const guides = [];
   m.locals.forEach((l, i) => { const p = g.byId(l.id); guides.push(p ? guideFor(raws[i], p) : null); });
   R.setAimGuides(m.paused || m.briefing ? [] : guides);
+  if (m.tut && m.tut.t) { const on = !m.paused && !rotateBlocking(); if (m.tut.on !== on) { m.tut.on = on; m.tut.t.show(on); } }
   if (m.briefing) briefingTick();
   if (m.paused || m.briefing) return;
 
@@ -414,6 +420,7 @@ function updateMatch(dt) {
     for (const b of m.brains) inputs.set(b.p.id, { ...b.update(STEP) });
     for (const [id, gi] of m.guestInputs) { inputs.set(id, gi); gi.fire = gi.fireHeld; gi.dodge = false; if (gi.sup && !gi.supHeld) gi.sup = false; }
     g.update(STEP, inputs);
+    if (m.tut) { if (m.tut.L) lessonStep(m.tut.L, g, first ? inputs.get(TUT_YOU) : null); tutKeepGoing(g); }
     if (first) { for (const li of localInputs.values()) li.dodge = false; first = false; }
     const evs = g.events.splice(0);
     for (const e of evs) handleEvent(e);
@@ -1070,6 +1077,7 @@ function showHome() {
         ${welcomeHTML()}
         <div class="fe-menu">
           <button class="fe-item primary" id="h-play">Play<small>THIS DEVICE + BOTS</small></button>
+          ${tutorSeen('shardfall') ? '' : '<button class="fe-item" id="h-tut">Tutorial<small>NEW? START HERE · 1 MIN</small></button>'}
           <button class="fe-item online" id="h-online">🌐 Play online<small>SEPARATE DEVICES</small></button>
           <button class="fe-item" id="h-ladder">🏆 Ranked ladder<small>${ladderTag()}</small></button>
           <button class="fe-item" id="h-feat">⭐ Featured<small>${featTag()}</small></button>
@@ -1084,6 +1092,7 @@ function showHome() {
     ${welcomeHTML()}
     <div class="homebtns">
       <button class="btn big go" id="h-play">▶ Play on this device</button>
+      <button class="btn big" id="h-tut">🎓 Tutorial</button>
       <button class="btn big" id="h-ladder">🏆 Ranked ladder</button>
       <button class="btn big" id="h-feat">⭐ Featured: ${featTag()}</button>
       <button class="btn big" id="h-surprise">🎲 Surprise me</button>
@@ -1119,6 +1128,7 @@ function showHome() {
   $('#h-heroes').onclick = () => { sfx('click'); showHeroes(); };
   $('#h-ladder').onclick = () => { sfx('click'); leaveOnline(); S.role = 'local'; showLadder(); };
   $('#h-how').onclick = () => { sfx('click'); showHow(); };
+  if ($('#h-tut')) $('#h-tut').onclick = () => { sfx('click'); startTutorial(); };
   $('#h-set').onclick = () => { sfx('click'); showSettings(); };
 }
 
@@ -1305,6 +1315,63 @@ function launch() {
   startMatch(setup);
 }
 
+// ======================= tutorial =======================
+// A real match in the Training Yard against one Sparring Bot (tutorial.js), taught one move at a
+// time by the shared lesson card. The words name the controls this player is holding.
+const TUT_KEYS = {
+  mouse: { move: 'W A S D', shoot: 'Click', dodge: 'Shift', sup: 'Space' },
+  keysL: { move: 'W A S D', shoot: 'F', dodge: 'Space', sup: 'G' },
+  keysR: { move: 'the arrow keys', shoot: '.', dodge: ',', sup: '/' },
+  pad0: { move: 'the left stick', shoot: 'RT', dodge: 'A', sup: 'LT' },
+};
+TUT_KEYS.pad1 = TUT_KEYS.pad0;
+function startTutorial() {
+  initAudio(); leaveOnline(); S.role = 'local';
+  const me = S.locals[0] || { name: 'You', hero: 'nova', scheme: isTouch ? 'touch' : 'mouse' };
+  startMatch(tutorialSetup({ name: me.name || 'You', hero: me.hero }), { tutorial: true });
+  const m = match, g = m.g, T = m.tut, scheme = m.locals[0].scheme, touch = scheme === 'touch', k = TUT_KEYS[scheme] || TUT_KEYS.mouse;
+  const kb = (t) => (/stick|keys/.test(t) ? t : `<kbd>${t}</kbd>`);
+  const far = () => { const a = g.byId(TUT_YOU), b = g.byId(TUT_BOT); return a && b && hypot(a.x - b.x, a.y - b.y) > (HEROES[a.hero].attack.range || 3); };
+  const words = {
+    move: { say: touch ? 'Drag on the left side to move' : `Move with ${kb(k.move)}`, sub: 'Take a walk around the yard' },
+    shoot: { say: touch ? 'Tap ● to shoot the Sparring Bot' : scheme === 'mouse' ? `Aim with the mouse. ${kb(k.shoot)} to shoot` : `Press ${kb(k.shoot)} to shoot the Sparring Bot`, sub: touch || scheme !== 'mouse' ? 'It aims by itself at the nearest enemy' : 'Hit the Sparring Bot', point: touch ? '#tj-atk' : null, help: 'Too far away? Walk closer first', helpAfter: 6 },
+    aim: { say: 'Drag ●, then let go, to aim', sub: 'For shots a tap would miss', point: '#tj-atk', help: 'Hold ●, slide your thumb toward the bot, let go', helpAfter: 8 },
+    dodge: { say: touch ? 'Tap DODGE to roll' : `Press ${kb(k.dodge)} to dodge roll`, sub: 'Nothing can hit you mid-roll. It fights back now!', point: touch ? '#tb-dodge' : null },
+    super: { say: touch ? 'Your ★ Super is ready. Tap ★' : `Your ★ Super is ready. Press ${kb(k.sup)}`, sub: 'Every hit you land charges it', point: touch ? '#tj-sup' : null, help: 'Too far away? Walk closer first', helpAfter: 7 },
+    ko: { say: 'Knock out the Sparring Bot', sub: 'Keep hitting until its health bar is empty', ok: 'Knockout!', hold: 1.3, help: 'No ammo? The 3 bars refill by themselves', helpAfter: 12 },
+  };
+  const steps = lessonIds(touch).map((id) => ({
+    id, ...words[id],
+    enter: () => { T.L = lessonStart(id, g); T.spar.stage = sparStage(id); },
+    check: () => match === m && T.L && T.L.id === id && lessonDone(T.L, g),
+    paused: () => match !== m || m.paused || rotateBlocking(),
+  }));
+  document.body.classList.add('tutoring');
+  T.t = new Tutor({ game: 'shardfall', accent: '#ffd43b', dock: 'top', steps, onEnd: (why) => {
+    if (match !== m || !T.t) return;
+    T.t = null;
+    $('#pause').classList.add('hidden');
+    clearMatch(); startAttract();
+    if (why === 'done') showTutorialDone(); else showHome();
+  } });
+  T.t.start();
+  // the help line for a learner who is out of reach names the fix, whatever the lesson
+  T.far = far;
+}
+function showTutorialDone() {
+  const scr = $('#screen'); scr.className = 'show how';
+  scr.innerHTML = `<div class="panel tutdone">${tutorEndHTML({ title: 'You’re ready to brawl!', icon: '🤖', points: [
+    ['🎯', '<b>Every mode has its own goal.</b> A card shows it before each match.'],
+    ['★', '<b>Hits charge your Super.</b> Each robot has a different one.'],
+    ['💚', '<b>Hurt? Stop fighting for 3 seconds</b> and you heal by yourself.'],
+    ['🌿', '<b>Bushes hide you</b> until you attack or an enemy gets close.'],
+  ], buttons: [['Play a match', 'id="td-play"', 'btn go'], ['Again', 'id="td-again"', 'btn'], ['All the rules', 'id="td-how"', 'btn'], ['Menu', 'id="td-home"', 'btn ghost']] })}</div>`;
+  $('#td-play').onclick = () => { sfx('click'); S.role = 'local'; showLobby(); };
+  $('#td-again').onclick = () => { sfx('click'); startTutorial(); };
+  $('#td-how').onclick = () => { sfx('click'); showHow(); };
+  $('#td-home').onclick = () => { sfx('click'); showHome(); };
+}
+
 // ======================= ranked ladder =======================
 function ladderStore() { const L = store.get('ladder', null); return L && typeof L.pts === 'number' ? L : freshLadder(); }
 function ladderTag() { const r = rankOf(ladderStore().pts); return `${r.icon} ${r.full.toUpperCase()}`; }
@@ -1380,6 +1447,7 @@ function showHow() {
   const scr = $('#screen'); scr.className = 'show how';
   scr.innerHTML = `<div class="panel howp">
     <div class="ptitle">How to play</div>
+    <div class="row" style="justify-content:center;margin:0 0 10px"><button class="btn go" id="how-tut">▶ Play the 1-minute tutorial</button></div>
     <div class="howsteps">
       <div><b>1 · Move and aim</b>${isTouch ? 'Left stick moves. Tap the attack button to shoot the nearest enemy, or drag it to aim and let go to shoot.' : 'WASD moves, the mouse aims, click attacks (or hold F to shoot the nearest enemy, no aiming). Shift dodges.'}</div>
       <div><b>2 · Charge your ★ Super</b>Every hit fills your Super bar. When it glows, press ${isTouch ? 'the ★ button' : 'Space'} for your hero's big move.</div>
@@ -1395,6 +1463,7 @@ function showHow() {
     </div>
     <div class="row end"><button class="btn go" id="how-ok">Got it</button></div></div>`;
   $('#how-ok').onclick = () => { sfx('click'); showHome(); };
+  $('#how-tut').onclick = () => { sfx('click'); startTutorial(); };
 }
 
 function showSettings() {
@@ -1612,7 +1681,7 @@ function loop(now) {
 
 // pause menu buttons
 $('#p-resume').onclick = () => togglePause();
-$('#p-restart').onclick = () => { if (S.role !== 'local') return; $('#pause').classList.add('hidden'); const lad = match && match.ladder; clearMatch(); if (lad) startLadderMatch(lad.pick); else launch(); };
+$('#p-restart').onclick = () => { if (S.role !== 'local') return; $('#pause').classList.add('hidden'); const lad = match && match.ladder, tut = match && match.tut; clearMatch(); if (tut) startTutorial(); else if (lad) startLadderMatch(lad.pick); else launch(); };
 $('#p-quit').onclick = () => { $('#pause').classList.add('hidden'); if (S.role === 'guest') leaveOnline(); clearMatch(); startAttract(); if (S.role === 'host') showLobby(); else showHome(); };
 
 // debugging / tests
