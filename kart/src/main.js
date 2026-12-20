@@ -11,6 +11,7 @@ import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { Kart, collideKarts, laneX, DASH_COST, ZAP_COST, CLASSES, CLASS_IDS, PLAYER_COLORS, PLAYER_CSS, PAINT_NAMES, TRAILS } from './kart.js';
 import { Recorder } from './replay.js';
 import { MODES, StarMode, BombMode, BOLT_MATS, PracticeMode, PRACTICE_STEPS } from './modes.js';
+import { flyPose, FLY_SECONDS, FLY_MAX_MS } from './flyover.js';
 import { itemShowcase } from './track.js';
 import { makeSky, makeHills, Particles } from './world.js';
 import { hasTaunt, hasPose, getPose, playTaunt, recordTaunt, recordPose, clearTaunt, clearPose, Puppet, showPodium } from './record.js';
@@ -161,6 +162,7 @@ for (let i = 0; i < 4; i++) {
   if (!HORNS[st.horn]) st.horn = ['beep', 'air', 'duck', 'bell'][i];
 }
 if (settings.vote === undefined) settings.vote = 1; // vote on the next round between rounds
+if (settings.flyover === undefined) settings.flyover = 1; // camera flyover of each round's hazard before the 3-2-1
 if (settings.replays === undefined) settings.replays = 1; // slow-motion replay of each round's winning grab
 // v2: two humans get a crowd of CPU karts by default (Star Chase is best with 4+ karts)
 if (!settings.classes) settings.classes = ['allround', 'racer', 'bruiser', 'techie'];
@@ -690,6 +692,7 @@ function renderSetup() {
         </section>`}
         <details class="gs-sec gs-more" data-more="match"${uiOpen.match ? ' open' : ''}><summary>More options</summary>
           ${watch ? '' : row('Next round', optButtons('vote', [1, 0], ['🗳️ Vote', '🎲 Surprise me']))}
+          ${row('Hazard preview', optButtons('flyover', [1, 0], ['🎥 Flyover', 'Off']))}
           ${row('Replays', optButtons('replays', [1, 0], ['⏪ Winning grab', 'Off']))}
         </details>
       </div>
@@ -797,12 +800,61 @@ function showIntro(M) {
       </section>
       ${game.round > 1 ? `<section class="gs-sec"><h3>Standings</h3>${standingsHTML()}</section>` : ''}`,
     '<button class="gs-go" id="b-ready">Ready!</button>');
-  $('b-ready').onclick = beginCountdown;
-  if (game.watch) { const r = game.round; setTimeout(() => { if (game.watch && game.round === r && game.state === 'intro') beginCountdown(); }, 3000 / spec.speed); }
+  $('b-ready').onclick = startFlyover;
+  if (game.watch) { const r = game.round; setTimeout(() => { if (game.watch && game.round === r && game.state === 'intro') startFlyover(); }, 3000 / spec.speed); }
+}
+
+// ---------------------------------------------------------------- hazard flyover
+// After Ready, one full-screen camera starts on this round's hazard and glides back to the start
+// line (flyover.js), then the 3-2-1 begins. It is the same shot for every player: split-screen
+// shares it, and online guests draw it from the host's progress. Any tap, key or pad button
+// skips it, and it can never run past 3 seconds. Nothing is created for it (no lights, meshes or
+// materials): it only moves the menu camera.
+const flyLabel = (M) => `<div class="flytag"><span>${M.info.fly}</span><i>${touch.enabled ? 'Tap to skip' : 'Any key to skip'}</i></div>`;
+const padHeld = () => { try { return [...(navigator.getGamepads ? navigator.getGamepads() : [])].some((p) => p && p.buttons.some((b) => b.pressed)); } catch { return false; } };
+function startFlyover() {
+  if (game.state !== 'intro') return;
+  const M = game.mode.constructor;
+  if (!settings.flyover || game.practice || !M.info.fly) { beginCountdown(); return; }
+  game.state = 'flyover';
+  game.fly = { t: 0, p: 0, at: performance.now(), focus: game.mode.flyFocus(), side: game.mode.seed % 2 ? 1 : -1, skip: false, pad: padHeld() };
+  screenEl.className = 'clear flyover';
+  screenEl.innerHTML = flyLabel(M);
+}
+function flyTick(dt) {
+  const f = game.fly;
+  f.t += dt; f.p = Math.min(1, f.t / FLY_SECONDS);
+  const pad = padHeld(); if (pad && !f.pad) f.skip = true; f.pad = pad;
+  if (f.skip || f.p >= 1 || performance.now() - f.at >= FLY_MAX_MS - 60) beginCountdown();
+}
+// a press that started the flyover (Space on Ready) must not also skip it: only later presses count
+function flySkip(e) {
+  const f = game.fly;
+  if (game.state !== 'flyover' || !f || e.repeat || e.timeStamp <= f.at) return;
+  f.skip = true; // the host or local game ends it for everyone; an online guest just gets their own view back early
+  if (game.role === 'client') screenEl.innerHTML = '';
+}
+window.addEventListener('keydown', flySkip);
+window.addEventListener('pointerdown', flySkip);
+function flyCamera(W, H, list) {
+  const f = game.fly, vk = viewKarts(), portrait = W / H < 1;
+  // finish on the chase camera (one player), or on the middle of the start line (split screen)
+  const k = vk.length === 1 ? vk[0] : null;
+  const kx = k ? k.x : 0, kz = k ? k.z : vk.length ? vk.reduce((a, q) => a + q.z, 0) / vk.length : 0;
+  const end = { x: kx * 0.55, y: 5.4, z: kz - 10.5, lx: kx * 0.75, ly: 1.6, lz: kz + 12, fov: portrait ? 74 : 62 };
+  const p = f.ps === undefined ? f.p : (f.ps += (f.p - f.ps) * 0.25); // guests smooth the host's 30-a-second progress
+  const c = flyPose(p, f.focus, end, f.side, portrait);
+  mainCam.position.set(c.x, c.y, c.z);
+  mainCam.lookAt(c.lx, c.ly, c.lz);
+  mainCam.fov = c.fov; mainCam.aspect = W / H; mainCam.updateProjectionMatrix();
+  placeSun((c.z + c.lz) / 2 - 20);
+  list.push({ cam: mainCam, x: 0, y: 0, w: W, h: H, before: () => { clearView(mainCam, null); sky.position.copy(mainCam.position); hills.position.z = c.z; } });
 }
 
 function beginCountdown() {
-  if (game.state !== 'intro') return;
+  if (game.state !== 'intro' && game.state !== 'flyover') return;
+  game.fly = null;
+  for (const cam of chaseCams) if (cam) cam.userData.init = false; // snap, don't glide in from where the intro left them
   screenEl.innerHTML = '';
   hudEl.classList.remove('hidden');
   game.state = 'countdown'; game.countdown = 3.2; game.lastCount = 4;
@@ -1181,9 +1233,11 @@ function render(dt) {
   for (const k of game.karts) { k._vis = k.group.visible; k._blobVis = k.blob.visible; }
   const W = window.innerWidth, H = window.innerHeight;
   const replaying = game.state === 'replay' && game.replay && game.replay.k;
-  const views = replaying ? [] : viewKarts();
+  const flying = game.state === 'flyover' && game.fly && !(game.role === 'client' && game.fly.skip);
+  const views = replaying || flying ? [] : viewKarts();
   const list = [];
   if (replaying) replayCamera(W, H, list);
+  else if (flying) flyCamera(W, H, list);
   else if (views.length) {
     const n = views.length;
     const cols = n === 1 ? 1 : 2, rows = n <= 2 ? 1 : 2;
@@ -1354,6 +1408,7 @@ function hostBroadcast(dt) {
     tl: m.timeLeft, hud: game.karts.map((k) => m.hudText(k)), k: game.karts.map(packKart),
     m: m.netState(), mp: (game.matchPoint || []).map((k) => k.idx),
     hudOn: !hudEl.classList.contains('hidden'), ev: game.net.takeEvents(),
+    fly: game.state === 'flyover' && game.fly ? +game.fly.p.toFixed(3) : 0,
     rp: game.state === 'replay' && game.replay ? [game.replay.k.idx, +game.replay.p.toFixed(3), game.replay.side] : 0,
   };
   const html = screenEl.innerHTML;
@@ -1393,6 +1448,10 @@ function onHostMessage(d) {
     if (!game.replay || game.replay.k !== k) game.replay = { k, p: d.rp[1], ps: d.rp[1], side: d.rp[2] };
     game.replay.p = d.rp[1];
   } else game.replay = null;
+  if (d.st === 'flyover') {
+    if (!game.fly || game.fly.key !== key) game.fly = { key, p: d.fly, ps: d.fly, at: performance.now(), focus: m.flyFocus(), side: m.seed % 2 ? 1 : -1, skip: false };
+    game.fly.p = d.fly;
+  } else if (game.fly) { game.fly = null; for (const cam of chaseCams) if (cam) cam.userData.init = false; }
   if (d.st !== 'results') game.myVote = undefined;
   if (d.taken) for (const id of d.taken) if (!m.track.taken.has(id)) m.track.takeId(id);
   d.k.forEach((a, i) => { if (game.karts[i]) game.karts[i].net = a; });
@@ -1408,7 +1467,7 @@ function onHostMessage(d) {
   }
   if (d.scr !== undefined) {
     screenEl.className = d.scrCls;
-    screenEl.innerHTML = d.scr;
+    screenEl.innerHTML = d.st === 'flyover' && game.fly && game.fly.skip ? '' : d.scr;
     const btns = screenEl.querySelectorAll('button');
     if (btns.length) {
       btns.forEach((b) => b.remove());
@@ -1522,7 +1581,7 @@ function skipWatch() {
   runFor(30, () => {
     if (!game.watch) return true;
     const st = game.state;
-    if (st === 'intro') { screenEl.innerHTML = ''; game.state = 'play'; center('', false); return false; }
+    if (st === 'intro' || st === 'flyover') { screenEl.innerHTML = ''; game.fly = null; game.state = 'play'; center('', false); return false; }
     if (st === 'countdown') { game.state = 'play'; center('', false); return false; }
     if (st === 'play') { simulate(1 / 30, true); return false; }
     if (st === 'finish') {
@@ -1551,6 +1610,7 @@ function tick(dt) {
     if (game.state === 'play' || game.state === 'countdown') showPause();
     else if (game.state === 'paused') resume();
   }
+  if (game.state === 'flyover') flyTick(dt);
   if (game.state === 'countdown') {
     game.countdown -= dt;
     const n = Math.ceil(game.countdown - 0.2);
