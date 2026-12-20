@@ -168,3 +168,17 @@ so your own throne is always nearest you.
 - Real games (deny sims, 90 each): all within noise except the Runner (~32%: bots do better without it).
 - CPU: Sharp en 1.3, Elite en 2.6. Sharp beats Normal 57-23, Elite beats Sharp 55-25, Normal beats Chill 30-0.
 - 123 puzzles rebuilt and verified under these rules.
+
+## Master CPU + ladder rebuild (Dec 20 night)
+- Person asked for a "Stockfish" level. A perfect bot is not possible in a live game with no turns; Master is the strongest
+  this search can do. Levels (ai.js LEVELS): Sharp h4 c22 en1.3, Elite h6 c30 en2.6, Master h8 c40 samples 2 en2.6, all save 0.
+- What helped: longer look-ahead (horizon 4 -> 6 -> 8; 12 and 16 were WORSE), dropping the save-for-a-big-card plan
+  (save 0: 78-22 on its own), 2 averaged look-aheads per idea. What did not: a "rival's best answer" second ply (4x cost,
+  no gain), own side also playing in look-aheads, value weights (def/press/danger/army +-60%: no gain), margin, faster thinking.
+- 100-game results: Master v old Elite 176-24 (200 games), Master v Elite 143-57 (200), Elite v Sharp 73-27,
+  Sharp v Normal 152-48 (200), Normal v Chill 100-0.
+- Browser fix: with a per-frame time budget, ideas used to be weighed against boards from different moments, which erased
+  Master's edge (31-29). Each decision now works from one snapshot (job.snap): 40-20 under the same budget.
+- Runner deny sims (100 games): Normal 38%, Sharp 43%, Elite 41%, Master 65%. It is strong in good hands and wasted by
+  weak bots, so its stats are unchanged.
+- Sideways phones: hand cards 56x82 with 10.5px name/stat text (was 46x70, 8px).

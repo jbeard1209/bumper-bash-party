@@ -117,7 +117,7 @@ function pathTarget(R, p, b) {
     if (d < bd) { bd = d; k = i; }
   }
   // stepping stones we've already landed on stay behind us while we're in the air past them
-  if (b.landPass !== undefined && b.landPass >= k && b.landPass < P.length - 1) { const a = pos(P[b.landPass]); if (Math.hypot(p.x - a.x, p.z - a.z) < 4) k = b.landPass + 1; }
+  if (b.landPass !== undefined && b.landPass >= k && b.landPass < P.length - 1) { const a = pos(P[b.landPass]); if (Math.hypot(p.x - a.x, p.z - a.z) < (P[b.landPass].keep || 4)) k = b.landPass + 1; } // keep: long floaty hops (Moon Hop)
   if (P[k].step) { if (p.y >= P[k].y - 0.3 && bd < 2.2 && k < P.length - 1) k++; }
   // a stepping stone: only move on once we've actually landed on it (else we fly past it)
   else if (P[k].land) {
@@ -166,6 +166,13 @@ export function thinkBot(p, W, R, dt, others) {
   inp.jump = b.jumpT > 0; inp.dive = b.diveT > 0;
   if (p.out || p.respawnT > 0) { inp.mx = inp.mz = 0; b.landPass = undefined; return; }
   if (p.done) { inp.mx = inp.mz = 0; if (b.r() < dt * 0.8) b.jumpT = 0.1; return; } // celebrate
+  // on a rope: let go on the forward swing, once past the pivot (sloppier bots mistime it)
+  if (p.rope) {
+    const piv = p.rope.pivot; inp.mx = 0; inp.mz = 1;
+    if (b.ropeLet === undefined) b.ropeLet = 1.1 + (b.r() - 0.5) * b.noise * 8;
+    if (piv && p.z - piv.z > b.ropeLet && p.vz > 1 && b.jumpT <= 0) { b.jumpT = 0.12; b.ropeLet = undefined; }
+    return;
+  }
   b.next -= dt; if (b.next > 0) return;
   b.sx = b.sx === undefined ? p.x : b.sx; b.sz = b.sz === undefined ? p.z : b.sz; b.st = (b.st || 0) + b.think;
   if (b.st > 1.6) { if (Math.hypot(p.x - b.sx, p.z - b.sz) < 1.0 && !p.done) b.stuck = 1.4; b.st = 0; b.sx = p.x; b.sz = p.z; }

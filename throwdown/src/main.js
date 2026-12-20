@@ -84,6 +84,7 @@ function buildHUD() {
     </div>
     <div class="gpanels${app.kind === 'training' ? ' tr' : ''}">${[0, 1].map((i) => `<div class="gpanel g${i}" data-h="gp${i}"></div>`).join('')}</div>
     <div class="gpos" data-h="gpos"></div>
+    <div class="ftag t0" data-h="ft0"></div><div class="ftag t1" data-h="ft1"></div>
     <div class="gmeter" data-h="gmeter"></div>
     <div class="callout" data-h="call"></div>
     <div class="sub-call" data-h="call2"></div>
@@ -217,6 +218,8 @@ function relabelTouch(F) {
   }
 }
 const nameOf = (i) => esc(app.looks[i].name);
+// on the mat meter: YOU / CPU when one person plays (the same tags as over the fighters' heads)
+const tagOf = (i) => soloMe() ? (isMe(i) ? 'YOU' : app.net ? 'THEM' : 'CPU') : nameOf(i);
 function updateGround(F) {
   const g = F.ground;
   relabelTouch(F);
@@ -257,7 +260,32 @@ function updateGround(F) {
     el.innerHTML = `<div class="gh"><b>${top ? 'On top' : 'Underneath'}</b><span>${esc(POSITIONS[g.pos].name)}</span></div><ul>${M.map(row).join('')}</ul>`;
   }
   document.body.classList.toggle('td-onground', !!live);
+  // on the mat the bodies tangle: a small tag over each head says who's who
+  const at = [];
+  for (const i of [0, 1]) {
+    const el = H('ft' + i), v = app.views && app.views[i]; if (!el) continue;
+    const show = !!(g && g.t >= 20 && v && v.ready && app.kind !== 'training');
+    el.classList.toggle('on', show);
+    if (!show) continue;
+    const txt = soloMe() ? (isMe(i) ? 'YOU' : app.net ? 'THEM' : 'CPU') : app.kind === 'local' ? 'P' + (i + 1) : app.looks[i].name.split(' ')[0];
+    if (el.textContent !== txt) el.textContent = txt;
+    const ch = v.bones && v.bones.spine_03, p = (ch ? ch.getWorldPosition(tagV) : v.headPos(tagV)).add(tagUp).project(R.cam);
+    at.push([el, (p.x + 1) / 2 * innerWidth, (1 - p.y) / 2 * innerHeight]);
+  }
+  // heads close together (back control, a choke): nudge the tags apart so both stay readable
+  if (at.length === 2 && Math.abs(at[0][1] - at[1][1]) < 56 && Math.abs(at[0][2] - at[1][2]) < 26) {
+    const mx = (at[0][1] + at[1][1]) / 2, s = at[0][1] <= at[1][1] ? 1 : -1;
+    at[0][1] = mx - 30 * s; at[1][1] = mx + 30 * s; at[0][2] = at[1][2] = Math.min(at[0][2], at[1][2]);
+  }
+  // never under the clock and the position banner
+  if (tagTop.w !== innerWidth || tagTop.h !== innerHeight || tagTop.sig !== (pe && pe.dataset.sig)) tagTop = { w: innerWidth, h: innerHeight, sig: pe && pe.dataset.sig, y: (pe && pe.classList.contains('on') ? pe.getBoundingClientRect().bottom : 100) + 26 };
+  const top = tagTop.y;
+  for (const [el, x, y0] of at) { const y = Math.max(top, y0); el.style.transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px) translate(-50%, -100%)`; }
 }
+// exactly one person playing on this screen (vs the CPU, or online)
+const soloMe = () => app.kind !== 'local' && app.kind !== 'watch' && app.kind !== 'training' && [0, 1].filter(isMe).length === 1;
+let tagTop = {}; // where the position banner ends (measured once per layout, not every frame)
+const tagV = new THREE.Vector3(), tagUp = new THREE.Vector3(0, 0.22, 0);
 let meterSig = '';
 function updateMeter(F, el) {
   const g = F.ground, A = g && g.t >= 20 && g.act;
@@ -270,13 +298,13 @@ function updateMeter(F, el) {
     let head, body, prompt = '';
     if (!lock) {
       const what = A.kind === 'sub' ? `${esc(A.name)} <small>${S.kind === 'choke' ? 'choke' : S.kind === 'leg' ? 'leg lock' : 'arm lock'}</small>` : esc(A.name);
-      head = `<div class="mt"><span class="who t${by}">${nameOf(by)}</span>${what}</div>`;
+      head = `<div class="mt"><span class="who t${by}">${tagOf(by)}</span>${what}</div>`;
       body = `<div class="mbar"><i class="zone" style="left:${DEF_WIN[0] * 100}%;width:${(DEF_WIN[1] - DEF_WIN[0]) * 100}%"></i><b class="needle"></b></div>`;
       if (isMe(def)) prompt = A.tried ? `<div class="mp miss">Missed: it's coming${A.kind === 'sub' ? '. Get ready to escape' : ''}</div>` : `<div class="mp">Tap ${cap(def, 'block', fd)} in the <span class="gz">green</span> to defend</div>`;
       else if (isMe(by)) prompt = `<div class="mp dim">${A.kind === 'sub' ? 'Setting it up…' : 'Working…'} they can defend it in the green</div>`;
     } else {
       const steps = S.esc.map((s, k) => `<li class="${k < A.step ? 'done' : k === A.step ? 'now' : ''}">${esc(s[1])}</li>`).join('');
-      head = `<div class="mt big"><span class="who t${by}">${nameOf(by)}</span>${esc(A.name)}! <small>${S.kind === 'choke' ? 'choke' : S.kind === 'leg' ? 'leg lock' : 'arm lock'} locked in</small></div>`;
+      head = `<div class="mt big"><span class="who t${by}">${tagOf(by)}</span>${esc(A.name)}! <small>${S.kind === 'choke' ? 'choke' : S.kind === 'leg' ? 'leg lock' : 'arm lock'} locked in</small></div>`;
       body = `<div class="mdanger"><i></i><span>TAP</span></div><ol class="msteps">${steps}</ol>`;
       if (A.phase === 'tap') prompt = `<div class="mp tap">${nameOf(def)} taps!</div>`;
       else if (isMe(def)) { const st = S.esc[A.step]; prompt = `<div class="mp esc">${cap(def, st[0], fd, true)}<span>${esc(st[1])}</span><em class="pips">${Array.from({ length: A.need }, (_, k) => `<i data-k="${k}"></i>`).join('')}</em></div><div class="mp sm">${touchCap(def) ? 'Tap the glowing button' : 'Press it'} ${A.need} times before the red bar fills. Wrong button = deeper.</div>`; }
@@ -298,6 +326,9 @@ function updateMeter(F, el) {
 let callT = 0, call2T = 0;
 function callout(text, cls = '', t = 1.1) { const c = H('call'); if (!c) return; c.textContent = text; c.className = 'callout show ' + cls; void c.offsetWidth; callT = t; }
 // small callouts: the common ones (counter, slip, stopped) don't talk over one that's still showing
+// a ground call says who did it: "CPU: MOUNT!", "YOU: ESCAPES THE ARMBAR!"
+const whoTag = (i) => soloMe() ? (isMe(i) ? 'YOU' : app.net ? 'THEM' : 'CPU') : app.kind === 'local' ? 'P' + (i + 1) : app.looks[i].name.split(' ')[0].toUpperCase();
+function gcall(text, side, t) { callout2(whoTag(side) + ': ' + text, side, t); }
 function callout2(text, side, t = 0.9, low = false) { const c = H('call2'); if (!c) return; if (low && call2T > 0.15) return; c.textContent = text; c.className = 'sub-call show side' + side; callT; call2T = t; }
 
 // ---------------------------------------------------------------- events from the fight -> effects
@@ -340,18 +371,18 @@ function handleEvents(events) {
         break;
       }
       case 'pounce': callout2('FOLLOWS THEM DOWN!', e.by, 1); sfx('thud'); crowd(0.9, 0.15); if (app.train && e.by === 0) trainMark('g:pounce'); break;
-      case 'gStart': sfx('swing', 0.5); if (e.kind === 'sub') { callout2(e.name.toUpperCase() + '!', e.who, 1.0); crowd(0.7, 0.2); } break;
+      case 'gStart': sfx('swing', 0.5); if (e.kind === 'sub') { gcall(e.name.toUpperCase() + '!', e.who, 1.0); crowd(0.7, 0.2); } break;
       case 'gMiss': if (isHumanAt(e.who)) callout2(e.why === 'early' ? 'TOO EARLY!' : e.why === 'late' ? 'TOO LATE!' : 'TOO TIRED!', e.who, 0.8); break;
-      case 'gDefend': callout2(e.kind === 'sub' ? 'DEFENDS THE ' + e.name.toUpperCase() : 'DEFENDED!', e.who, 0.9); sfx('block'); crowd(0.5, 0.2); if (app.train && e.who === 0) trainMark('g:defend'); break;
-      case 'gLock': callout2('LOCKED IN!', e.by, 1.0); sfx('heavy', 0.7); crowd(1.1, 0.15); R.zoom = Math.max(R.zoom, 0.3); rumble(0.6, 140, 'all'); if (app.train && e.by === 0) trainMark('g:sub'); break;
+      case 'gDefend': gcall(e.kind === 'sub' ? 'DEFENDS THE ' + e.name.toUpperCase() : 'DEFENDED!', e.who, 0.9); sfx('block'); crowd(0.5, 0.2); if (app.train && e.who === 0) trainMark('g:defend'); break;
+      case 'gLock': gcall('LOCKED IN!', e.by, 1.0); sfx('heavy', 0.7); crowd(1.1, 0.15); R.zoom = Math.max(R.zoom, 0.3); rumble(0.6, 140, 'all'); if (app.train && e.by === 0) trainMark('g:sub'); break;
       case 'gStep': sfx('block', 0.7); crowd(0.6, 0.2); if (app.train && e.who === 0) trainMark('g:escstep'); break;
       case 'gWrong': if (isHumanAt(e.who)) { callout2('WRONG BUTTON: DEEPER!', e.who, 0.9); rumble(0.5, 120, 'all'); } sfx('hit', 0.8); { const m = H('gmeter'); if (m) { m.classList.remove('shake'); void m.offsetWidth; m.classList.add('shake'); } } break;
-      case 'gEscape': callout2('ESCAPES THE ' + e.name.toUpperCase() + '!', e.who, 1.3); sfx('thud'); crowd(1.1, 0.15); if (app.train && e.who === 0) trainMark('g:subesc'); break;
+      case 'gEscape': gcall('ESCAPES THE ' + e.name.toUpperCase() + '!', e.who, 1.3); sfx('thud'); crowd(1.1, 0.15); if (app.train && e.who === 0) trainMark('g:subesc'); break;
       case 'gPos':
-        callout2(e.kind === 'pass' ? POSITIONS[e.pos].name.toUpperCase() + '!' : 'RECOVERS ' + POSITIONS[e.pos].name.toUpperCase(), e.who, 0.9); sfx('thud', 0.6); crowd(e.pos >= 3 ? 0.9 : 0.6, 0.2);
+        gcall(e.kind === 'pass' ? POSITIONS[e.pos].name.toUpperCase() + '!' : 'RECOVERS ' + POSITIONS[e.pos].name.toUpperCase(), e.who, 0.9); sfx('thud', 0.6); crowd(e.pos >= 3 ? 0.9 : 0.6, 0.2);
         if (app.train && e.who === 0 && e.kind === 'pass') trainMark('g:pass');
         break;
-      case 'sweep': callout2((e.name || 'Sweep').toUpperCase() + '!', e.by, 1); sfx('thud'); crowd(1, 0.15); R.shake = Math.max(R.shake, 0.6 * shakeScale()); if (app.train && e.by === 0) trainMark('g:sweep'); break;
+      case 'sweep': gcall((e.name || 'Sweep').toUpperCase() + '!', e.by, 1); sfx('thud'); crowd(1, 0.15); R.shake = Math.max(R.shake, 0.6 * shakeScale()); if (app.train && e.by === 0) trainMark('g:sweep'); break;
       case 'tap': callout('TAP!', 'ko', 2.4); sfx('heavy'); setTimeout(() => sfx('bell', 2), 500); crowd(1.3, 0.1); R.camT = 0; rumble(0.9, 300, 'all'); break;
       case 'sprawl': callout2('SPRAWL!', e.who, 0.9); sfx('block'); crowd(0.7, 0.2); break;
       case 'standUp':
