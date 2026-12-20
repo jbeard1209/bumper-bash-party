@@ -496,6 +496,10 @@ function tutTick(F) {
   lessonStep(L, F);
   if (lessonDone(L)) { X.wait = 0; return; }
   const want = lessonWants(L.id), g = F.ground;
+  // A submission is not part of the tutorial, but its button is right there on the mat. The partner
+  // never fights a hold, so one would sit locked for ever with the lesson's own button dead: break
+  // it straight away and put them back where the lesson happens.
+  if (g && g.act && g.act.kind === 'sub') { X.wait = 0; if (want === 'feet') tutStand(F); else tutMat(F, want.top); return; }
   const calm = F.f.every((f) => ['idle', 'walk', 'block', 'duck', 'top', 'bottom'].includes(f.st));
   // wrong place for this lesson (stood up, went to the mat early, swapped over): put them where it happens
   if (want === 'feet' ? !!g : !g || g.top !== want.top) { if (calm && ++X.wait > (want === 'feet' ? 50 : 25)) { X.wait = 0; if (want === 'feet') tutStand(F); else tutMat(F, want.top); } } else X.wait = 0;

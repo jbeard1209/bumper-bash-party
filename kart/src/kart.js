@@ -5,10 +5,9 @@ import { sfx } from './audio.js';
 import { buildKartModel } from './kartmodel.js';
 
 // the lane layout and driving numbers live in course.js (no three.js there, so Node can test them)
-import { LANES, LANE_W, laneX, BASE_MAX, GRAVITY, JUMP_V, LANE_SPEED as DASH_SPEED, BOOST_MUL } from './course.js';
+import { LANES, LANE_W, laneX, BASE_MAX, GRAVITY, JUMP_V, LANE_SPEED as DASH_SPEED, BOOST_MUL, ACCEL, FLIP_TIME, FLIP_GRACE } from './course.js';
 export { LANES, LANE_W, laneX, BASE_MAX };
 
-const ACCEL = 16;
 export const DASH_COST = 30;
 export const ZAP_COST = 50;
 export const ENERGY_REGEN = 5;
@@ -156,9 +155,10 @@ export class Kart {
       if (ctl.left && this.lane > 0) { this.prevLane = this.lane; this.lane--; this.tilt = -1; if (!this.isBot) sfx.dash(); }
       if (ctl.right && this.lane < LANES - 1) { this.prevLane = this.lane; this.lane++; this.tilt = 1; if (!this.isBot) sfx.dash(); }
       if (ctl.jump && this.grounded) { this.vy = JUMP_V * this.stats.jump; this.grounded = false; this.trick = 0; this.trickDone = 0; if (!this.isBot) sfx.hop(); }
-      else if (ctl.jump && !this.grounded && !this.falling && this.trick <= 0 && this.y > 0.6) { this.trick = 0.42; if (!this.isBot) sfx.dash(); }
+      else if (ctl.jump && !this.grounded && !this.falling && this.trick <= 0 && this.y > 0.6) { this.trick = FLIP_TIME; if (!this.isBot) sfx.dash(); }
       if (ctl.action) mode.action(this);
     }
+    this.braking = !!ctl.back && !ctl.go; // the tutorial's brake lesson reads this
     let target = 0;
     if (!stunned && !this.falling) {
       if (ctl.go) target = this.maxSpeed;
@@ -191,6 +191,7 @@ export class Kart {
   land(mode) {
     // a puff of dust where the wheels touch down
     if (mode.game && mode.game.particles && this.vyLand < -6) mode.game.particles.emit(this.x, 0.3, this.z - 0.5, 0xd9d2c5, 7, 3.5, 1.2);
+    if (this.trick > 0 && this.trick <= FLIP_GRACE) { this.trick = 0; this.trickDone++; } // all but round: it counts
     if (this.trick > 0) { this.trick = 0; this.trickDone = 0; this.stun = Math.max(this.stun, 0.35); this.speed *= 0.6; if (!this.isBot) sfx.bad(); mode.onTrick && mode.onTrick(this, -1); return; }
     if (this.trickDone > 0) {
       const n = this.trickDone;
@@ -227,7 +228,7 @@ export class Kart {
     this.group.scale.setScalar(this.scale);
     if (this.stun > 0) this.spin += dt * 16; else this.spin = (this.spin % (Math.PI * 2)) * Math.exp(-10 * dt);
     this.group.rotation.y = this.spin + (laneX(this.lane) - this.x) * 0.08;
-    this.body.rotation.z = this.tilt * 0.25 + (this.trick > 0 ? (1 - this.trick / 0.42) * Math.PI * 2 : 0);
+    this.body.rotation.z = this.tilt * 0.25 + (this.trick > 0 ? (1 - this.trick / FLIP_TIME) * Math.PI * 2 : 0);
     this.body.rotation.x = this.grounded ? -Math.min(0.06, Math.max(0, this.speed - 20) * 0.004) : -this.vy * 0.02;
     for (const w of this.wheels) w.rotation.x += this.speed * dt * 2;
     // front wheels steer into lane changes
