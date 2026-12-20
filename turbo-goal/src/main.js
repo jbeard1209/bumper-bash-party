@@ -1154,7 +1154,7 @@ function titleScreen() {
         <div class="fe-menu">
           <button class="fe-item primary" data-a="quick">Quick play<small>VS BOTS · CLASSIC</small></button>
           <div class="fe-pair"><button class="fe-item" data-a="surprise">🎲 Surprise me</button><button class="fe-item" data-a="custom">Custom match</button></div>
-          <button class="fe-item" data-a="online">Play online<small>ROOM CODE</small></button>
+          <div class="fe-pair"><button class="fe-item" data-a="side">↔️ Side Kick<small>2D SIDE-VIEW MODE</small></button><button class="fe-item" data-a="online">Play online<small>ROOM CODE</small></button></div>
           <div class="fe-pair"><button class="fe-item" data-a="ranked">Ranked<small class="rk">${rank}</small></button><button class="fe-item" data-a="stats">My stats</button></div>
           <div class="fe-pair"><button class="fe-item${tutorSeen('turbo-goal') ? '' : ' newtut'}" data-a="tutorial">Tutorial${tutorSeen('turbo-goal') ? '' : '<i>NEW</i>'}</button><button class="fe-item" data-a="help">How to play</button></div>
           <div class="fe-pair three"><button class="fe-item" data-a="practice">Free play</button><button class="fe-item" data-a="training">Training</button><button class="fe-item" data-a="settings">Settings</button></div>
