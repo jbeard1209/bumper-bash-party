@@ -19,6 +19,8 @@ import { makeSpectator, runFor } from '../../shared/spectate.js';
 // "Watch CPU vs CPU": both corners fought by the computer, each at its own level
 const spec = makeSpectator({ game: 'throwdown', follow: false, targets: () => [] });
 import { sharedName } from '../../shared/profile.js';
+import { Tutor, tutorSeen, tutorEndHTML } from '../../shared/tutor.js';
+import { TD_LESSONS, lessonStart, lessonDone, lessonEvent, lessonStep, lessonWants, partnerInput } from './tutorial.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -219,7 +221,7 @@ function relabelTouch(F) {
 }
 const nameOf = (i) => esc(app.looks[i].name);
 // on the mat meter: YOU / CPU when one person plays (the same tags as over the fighters' heads)
-const inDrill = () => !!(app.train && app.train.drill);
+const inDrill = () => !!(app.train && (app.train.drill || app.train.tut));
 const tagOf = (i) => inDrill() ? (i === 0 ? 'YOU' : 'PARTNER') : soloMe() ? (isMe(i) ? 'YOU' : app.net ? 'THEM' : 'CPU') : nameOf(i);
 function updateGround(F) {
   const g = F.ground;
@@ -340,10 +342,11 @@ function crowd(level, t) { crowdSound(level, t); if (level > 0.6) R.hype = Math.
 function handleEvents(events) {
   for (const e of events) {
     drillEvent(e);
+    if (app.train && app.train.tut && app.train.tut.L) lessonEvent(app.train.tut.L, e);
     const V = app.views;
     switch (e.type) {
       case 'round':
-        if (app.mode === 'fight') { callout(app.train ? 'TRAINING' : e.sudden ? 'SUDDEN VICTORY ROUND' : e.last ? 'FINAL ROUND' : `ROUND ${e.round}`, 'round', 1.6); if (e.sudden && !app.train) setTimeout(() => { if (app.fight && app.fight.sudden && app.fight.phase !== 'over') callout('THIS ROUND DECIDES IT', 'small', 2.4); }, 1700); sfx('bell'); R.camT = 0; }
+        if (app.mode === 'fight') { callout(app.train ? (app.train.tut ? 'TUTORIAL' : 'TRAINING') : e.sudden ? 'SUDDEN VICTORY ROUND' : e.last ? 'FINAL ROUND' : `ROUND ${e.round}`, 'round', 1.6); if (e.sudden && !app.train) setTimeout(() => { if (app.fight && app.fight.sudden && app.fight.phase !== 'over') callout('THIS ROUND DECIDES IT', 'small', 2.4); }, 1700); sfx('bell'); R.camT = 0; }
         break;
       case 'fight': callout('FIGHT!', 'go', 0.9); crowd(0.5); break;
       case 'swing': sfx('swing', e.heavy ? 1.3 : 0.8); break;
@@ -424,8 +427,12 @@ const DRILLS = [
   ['g:pass', 'Pass guard', 'on top: G'], ['g:pounce', 'Follow a knockdown', 'E'], ['g:sweep', 'Sweep', 'underneath: F'], ['g:escape', 'Get up / escape', 'underneath: G'], ['g:defend', 'Defend a ground move', 'W in the green'],
   ['g:sub', 'Lock in a submission', 'ground: E or R'], ['g:subesc', 'Escape a submission', 'the buttons it shows'], ['g:tap', 'Make them tap', 'squeeze: tap E / R'],
 ];
+// phones have no keys: the checklist names the buttons instead
+const TOUCH_DRILL = { 'g:pass': 'on top: PASS', 'g:sweep': 'underneath: SWEEP', 'g:escape': 'underneath: GET UP', 'g:defend': 'DEFEND in the green', 'g:sub': 'any hold button', 'g:tap': 'tap SQUEEZE' };
+const touchKeys = (k, id) => (!isTouch ? k : TOUCH_DRILL[id] || k.replace(/\b([FGERWS])\b/g, (m) => ({ F: 'PUNCH', G: 'KICK', E: 'SHOOT', R: 'SURGE', W: 'BLOCK', S: '▼' })[m]));
 const DUMMY = { stand: 'Stands still', block: 'Blocks', duck: 'Ducks', fight: 'Fights back (easy)', mat: 'Ground drill (easy)' };
 function trainDummy(F, f) {
+  if (app.train.tut) return partnerInput(app.train.tut.L, F, f);
   if (app.train.drill) return drillPartner(F, f);
   const d = app.train.dummy;
   if (d === 'fight' || d === 'mat') return app.train.cpu(F, f);
@@ -443,6 +450,7 @@ function trainTick(F) {
     for (const f of F.f) { f.st = 'idle'; f.sf = 0; f.hp = 100; f.guard = 100; f.x = f.i === 0 ? -1.3 : 1.3; f.face = f.i === 0 ? 1 : -1; }
   }
   const T = app.train;
+  if (T.tut) { tutTick(F); return; }
   if (T.drill) { drillTick(F); return; }
   // ground drill: every few seconds on the feet, they start on the mat (taking turns on top)
   if (T.dummy === 'mat' && F.phase === 'fight' && !F.ground && F.f.every((f) => f.st === 'idle' || f.st === 'walk')) {
@@ -450,19 +458,97 @@ function trainTick(F) {
   } else T.matT = 0;
 }
 function trainMark(id) {
-  const T = app.train; if (!T) return;
+  const T = app.train; if (!T || T.tut) return;
   T.last = id; if (!T.done.has(id)) { T.done.add(id); if (DRILLS.some((d) => d[0] === id)) { sfx('surge', 0.5); callout2('✓ ' + DRILLS.find((d) => d[0] === id)[1].toUpperCase(), 0, 0.8); } }
   drawTraining();
 }
 function drawTraining() {
   const T = app.train, el = hud.querySelector('[data-h=train]'); if (!T || !el) return;
+  if (T.tut) { el.style.display = 'none'; return; }
   if (T.drill) { drawDrill(el); return; }
   const n = DRILLS.filter((d) => T.done.has(d[0])).length;
   el.innerHTML = `<h4>Training <span>${n}/${DRILLS.length}</span></h4>
-    <ul>${DRILLS.map(([id, name, keys]) => `<li class="${T.done.has(id) ? 'ok' : ''}${id.startsWith('combo') ? ' cb' : ''}"><b>${name}</b><kbd>${keys}</kbd></li>`).join('')}</ul>
-    <div class="dm"><small>Partner <kbd>T</kbd></small>${Object.entries(DUMMY).map(([k, v]) => `<button data-dm="${k}" class="${T.dummy === k ? 'on' : ''}">${v}</button>`).join('')}</div>`;
+    <ul>${DRILLS.map(([id, name, keys]) => `<li class="${T.done.has(id) ? 'ok' : ''}${id.startsWith('combo') ? ' cb' : ''}"><b>${name}</b><kbd>${touchKeys(keys, id)}</kbd></li>`).join('')}</ul>
+    <div class="dm"><small>Partner${isTouch ? "" : " <kbd>T</kbd>"}</small>${Object.entries(DUMMY).map(([k, v]) => `<button data-dm="${k}" class="${T.dummy === k ? 'on' : ''}">${v}</button>`).join('')}</div>`;
 }
 function cycleDummy() { const k = Object.keys(DUMMY); app.train.dummy = k[(k.indexOf(app.train.dummy) + 1) % k.length]; drawTraining(); callout2('PARTNER: ' + DUMMY[app.train.dummy].toUpperCase(), 1, 0.8); }
+
+// ---------------------------------------------------------------- tutorial: eight moves, done one at a time on a partner who never fights back
+function stopTutor() {
+  document.body.classList.remove('td-tut');
+  const X = app.train && app.train.tut;
+  if (X && X.t) { const t = X.t; X.t = null; t.stop('quit'); }
+}
+// both back on their feet, in reach of each other
+function tutStand(F) {
+  const mid = Math.max(-1.5, Math.min(1.5, (F.f[0].x + F.f[1].x) / 2));
+  F.ground = null;
+  for (const f of F.f) Object.assign(f, { st: 'idle', sf: 0, move: null, hp: 100, guard: 100, stun: 0, vx: 0, nudge: 0, x: mid + (f.i === 0 ? -0.6 : 0.6), face: f.i === 0 ? 1 : -1 });
+}
+// on the mat in full guard, with this one on top
+function tutMat(F, top) {
+  tutStand(F);
+  for (const f of F.f) f.x += f.i === 0 ? 0.4 : -0.4;
+  F.goGround(F.f[top], F.f[1 - top], 0, 15);
+}
+function tutTick(F) {
+  const X = app.train.tut, L = X.L; if (!L || F.phase !== 'fight') return;
+  lessonStep(L, F);
+  if (lessonDone(L)) { X.wait = 0; return; }
+  const want = lessonWants(L.id), g = F.ground;
+  const calm = F.f.every((f) => ['idle', 'walk', 'block', 'duck', 'top', 'bottom'].includes(f.st));
+  // wrong place for this lesson (stood up, went to the mat early, swapped over): put them where it happens
+  if (want === 'feet' ? !!g : !g || g.top !== want.top) { if (calm && ++X.wait > (want === 'feet' ? 50 : 25)) { X.wait = 0; if (want === 'feet') tutStand(F); else tutMat(F, want.top); } } else X.wait = 0;
+}
+function startTutorial() {
+  app.ladder = null; app.career = null;
+  startFight({ kind: 'training', cpu: [false, false], tut: true });
+  ctl.show(false);
+  document.body.classList.add('td-tut');
+  const F = app.fight, X = app.train.tut;
+  const W = {
+    move: { say: 'Walk up to your partner', sub: { touch: 'Hold ▶', keys: 'Hold D (or the → arrow)' }, point: '[data-t="r"]', help: { touch: 'Hold the ▶ button, bottom left', keys: 'Hold the D key until you are close' } },
+    punch: { say: 'Punch them twice', sub: { touch: 'Tap PUNCH', keys: 'Press F' }, point: '[data-t="punch"]', help: 'Too far to reach? Walk closer first' },
+    kick: { say: 'Now land a kick', sub: { touch: 'Tap KICK', keys: 'Press G' }, point: '[data-t="kick"]', help: 'Kicks reach further than punches' },
+    block: { say: 'Block two punches', sub: { touch: 'Hold BLOCK while they swing', keys: 'Hold W while they swing' }, point: '[data-t="block"]', help: 'Keep holding it. They come to you.' },
+    combo: { say: 'Punch, punch: a quick combo', sub: { touch: 'Tap PUNCH twice, fast', keys: 'Press F twice, fast' }, point: '[data-t="punch"]', help: 'The second tap goes in as the first one lands' },
+    takedown: { say: 'Take them down', sub: { touch: 'Tap SHOOT up close', keys: 'Press E up close' }, point: '[data-t="grab"]', help: 'Stand right next to them, then shoot' },
+    strike: { say: 'You are on top. Hit them!', sub: { touch: 'Tap STRIKE twice', keys: 'Press F twice' }, point: '[data-t="punch"]', help: 'On the mat the buttons say what they do' },
+    getup: { say: 'Now you are underneath. Get up!', sub: { touch: 'Tap GET UP', keys: 'Press G' }, point: '[data-t="kick"]', help: { touch: 'GET UP is the button that said KICK', keys: 'G is always "improve": underneath, it gets you up' } },
+  };
+  const steps = TD_LESSONS.map((id) => ({
+    id, ...W[id], point: isTouch ? W[id].point : null, helpAfter: 9,
+    enter: () => {
+      if (!app.train || app.train.tut !== X) return;
+      // drifted to the ropes: back to the middle, so nobody is boxed in for the next move
+      if (id !== 'move' && lessonWants(id) === 'feet' && !F.ground && Math.abs(F.f[1].x) > 2 && F.f.every((f) => ['idle', 'walk', 'block', 'duck'].includes(f.st))) { tutStand(F); for (const f of F.f) f.x -= Math.sign(f.x) * 0.9; }
+      X.L = lessonStart(id, F); X.wait = 0;
+    },
+    check: () => !!app.train && app.train.tut === X && !!X.L && X.L.id === id && lessonDone(X.L),
+    paused: () => !app.train || app.train.tut !== X || app.paused || F.phase !== 'fight',
+  }));
+  X.t = new Tutor({ game: 'throwdown', accent: '#ff2e4d', dock: 'top', steps, onEnd: (why) => {
+    if (!app.train || app.train.tut !== X || !X.t) return;
+    X.t = null;
+    GO.title().then(() => { if (why === 'done') tutorialDone(); });
+  } });
+  X.t.start();
+}
+function tutorialDone() {
+  const d = document.createElement('div');
+  d.className = 'modal tutdone';
+  d.innerHTML = `<div class="panel">${tutorEndHTML({ title: 'You’re ready to fight!', icon: '🥊', points: [
+    ['💥', '<b>Knock them out:</b> empty their health bar.'],
+    ['🤼', '<b>On the mat,</b> the glowing button is the one to press.'],
+    ['🛡️', '<b>Block and duck.</b> On the mat, tap DEFEND in the green.'],
+    ['⚖️', '<b>No finish?</b> Judges score every round.'],
+  ], buttons: [['Fight the computer', 'data-td="cpu"', 'btn primary'], ['Again', 'data-td="again"', 'btn'], ['Menu', 'data-td="menu"', 'btn ghost']] })}</div>`;
+  d.querySelectorAll('[data-td]').forEach((b) => { b.onclick = () => {
+    d.remove(); const k = b.dataset.td;
+    if (k === 'cpu') GO.setup({ dataset: { kind: 'cpu' } }); else if (k === 'again') startTutorial();
+  }; });
+  document.body.appendChild(d);
+}
 
 // ---------------------------------------------------------------- escape drills: one bad spot at a time, until getting out is a habit
 // Every position from underneath, stopping a pass, every submission from where it really happens, then the whole way up.
@@ -602,14 +688,15 @@ function ladderFight() {
 // ---------------------------------------------------------------- fight loop
 // round length (Settings); a title fight in Career goes five rounds
 const roundTime = () => +localStorage.getItem('td-roundtime') || ROUND_TIME;
-function startFight({ kind, cpu = [false, true], net = null, role = null, level = null, rounds = ROUNDS }) {
+function startFight({ kind, cpu = [false, true], net = null, role = null, level = null, rounds = ROUNDS, tut = false }) {
+  stopTutor();
   app.kind = kind; app.net = net; app.role = role; app.cpuLevel = level || app.level;
   if (kind === 'watch') cpu = [true, true];
   const lv = (i) => (kind === 'watch' ? (i ? app.level2 || app.level : app.level) : app.cpuLevel);
   app.cpu = cpu.map((c, i) => (c ? makeCPU(lv(i), 1 + i * 17 + (Date.now() & 255)) : null));
   if (kind === 'watch') spec.start(); else spec.stop();
   document.body.classList.toggle('td-watch', kind === 'watch');
-  app.train = kind === 'training' ? { done: new Set(), dummy: app.train ? app.train.dummy : 'stand', cpu: makeCPU('easy', 99), last: '', drill: app.tmode === 'drills' ? newDrill() : null } : null;
+  app.train = kind === 'training' ? { done: new Set(), dummy: app.train ? app.train.dummy : 'stand', cpu: makeCPU('easy', 99), last: '', drill: !tut && app.tmode === 'drills' ? newDrill() : null, tut: tut ? { L: null, t: null, wait: 0 } : null } : null;
   app.fight = new Fight({ p1: { name: app.looks[0].name, cpu: cpu[0], style: app.looks[0].style, moves: app.looks[0].moves, boost: app.career ? app.career.boost : undefined }, p2: { name: app.looks[1].name, cpu: cpu[1], style: app.looks[1].style, moves: app.looks[1].moves }, rounds, roundTime: roundTime() });
   replayBuf.length = 0; app.replayAt = 0; if (app.replay) endReplay();
   app.mode = 'fight'; app.paused = false; app.camMode = 'intro'; R.camT = 0; app.acc = 0; trails[0] = trails[1] = 100;
@@ -655,7 +742,7 @@ function frame(now) {
     else if (app.replay && !document.hidden) replayFrame(dt);
     else if (!app.paused && !document.hidden) {
       if (keyPressed('Escape') || keyPressed('KeyP')) togglePause(true);
-      if (app.train && !app.train.drill && keyPressed('KeyT')) cycleDummy();
+      if (app.train && !app.train.drill && !app.train.tut && keyPressed('KeyT')) cycleDummy();
       let sdt = dt;
       if (app.slowT > 0) { app.slowT -= dt; sdt *= app.slow; } // slow motion on knockdowns and KOs
       const F = app.fight;
@@ -751,6 +838,7 @@ function togglePause(on) {
   if (app.kind === 'online') on = false; // online fights don't pause; the menu still opens
   if (app.mode !== 'fight') return;
   app.paused = on;
+  if (app.train && app.train.tut && app.train.tut.t) app.train.tut.t.show(!on);
   if (!on) { screen.classList.add('hidden'); screen.innerHTML = ''; app.last = performance.now(); return; }
   show(`<div class="panel pause"><h2>Paused</h2>
     <button class="btn primary" data-a="resume">Resume</button>
@@ -823,6 +911,7 @@ function showResults(w) {
 // ---------------------------------------------------------------- menus
 function show(html) { screen.innerHTML = html; screen.classList.remove('hidden'); applyHudScale(screen); }
 function leaveFight() {
+  stopTutor();
   if (app.replay) endReplay(); app.replayAt = 0;
   if (app.net) { app.net.close(); app.net = null; }
   spec.stop(); document.body.classList.remove('td-watch');
@@ -843,10 +932,10 @@ const GO = {
         ${welcomeHTML()}
         <div class="fe-menu">
           <button class="fe-item primary" data-go="setup" data-kind="cpu">Fight the computer<small>1 PLAYER</small></button>
+          ${tutorSeen('throwdown') ? '' : '<button class="fe-item" data-a="tutorial">Tutorial<small>NEW? START HERE · 1 MIN</small></button>'}
           <div class="fe-pair three"><button class="fe-item" data-go="career">Career</button><button class="fe-item" data-go="ladder">Arcade ladder</button><button class="fe-item" data-go="setup" data-kind="training">Training</button></div>
-          <button class="fe-item" data-go="setup" data-kind="local">Two players<small>SAME SCREEN</small></button>
-          <button class="fe-item" data-go="online">Play online<small>ROOM CODE</small></button>
-          <button class="fe-item" data-go="setup" data-kind="watch">👀 Watch CPU vs CPU<small>SEE WHO WINS</small></button>
+          <div class="fe-pair"><button class="fe-item" data-go="setup" data-kind="local">Two players</button><button class="fe-item" data-go="online">Play online</button></div>
+          ${tutorSeen('throwdown') ? '<div class="fe-pair"><button class="fe-item" data-go="setup" data-kind="watch">👀 Watch CPUs</button><button class="fe-item" data-a="tutorial">Tutorial</button></div>' : '<button class="fe-item" data-go="setup" data-kind="watch">👀 Watch CPU vs CPU<small>SEE WHO WINS</small></button>'}
           <div class="fe-pair three"><button class="fe-item" data-go="fighters">Fighters</button><button class="fe-item" data-go="howto">How to play</button><button class="fe-item" data-go="settings">Settings</button></div>
         </div>
       </div>
@@ -906,7 +995,7 @@ const GO = {
     const title = kind === 'cpu' ? 'Fight the computer' : kind === 'training' ? 'Training' : kind === 'watch' ? 'Watch CPU vs CPU' : 'Two players';
     const tip = kind === 'watch' ? 'The computer fights both corners with each fighter\'s own recorded moves and style. Change the speed with <kbd>1</kbd>–<kbd>4</kbd>, or press <kbd>K</kbd> to skip to the result.'
       : kind === 'training' && app.tmode === 'drills' ? 'Start in every bad spot on the mat and get out: each position, stopping a pass, every submission, then all the way back to your feet. Each one twice: first your partner lets you, then they resist.'
-      : kind === 'training' ? 'Your partner never goes down and the clock never runs out. Tick off every move and combo on the list. Press <kbd>T</kbd> to make your partner stand, block, duck or fight back.'
+      : kind === 'training' ? 'Your partner never goes down and the clock never runs out. Tick off every move and combo on the list. ' + (isTouch ? 'Use the Partner buttons' : 'Press <kbd>T</kbd>') + ' to make your partner stand, block, duck or fight back.'
       : kind === 'cpu' ? '' : `Player 1: <kbd>A</kbd><kbd>D</kbd> <kbd>W</kbd><kbd>S</kbd> <kbd>F</kbd> <kbd>G</kbd> <kbd>E</kbd> <kbd>R</kbd> · Player 2: arrows <kbd>K</kbd> <kbd>L</kbd> <kbd>I</kbd> <kbd>J</kbd>${pads ? ` · ${pads} controller${pads > 1 ? 's' : ''} found: controller 1 is Player 1, controller 2 is Player 2` : ' · Controllers work too'}`;
     const lv = (k) => (LEVELS[k] || LEVELS.normal || {}).label || k;
     const sum = [`${esc(pick(0).name)} vs ${esc(pick(1).name)}`, kind === 'cpu' ? lv(app.level) : kind === 'watch' ? `${lv(app.level)} / ${lv(app.level2 || app.level)}` : '', (ARENAS[app.arena] || {}).name].filter(Boolean).join(' · ');
@@ -952,6 +1041,7 @@ const GO = {
 
   howto() {
     show(`<div class="panel howto"><h2>How to play</h2>
+      ${app.mode === 'fight' ? '' : '<div class="row" style="margin:0 0 10px"><button class="btn primary" data-a="tutorial">▶ Play the 1-minute tutorial</button></div>'}
       <p><b>MMA rules.</b> ${ROUNDS} rounds against the clock (5 for a title fight). A knockout, a referee stoppage or a tap-out ends the fight on the spot. If it goes the distance, three judges score every round 10-9 to the fighter who did more: damage, clean strikes, knockdowns, takedowns and time in control on top. Damage carries over between rounds, and your corner patches up a third of it.</p>
       <div class="cols">
         <div><h3>Strikes</h3><table>${MOVE_HELP.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('')}</table>
@@ -1004,7 +1094,8 @@ const GO = {
 // actions
 const ACT = {
   resume() { togglePause(false); },
-  restart() { if (app.career) { careerFight(); return; } if (app.ladder) { ladderFight(); return; } const k = app.kind; startFight({ kind: k, cpu: app.cpu.map(Boolean) }); },
+  tutorial() { startTutorial(); },
+  restart() { if (app.train && app.train.tut) { startTutorial(); return; } if (app.career) { careerFight(); return; } if (app.ladder) { ladderFight(); return; } const k = app.kind; startFight({ kind: k, cpu: app.cpu.map(Boolean) }); },
   roundset(el) { localStorage.setItem('td-roundtime', el.dataset.v); GO.settings(); },
   quit() { GO.title(); },
   howto() { GO.howto(); },
