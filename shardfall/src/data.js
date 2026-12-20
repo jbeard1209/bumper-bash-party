@@ -83,6 +83,7 @@ export const RULES = {
   radius: 0.36,
   regenDelay: 3.0, regenRate: 0.13,          // fraction of max hp per second
   dodgeDist: 2.0, dodgeTime: 0.24, dodgeCd: 5.5, dodgeInvuln: 0.16,
+  overtimeMax: 60,                           // sudden-death overtime lasts at most this long, then damage dealt decides
   bushReveal: 2.3,                           // enemies this close can see you in a bush
   cubeBonus: 0.1,                            // showdown power cubes
   underdogDmg: 0.12, underdogCharge: 0.45, coreHp: 16000, ballUnderdogPerGoal: 0.05,

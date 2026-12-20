@@ -37,6 +37,8 @@ jobs:
           node popoff/tests/teams.mjs
           node popoff/tests/tutorial.mjs
           node shardfall/test/autoaim.test.mjs
+          node shardfall/test/nodraw.test.mjs
+          node shardfall/test/highlight.test.mjs
           node throwdown/tests/sim-test.mjs
           node crown/tests/checkpuzzles.mjs
           node crown/tests/review.mjs

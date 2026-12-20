@@ -21,7 +21,8 @@ Run what covers your change, and paste the output in the PR, not just "tests pas
 
 - Rule tests (seconds, no browser):
   `node longshot/test/match.test.mjs`, `node popoff/tests/match.mjs`, `node popoff/tests/teams.mjs`, `node popoff/tests/tutorial.mjs`,
-  `node shardfall/test/autoaim.test.mjs`, `node throwdown/tests/sim-test.mjs`,
+  `node shardfall/test/autoaim.test.mjs`, `node shardfall/test/nodraw.test.mjs`,
+  `node shardfall/test/highlight.test.mjs`, `node throwdown/tests/sim-test.mjs`,
   `node crown/tests/checkpuzzles.mjs`, `node wobble-rush/tests/rules.mjs`, `node kart/tests/flyover.test.mjs`,
   `node boxfire/tests/arena-size.test.mjs`, `node boxfire/tests/team-play.test.mjs`,
   `node tests/lock-guard.test.mjs`, `node tests/static-check.mjs` (merge leftovers, missing files,
