@@ -437,6 +437,7 @@ export function buildChain(R, w, K, r, ids, opt = {}) {
   R.path = [{ x: 0, y: 0, z: 3.5 }];
   let z = 6, y = 0, minY = 0;
   const lanes = [];
+  R.frames = []; // where each piece sits (bestghost.js lays a stored run back onto these)
   ids.forEach((id, n) => {
     const S = SEGS[id], m = opt.noMirror ? 1 : (r() < 0.5 ? -1 : 1);
     const s = {
@@ -447,12 +448,14 @@ export function buildChain(R, w, K, r, ids, opt = {}) {
       oy: y, oz: z,
     };
     S.build(s);
+    R.frames.push({ id, m, oy: y, oz: z });
     z += S.len; y += S.rise; minY = Math.min(minY, y);
     const last = n === ids.length - 1;
     if (last) {
       K.plat(0, y, z + 6, 14, 12, { look: 'finish' });
       finishArch(R, z + 4, y, 14);
       R.finishZ = z + 4; R.finishMinY = y - 1;
+      R.frames.endY = y; R.frames.endZ = z;
       R.path.push({ x: 0, y, z: z + 7 });
     } else {
       K.plat(0, y, z + 3, 11, 6, { look: 'floor2' });

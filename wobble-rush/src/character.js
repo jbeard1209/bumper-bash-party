@@ -184,7 +184,9 @@ function buildHat(i, base, light, dark) {
 // Each Wobbler gets its own ghost materials (the eye/mouth materials are shared between Wobblers, so
 // they're cloned rather than changed). Your own ghost is a little more solid so you can follow it.
 const GHOST_TINT = new THREE.Color(0xbfe6ff);
-function setGhost(W, on, mine) {
+const BEST_TINT = new THREE.Color(0xffe07a); // your stored best run is a golden ghost
+function setGhost(W, on, mine, best) {
+  const TINT = best ? BEST_TINT : GHOST_TINT;
   W.ghostOn = on;
   if (!W.ghostMats) {
     W.ghostMats = []; const made = new Map();
@@ -193,15 +195,15 @@ function setGhost(W, on, mine) {
       o.userData.mat = o.material; o.userData.cast = o.castShadow;
       let g = made.get(o.material);
       if (!g) {
-        g = o.material.clone(); g.transparent = true; g.userData.op = (mine ? 0.62 : 0.45) * (o.material.opacity ?? 1);
+        g = o.material.clone(); g.transparent = true; g.userData.op = (best ? 0.5 : mine ? 0.62 : 0.45) * (o.material.opacity ?? 1);
         g.opacity = g.userData.op;
-        if (g.emissive) { g.emissive = GHOST_TINT.clone(); g.emissiveIntensity = 0.18; }
-        if (g.color && !g.vertexColors) g.color = g.color.clone().lerp(GHOST_TINT, 0.2);
+        if (g.emissive) { g.emissive = TINT.clone(); g.emissiveIntensity = best ? 0.3 : 0.18; }
+        if (g.color && !g.vertexColors) g.color = g.color.clone().lerp(TINT, best ? 0.45 : 0.2);
         made.set(o.material, g); W.ghostMats.push(g);
       }
       o.userData.ghost = g;
     });
-    if (W.tag) W.ghostTag = new THREE.SpriteMaterial({ map: textLabel('👻 ' + (W.name || ''), { size: 58, color: '#dff4ff' }), depthWrite: false, transparent: true, opacity: 0.9 });
+    if (W.tag) W.ghostTag = new THREE.SpriteMaterial({ map: textLabel((best ? '⭐ ' : '👻 ') + (W.name || ''), { size: 58, color: best ? '#ffe9a8' : '#dff4ff' }), depthWrite: false, transparent: true, opacity: 0.9 });
   }
   W.root.traverse((o) => {
     if (!o.isMesh || !o.userData.ghost) return;
@@ -216,7 +218,7 @@ export function animateWobbler(W, p, dt, t, extra = {}) {
   r.rotation.y = p.yaw;
   r.visible = !p.hidden && !p.out;
   if (!r.visible) return;
-  if (!!p.ghost !== W.ghostOn) setGhost(W, !!p.ghost, !!p.local);
+  if (!!p.ghost !== W.ghostOn) setGhost(W, !!p.ghost, !!p.local, !!p.best);
   if (W.ghostOn) { const k = 0.85 + 0.15 * Math.sin(t * 4 + W.phase * 0.1); for (const m of W.ghostMats) m.opacity = m.userData.op * k; }
   W.squash.visible = !(p.shield > 0 && Math.floor(t * 14) % 2); // flicker while respawn-shielded
   const hs = Math.hypot(p.vx, p.vz);

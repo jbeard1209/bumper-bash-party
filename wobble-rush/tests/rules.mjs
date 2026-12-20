@@ -2,11 +2,14 @@
 //   1. every obstacle piece on its own can be finished by CPU players (plain and mirrored)
 //   2. every race course can be finished by the easiest CPU players inside the time limit
 //   3. no safe lanes: no race has a walk-through strip of floor that its hazards never reach
+//   4. best-run ghost: a stored run fits the course again however it comes back (mirrored, pieces
+//      reordered), takes the same time, ends at the finish and stays over the course
 // Exits 1 if any rule is broken.
 import { Show } from '../src/game.js';
 import { World, overlaps, eulerM } from '../src/sim.js';
 import { ROUNDS, POOL, buildRound } from '../src/rounds.js';
 import { SEG_IDS, buildChain } from '../src/segments.js';
+import { GhostRec, GhostPlay, fitGhost, saveGhost, loadGhost, canGhost } from '../src/bestghost.js';
 
 let failed = false;
 const check = (name, ok, note = '') => { console.log(`  ${ok ? '✓' : '✗'} ${name}${note ? '  ' + note : ''}`); if (!ok) failed = true; };
@@ -90,6 +93,36 @@ globalThis.__wrMirror = false;
 for (const id of POOL.race) {
   const f = [7, 23].flatMap((s) => safeLanes(id, s));
   check(id.padEnd(10), f.length === 0, f.join('; '));
+}
+
+console.log('4. best-run ghost (one run recorded, then laid onto 6 other versions of the course)');
+globalThis.__wrMirror = undefined;
+{
+  const mem = new Map(), st = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) };
+  for (const id of POOL.race) {
+    const roster = Array.from({ length: 4 }, (_, i) => ({ id: i, name: 'B' + i, human: false, bot: 'normal', color: i, hat: 0, owner: 'host' }));
+    const S = new Show({ roster, mode: 'party', seed: 77 });
+    S.plan = [id]; S.startRound(); S.mode = 'test'; S.R.timeLimit = 120; S.setPhase('play');
+    if (!canGhost(S.R)) { check(id.padEnd(10), id === 'randomrun', 'no ghost (new pieces every time)'); continue; }
+    const p = S.world.players[0], rec = new GhostRec(S.R); let t = 0, g = null;
+    while (S.phase === 'play' && t < 122 && !g) { S.tick(1 / 60); t += 1 / 60; if (!p.done) rec.add(S.world.t, p); else g = rec.done(p.finishT, p, p); S.world.events.length = 0; }
+    if (!g) { check(id.padEnd(10), false, 'the recorded CPU did not finish'); continue; }
+    saveGhost(id, g, st);
+    let ok = true, kinds = new Set(), note = '';
+    for (const seed of [77, 912345678, 2023456789, 333444555, 98765432, 555666777]) {
+      const w = new World(), R = buildRound(id, seed, w), fit = fitGhost(loadGhost(id, st), R);
+      kinds.add((R.mirrored ? 'M' : '') + (R.frames ? R.frames.map((f) => f.id[0] + (f.m < 0 ? '-' : '+')).join('') : ''));
+      if (!fit) { ok = false; note = 'does not fit seed ' + seed; break; }
+      let mono = true, air = 0;
+      for (let i = 1; i < fit.length; i++) if (fit[i].t < fit[i - 1].t - 1e-6) mono = false;
+      for (const s of fit) if (!(w.groundBelow(s.x, s.y + 1.5, s.z).y > -1e8)) air++;
+      const end = fit[fit.length - 1], endOk = Math.abs(end.t - g.t) < 0.11 && (R.finishZ === undefined || end.z >= R.finishZ - 0.6);
+      const pl = new GhostPlay(fit, g.t, { color: 0, hat: 0 }); let nan = false;
+      for (let tt = 0; tt < g.t + 2; tt += 1 / 30) { const q = pl.at(tt); if (!(Number.isFinite(q.x + q.y + q.z + q.yaw))) nan = true; }
+      if (!mono || !endOk || nan || air / fit.length > 0.45) { ok = false; note = `seed ${seed}: order ${mono} end ${endOk} off-course ${(100 * air / fit.length).toFixed(0)}%`; break; }
+    }
+    check(id.padEnd(10), ok, note || `${g.t} s run, ${mem.get('wr_ghost_' + id).length} bytes, ${kinds.size} course versions`);
+  }
 }
 
 console.log(failed ? 'WOBBLE RULES FAILED' : 'WOBBLE RULES PASSED');
