@@ -1,0 +1,28 @@
+# Turning a phone sideways must leave every game's view covering the whole screen, even when the
+# browser reports the old width during the turn (iPhone Safari does). See tests/rotate-check.mjs.
+name: Rotate check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rotate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright with WebKit and Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1
+          npx playwright install --with-deps webkit chromium
+      - name: Turn the phone in every game
+        run: node tests/rotate-check.mjs webkit chromium
