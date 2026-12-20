@@ -489,3 +489,11 @@ html[data-gn-game] .rhead { padding-left: 100px; }
   .fb:empty, .tried:empty { display: none; }
   .ractions { margin-top: 2px; }
 }
+
+/* tutorial entry on the title, and tiebreak screens */
+.mode.tutm { grid-column: span 2; }
+.round .tut.in, .panel.result .tut.in { margin: 4px auto 8px; }
+.rhead .prog.tbp { color: #ffd23f; font-weight: 900; }
+.handoff .tbnote { margin: 8px 0; }
+.tbintro .tbcount { font-family: var(--disp); font-size: 64px; line-height: 1; margin: 10px 0 4px; color: var(--acc); }
+.tutdone { text-align: center; }

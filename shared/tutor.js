@@ -168,6 +168,13 @@ export class Tutor {
   // change the lesson's words in place (for a lesson with two beats)
   say(text, sub) { if (!this.live || this.goodT > 0) return; this.el.querySelector('.tut-say').innerHTML = pick(text); if (sub !== undefined) this.el.querySelector('.tut-sub').innerHTML = pick(sub); }
   point(target) { this.target = target || null; this._ring(this.target); }
+  // a game that redraws its screen puts the card back with this (parent, and optionally the element to sit before)
+  dockTo(parent, before = null) {
+    if (!this.live || !parent) return;
+    this.el.classList.remove('top', 'bottom'); this.el.classList.add('in');
+    parent.insertBefore(this.el, before && before.parentNode === parent ? before : null);
+    this._ring(this.target);
+  }
   show(on) { if (this.el) { this.el.hidden = !on; if (!on) this._ring(null); else this._ring(this.target); } }
 
   stop(reason = 'done') {
