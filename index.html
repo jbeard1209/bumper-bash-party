@@ -205,14 +205,17 @@
       .ghost { height: 42px; font-size: 13px; padding: 0 12px; white-space: nowrap; flex: 0 1 auto; min-width: 0; }
       #rail { left: auto; right: max(14px, env(safe-area-inset-right)); top: 56px; bottom: 46px; width: 42vw; padding: 0; }
       #rail h3 { display: none; }
-      #cards { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; overflow: visible; margin: 0; padding: 0; height: 100%; align-content: center; }
-      .card, .card.sel { width: auto; height: auto; aspect-ratio: 16 / 8.2; }
-      .card .nm, .card.sel .nm { font-size: 13px; padding: 14px 8px 4px 12px; }
+      /* three across: with ten games, two across ran five rows deep and each row hid the names of the one above */
+      #cards { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7px; overflow: visible; margin: 0; padding: 0; height: 100%; align-content: center; }
+      .card, .card.sel { width: auto; height: auto; aspect-ratio: 16 / 8.6; }
+      .card .nm, .card.sel .nm { font-size: 11px; padding: 12px 4px 3px 9px; }
       .card .no { display: none; }
       .card.sel { transform: skewX(-8deg) scale(1.04); }
       #bar { height: 38px; gap: 18px; font-size: 12px; } #bar .credit { display: none; }
     }
     @media (hover: none) { body:not(.pad) #bar { display: none; } body:not(.pad) #rail { bottom: 14px; } }
+    /* sideways phone: leave the bottom strip free for the "Get the app" pill, so it never sits on a card */
+    @media (hover: none) and (max-height: 460px) and (orientation: landscape) { body:not(.pad) #rail { bottom: 46px; } }
     @media (hover: none) and (orientation: portrait) { body:not(.pad) #rail { padding-bottom: max(24px, env(safe-area-inset-bottom)); } }
     @media (prefers-reduced-motion: reduce) {
       #bg .layer.on.kb, #stripes, #play::after { animation: none; }

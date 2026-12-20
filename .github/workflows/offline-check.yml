@@ -4,10 +4,10 @@ name: Offline check
 
 on:
   pull_request:
-    paths: ['sw.js', 'shared/**', 'offline.json', 'tools/offline-manifest.mjs', 'tests/offline-check.mjs', 'tests/lock-check.mjs', 'index.html', 'games.json', '.github/workflows/offline-check.yml']
+    paths: ['sw.js', 'shared/**', 'offline.json', 'tools/offline-manifest.mjs', 'tests/offline-check.mjs', 'tests/lock-check.mjs', 'tests/hub-check.mjs', 'index.html', 'games.json', '.github/workflows/offline-check.yml']
   push:
     branches: [main]
-    paths: ['sw.js', 'shared/offline*.js', 'shared/safety.js', 'shared/lock.js', 'tools/offline-manifest.mjs', 'tests/offline-check.mjs', 'tests/lock-check.mjs']
+    paths: ['sw.js', 'shared/offline*.js', 'shared/safety.js', 'shared/lock.js', 'tools/offline-manifest.mjs', 'tests/offline-check.mjs', 'tests/lock-check.mjs', 'tests/hub-check.mjs', 'index.html']
   workflow_dispatch:
 
 permissions:
@@ -39,6 +39,9 @@ jobs:
       - name: A new lock reaches open pages, fresh opens and slow networks (WebKit, then Chromium)
         if: always()
         run: node tests/lock-check.mjs webkit chromium
+      - name: Nothing covers the game cards or PLAY on the home screen at phone sizes
+        if: always()
+        run: SHOTS=shots node tests/hub-check.mjs webkit chromium
       - uses: actions/upload-artifact@v4
         if: always()
         with:
