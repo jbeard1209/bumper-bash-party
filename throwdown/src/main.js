@@ -787,18 +787,29 @@ const GO = {
         <div class="cyc"><button class="btn ghost sm" data-a="cycle" data-i="${i}" data-d="-1" aria-label="Previous fighter">◀</button><b>${esc(f.name)}</b><button class="btn ghost sm" data-a="cycle" data-i="${i}" data-d="1" aria-label="Next fighter">▶</button></div>
         <span>${f.nick ? '“' + esc(f.nick) + '” · ' : ''}${st.name}${TRAITS[f.moves] ? ' · ' + TRAITS[f.moves].name : ''}</span><em>${TRAITS[f.moves] ? TRAITS[f.moves].blurb : st.blurb}</em></div>`; };
     const pads = padCount();
-    const lvSeg = (a, cur) => `<div class="seg">${Object.entries(LEVELS).map(([k, v]) => `<button class="${cur === k ? 'on' : ''}" data-a="${a}" data-v="${k}">${v.label}</button>`).join('')}</div>`;
-    show(`<div class="panel setup"><h2>${kind === 'cpu' ? 'Fight the computer' : kind === 'training' ? 'Training' : kind === 'watch' ? 'Watch CPU vs CPU' : 'Two players'}</h2>
-      <div class="vs">
+    const opt = (a, v, cur, label) => `<button class="gs-opt${cur === v ? ' on' : ''}" data-a="${a}" data-v="${v}">${label}</button>`;
+    const lvSeg = (a, cur) => `<div class="gs-seg">${Object.entries(LEVELS).map(([k, v]) => opt(a, k, cur, v.label)).join('')}</div>`;
+    const row = (l, h) => `<div class="gs-row"><span class="gs-l">${l}</span>${h}</div>`;
+    const title = kind === 'cpu' ? 'Fight the computer' : kind === 'training' ? 'Training' : kind === 'watch' ? 'Watch CPU vs CPU' : 'Two players';
+    const tip = kind === 'watch' ? 'The computer fights both corners with each fighter\'s own recorded moves and style. Change the speed with <kbd>1</kbd>–<kbd>4</kbd>, or press <kbd>K</kbd> to skip to the result.'
+      : kind === 'training' ? 'Your partner never goes down and the clock never runs out. Tick off every move and combo on the list. Press <kbd>T</kbd> to make your partner stand, block, duck or fight back.'
+      : kind === 'cpu' ? '' : `Player 1: <kbd>A</kbd><kbd>D</kbd> <kbd>W</kbd><kbd>S</kbd> <kbd>F</kbd> <kbd>G</kbd> <kbd>E</kbd> <kbd>R</kbd> · Player 2: arrows <kbd>K</kbd> <kbd>L</kbd> <kbd>I</kbd> <kbd>J</kbd>${pads ? ` · ${pads} controller${pads > 1 ? 's' : ''} found: controller 1 is Player 1, controller 2 is Player 2` : ' · Controllers work too'}`;
+    const lv = (k) => (LEVELS[k] || LEVELS.normal || {}).label || k;
+    const sum = [`${esc(pick(0).name)} vs ${esc(pick(1).name)}`, kind === 'cpu' ? lv(app.level) : kind === 'watch' ? `${lv(app.level)} / ${lv(app.level2 || app.level)}` : '', (ARENAS[app.arena] || {}).name].filter(Boolean).join(' · ');
+    const keep = screen.querySelector('.td-setup .gs-body')?.scrollTop || 0;
+    show(`<div class="gs td-setup"><div class="gs-head"><h2>${title}</h2></div><div class="gs-body">
+      <section class="gs-sec"><h3>Fighters</h3><div class="vs">
         ${corner(0, kind === 'watch' ? 'Computer · left' : kind === 'cpu' || kind === 'training' ? 'You' : 'Player 1 · left')}
-        <button class="btn swap" data-a="swap" title="Swap fighters">⇄ Swap</button>
+        <button class="gs-opt swap" data-a="swap" title="Swap fighters">⇄ Swap</button>
         ${corner(1, kind === 'cpu' ? 'Computer' : kind === 'watch' ? 'Computer · right' : kind === 'training' ? 'Sparring partner' : 'Player 2 · right')}
-      </div>
-      ${kind === 'watch' ? `<div class="opt"><span>Left skill</span>${lvSeg('level', app.level)}</div><div class="opt"><span>Right skill</span>${lvSeg('level2', app.level2 || app.level)}</div>
-        <div class="opt"><span>How it works</span><div class="hint">The computer fights both corners with each fighter's own recorded moves and style. Sit back and watch, change the speed with <kbd>1</kbd>–<kbd>4</kbd>, or press <kbd>K</kbd> to skip to the result.</div></div>` : kind === 'training' ? `<div class="opt"><span>How it works</span><div class="hint">Your partner never goes down and the clock never runs out. Tick off every move and combo on the list. Press <kbd>T</kbd> to make your partner stand, block, duck or fight back.</div></div>` : kind === 'cpu' ? `<div class="opt"><span>Difficulty</span><div class="seg">${Object.entries(LEVELS).map(([k, v]) => `<button class="${app.level === k ? 'on' : ''}" data-a="level" data-v="${k}">${v.label}</button>`).join('')}</div></div>` : `
-        <div class="opt"><span>Controls</span><div class="hint">Player 1: <kbd>A</kbd><kbd>D</kbd> <kbd>W</kbd><kbd>S</kbd> <kbd>F</kbd> <kbd>G</kbd> <kbd>E</kbd> <kbd>R</kbd> · Player 2: arrows <kbd>K</kbd> <kbd>L</kbd> <kbd>I</kbd> <kbd>J</kbd>${pads ? ` · ${pads} controller${pads > 1 ? 's' : ''} found: controller 1 is Player 1, controller 2 is Player 2` : ' · Controllers work too'}</div></div>`}
-      <div class="opt"><span>Arena</span><div class="seg">${Object.entries(ARENAS).map(([k, v]) => `<button class="${app.arena === k ? 'on' : ''}" data-a="arena" data-v="${k}">${v.name}</button>`).join('')}</div></div>
-      <div class="row"><button class="btn primary" data-a="go">${kind === 'training' ? 'Start training' : kind === 'watch' ? 'Watch the fight 👀' : 'Fight!'}</button><button class="btn ghost" data-go="title">Back</button></div></div>`);
+      </div></section>
+      <section class="gs-sec"><h3>Match</h3>
+        ${kind === 'watch' ? row('Left skill', lvSeg('level', app.level)) + row('Right skill', lvSeg('level2', app.level2 || app.level)) : kind === 'cpu' ? row('Difficulty', lvSeg('level', app.level)) : ''}
+        ${row('Arena', `<div class="gs-seg">${Object.entries(ARENAS).map(([k, v]) => opt('arena', k, app.arena, v.name)).join('')}</div>`)}
+        ${tip ? `<p class="gs-tip">${tip}</p>` : ''}
+      </section></div>
+      <div class="gs-foot"><div class="gs-sum">${sum}</div><div class="gs-btns"><button class="gs-back" data-go="title">Back</button><button class="gs-go" data-a="go">${kind === 'training' ? 'Start training' : kind === 'watch' ? 'Watch the fight 👀' : 'Fight!'}</button></div></div></div>`);
+    const bd = screen.querySelector('.gs-body'); if (bd) bd.scrollTop = keep;
   },
 
   async fighters(el) {

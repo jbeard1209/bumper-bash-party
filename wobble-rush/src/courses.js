@@ -3,6 +3,7 @@
 // renderer draws each collider by its `look`, and bots follow R.path. Every course starts on a line
 // or arc where all slots are the same distance from the first obstacle.
 import { arcStart, lineStart, finishArch, raceRespawn, grid } from './rounds.js';
+import { buildChain, buildRandomRun } from './segments.js';
 
 const race = (name, icon, theme, desc, build) => ({ name, type: 'race', icon, theme, desc, build });
 export const COURSES = {
@@ -16,6 +17,15 @@ export const COURSES = {
   twirl: race('Twirl Town', '🎠', 'candy', 'Hop from one spinning carousel to the next. Bumpers ride round with you and sweepers spin the other way.', buildTwirl),
   boing: race('Boing Garden', '🍄', 'lagoon', 'Big jumps over the goo: bounce pads launch you across the gaps, mushrooms boing you sideways.', buildBoing),
   swing: race('Swing Set', '🎢', 'dusk', 'Hop along a line of swinging platforms (wait for the next one to swing your way), then a bridge of hammers.', buildSwing),
+  // built from obstacle pieces (segments.js); each piece may come mirrored, so they change a bit every time
+  logjam: race('Log Jam', '🪵', 'candy', 'Jump the logs rolling at you, run along the spinning logs without being rolled off, then beat the rising and falling bars.', (R, w, K, r) => buildChain(R, w, K, r, ['logroll', 'spinlog', 'liftbars'], { reverse: true })),
+  flipflop: race('Flip Flop', '🔃', 'lagoon', 'Floor panels flip up on edge (they glow first), paddles slam down across a skinny bridge, then a bridge that crumbles under your feet.', (R, w, K, r) => buildChain(R, w, K, r, ['flip', 'paddles', 'crumble'], { reverse: true })),
+  skylift: race('Sky Lift', '🛗', 'dusk', 'Ride the lifts up (hop across when the next one is level), catch the giant turnstile, then slide down the icy slope.', (R, w, K, r) => buildChain(R, w, K, r, ['lifts', 'turnstile', 'slide'], { reverse: true })),
+  isles: race('Island Drop', '🏝️', 'sunset', 'Islands drop into the goo in turns (they glow first), then the sweeper disc and the swinging hammers.', (R, w, K, r) => buildChain(R, w, K, r, ['isles', 'disc', 'hammers'], { reverse: true })),
+  goorush: race('Goo Rush', '🌊', 'mint', 'The floor floods with goo (it glows first: get up on a block), drums roll backwards under your feet, then jump and duck the laser beams.', (R, w, K, r) => buildChain(R, w, K, r, ['goo', 'drums', 'laser'], { reverse: true })),
+  moonswing: race('Moon Swing', '🌙', 'dusk', 'Float between pads in low gravity, swing across the goo on ropes (jump to grab, jump to let go), then keep your feet in the rolling barrel.', (R, w, K, r) => buildChain(R, w, K, r, ['moon', 'ropes', 'tube'], { reverse: true })),
+  pickpop: race('Pick & Pop', '🔀', 'candy', 'Three bridges and only one is real, a floor of blocks that pop up in waves, floor panels that flip, then a bridge that crumbles under you.', (R, w, K, r) => buildChain(R, w, K, r, ['route', 'popup', 'flip', 'crumble'], { reverse: true })),
+  randomrun: race('Random Run', '🎲', 'candy', 'Four random obstacles, new every time.', buildRandomRun),
 };
 export const COURSE_IDS = Object.keys(COURSES);
 
@@ -39,7 +49,7 @@ function buildGlacier(R, w, K, r) {
   // 1) the rink: bumpers to bounce off and two sliding pushers
   K.plat(0, 0, 19, 14, 26, { look: 'ice', slip: 1 });                   // 6..32
   for (const [x, z] of [[-4, 11.5], [3.5, 13.5], [-0.5, 19], [4.5, 21.5], [-4.5, 24.5], [1.5, 27.5]]) K.cyl(x, 0.75, z, 0.7, 1.5, { look: 'bumper', bounce: 8 });
-  [13, 18.5, 24, 29].forEach((z, i) => K.box(0, 0.7, z, 2.6, 1.4, 1.2, { look: 'pusher', hazard: true, push: 9, motion: (t) => ({ x: 4.6 * Math.sin(1.3 * t + i * 2.4 + 0.6) }) }));
+  [13, 18.5, 24, 29].forEach((z, i) => K.box(0, 0.7, z, 2.6, 1.4, 1.2, { look: 'pusher', hazard: true, push: 9, motion: (t) => ({ x: 5.5 * Math.sin(1.3 * t + i * 2.4 + 0.6) }) }));
   K.plat(0, 0, 35, 9, 6, { look: 'floor2' });                           // 32..38
   // 2) icy zigzag with round floor pads at the corners
   const pts = [[0, 37], [4, 47], [-4, 57], [0, 66]];
@@ -50,7 +60,7 @@ function buildGlacier(R, w, K, r) {
   const a = -0.12, L = 16, rise = L * Math.tan(-a), zc = 72 + L / 2;
   K.box(0, rise / 2 - 0.5 * Math.cos(a), zc, 11, 1, L / Math.cos(a), { look: 'ice', slip: 1, rx: a });
   const surf = (z) => (z - 72) * Math.tan(-a);
-  [77, 83].forEach((z, i) => K.box(0, surf(z) + 0.7, z, 2.4, 1.4, 1.2, { look: 'pusher', hazard: true, push: 7, motion: (t) => ({ x: 3.6 * Math.sin(1.3 * t + i * 2.8) }) }));
+  [77, 83].forEach((z, i) => K.box(0, surf(z) + 0.7, z, 2.4, 1.4, 1.2, { look: 'pusher', hazard: true, push: 7, motion: (t) => ({ x: 4.4 * Math.sin(1.3 * t + i * 2.8) }) }));
   K.plat(0, rise, 94, 12, 12, { look: 'finish' });                      // 88..100
   finishArch(R, 96, rise, 12);
   R.finishZ = 96; R.finishMinY = rise - 1;
@@ -230,9 +240,10 @@ function buildWindmill(R, w, K, r) {
     return z;
   });
   K.plat(0, 0, 77, 16, 18, { look: 'floor2' });                         // 68..86
-  for (const [x, z, sp] of [[-4.5, 71, 1.6], [4.5, 71, -1.6], [0, 77, 1.9], [-4.5, 83, -1.7], [4.5, 83, 1.7]]) {
+  // rows of turnstiles that reach the edges and each other: no way round them
+  for (const [x, z, sp] of [[-5.3, 71, 1.6], [0, 71, -1.8], [5.3, 71, 1.6], [-2.65, 77, -1.7], [2.65, 77, 1.7], [-5.3, 83, -1.6], [0, 83, 1.8], [5.3, 83, -1.6]]) {
     K.cyl(x, 1.2, z, 0.3, 2.4, { look: 'hub' });
-    K.box(x, 1.2, z, 4.4, 2.2, 0.3, { look: 'pusher', hazard: true, push: 6, alwaysPush: true, motion: (t) => ({ ry: sp * t + x }) });
+    K.box(x, 1.2, z, 5, 2.2, 0.3, { look: 'pusher', hazard: true, push: 6, alwaysPush: true, motion: (t) => ({ ry: sp * t + x }) });
   }
   K.plat(0, 0, 92, 14, 12, { look: 'finish' });                         // 86..98
   finishArch(R, 93, 0, 14);

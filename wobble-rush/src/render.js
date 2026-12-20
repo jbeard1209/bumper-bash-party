@@ -374,7 +374,14 @@ export class Renderer {
     if (W && this.R === show.R) {
       for (const { c, m } of this.colMeshes) {
         if (c.look === 'door') { animDoor(c, m, W.t, this.mats); continue; }
+        if (c.kind === 'crumble') { // shakes once stepped on, drops away, pops back later
+          const e = c.trig >= 0 ? W.t - c.trig : -1;
+          if (e < 0) { m.visible = true; m.position.set(c.x, c.y, c.z); }
+          else if (c.active) m.position.set(c.x + Math.sin(e * 55) * 0.05 * Math.min(1, e * 4), c.y, c.z + Math.cos(e * 47) * 0.04 * Math.min(1, e * 4));
+          else { const f = Math.max(0, e - 0.75); m.visible = f < 1.3; m.position.set(c.x, c.y - 7 * f * f, c.z); }
+        }
         if (c.moving || c.motion || c.look === 'seesaw') { m.position.set(c.x, c.y, c.z); m.rotation.set(c.rx, c.ry, c.rz, 'YXZ'); }
+        if (c.hideAbove !== undefined) m.visible = c.y < c.hideAbove; // Barrel Roll: only the lower half of the barrel is drawn
         if (c.glow) {
           const k = c.glow(W.t);
           // steady glows pulse with their own glow() (Beat Bounce lights on the beat); the rest blink fast
@@ -540,6 +547,8 @@ function makeMats(th) {
     inflate: phys({ color: new THREE.Color(th.accent), roughness: 0.25, clearcoat: 1, sheen: 0.5, sheenColor: new THREE.Color(0xffffff) }),
     star: phys({ map: TX.starTex(), vertexColors: true, roughness: 0.3, clearcoat: 1 }),
     ice: phys({ map: tile, vertexColors: true, roughness: 0.05, clearcoat: 1, clearcoatRoughness: 0.02, emissive: 0x2a6f9e, emissiveIntensity: 0.12 }),
+    gooSurge: worldMat({ color: th.goo, emissive: th.goo, emissiveIntensity: 0.35, roughness: 0.15, transparent: true, opacity: 0.86 }),
+    laser: worldMat({ color: 0xff2d55, emissive: 0xff2d55, emissiveIntensity: 2.2, roughness: 0.3 }),
     pad: phys({ color: 0x5ef2ff, emissive: 0x29d7ff, emissiveIntensity: 1.4, roughness: 0.2 }),
   };
 }
@@ -605,7 +614,7 @@ function buildColMesh(c, mats, th) {
       g.add(stem, cap, ring); g.traverse((o) => { o.castShadow = o.receiveShadow = true; });
       g.position.set(c.x, c.y, c.z); return g;
     }
-    case 'pusher': case 'puncher': geo = projectUV(rbox(0.3), 1.5, hz.clone().lerp(C(0xffffff), 0.05), hz.clone().multiplyScalar(0.85)); mat = mats.star; break;
+    case 'pusher': case 'puncher': case 'paddle': geo = projectUV(rbox(0.3), 1.5, hz.clone().lerp(C(0xffffff), 0.05), hz.clone().multiplyScalar(0.85)); mat = mats.star; break;
     case 'ball': geo = new THREE.SphereGeometry(c.r, 32, 20); mat = mats.ball; break;
     case 'door': {
       geo = new RoundedBoxGeometry(c.hx * 2, c.hy * 2, c.hz * 2, 3, 0.18);
@@ -630,6 +639,27 @@ function buildColMesh(c, mats, th) {
       break;
     }
     case 'ice': geo = projectUV(rbox(0.3), 4.5, C(0xbfe9ff), C(0x6fc0f0)); mat = mats.ice; break;
+    // logs lie along x; bands round the log show it rolling or spinning (hazard logs in hazard colours)
+    case 'log': case 'logH': {
+      geo = new THREE.CylinderGeometry(c.r, c.r, c.hx * 2, 32, 1);
+      const a = c.look === 'log' ? C(0xc98a4b) : hz.clone().lerp(C(0xffffff), 0.05), b = c.look === 'log' ? C(0x8a5530) : C(0xffffff), cap = C(0xf2d29b);
+      const p = geo.attributes.position, n = geo.attributes.normal, col = new Float32Array(p.count * 3);
+      for (let i = 0; i < p.count; i++) {
+        const k = Math.abs(n.getY(i)) > 0.6 ? cap : (Math.floor(((Math.atan2(p.getZ(i), p.getX(i)) + Math.PI) / (2 * Math.PI)) * 8) % 2 ? a : b);
+        col[i * 3] = k.r; col[i * 3 + 1] = k.g; col[i * 3 + 2] = k.b;
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.rotateZ(Math.PI / 2);
+      mat = mats.glossy; break;
+    }
+    case 'gooSurge': geo = new THREE.BoxGeometry(c.hx * 2, c.hy * 2, c.hz * 2); mat = mats.gooSurge; break;
+    case 'slat': case 'slat2': geo = projectUV(rbox(0.12), 2.2, c.look === 'slat' ? floorC : floor2C, side); mat = mats.floor; break;
+    case 'rope': geo = colorAll(new THREE.CylinderGeometry(0.11, 0.11, c.hy * 2, 10), C(0xf2d29b)); mat = mats.glossy; break;
+    case 'moon': geo = colorAll(new THREE.CylinderGeometry(c.r, c.r * 0.7, c.hy * 2, 48), C(0xe8e4ff)); mat = mats.rings; break;
+    case 'laser': geo = new THREE.BoxGeometry(c.hx * 2, c.hy * 2, c.hz * 2); mat = mats.laser; break;
+    case 'pop': case 'pop2': geo = projectUV(rbox(0.16), 2, c.look === 'pop' ? floorC : floor2C, acc); mat = mats.floor; break;
+    case 'slot': geo = colorAll(new THREE.BoxGeometry(c.hx * 2, c.hy * 2, c.hz * 2), C(0x2a2440)); mat = mats.glossy; break;
+    case 'crumble': case 'crumble2':
+      geo = projectUV(rbox(0.2), 2.2, (c.look === 'crumble' ? floorC : floor2C).clone().lerp(C(0xd9a066), 0.3), side); mat = mats.floor; break;
     case 'hammer': {
       geo = projectUV(new RoundedBoxGeometry(c.hx * 2, c.hy * 2, c.hz * 2, 4, 0.45), 1.6, hz, hz.clone().multiplyScalar(0.9));
       mat = mats.star; break;

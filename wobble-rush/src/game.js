@@ -226,7 +226,7 @@ export class Show {
         p.respawnT -= dt;
         if (p.respawnT <= 0) {
           const s = safeRespawn(R, W, p, this.r);
-          Object.assign(p, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, vx: 0, vy: 0, vz: 0, state: 'run', ground: null, hidden: false, shield: SHIELD_T });
+          Object.assign(p, { x: s.x, y: s.y, z: s.z, yaw: s.yaw, vx: 0, vy: 0, vz: 0, state: 'run', ground: null, hidden: false, shield: SHIELD_T, rope: null });
           W.ev('respawn', p);
         }
         continue;

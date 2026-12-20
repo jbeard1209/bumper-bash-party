@@ -64,6 +64,33 @@ async function stored(url, res) {
   } catch (e) { return res; }
 }
 
+// The games list carries the locks, so online it always comes from the server: a stored copy
+// must never reopen a game that was locked a minute ago. The stored copy (locks removed, see
+// stored()) is only for real offline: no connection, a failed request or a Wi-Fi login page.
+// A server that is merely slow gets the stored list with its last known locks kept.
+const LIST_MS = 15000;
+async function gamesList(r, e) {
+  const raw = await fromCache(r.url);
+  if (self.navigator && self.navigator.onLine === false && raw) return stored(r.url, raw);
+  const fresh = fetch(new Request(r, { cache: 'no-store' }));
+  const usable = (res) => res && res.ok && res.status === 200 && res.type === 'basic' && !(res.redirected && new URL(res.url).origin !== self.location.origin);
+  let timer;
+  const slow = new Promise((res) => { timer = setTimeout(() => res('slow'), LIST_MS); });
+  try {
+    const res = await Promise.race([fresh, slow]);
+    clearTimeout(timer);
+    if (res === 'slow') {
+      e.waitUntil(fresh.then((x) => usable(x) && store(r.url, x.clone())).catch(() => {}));
+      return raw || fresh;
+    }
+    if (usable(res)) { e.waitUntil(store(r.url, res.clone())); return res; }
+    return raw ? stored(r.url, raw) : res;
+  } catch (err) {
+    clearTimeout(timer);
+    return raw ? stored(r.url, raw) : Response.error();
+  }
+}
+
 const offlinePage = () => new Response(
   '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline</title>' +
   '<body style="margin:0;display:grid;place-items:center;height:100vh;background:#0b0820;color:#fff;font:600 18px system-ui;text-align:center;padding:24px">' +
@@ -134,6 +161,7 @@ self.addEventListener('fetch', (e) => {
   if (u.origin !== self.location.origin || !u.pathname.startsWith(SCOPE)) return;
   if (u.searchParams.has('gnv')) return; // the offline downloader's own requests
   if (r.headers.has('range')) { e.respondWith(fetch(r).catch(() => rangeFromCache(r))); return; }
+  if (/\/games\.json$/.test(u.pathname)) { e.respondWith(gamesList(r, e)); return; }
 
   const nav = r.mode === 'navigate';
   const network = nav

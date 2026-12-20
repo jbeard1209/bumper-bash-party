@@ -31,6 +31,12 @@ function hits(c, x, y, z, r) {
     const ex = Math.max(0, Math.abs(lx) - c.hx), ey = Math.max(0, Math.abs(ly) - c.hy), ez = Math.max(0, Math.abs(lz) - c.hz);
     return ex * ex + ey * ey + ez * ez < r * r;
   }
+  if (c.shape === 'log') {
+    const dx = x - c.x, dy = y - c.y, dz = z - c.z, m = c.m;
+    const lx = m[0] * dx + m[3] * dy + m[6] * dz, ly = m[1] * dx + m[4] * dy + m[7] * dz, lz = m[2] * dx + m[5] * dy + m[8] * dz;
+    const ex = Math.max(0, Math.abs(lx) - c.hx), er = Math.max(0, Math.hypot(ly, lz) - c.r);
+    return ex * ex + er * er < r * r;
+  }
   if (c.shape === 'cyl') {
     const rad = Math.max(0, Math.hypot(x - c.x, z - c.z) - c.r), ey = Math.max(0, Math.abs(y - c.y) - c.hy);
     return rad * rad + ey * ey < r * r;
@@ -59,7 +65,9 @@ function danger(W, p, b, haz, dx, dz, v) {
       const C = c.motion ? predict(c, W.t + tau) : c;
       const f = hits(C, x, p.y + 0.45, z, 0.55), h = hits(C, x, p.y + 1.32, z, 0.36);
       if (f || h) {
-        const w = c.bounce > 0 ? 30 : 60;
+        // hop: something low you're meant to jump (rolling logs, low bars): if only our feet meet it,
+        // running on and jumping is the plan, not running away
+        const w = c.bounce > 0 ? 30 : (c.hop && f && !h) ? 5 : 60;
         cost += w * (1.3 - tau / (b.horizon + 0.3));
         if (f && !h) feetOnly = Math.min(feetOnly, tau);
         if (h && !f) headOnly = Math.min(headOnly, tau);
@@ -100,7 +108,8 @@ function blockedAhead(W, p, dx, dz, dist, y) {
 
 function pathTarget(R, p, b) {
   const P = R.path; if (!P || !P.length) return null;
-  const pos = (n) => n.follow ? { x: n.follow.x, y: n.y, z: n.follow.z } : n;
+  // yf: a node whose height changes (lifts); follow: a node that rides a moving collider
+  const pos = (n) => n.follow ? { x: n.follow.x, y: n.yf ? n.yf(R.world.t) : n.y, z: n.follow.z } : n;
   const lead = (c, dt) => (c.motion ? predict(c, R.world.t + dt) : c);
   let k = 0, bd = 1e9;
   for (let i = 0; i < P.length; i++) {
@@ -108,10 +117,14 @@ function pathTarget(R, p, b) {
     if (d < bd) { bd = d; k = i; }
   }
   // stepping stones we've already landed on stay behind us while we're in the air past them
-  if (b.landPass !== undefined && b.landPass >= k && b.landPass < P.length - 1) { const a = pos(P[b.landPass]); if (Math.hypot(p.x - a.x, p.z - a.z) < 4) k = b.landPass + 1; }
+  if (b.landPass !== undefined && b.landPass >= k && b.landPass < P.length - 1) { const a = pos(P[b.landPass]); if (Math.hypot(p.x - a.x, p.z - a.z) < (P[b.landPass].keep || 4)) k = b.landPass + 1; } // keep: long floaty hops (Moon Hop)
   if (P[k].step) { if (p.y >= P[k].y - 0.3 && bd < 2.2 && k < P.length - 1) k++; }
   // a stepping stone: only move on once we've actually landed on it (else we fly past it)
-  else if (P[k].land) { const a = pos(P[k]); if (p.ground && Math.hypot(p.x - a.x, p.z - a.z) < (P[k].land > 0 ? P[k].land : 1.1) && k < P.length - 1) { b.landPass = k; k++; } }
+  else if (P[k].land) {
+    // (a stone the round steers us to, such as one of two islands, counts where the steering points)
+    const a = pos(P[k]), lx = P[k].lane && R.botLane ? R.botLane(p, P[k], b) : null, ax = lx ?? a.x;
+    if (p.ground && Math.hypot(p.x - ax, p.z - a.z) < (P[k].land > 0 ? P[k].land : 1.1) && k < P.length - 1) { b.landPass = k; k++; }
+  }
   else if (k < P.length - 1) {
     const a = pos(P[k]), n = pos(P[k + 1]);
     // a node the round steers sideways (botLane: door halves, gaps) counts as reached at its lane
@@ -120,6 +133,16 @@ function pathTarget(R, p, b) {
   }
   const n = P[k], tp = pos(n);
   let tx = tp.x, tz = tp.z;
+  // ok(t): only set off for this node when it will be safe on arrival (a floor panel that is
+  // flat, a lift at the right height, an island that is up). Sloppier bots misjudge it sometimes.
+  if (n.ok && !(n.on && p.ground && n.on.includes(p.ground))) {
+    const lx = n.lane && R.botLane ? R.botLane(p, n, b) : null;
+    const tArr = R.world.t + Math.hypot((lx ?? tx) - p.x, tz - p.z) / TUNE.speed + b.react + b.noise * (b.r() - 0.5) * 2;
+    if (!n.ok(tArr, p, b) && p.ground) {
+      const g = p.ground;
+      return { node: n, x: g.moving ? g.x : p.x, y: p.y, z: g.moving ? g.z : p.z, k, hold: true };
+    }
+  }
   // moving platform ahead: only go for it when it will line up with us
   if (n.follow && p.ground && p.ground !== n.follow) {
     const fut = lead(n.follow, 0.55 + b.react);
@@ -133,7 +156,7 @@ function pathTarget(R, p, b) {
   }
   const lane = R.botLane ? R.botLane(p, n, b) : null;
   if (lane !== null && lane !== undefined) tx = lane;
-  else if (!n.follow && !n.step && !n.land) tx += b.laneOff;
+  else if (!n.follow && !n.step && !n.land && !n.exact) tx += b.laneOff;
   return { node: n, x: tx, y: tp.y, z: tz, k };
 }
 
@@ -143,6 +166,13 @@ export function thinkBot(p, W, R, dt, others) {
   inp.jump = b.jumpT > 0; inp.dive = b.diveT > 0;
   if (p.out || p.respawnT > 0) { inp.mx = inp.mz = 0; b.landPass = undefined; return; }
   if (p.done) { inp.mx = inp.mz = 0; if (b.r() < dt * 0.8) b.jumpT = 0.1; return; } // celebrate
+  // on a rope: let go on the forward swing, once past the pivot (sloppier bots mistime it)
+  if (p.rope) {
+    const piv = p.rope.pivot; inp.mx = 0; inp.mz = 1;
+    if (b.ropeLet === undefined) b.ropeLet = 1.1 + (b.r() - 0.5) * b.noise * 8;
+    if (piv && p.z - piv.z > b.ropeLet && p.vz > 1 && b.jumpT <= 0) { b.jumpT = 0.12; b.ropeLet = undefined; }
+    return;
+  }
   b.next -= dt; if (b.next > 0) return;
   b.sx = b.sx === undefined ? p.x : b.sx; b.sz = b.sz === undefined ? p.z : b.sz; b.st = (b.st || 0) + b.think;
   if (b.st > 1.6) { if (Math.hypot(p.x - b.sx, p.z - b.sz) < 1.0 && !p.done) b.stuck = 1.4; b.st = 0; b.sx = p.x; b.sz = p.z; }

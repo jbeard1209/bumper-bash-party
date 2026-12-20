@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script src="../shared/safety.js"></script>
+  <script src="../shared/nozoom.js"></script>
+  <script src="../shared/lock.js"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#071233">
+  <title>TBC Study</title>
+  <meta name="description" content="Study game for The Blue Chips: flashcards, learn, practice tests, match, speed rounds and quiz parties from your own decks.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🔵</text></svg>">
+  <link rel="stylesheet" href="../shared/fonts/family-lilita-one-family-nunito-wght-700-800-900-display-swap.css">
+  <link rel="stylesheet" href="../shared/frontend.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <script src="../shared/brand.js"></script><script src="../shared/boot.js"></script>
+  <div id="bg" aria-hidden="true"><div class="glow g1"></div><div class="glow g2"></div><svg id="chart" viewBox="0 0 400 100" preserveAspectRatio="none"></svg></div>
+  <div id="app">
+    <div id="screen"></div>
+    <div id="play" class="hidden"></div>
+  </div>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="game"><canvas id="fx"></canvas></div>
+  <div id="loading"><div class="ld">🔵</div><div>Shuffling the cards…</div></div>
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

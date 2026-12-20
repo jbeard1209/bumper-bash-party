@@ -900,7 +900,7 @@ export class View {
       const p = m.p[i]; let lvl = 0;
       if (!p.out) {
         if (p.breach > 0) lvl = 2;
-        else { const tt = m.b.thrones[i]; for (const u of m.units) if (u.hp > 0 && (m.key ? m.key[u.side] !== m.key[i] : u.side !== i) && canBreach(CARDS[u.card]) && cheb(u.x, u.y, tt.x, tt.y) <= RULES.yard) { lvl = 1; break; } }
+        else { const tt = m.b.thrones[i]; for (const u of m.units) if (u.hp > 0 && (m.key ? m.key[u.side] !== m.key[i] : u.side !== i) && canBreach(CARDS[u.card]) && cheb(u.x, u.y, tt.x, tt.y) <= RULES.warn) { lvl = 1; break; } }
       }
       d.up += ((lvl ? 1 : 0) - d.up) * Math.min(1, dt * 5);
       d.flag.visible = d.up > 0.02;

@@ -223,39 +223,51 @@ function renderSetup() {
   const humans = cfg.watch && !host ? 0 : 1 + (cfg.two ? 1 : 0) + (host ? [...app.net.host.clients.values()].filter((c) => c.id !== null).length : 0);
   const maxBots = Math.max(0, 10 - humans);
   if (cfg.bots > maxBots) cfg.bots = maxBots;
+  const hex = (k) => '#' + COLORS[k % COLORS.length][1].toString(16).padStart(6, '0');
+  const row = (l, h) => `<div class="gs-row"><span class="gs-l">${l}</span>${h}</div>`;
+  const sg = (attr, items) => `<div class="gs-seg">${items.map(([v, label, on, title]) => `<button class="gs-opt${on ? ' on' : ''}" data-${attr}="${v}"${title ? ` title="${esc(title)}"` : ''}>${label}</button>`).join('')}</div>`;
   const card = (i) => {
     const p = prof[i];
-    return `<div class="pcard" data-i="${i}">
-      <div class="ptitle">${i === 0 ? 'Player 1' : 'Player 2'}${i === 1 ? '<button class="x" data-rm="1">✕</button>' : ''}</div>
-      <input class="pname" data-i="${i}" maxlength="12" value="${esc(p.name)}" />
-      <div class="swatches">${COLORS.map(([n, c], k) => `<button class="sw ${p.color === k ? 'on' : ''}" title="${n}" style="--c:#${c.toString(16).padStart(6, '0')}" data-c="${k}" data-i="${i}"></button>`).join('')}</div>
-      <div class="hatpick"><button data-h="-1" data-i="${i}">◀</button><span>${HATS[p.hat]}</span><button data-h="1" data-i="${i}">▶</button></div>
-      <div class="ctl muted small">${i === 0 ? (cfg.two ? 'WASD · Space · Shift' : isTouch ? 'Touch controls' : 'WASD/Arrows · Space · Shift') : 'Arrows · Return · .' }${padCount() ? ' · or gamepad' : ''}</div>
+    return `<div class="gs-card" data-i="${i}" style="--c:${hex(p.color)}">
+      <div class="gs-p" style="--c:${hex(p.color)};background:none;box-shadow:none;padding:0"><input class="gs-in pname" data-i="${i}" maxlength="12" value="${esc(p.name)}" aria-label="Player ${i + 1} name">${i === 1 ? '<button class="gs-opt" data-rm="1" aria-label="Remove player 2">✕</button>' : ''}</div>
+      <div class="gs-row"><span class="gs-l">Colour</span><div class="gs-seg">${COLORS.map(([n, c], k) => `<button class="gs-opt sw${p.color === k ? ' on' : ''}" title="${n}" aria-label="${n}" style="--sw:#${c.toString(16).padStart(6, '0')}" data-c="${k}" data-i="${i}"></button>`).join('')}</div></div>
+      <div class="gs-row"><span class="gs-l">Hat</span><div class="gs-seg"><button class="gs-opt" data-h="-1" data-i="${i}" aria-label="Previous hat">◀</button><span class="gs-opt" style="cursor:default;min-width:120px">${HATS[p.hat]}</span><button class="gs-opt" data-h="1" data-i="${i}" aria-label="Next hat">▶</button></div></div>
+      <p class="gs-tip">${i === 0 ? (cfg.two ? 'WASD · Space · Shift' : isTouch ? 'Touch controls' : 'WASD/Arrows · Space · Shift') : 'Arrows · Return · .'}${padCount() ? ' · or gamepad' : ''}</p>
     </div>`;
   };
   const guests = host ? [...app.net.host.clients.values()].filter((c) => c.id !== null) : [];
-  show(`<div class="panel wide">
-    <div class="setup-head">${logo}${host ? `<div class="roomcode">ROOM <b>${app.net.code}</b><span class="muted small">Friends open this page → Play online → type the code</span></div>` : ''}</div>
-    <div class="setup">
-      <div class="players">${card(0)}${cfg.two ? card(1) : (!host ? `<button class="pcard add" data-add="1"><span>＋</span>Add player 2<small>same screen, split view</small></button>` : '')}
-        ${guests.map((c) => `<div class="pcard guest"><div class="ptitle">Online</div><div class="gname" style="--c:#${COLORS[c.color % 12][1].toString(16).padStart(6, '0')}">${esc(c.name)}</div></div>`).join('')}
-      </div>
-      <div class="opts">
-        ${host ? '' : `<div class="seg"><span>Who plays</span><button class="${cfg.watch ? '' : 'on'}" data-watch="0">You + CPUs</button><button class="${cfg.watch ? 'on' : ''}" data-watch="1">👀 Watch CPUs</button></div>
-        ${cfg.watch ? '<p class="muted small">CPUs only: watch them play the whole show, then see who gets crowned. Speed it up or skip to the champion. Pick a different CPU skill to see how they do.</p>' : ''}`}
-        <div class="seg"><span>Show</span><button class="${cfg.show === 'party' ? 'on' : ''}" data-show="party">Party Points</button><button class="${cfg.show === 'knockout' ? 'on' : ''}" data-show="knockout">Knockout</button><button class="${cfg.show === 'single' ? 'on' : ''}" data-show="single">One Round</button></div>
-        ${cfg.show === 'single' ? `<div class="seg rpick"><span>Round</span>${PICKABLE.map((id) => `<button class="${cfg.round === id ? 'on' : ''}" data-round="${id}" title="${esc(ROUNDS[id].desc)}">${ROUNDS[id].icon} ${esc(ROUNDS[id].name)}</button>`).join('')}</div>` : ''}
-        <p class="muted small">${cfg.show === 'single' ? `Play just ${esc(ROUNDS[cfg.round].name)}: practise it, or settle a rematch. ${bestLine(cfg.round)}` : cfg.show === 'party' ? '6 rounds. Score points by placing. The lowest totals are cut after rounds 3, 4 and 5, then the last one standing in the final wins the show.' : 'Miss the cut and you are out. Last one standing in the final wins.'}</p>
-        <label class="slider">CPU players <b id="botn">${cfg.bots}</b><input type="range" id="bots" min="0" max="${maxBots}" value="${cfg.bots}"></label>
-        <div class="seg"><span>CPU skill</span>${['chill', 'normal', 'sharp'].map((s) => `<button class="${cfg.skill === s ? 'on' : ''}" data-skill="${s}">${s[0].toUpperCase() + s.slice(1)}</button>`).join('')}</div>
-        ${cfg.show === 'party' ? `<div class="seg"><span>Rounds</span><button class="${cfg.vote ? 'on' : ''}" data-vote="1">Vote each round</button><button class="${!cfg.vote ? 'on' : ''}" data-vote="0">Surprise me</button></div>` : ''}
-        ${cfg.show === 'party' && humans === 2 ? `<div class="seg"><span>Players</span><button class="${cfg.teamUp ? 'on' : ''}" data-duo="1">Team up 🤝</button><button class="${!cfg.teamUp ? 'on' : ''}" data-duo="0">Rivals ⚔️</button></div>
-        <p class="muted small">${cfg.teamUp ? 'You two are one team: you both score the better of your two results, get cut together, and win the final together.' : 'Every player for themselves (switch to Team up to play as one team).'}</p>` : ''}
-        ${cfg.show === 'knockout' && humans + cfg.bots < 4 ? '<p class="warn small">Knockout needs at least 4 players, so CPU players will fill in.</p>' : ''}
-        <div class="row"><button class="btn big primary" data-go="start">${cfg.watch && !host ? 'Watch the show 👀' : cfg.show === 'single' ? 'Start the round' : 'Start the show'}</button></div>
-        <button class="btn ghost" data-go="title">Back</button>
-      </div>
-    </div></div>`);
+  const watch = cfg.watch && !host;
+  const showName = { party: 'Party Points', knockout: 'Knockout', single: ROUNDS[cfg.round] ? ROUNDS[cfg.round].name : 'One Round' }[cfg.show];
+  const sb = screen.querySelector('.gs-body'), y = sb ? sb.scrollTop : 0;
+  show(`<div class="gs" style="--acc:${window.BRAND ? window.BRAND.games['wobble-rush'].accent : '#ff5fa2'}">
+    <header class="gs-head"><h2>${host ? 'Online room' : 'Show setup'}</h2>${host ? `<p class="gs-sub">Code <b>${app.net.code}</b></p>` : ''}</header>
+    <div class="gs-body">
+      ${host ? `<section class="gs-sec"><h3>Room</h3><div class="roomcode">ROOM <b>${app.net.code}</b></div><p class="gs-tip">Friends open Wobble Rush → Play online → type the code.${guests.length ? ' Joined: ' + guests.map((c) => esc(c.name)).join(', ') : ''}</p></section>` : ''}
+      <section class="gs-sec"><h3>Show</h3>
+        ${host ? '' : row('Who plays', sg('watch', [['0', 'You + CPUs', !cfg.watch], ['1', '👀 Watch CPUs', cfg.watch]]))}
+        ${watch ? '<p class="gs-tip">CPUs only: watch them play the whole show, then see who gets crowned. Speed it up or skip to the champion.</p>' : ''}
+        ${row('Show', sg('show', [['party', 'Party Points', cfg.show === 'party'], ['knockout', 'Knockout', cfg.show === 'knockout'], ['single', 'One Round', cfg.show === 'single']]))}
+        ${cfg.show === 'single' ? row('Round', sg('round', PICKABLE.map((id) => [id, `${ROUNDS[id].icon} ${esc(ROUNDS[id].name)}`, cfg.round === id, ROUNDS[id].desc]))) : ''}
+        <p class="gs-tip">${cfg.show === 'single' ? `Play just ${esc(ROUNDS[cfg.round].name)}: practise it, or settle a rematch. ${bestLine(cfg.round)}` : cfg.show === 'party' ? '6 rounds. Score points by placing. The lowest totals are cut after rounds 3, 4 and 5, then the last one standing in the final wins the show.' : 'Miss the cut and you are out. Last one standing in the final wins.'}</p>
+        ${row('CPU players', sg('botn', Array.from({ length: maxBots + 1 }, (_, n) => [n, String(n), n === cfg.bots])))}
+        ${row('CPU skill', sg('skill', ['chill', 'normal', 'sharp'].map((k) => [k, k[0].toUpperCase() + k.slice(1), cfg.skill === k])))}
+        ${cfg.show === 'party' && humans === 2 ? `${row('You two', sg('duo', [['1', 'Team up 🤝', cfg.teamUp], ['0', 'Rivals ⚔️', !cfg.teamUp]]))}<p class="gs-tip">${cfg.teamUp ? 'You two are one team: you both score the better of your two results, get cut together, and win the final together.' : 'Every player for themselves.'}</p>` : ''}
+        ${cfg.show === 'knockout' && humans + cfg.bots < 4 ? '<p class="gs-tip">Knockout needs at least 4 players, so CPU players will fill in.</p>' : ''}
+      </section>
+      ${watch ? '' : `<section class="gs-sec"><h3>${cfg.two ? 'Players' : 'Your wobbler'}</h3>
+        <div class="gs-cards">${card(0)}${cfg.two ? card(1) : ''}</div>
+        ${!cfg.two && !host ? '<div class="gs-seg" style="margin-top:8px"><button class="gs-opt" data-add="1">＋ Add player 2 (same screen, split view)</button></div>' : ''}
+      </section>`}
+      ${cfg.show === 'party' ? `<details class="gs-sec gs-more"${app.moreOpen ? ' open' : ''}><summary>More options</summary>
+        ${row('Rounds', sg('vote', [['1', 'Vote each round', cfg.vote], ['0', 'Surprise me', !cfg.vote]]))}
+      </details>` : ''}
+    </div>
+    <footer class="gs-foot">
+      <div class="gs-sum"><b>${showName}</b> · ${watch ? '' : humans === 1 ? 'You + ' : `${humans} players + `}${cfg.bots} CPU${cfg.bots === 1 ? '' : 's'} · ${cfg.skill[0].toUpperCase() + cfg.skill.slice(1)}</div>
+      <div class="gs-btns"><button class="gs-back" data-go="title">Back</button><button class="gs-go primary" data-go="start">${watch ? 'Watch the show 👀' : cfg.show === 'single' ? 'Start the round' : 'Start the show'}</button></div>
+    </footer>
+  </div>`);
+  { const nb = screen.querySelector('.gs-body'); if (nb) nb.scrollTop = y; const md = screen.querySelector('.gs-more'); if (md) md.addEventListener('toggle', () => { app.moreOpen = md.open; }); }
   screen.querySelectorAll('.pname').forEach((el) => el.addEventListener('change', () => { prof[+el.dataset.i].name = el.value.trim().slice(0, 12) || `Player ${+el.dataset.i + 1}`; saveAll(); refreshLobby(); sendLobby(); }));
   screen.querySelectorAll('[data-c]').forEach((b) => b.addEventListener('click', () => { prof[+b.dataset.i].color = +b.dataset.c; sfx('click'); saveAll(); refreshLobby(); renderSetup(); sendLobby(); }));
   screen.querySelectorAll('[data-h]').forEach((b) => b.addEventListener('click', () => { const p = prof[+b.dataset.i]; p.hat = (p.hat + +b.dataset.h + HATS.length) % HATS.length; sfx('click'); saveAll(); refreshLobby(); renderSetup(); }));
@@ -267,7 +279,7 @@ function renderSetup() {
   screen.querySelectorAll('[data-vote]').forEach((b) => b.addEventListener('click', () => { cfg.vote = b.dataset.vote === '1'; sfx('click'); saveAll(); renderSetup(); }));
   screen.querySelectorAll('[data-round]').forEach((b) => b.addEventListener('click', () => { cfg.round = b.dataset.round; sfx('click'); saveAll(); renderSetup(); }));
   screen.querySelectorAll('[data-skill]').forEach((b) => b.addEventListener('click', () => { cfg.skill = b.dataset.skill; sfx('click'); saveAll(); renderSetup(); }));
-  const bs = $('#bots'); bs.addEventListener('input', () => { cfg.bots = +bs.value; $('#botn').textContent = bs.value; saveAll(); });
+  screen.querySelectorAll('[data-botn]').forEach((b) => b.addEventListener('click', () => { cfg.bots = +b.dataset.botn; sfx('click'); saveAll(); renderSetup(); }));
 }
 
 function sendLobby() {
@@ -741,7 +753,7 @@ function renderHudFrame() {
   const tl = S.timeLeft;
   const mm = Math.floor(tl / 60), ss = Math.floor(tl % 60);
   const showTimer = S.phase === 'play' && Rd.type !== 'lobby';
-  const roundTag = S.totalRounds === 1 ? 'Single round · win it!' : S.lastRound && S.R.type !== 'final' ? 'FINAL · last one standing wins' : S.cutNext ? `Round ${S.roundNo + 1}/6 · bottom ${S.cutNext} cut after this` : S.totalRounds ? `Round ${S.roundNo + 1}/${S.totalRounds}` : `Round ${S.roundNo + 1}`;
+  const roundTag = S.totalRounds === 1 ? 'Single round · win it!' : S.lastRound && S.R.type !== 'final' ? 'FINAL · last one standing wins' : S.cutNext ? `Round ${S.roundNo + 1}${S.totalRounds ? "/" + S.totalRounds : ""} · bottom ${S.cutNext} cut after this` : S.totalRounds ? `Round ${S.roundNo + 1}/${S.totalRounds}` : `Round ${S.roundNo + 1}`;
   setHTML('#hud-round', `<span class="ic">${Rd.icon}</span>${esc(Rd.name)}<small>${roundTag}</small>`);
   setHTML('#hud-timer', showTimer ? `${mm}:${String(ss).padStart(2, '0')}` : '');
   $('#hud-timer').classList.toggle('low', showTimer && tl < 10);

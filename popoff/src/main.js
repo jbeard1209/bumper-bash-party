@@ -792,6 +792,23 @@ function settingsHTML(editable = true) {
   const tOk = teamOk(n), mode = S.teams && tOk ? 'Red vs Blue teams' : 'Everyone for themselves';
   if (!editable) return `<p class="sub">Mode: <b>${mode}</b> · Pace: <b>${PACES[S.pace].label}</b> · Hearts: <b>${hearts}</b> · Hot potatoes: <b>${S.hot !== false ? 'Sometimes' : 'Off'}</b> · Topics: <b>${S.groups.length === GROUPS.length ? 'Everything' : S.groups.map((g) => GROUPS.find((x) => x.id === g)?.name).join(', ')}</b></p>`;
   const all = S.groups.length === GROUPS.length;
+  if (editable === 'gs') {
+    // the shared setup layout (shared/frontend.css .gs): same choices, compact rows
+    const row = (l, h) => `<div class="gs-row"><span class="gs-l">${l}</span>${h}</div>`;
+    const sg = (k, opts) => `<div class="gs-seg" data-seg="${k}">${opts.map(([v, l, on]) => `<button class="gs-opt${on ? ' on' : ''}" data-v="${v}">${l}</button>`).join('')}</div>`;
+    return `<section class="gs-sec"><h3>Game</h3>
+        ${row('Mode', sg('teams', [['0', 'Free-for-all', !S.teams], ['1', 'Red vs Blue teams', S.teams]]))}
+        ${S.teams ? `<p class="gs-tip">${tOk ? `Teams alternate down the player list: ${Array.from({ length: n }, (_, i) => (i % 2 ? '🔵' : '🔴')).join('')}. Turns go Red, Blue, Red, Blue.` : 'Teams need 4, 6, 8 or 10 players. Add a player (or a CPU) to play teams.'}</p>` : ''}
+        ${row('Pace', sg('pace', Object.entries(PACES).map(([k, p]) => [k, `${p.label} <small>${p.base}s→${p.min}s</small>`, S.pace === k])))}
+        ${row('Hearts each', sg('hearts', ['auto', '1', '2', '3', '4', '5'].map((k) => [k, k === 'auto' ? `Auto (${defaultHearts(n)})` : k, String(S.hearts) === k])))}
+      </section>
+      <details class="gs-sec gs-more"${S.moreOpen ? ' open' : ''}><summary>Topics and hot potato</summary>
+        ${row('Hot potato', sg('hot', [['1', 'Sometimes', S.hot !== false], ['0', 'Off', S.hot === false]]))}
+        <p class="gs-tip">After a pop, the time halves with each answer.</p>
+        ${row('Topics', `<div class="gs-seg"><button class="gs-opt${all ? ' on' : ''}" data-g="*">🎲 Everything</button>${GROUPS.map((g) => `<button class="gs-opt${!all && S.groups.includes(g.id) ? ' on' : ''}" data-g="${g.id}">${g.name} <small>${groupCount(g.id)}</small></button>`).join('')}</div>`)}
+        <p class="gs-tip">${all ? 'A mix of every kind of prompt. Tap a topic to play only that one.' : `Only ${S.groups.map((g) => GROUPS.find((x) => x.id === g)?.name).join(' + ')}. Tap more to add them, or 🎲 for everything.`}</p>
+      </details>`;
+  }
   return `<h3>Mode</h3><div class="seg" data-seg="teams"><button data-v="0" class="${S.teams ? '' : 'on'}">Free-for-all<small>last one floating</small></button><button data-v="1" class="${S.teams ? 'on' : ''}">Teams<small>Red vs Blue, shared hearts</small></button></div>
     ${S.teams ? `<p class="sub tnote">${tOk ? `Teams alternate down the player list: ${Array.from({ length: n }, (_, i) => (i % 2 ? '🔵' : '🔴')).join('')}. Turns go Red, Blue, Red, Blue.` : 'Teams need 4, 6, 8 or 10 players. Add a player (or a CPU) to play teams.'}</p>` : ''}
     <h3>Pace</h3><div class="seg" data-seg="pace">${Object.entries(PACES).map(([k, p]) => `<button data-v="${k}" class="${S.pace === k ? 'on' : ''}">${p.label}<small>${p.base}s → ${p.min}s</small></button>`).join('')}</div>
@@ -825,19 +842,31 @@ function bindSettings(onChange) {
 function nextFace(used) { return FACES.find((f) => !used.includes(f)) || FACES[0]; }
 function nextColor(used) { return COLORS.find((c) => !used.includes(c)) || COLORS[0]; }
 function showSetup() {
-  const rows = S.setup.map((p, i) => `<div class="prow${S.teams && teamOk(S.setup.length) ? ` t${i % 2}` : ''}" data-i="${i}" style="--c:${p.color}">
-      <button class="fc" data-face="${i}" aria-label="Change face">${p.face}</button>
-      ${p.cpu ? `<span class="nm">${esc(p.name)}<small>CPU</small></span>` : `<input data-name="${i}" maxlength="14" value="${esc(p.name)}" placeholder="Name">`}
-      <select data-kind="${i}"><option value="">Human</option>${Object.entries(LEVELS).map(([k, L]) => `<option value="${k}" ${p.cpu === k ? 'selected' : ''}>CPU ${L.label}</option>`).join('')}</select>
-      ${S.setup.length > 2 ? `<button class="x" data-del="${i}" aria-label="Remove">✕</button>` : ''}</div>`).join('');
-  const humans = S.setup.filter((p) => !p.cpu).length;
-  screen(`<div class="panel"><h2>Players</h2>
-    <p class="sub">${humans === 0 ? '👀 CPUs only: watch them play it out, or skip to the results at any time.' : humans > 1 ? 'Pass-and-play: everyone shares this screen and types on their turn. The box shows whose turn it is.' : 'Add friends to pass this device around, or CPUs to play against.'}</p>
-    <div class="plist">${rows}</div>
-    <div class="row" style="margin-top:10px">${S.setup.length < 10 ? '<button class="btn sm" data-act="addh">+ Person</button><button class="btn sm" data-act="addc">+ CPU</button>' : ''}${humans ? '<button class="btn sm" data-act="allc" title="Make every player a CPU and watch them play">👀 Watch CPUs only</button>' : ''}</div>
-    ${settingsHTML(true)}
-    <div class="row end" style="margin-top:18px"><button class="btn ghost" data-act="back">Back</button><button class="btn go big primary" data-act="start">Start</button></div></div>`, 'dim');
+  const body = $('#screen .gs-body'), y = body ? body.scrollTop : 0;
+  const rows = S.setup.map((p, i) => `<div class="gs-p" data-i="${i}" style="--c:${S.teams && teamOk(S.setup.length) ? (i % 2 ? '#3fa7ff' : '#ff4d5e') : p.color}">
+      <button class="gs-face" data-face="${i}" aria-label="Change face">${p.face}</button>
+      ${p.cpu ? `<span class="gs-nm">${esc(p.name)}<small>CPU</small></span>` : `<input class="gs-in" data-name="${i}" maxlength="14" value="${esc(p.name)}" placeholder="Name">`}
+      <select class="gs-in" data-kind="${i}"><option value="">Human</option>${Object.entries(LEVELS).map(([k, L]) => `<option value="${k}" ${p.cpu === k ? 'selected' : ''}>CPU ${L.label}</option>`).join('')}</select>
+      ${S.setup.length > 2 ? `<button class="gs-opt" data-del="${i}" aria-label="Remove">✕</button>` : ''}</div>`).join('');
+  const humans = S.setup.filter((p) => !p.cpu).length, cpus = S.setup.length - humans;
+  screen(`<div class="gs" style="--acc:${window.BRAND ? window.BRAND.games.popoff.accent : '#ff5fa2'}">
+    <header class="gs-head"><h2>Players</h2></header>
+    <div class="gs-body">
+      <section class="gs-sec"><h3>Who plays</h3>
+        <div class="gs-plist">${rows}</div>
+        <div class="gs-seg" style="margin-top:8px">${S.setup.length < 10 ? '<button class="gs-opt" data-act="addh">+ Person</button><button class="gs-opt" data-act="addc">+ CPU</button>' : ''}${humans ? '<button class="gs-opt" data-act="allc" title="Make every player a CPU and watch them play">👀 Watch CPUs only</button>' : ''}</div>
+        <p class="gs-tip">${humans === 0 ? '👀 CPUs only: watch them play it out, or skip to the results at any time.' : humans > 1 ? 'Pass-and-play: everyone shares this screen and types on their turn. The box shows whose turn it is.' : 'Add friends to pass this device around, or CPUs to play against.'}</p>
+      </section>
+      ${settingsHTML('gs')}
+    </div>
+    <footer class="gs-foot">
+      <div class="gs-sum"><b>${humans} ${humans === 1 ? 'person' : 'people'}</b>${cpus ? ` + <b>${cpus}</b> CPU${cpus > 1 ? 's' : ''}` : ''} · ${S.teams && teamOk(S.setup.length) ? 'Teams' : 'Free-for-all'} · ${PACES[S.pace].label}</div>
+      <div class="gs-btns"><button class="gs-back" data-act="back">Back</button><button class="gs-go primary" data-act="start">Start</button></div>
+    </footer>
+  </div>`, 'dim');
   const sc = $('#screen');
+  const nb = sc.querySelector('.gs-body'); if (nb) nb.scrollTop = y;
+  const md = sc.querySelector('.gs-more'); if (md) md.addEventListener('toggle', () => { S.moreOpen = md.open; });
   sc.querySelectorAll('[data-name]').forEach((inp) => inp.addEventListener('input', () => { const p = S.setup[+inp.dataset.name]; p.name = inp.value.slice(0, 14); if (+inp.dataset.name === S.setup.findIndex((x) => !x.cpu)) setName(inp.value); saveSetup(); }));
   sc.querySelectorAll('[data-face]').forEach((b) => b.addEventListener('click', () => { const p = S.setup[+b.dataset.face]; p.face = FACES[(FACES.indexOf(p.face) + 1) % FACES.length]; saveSetup(); showSetup(); }));
   sc.querySelectorAll('[data-kind]').forEach((s) => s.addEventListener('change', () => {
