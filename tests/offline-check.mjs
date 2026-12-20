@@ -212,19 +212,26 @@ for (const engine of process.argv.slice(2).length ? process.argv.slice(2) : ['we
     const got = await p.evaluate(async () => (await (await fetch('../popoff/')).text()).slice(-200));
     console.log('  update while in a game:', ok && got.includes(m1) ? 'arrived by itself ✓' : 'NOT picked up');
     if (!(ok && got.includes(m1))) fail('stored copy did not update from a game page');
-    await ctx.setOffline(false);
     // 4b. a page left open (like the iPhone app in the background): connection comes back /
     //     app returns -> it checks again, finds the newer version and says so
-    const m2 = bump('resume');
-    // safety.js skips the check while navigator.onLine is still false, and WebKit can take a moment
-    // to flip it back after setOffline(false): wait for it, or the 'online' below does nothing
-    await p.waitForFunction(() => navigator.onLine !== false, null, { timeout: 15000 }).catch(() => {});
+    // Listen from before the connection returns: setOffline(false) fires a real 'online' in the
+    // page, and that check can finish the update before a listener added afterwards is in place
+    // (the update arrived and the page was told, but this check missed the message).
     const seen = p.evaluate(() => new Promise((res) => {
       addEventListener('gn-sync', (e) => { if (e.detail.final && e.detail.state === 'updated') res(e.detail); });
       setTimeout(() => res(null), 60000);
     }));
-    await p.evaluate(() => dispatchEvent(new Event('online')));
+    const m2 = bump('resume');
+    await ctx.setOffline(false);
+    // safety.js skips the check while navigator.onLine is still false, and WebKit can take a moment
+    // to flip it back after setOffline(false): wait for it, or the 'online' below does nothing
+    await p.waitForFunction(() => navigator.onLine !== false, null, { timeout: 15000 }).catch(() => {});
+    // asked again every few seconds: a request that lands while an earlier check is still
+    // running is answered by that earlier check
+    let asking = true;
+    (async () => { while (asking) { await p.evaluate(() => dispatchEvent(new Event('online'))).catch(() => {}); await sleep(4000); } })();
     const d = await seen;
+    asking = false;
     const ok2 = d && d.newer && await waitStored(p, m2, 5000);
     console.log('  update on resume of an open page:', ok2 ? 'arrived, page told it is out of date ✓' : 'NOT picked up ' + JSON.stringify(d));
     if (!ok2) fail('open page did not pick up an update on resume');
