@@ -23,6 +23,8 @@ const store = {
 };
 const cfg = store.get('cfg', { size: 1, level: 'pro', theme: 'dusk', locals: 1, together: false, name: 'Player', body0: 0, paint0: 'team', body1: 1, paint1: 'team', quality: isTouch ? 'low' : 'medium' });
 cfg.name = syncName(cfg.name);
+// 2v2 is the starting format (1v1 used to be the only quick match); a format picked after this is kept
+if (!cfg.fmtV2) { cfg.size = 2; cfg.fmtV2 = 1; }
 if (!LEVELS[cfg.level]) cfg.level = 'pro';
 if (!THEMES[cfg.theme]) cfg.theme = 'dusk';
 const saveCfg = () => { setSharedName(cfg.name); store.set('cfg', cfg); };
@@ -46,7 +48,7 @@ hud.innerHTML = `
   <div id="sbsub"></div>
   <div id="feed"></div>
   <div id="big"></div>
-  <div id="replaytag">REPLAY <small>${hasTouch ? 'tap to skip' : 'any key skips'}</small></div>
+  <button id="replaytag" type="button">REPLAY <small>${hasTouch ? 'Skip ▸▸' : 'Skip ▸▸ Enter'}</small></button>
   <div id="labels"></div>
   <div id="kboost" class="kboost"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="40"/><circle class="fg" cx="50" cy="50" r="40"/></svg><b>100</b><small>BOOST</small></div>
   <div id="kboost2" class="kboost p2 hidden"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="40"/><circle class="fg" cx="50" cy="50" r="40"/></svg><b>100</b><small>P2 BOOST</small></div>
@@ -164,7 +166,7 @@ function tutorialDone() {
     ['🚀', '<b>Jump, then hold boost to fly.</b> Push a way to point the nose.'],
     ['🧱', '<b>Drive up the walls</b> and along the ceiling to reach high balls.'],
   ], buttons: [['Quick play', 'data-a="quick"', 'btn primary'], ['Again', 'data-a="again"', 'btn'], ['All the controls', 'data-a="help"', 'btn'], ['Menu', 'data-a="menu"', 'btn']] })}</div>`, {
-    quick: () => { startMatch('local', { size: 1 }); }, again: () => startTutorial(), help: () => helpScreen(titleScreen), menu: () => titleScreen(),
+    quick: () => { startMatch('local', {}); }, again: () => startTutorial(), help: () => helpScreen(titleScreen), menu: () => titleScreen(),
   });
 }
 
@@ -201,7 +203,7 @@ function stateFrom(game, prev, alpha) {
     const k = p ? alpha : 1;
     return {
       x: p ? p.x + (c.x - p.x) * k : c.x, y: p ? p.y + (c.y - p.y) * k : c.y, th: p ? lerpA(p.th, c.th, k) : c.th,
-      vx: c.vx, vy: c.vy, f: c.f, grounded: c.grounded, boosting: c.boosting, turnT: c.turnT, boost: c.boost,
+      vx: c.vx, vy: c.vy, f: c.f, grounded: c.grounded, boosting: c.boosting, turnT: c.turnT, boost: c.boost, hidden: c.dead > 0,
     };
   });
   const b = game.ball, pb = prev && prev.ball;
@@ -277,16 +279,18 @@ function simFrame(dt) {
 }
 // ------------------------------------------------------------------ goal replays
 // The last ~2.3 s before a goal and a beat after it, slowed down as the ball crosses the line,
-// zoomed in on the goal. About 3.5 s; any key or tap skips. Frames are kept at ~30 a second.
+// zoomed in on the goal. About 3.5 s; the Skip button or Enter skips. Frames are kept at ~30 a second.
 const REPLAY_LEAD = 2.3, REPLAY_TAIL = 0.45;
 let replaySkip = false;
-addEventListener('keydown', (e) => { if (!e.repeat && e.code !== 'Escape' && e.code !== 'KeyP') replaySkip = true; });
-for (const evn of ['pointerdown', 'touchstart']) addEventListener(evn, (e) => { if (!(e.target && e.target.closest && e.target.closest('#gn-tpause, #spec-bar, #screen.show'))) replaySkip = true; }, { capture: true, passive: true });
+// Only the Skip button or Enter ends a replay. Any key or tap used to, and a thumb still on Jump or
+// Boost when the goal went in skipped the replay before it had shown anything.
+addEventListener('keydown', (e) => { if (!e.repeat && (e.code === 'Enter' || e.code === 'NumpadEnter')) replaySkip = true; });
+addEventListener('click', (e) => { if (e.target && e.target.closest && e.target.closest('#replaytag')) replaySkip = true; });
 function newReplay() { return { frames: [], playing: false, n: 0, goalT: null, lastT: 0, t: 0, start: 0, end: 0, shown: 0, out: null, fx: false }; }
 function record(rp, st, t) {
   rp.lastT = t;
   if (rp.n++ % 2) return;
-  rp.frames.push({ t, cars: st.cars.map((c) => ({ x: c.x, y: c.y, th: c.th, vx: c.vx, vy: c.vy, f: c.f, grounded: c.grounded, boosting: c.boosting, turnT: c.turnT, boost: c.boost })), ball: { x: st.ball.x, y: st.ball.y, vx: st.ball.vx, vy: st.ball.vy, ang: st.ball.ang, team: st.ball.team, shot: st.ball.shot, shotKind: st.ball.shotKind } });
+  rp.frames.push({ t, cars: st.cars.map((c) => ({ x: c.x, y: c.y, th: c.th, vx: c.vx, vy: c.vy, f: c.f, grounded: c.grounded, boosting: c.boosting, turnT: c.turnT, boost: c.boost, hidden: !!c.hidden })), ball: { x: st.ball.x, y: st.ball.y, vx: st.ball.vx, vy: st.ball.vy, ang: st.ball.ang, team: st.ball.team, shot: st.ball.shot, shotKind: st.ball.shotKind } });
   while (rp.frames.length && rp.frames[0].t < t - 6) rp.frames.shift();
 }
 function startReplay(rp) {
@@ -347,6 +351,15 @@ function handleEvent(e, cars) {
     case 'flip': if (c) view.jumpFx(c, e.car, true); if (!quiet) audio.sfx('dodge'); break;
     case 'land': if (c && e.v > 4) { view.land(c, e.car); if (!quiet && local) audio.sfx('land'); } break;
     case 'reset': if (local) toast('Flip reset!'); break;
+    case 'demo': {
+      view.demo(e.x, e.y, c ? c.team : 0);
+      if (!quiet) { audio.sfx('demo'); feed(`<b class="t${cars[e.by] ? cars[e.by].team : 0}">${esc(carName(e.by))}</b> demolished <b class="t${c ? c.team : 0}">${esc(carName(e.car))}</b>`); }
+      if (local) { toast('Demolished! Back in a moment'); rumble(1, 260); }
+      else if (S.localCars.includes(e.by) || (S.kind === 'client' && e.by === S.you)) { toast('Demolition!'); rumble(0.7, 140); }
+      break;
+    }
+    case 'respawn': if (c) view.jumpFx(c, e.car, true); break;
+    case 'bump': if (!quiet && local && e.v > 8) audio.sfx('bump'); break;
     case 'count': if (!quiet) { bigText(`<div class="count">${e.n}</div>`, 0.9); audio.sfx('count'); } break;
     case 'go': if (!quiet) { bigText('<div class="count go">GO!</div>', 0.6); audio.sfx('go'); } break;
     case 'replay': break;
@@ -430,22 +443,26 @@ function bump(el) { el.classList.remove('bump'); void el.offsetWidth; el.classLi
 const _p = { x: 0, y: 0, on: true };
 function placeLabels(st) {
   if (!S.labels) return;
+  const shown = [];
   S.labels.forEach((L, i) => {
     const c = st.cars[i]; if (!c) return;
     view.project(c.x, c.y + 1.8, 0, _p);
     const x = Math.round(_p.x), y = Math.round(_p.y);
     if (L.x !== x || L.y !== y) { L.x = x; L.y = y; L.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`; }
+    // name tags that would sit on top of each other: only the first is shown (your own marker always is)
+    const me = L.el.classList.contains('me');
+    const hide = !me && (!!c.hidden || shown.some((o) => Math.abs(o.x - x) < 64 && Math.abs(o.y - y) < 18));
+    if (!hide && !me) shown.push(L);
+    if (L.hide !== hide) { L.hide = hide; L.el.style.visibility = hide ? 'hidden' : ''; }
   });
 }
 
 // ------------------------------------------------------------------ first-time tips
 function firstTips() {
-  if (localStorage.getItem('sk-played')) return;
-  localStorage.setItem('sk-played', '1');
-  const lines = hasTouch
-    ? ['Left thumb: drive left and right.', 'JUMP, then JUMP again to double jump.', 'Hold a direction + JUMP twice to flip into the ball.', 'In the air the car points where your thumb points. BOOST to fly.']
-    : ['A / D drive. Push the other way to turn round.', 'Space jumps. Space again = double jump, or flip with a direction.', 'In the air, W A S D point the nose. Shift boosts.', 'Boost refills while your wheels are down.'];
-  feed('💡 ' + lines.join('<br>💡 '));
+  // one line, once: the moves are taught hands-on by the Tutorial on the menu (this used to be four lines nobody could read in time)
+  if (localStorage.getItem('sk-tip2')) return;
+  localStorage.setItem('sk-tip2', '1');
+  feed('💡 ' + (hasTouch ? 'Let go of the stick to drop off a wall.' : 'Let go of the keys to drop off a wall.'));
 }
 
 // ------------------------------------------------------------------ screens
@@ -479,7 +496,8 @@ function titleScreen() {
       <div class="logo sk"><span class="l1">SIDE</span><span class="l2">KICK</span></div>
       <div class="tag">Turbo Goal from the side · 2D rocket soccer</div>
       <div class="menu">
-        <button class="btn primary big" data-a="quick">⚡ Quick Play <small>1v1 vs ${LEVELS[cfg.level].name}</small></button>
+        <div class="row fmt"><span class="fmtl">Teams</span>${opt('size', 1, '1 v 1')}${opt('size', 2, '2 v 2')}${opt('size', 3, '3 v 3')}</div>
+        <button class="btn primary big" data-a="quick">⚡ Quick Play <small>${cfg.size}v${cfg.size} vs ${LEVELS[cfg.level].name}</small></button>
         <button class="btn big" data-a="custom">🏟️ Custom Match</button>
         <button class="btn big" data-a="online">🌐 Play Online</button>
         <button class="btn big${tutorSeen('side-kick') ? '' : ' newtut'}" data-a="tutorial">🎓 Tutorial${tutorSeen('side-kick') ? '' : ' <small>NEW? START HERE · 1 MIN</small>'}</button>
@@ -494,7 +512,8 @@ function titleScreen() {
       </div>
       <div class="foot"><a href="../${/[?&]dev\b/.test(location.search) ? '?dev' : ''}">← Turbo Goal (3D)</a></div>
     </div>`, {
-    quick: () => { startMatch('local', { size: 1 }); },
+    quick: () => { startMatch('local', {}); },
+    refresh: () => titleScreen(),
     custom: () => setupScreen(),
     online: () => onlineScreen(),
     free: () => startMatch('local', { mode: 'free' }),
@@ -553,12 +572,13 @@ function helpScreen(back) {
       </div>
       <div class="tips">
         <div>🔄 Push the other way on the floor to swing the car round. No reversing by accident.</div>
-        <div>🚀 Boost only refills while your wheels touch something (floor, walls or ceiling).</div>
+        <div>🚀 Boost refills on your wheels, with the Boost button let go.</div>
         <div>🤸 Jump, then jump again with a direction to flip: the hardest hits come from flips.</div>
-        <div>🛞 Land your wheels on the ball in the air and you get your flip back.</div>
-        <div>🧱 Drive up the walls and along the ceiling. Too slow on the ceiling and you drop.</div>
-        <div>👻 Cars pass through each other: only the ball matters.</div>
-        <div>🎬 A short replay plays after each goal: any key or tap skips it (turn it off in Settings).</div>
+        <div>🛞 Land your wheels on the ball in the air: your flip comes back, with some boost.</div>
+        <div>🧱 Boost carries you up a wall and onto the ceiling. Let go of the stick, or push away, to drop off.</div>
+        <div>🧤 Cars cannot enter the goals. Drive up the end wall to block a shot in front of the mouth.</div>
+        <div>💥 Cars pass through each other, but hit a rival at full boost speed and you demolish it for a moment.</div>
+        <div>🎬 A short replay plays after each goal: the Skip button or Enter skips it (turn it off in Settings).</div>
       </div>
       <div class="row center"><button class="btn primary" data-a="back">Got it</button></div>
     </div>`, { back, tutorial: () => startTutorial() });
@@ -573,7 +593,7 @@ function settingsScreen() {
       <div class="row">${opt('quality', 'low', 'Fast')}${opt('quality', 'medium', 'Balanced')}${opt('quality', 'high', 'Sharp')}</div>
       <div class="hint">Graphics changes apply after a reload.</div>
       <div class="sec">Goal replays</div>
-      <div class="row"><button class="chip ${replaysOn() ? 'on' : ''}" data-a="rep" data-v="1">On (3 s, any key or tap skips)</button><button class="chip ${replaysOn() ? '' : 'on'}" data-a="rep" data-v="0">Off (quick kickoff)</button></div>
+      <div class="row"><button class="chip ${replaysOn() ? 'on' : ''}" data-a="rep" data-v="1">On (3 s, with a Skip button)</button><button class="chip ${replaysOn() ? '' : 'on'}" data-a="rep" data-v="0">Off (quick kickoff)</button></div>
       <div class="sec">Sound</div>
       <div class="row"><button class="chip ${audio.isMuted() ? '' : 'on'}" data-a="mute">Sound ${audio.isMuted() ? 'off' : 'on'}</button><button class="chip ${audio.isMusicOn() ? 'on' : ''}" data-a="music">Music ${audio.isMusicOn() ? 'on' : 'off'}</button></div>
       <div class="row center"><button class="btn primary" data-a="back">Done</button><button class="btn" data-a="reload">Apply graphics (reload)</button></div>
@@ -737,7 +757,7 @@ function hostSend(dt, ev) {
   S.sendT = 1 / 30;
   const msg = {
     t: 's',
-    c: g.cars.map((c) => [r2(c.x), r2(c.y), r2(c.vx), r2(c.vy), r2(c.th), c.f, (c.grounded ? 1 : 0) | (c.boosting ? 2 : 0), Math.round(c.boost), r2(c.turnT)]),
+    c: g.cars.map((c) => [r2(c.x), r2(c.y), r2(c.vx), r2(c.vy), r2(c.th), c.f, (c.grounded ? 1 : 0) | (c.boosting ? 2 : 0) | (c.dead > 0 ? 4 : 0), Math.round(c.boost), r2(c.turnT)]),
     b: [r2(g.ball.x), r2(g.ball.y), r2(g.ball.vx), r2(g.ball.vy), r2(g.ball.ang), g.ball.lastTouch ? g.ball.lastTouch.team : -1, g.ball.shot ? g.ball.shotKind : 0],
     sc: g.score, k: r2(g.clock), ot: g.overtime ? r2(g.otT) : -1, ph: g.phase,
     e: S.pending.length ? S.pending : undefined,
@@ -797,7 +817,7 @@ function clientFrame(dt) {
   const L = (x, y) => x + (y - x) * k;
   const cars = B.c.map((cb, i) => {
     const ca = A.c[i] || cb;
-    return { x: L(ca[0], cb[0]), y: L(ca[1], cb[1]), vx: cb[2], vy: cb[3], th: lerpA(ca[4], cb[4], k), f: cb[5], grounded: !!(cb[6] & 1), boosting: !!(cb[6] & 2), boost: cb[7], turnT: cb[8] };
+    return { x: L(ca[0], cb[0]), y: L(ca[1], cb[1]), vx: cb[2], vy: cb[3], th: lerpA(ca[4], cb[4], k), f: cb[5], grounded: !!(cb[6] & 1), boosting: !!(cb[6] & 2), hidden: !!(cb[6] & 4), boost: cb[7], turnT: cb[8] };
   });
   const bb = B.b, ba = A.b;
   const ball = { x: L(ba[0], bb[0]), y: L(ba[1], bb[1]), vx: bb[2], vy: bb[3], ang: bb[4], team: bb[5], shot: !!bb[6], shotKind: bb[6], hidden: B.ph === 'goal' };

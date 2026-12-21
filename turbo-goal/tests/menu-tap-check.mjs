@@ -124,7 +124,57 @@ for (const bn of process.argv.slice(2).length ? process.argv.slice(2) : ['chromi
     note(/[?&]dev\b/.test(new URL(page.url()).search), `${bn} ${tag}: the ?dev test link is carried into Side Kick`);
     await page.waitForTimeout(2500);
     note((await page.locator('#fe-lock').count()) === 0, `${bn} ${tag}: no lock screen over Side Kick on a test link`);
-    const skeys = await page.$$eval('#screen [data-a]', (els) => els.map((e) => e.dataset.a));
+    // the team size picker on the Side Kick title: each choice shows on Quick Play, and 1v1 is not the default
+    await open('/turbo-goal/side/?dev', '[data-a="set"][data-k="size"]');
+    note(/[23]v[23]/.test(await page.locator('[data-a="quick"]').innerText()), `${bn} ${tag}: Side Kick Quick Play does not start as 1v1 (${(await page.locator('[data-a="quick"]').innerText()).replace(/\s+/g, ' ')})`);
+    for (const n of [3, 1, 2]) {
+      await page.touchscreen.tap(...await centre(`[data-a="set"][data-k="size"][data-v="${n}"]`));
+      await page.waitForTimeout(400);
+      const label = (await page.locator('[data-a="quick"]').innerText()).replace(/\s+/g, ' ');
+      note(label.includes(`${n}v${n}`) && (await page.locator(`[data-a="set"][data-v="${n}"].on`).count()) === 1, `${bn} ${tag}: Side Kick team size ${n}v${n} is picked and shown on Quick Play (${label})`);
+    }
+    await page.touchscreen.tap(...await centre('[data-a="quick"]'));
+    note(await shows({ js: `!!window.__sk && !!__sk.S && __sk.S.kind === 'local' && __sk.S.game.cars.length === 4` }), `${bn} ${tag}: Side Kick Quick Play starts the 2v2 that was picked`);
+    if (w > h) {
+      // goal replay: it shows the ball going in, a thumb on the controls does not skip it, the Skip button does
+      await page.waitForFunction(() => __sk.S.game.phase === 'play', null, { timeout: 30000 }).catch(() => {});
+      await page.evaluate(() => { const g = __sk.S.game; g.ball.x = 8; g.ball.y = 7; g.ball.vx = 28; g.ball.vy = 4; });
+      const inReplay = await page.waitForFunction(() => __sk.S.game.phase === 'replay' && __sk.S.rp.playing, null, { timeout: 20000 }).then(() => true, () => false);
+      note(inReplay, `${bn} ${tag}: Side Kick plays a replay after a goal`);
+      if (inReplay) {
+        await page.touchscreen.tap(...await centre('.tjump'));
+        await page.touchscreen.tap(w * 0.2, h * 0.7);
+        await page.waitForTimeout(500);
+        note(await page.evaluate(() => __sk.S.game.phase === 'replay' && __sk.S.rp.playing), `${bn} ${tag}: Side Kick replay keeps playing when Jump and the stick are touched`);
+        const seen = await page.waitForFunction(() => { const rp = __sk.S.rp; if (!rp.playing) return false; const f = rp.frames.find((x) => x.t >= rp.t); return !!f && Math.abs(f.ball.x) > 24 && Math.abs(rp.t - rp.goalT0) < 0.5; }, null, { timeout: 15000, polling: 50 }).then(() => true, () => false);
+        note(seen, `${bn} ${tag}: Side Kick replay shows the ball crossing the goal line`);
+        if (await page.evaluate(() => __sk.S.game.phase === 'replay')) {
+          await page.touchscreen.tap(...await centre('#replaytag'));
+          note(await page.waitForFunction(() => __sk.S.game.phase !== 'replay', null, { timeout: 1500 }).then(() => true, () => false), `${bn} ${tag}: Side Kick Skip button ends the replay`);
+        }
+      }
+      // the same in the 3D game
+      await open('/turbo-goal/?dev', '[data-a="quick"]');
+      await page.touchscreen.tap(...await centre('[data-a="quick"]'));
+      await page.waitForFunction(() => window.__tg && __tg.S && __tg.S.game && __tg.S.game.phase === 'play', null, { timeout: 90000 }).catch(() => {});
+      await page.evaluate(() => { const g = __tg.S.game, b = g.balls[0]; b.pos.set(2, 3, g.arena.hz - 24); b.vel.set(0, 4, 34); });
+      const in3 = await page.waitForFunction(() => __tg.S.game.phase === 'replay' && __tg.S.replay.playing, null, { timeout: 30000 }).then(() => true, () => false);
+      note(in3, `${bn} ${tag}: Turbo Goal plays a replay after a goal`);
+      if (in3) {
+        await page.touchscreen.tap(w * 0.85, h * 0.75);
+        await page.touchscreen.tap(w * 0.2, h * 0.7);
+        await page.waitForTimeout(500);
+        note(await page.evaluate(() => __tg.S.game.phase === 'replay' && __tg.S.replay.playing), `${bn} ${tag}: Turbo Goal replay keeps playing when the controls are touched`);
+        const seen3 = await page.waitForFunction(() => { const rp = __tg.S.replay; if (!rp.playing || !rp.f) return false; const cam = __tg.rigs[0].camera; return rp.f.balls.some((b) => { if (Math.abs(b.pos.z) <= __tg.S.game.arena.hz) return false; const v = b.pos.clone().project(cam); return Math.abs(v.x) < 1 && Math.abs(v.y) < 1 && v.z < 1; }); }, null, { timeout: 30000, polling: 50 }).then(() => true, () => false);
+        note(seen3, `${bn} ${tag}: Turbo Goal replay shows the ball over the goal line, on screen`);
+        if (await page.evaluate(() => __tg.S.game.phase === 'replay')) {
+          await page.touchscreen.tap(...await centre('#replaytag'));
+          note(await page.waitForFunction(() => __tg.S.game.phase !== 'replay', null, { timeout: 2500 }).then(() => true, () => false), `${bn} ${tag}: Turbo Goal Skip button ends the replay`);
+        }
+      }
+    }
+    await open('/turbo-goal/side/?dev', '[data-a="quick"]');
+    const skeys = [...new Set((await page.$$eval('#screen [data-a]', (els) => els.map((e) => e.dataset.a))).filter((k) => k !== 'set'))];
     for (const k of skeys) {
       await open('/turbo-goal/side/?dev', `[data-a="${k}"]`);
       const at = await page.locator(`[data-a="${k}"]`).first().boundingBox({ timeout: 5000 }).catch(() => null);

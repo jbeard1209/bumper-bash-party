@@ -592,7 +592,7 @@ function step(dt) {
     });
     if ((game.phase === 'replay') && sess.localCars.some((c) => ins[c.id] && ins[c.id].jumpPressed)) game.skipReplay();
     if (game.phase === 'replay' && sess.watch && keyPressedAny(['Space'])) game.skipReplay();
-    // any fresh key or tap skips the replay straight to kickoff; so does the clip running out
+    // the Skip button or Enter skips the replay straight to kickoff; so does the clip running out
     if (game.phase === 'replay' && sess.replay.playing && ((replaySkip && sess.replay.shown > 0.3) || sess.replay.t >= sess.replay.end)) game.skipReplay();
     if (game.phase !== 'replay' || (sess.replay.shown || 0) > 0.3) replaySkip = false;
     if (sess.introT > 0) {
@@ -693,8 +693,10 @@ function record(rp, f, t) {
 // goes in slowed down. About 3.5 s in all, from a fixed camera by the goal the ball went into.
 const REPLAY_LEAD = 2.3, REPLAY_TAIL = 0.45;
 let replaySkip = false;
-addEventListener('keydown', (e) => { if (!e.repeat && e.code !== 'Escape' && e.code !== 'KeyP') replaySkip = true; });
-for (const ev of ['pointerdown', 'touchstart']) addEventListener(ev, (e) => { if (!(e.target && e.target.closest && e.target.closest('.tpause, #spec-bar, #screen.show'))) replaySkip = true; }, { capture: true, passive: true });
+// Only the Skip button or Enter ends a replay. Any key or tap used to, and a thumb still on Jump or
+// Boost when the goal went in skipped the replay before it had shown anything.
+addEventListener('keydown', (e) => { if (!e.repeat && (e.code === 'Enter' || e.code === 'NumpadEnter')) replaySkip = true; });
+addEventListener('click', (e) => { if (e.target && e.target.closest && e.target.closest('#replaytag')) replaySkip = true; });
 function startReplay(rp, t) {
   rp.playing = true; rp.shown = 0; rp.cam = null;
   const last = rp.frames.length ? rp.frames[rp.frames.length - 1].t : t;
@@ -863,7 +865,7 @@ function buildScoreboard() {
     <div id="sbsub"></div>
     <div id="feed"></div>
     <div id="big"></div>
-    <div id="replaytag">REPLAY <small>${hasTouch ? 'tap to skip' : 'any key skips'}</small></div>
+    <button id="replaytag" type="button">REPLAY <small>${hasTouch ? 'Skip ▸▸' : 'Skip ▸▸ Enter'}</small></button>
     <div id="pviews"></div>`;
   layoutHudViews(views.filter((v) => v.active).length);
 }
@@ -1346,7 +1348,7 @@ function helpScreen(back, tab = 'kb') {
         <div>💥 <b>Demolish</b>: hit an opponent at full speed (when your car trails light) to knock them out for 3 seconds.</div>
         <div>🔥 <b>Behind?</b> Your team gets extra boost and harder hits until you catch up.</div>
         <div>🧤 <b>Defend</b>: if you're the last one back, stay between the ball and your goal.</div>
-        <div>⏸️ <b>Esc</b> or <b>P</b> pauses, <b>N</b> mutes. A short replay plays after each goal: any key or tap skips it (turn it off in Settings).</div>
+        <div>⏸️ <b>Esc</b> or <b>P</b> pauses, <b>N</b> mutes. A short replay plays after each goal: the Skip button or Enter skips it (turn it off in Settings).</div>
       </div>
       <div class="row center"><button class="btn primary big" data-a="back">Got it, let's play</button></div>
     </div>`, { back, tab: (b) => helpScreen(back, b.dataset.t), tutorial: () => startTutorial() });
@@ -1364,7 +1366,7 @@ function settingsScreen() {
       <div class="sec">Camera</div>
       <div class="row">${opt('ballCam', 'true', 'Ball cam', cfg.ballCam)}${opt('ballCam', 'false', 'Car cam', cfg.ballCam)}</div>
       <div class="sec">Goal replays</div>
-      <div class="row">${opt('replays', 'true', 'On (3 s, any key or tap skips)', cfg.replays)}${opt('replays', 'false', 'Off (quick kickoff)', cfg.replays)}</div>
+      <div class="row">${opt('replays', 'true', 'On (3 s, with a Skip button)', cfg.replays)}${opt('replays', 'false', 'Off (quick kickoff)', cfg.replays)}</div>
       <div class="sec">Sound</div>
       <div class="row"><button class="chip ${audio.isMuted() ? '' : 'on'}" data-a="mute">${audio.isMuted() ? 'Off' : 'On'}</button></div>
       <div class="sec">Music</div>

@@ -12,7 +12,7 @@ export const HELP_KEYS = [
   ['W S or ↑ ↓', 'in the air: point the nose (the car turns to face where you push)'],
   ['Space', 'jump · again in the air = double jump'],
   ['Space ×2 + direction', 'flip that way: a burst of speed and a hard hit'],
-  ['Shift or click', 'boost (refills while your wheels are down)'],
+  ['Shift or click', 'boost (refills on your wheels once you let go)'],
   ['Esc / P', 'pause'],
 ];
 export const HELP_PAD = [['Left stick / d-pad', 'drive, aim in the air'], ['A', 'jump / double jump / flip with stick'], ['B, X or RT', 'boost'], ['Start', 'pause']];

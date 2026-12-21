@@ -1005,7 +1005,8 @@ export class CamRig {
     this.camera.up.set(0, 1, 0);
     if (!rp.cam) {
       const gz = Math.sign(rp.goalZ || ball.pos.z || 1), sx = ball.pos.x >= 0 ? -1 : 1;
-      rp.cam = { x: sx * Math.min(arena.hx - 5, arena.goalW + 9), y: 5.5, z: gz * (arena.hz - 7) };
+      // out from the corner, so the curved wall by the goal never fills half the picture
+      rp.cam = { x: sx * (arena.goalW + 1.5), y: 7, z: gz * (arena.hz - 22) };
       this.pos.set(rp.cam.x, rp.cam.y, rp.cam.z); this.look.copy(ball.pos);
     }
     this.pos.set(rp.cam.x, rp.cam.y, rp.cam.z);

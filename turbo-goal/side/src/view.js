@@ -440,7 +440,8 @@ export class View {
     for (const cv of this.carViews) this.scene.remove(cv.view.group);
     this.carViews = list.map((p, i) => {
       const view = new CarView(p.body | 0, TEAM_COLORS[p.team], p.paint || 'team');
-      view.group.traverse((o) => { if (o.isMesh) o.castShadow = this.quality !== 'low'; });
+      // cars cast shadows but never take them: under the curve of a wall the arena's own shadow turned them black
+      view.group.traverse((o) => { if (o.isMesh) { o.castShadow = this.quality !== 'low'; o.receiveShadow = false; } });
       view.glow.visible = false;
       this.scene.add(view.group);
       return { view, z: CAR_Z[i % CAR_Z.length], q: new THREE.Quaternion(), init: false, smokeT: 0, team: p.team };
@@ -573,6 +574,18 @@ export class View {
     const cv = this.carViews[i]; if (!cv) return;
     const col = big ? TEAM_COLORS[cv.team] : _dust;
     for (let k = 0; k < (big ? 14 : 6); k++) this.sparks.emit(c.x + rand(0.8), c.y - 0.5, cv.z + rand(0.6), rand(4), -2 - Math.random() * 3, rand(2), col, 0.4, 0.35, { drag: 3 });
+  }
+  // a car is demolished: a burst in its colour, a shock ring and a jolt
+  demo(x, y, team) {
+    const col = TEAM_COLORS[team] || _white;
+    const lo = this.quality === 'low';
+    for (let i = 0; i < (lo ? 40 : 90); i++) {
+      const a = Math.random() * Math.PI * 2, sp = 5 + Math.random() * 22;
+      this.sparks.emit(x, y, rand(0.8), Math.cos(a) * sp, Math.sin(a) * sp, rand(6), i % 3 ? col : _hot, 0.5 + Math.random() * 0.5, 0.5 + Math.random() * 0.5, { drag: 2.2, grav: 9 });
+    }
+    for (let i = 0; i < (lo ? 6 : 14); i++) this.smoke.emit(x + rand(1), y + rand(1), rand(0.8), rand(4), 1 + Math.random() * 3, rand(2), _dust, 1.4, 0.9, { grow: 2.4, drag: 2.5, alpha: 0.35 });
+    this.ring(x, y, _hot, 7, 0.45);
+    this.cam.shake = Math.min(1.4, this.cam.shake + 0.8);
   }
   goal(x, y, team) {
     const col = TEAM_COLORS[team];

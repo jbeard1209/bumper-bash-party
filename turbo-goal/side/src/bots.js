@@ -4,8 +4,8 @@
 import { W, H, GY0, GY1, BALL_R, CL, CH, RIDE, G_CAR, JUMP_V, predict, goalWithin } from './sim.js';
 
 export const LEVELS = {
-  rookie: { name: 'Rookie', react: 0.8, err: 5, boostUse: 0.05, flip: 0.05, maxH: 3.6, aerial: false, speed: 0.5, jumpSkill: 0.4, guard: 0.15 },
-  pro: { name: 'Pro', react: 0.5, err: 2, boostUse: 0.3, flip: 0.4, maxH: 6, aerial: false, speed: 0.72, jumpSkill: 0.6, guard: 0.25 },
+  rookie: { name: 'Rookie', react: 0.8, err: 6, boostUse: 0.3, flip: 0.05, maxH: 3.6, aerial: false, speed: 0.6, jumpSkill: 0.4, guard: 0.15 },
+  pro: { name: 'Pro', react: 0.5, err: 2, boostUse: 0.65, flip: 0.4, maxH: 6, aerial: false, speed: 0.9, jumpSkill: 0.6, guard: 0.25 },
   allstar: { name: 'All-Star', react: 0.07, err: 0.3, boostUse: 1, flip: 1, maxH: 16, aerial: true, speed: 1, jumpSkill: 1, guard: 0.6, keeper: true },
 };
 export const LEVEL_KEYS = Object.keys(LEVELS);
@@ -38,7 +38,7 @@ export class Bot {
     const g = this.game, b = g.ball;
     let best = null, bestS = 1e9;
     for (const c of g.cars) {
-      if (c.team !== this.car.team) continue;
+      if (c.team !== this.car.team || c.dead > 0) continue;
       const d = this.dir();
       const wrong = (c.x - b.x) * d > 0 ? 9 : 0;
       const s = Math.hypot(c.x - b.x, c.y - b.y) + wrong;
@@ -250,7 +250,7 @@ export class Bot {
       const early = hot && want < vAlong - 6 && Math.abs(dx) > 6;
       inp.x = fwdSign * clamp(L.speed * (hot ? (early ? 0.4 : 1) : want > vAlong - 2 ? 1 : 0.35), 0.3, 1);
       const facing = c.noseX() * fwdSign > 0.5;
-      if (facing && c.boost > 5 && ((P.kind === 'kick') || ((want > 15 || (P.kind === 'ground' && Math.abs(dx) < 9 && Math.abs(dx) > 3)) && this.rnd() < L.boostUse + 0.1) || (P.kind === 'back' && (Math.abs(dx) > 12 || P.rush) && L.boostUse > 0.5))) inp.boost = true;
+      if (facing && c.boost > 5 && ((P.kind === 'kick') || ((want > 12 || (Math.abs(dx) > 11 && P.kind !== 'pos') || (P.kind === 'ground' && Math.abs(dx) < 9 && Math.abs(dx) > 3)) && this.rnd() < L.boostUse + 0.1) || (P.kind === 'back' && (Math.abs(dx) > 12 || P.rush) && L.boostUse > 0.5))) inp.boost = true;
     }
     // jump over a ball that's in the way when going back round it
     if (P.kind === 'back') {
