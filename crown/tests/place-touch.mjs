@@ -27,9 +27,9 @@ console.log(`${w}x${h}`);
 
 // ---- A: auto-aim
 await p.evaluate(() => { CS.S.place = 'auto'; }); await refill();
-let s = sq(), pt = await at(...s), c = await card('pike');
+let s = sq(), pt = await at(...s), c = await card('lancer'); // a one-body card (a Pikemen card is three bodies)
 await tap(...c); await tap(...pt); let u = await last();
-check('A tap card, tap square: placed, facing their king', u.n === 1 && u.x === s[0] && u.y === s[1] && u.f === 0, JSON.stringify(u));
+check('A tap card, tap square: placed, facing their king', u.n === 1 && u.card === 'lancer' && u.x === s[0] && u.y === s[1] && u.f === 0, JSON.stringify(u));
 await refill(); s = sq(); pt = await at(...s); c = await card('archer');
 await tap(...c); await tp('touchStart', ...pt); await p.waitForTimeout(60); const up = await at(s[0], s[1] - 2); for (let i = 1; i <= 6; i++) { await tp('touchMove', pt[0] + (up[0] - pt[0]) * i / 6, pt[1] + (up[1] - pt[1]) * i / 6); await p.waitForTimeout(25); } await tp('touchEnd'); await p.waitForTimeout(200); u = await last();
 check('A press and swipe up: placed facing up', u.card === 'archer' && u.x === s[0] && u.y === s[1] && u.f === 6, JSON.stringify(u));

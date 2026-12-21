@@ -75,6 +75,19 @@ export function turningPoint(grades, viewWon) {
   let bi = -1, bs = 0; for (let i = 0; i + 1 < adv.length; i++) { const d = adv[i + 1] - adv[i]; if (d > bs) { bs = d; bi = i; } }
   return bi;
 }
+// one number per seat, like a chess site's accuracy: 100 = every play was the best one found. Each play scores
+// 100 x e^(-loss / 6): a Best move ~95+, a Good one 65 to 90, a Mistake 30 to 65, a Blunder under 30.
+export function accuracy(grades, side) {
+  const g = grades.filter((q) => q.side === side); if (!g.length) return null;
+  return Math.round(g.reduce((s, q) => s + 100 * Math.exp(-q.loss / 6), 0) / g.length);
+}
+// grades a finished match a little at a time. pump(ms) works for about ms milliseconds and returns true when
+// every play is graded, so the results screen can start early and the review screen can finish the job.
+export function makeGrader(m, view) {
+  const recs = m.rec || []; const G = { recs, view, grades: [], i: 0, gen: null, get done() { return G.i >= recs.length; },
+    pump(ms) { const t0 = performance.now(); while (G.i < recs.length && performance.now() - t0 < ms) { if (!G.gen) G.gen = gradeSteps(recs[G.i], view); const r = G.gen.next(); if (r.done) { G.grades.push(r.value); G.gen = null; G.i++; } } return G.done; } };
+  return G;
+}
 // tallies per seat
 export function tally(grades, n) {
   const out = Array.from({ length: n }, () => ({ great: 0, best: 0, good: 0, mistake: 0, blunder: 0, plays: 0 }));

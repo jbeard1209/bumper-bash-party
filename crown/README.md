@@ -4,7 +4,7 @@ Original live strategy game for 2 to 6 players (vs CPU, couch on one screen, onl
 plus a puzzle ladder. Replaced Gambit Rush. This is version 5 (Dec 19).
 
 **Win:** stand a fighting piece (any piece that deals damage, not a Runner) on one of the 8
-squares round an enemy king for **5 seconds** and that king falls. The bar drains (2x speed)
+squares round an enemy king for **8 seconds** and that king falls. The bar drains (2x speed)
 when nobody holds the side, and pauses while a defending fighter stands right next to the
 attacker. Kings strike back weakly (1 damage every 2 s at the weakest piece
 next to them). With 3 to 6 players a fallen king is out and the last king standing wins; teams
@@ -243,3 +243,33 @@ so your own throne is always nearest you.
   to within 0.1. `MATCH` lists the pairings clear in all three. Changes: the Pikeman wins no straight fight (it wins
   matches by being cheap and first to the king), Ram and Catapult beat Pikemen, Archer beats Assassin, Lancer beats
   Hopper and Archer, Hopper beats only the Pikeman. Real-match kill counts from the 2,100 Master games agree.
+
+## Dec 21: clear counters ("option A")
+
+Why one piece beats another is now something you can see, and no counter is a sure thing. The stat table and
+some notes above are older; `CARDS` in `src/sim.js` is the truth.
+
+- **Pikemen**: one card (2 energy) is three small soldiers (`squad: 3`, hp 4, dmg 1 each). A big single hit kills one;
+  area hits get all three.
+- **Champion** `sweep`: every swing hits every enemy in its reach (event `sweep`, gold ring + spin). **Hopper**
+  `hop12` + `pounce`: hops 1 or 2 and strikes the moment it lands (hit event `late` = jump time, so the hurt is drawn
+  on landing), dmg 5. **Assassin**: one stab of 10 every 2.4 s (two fell a Ram). **Ram / Champion / Wall** `heavy`:
+  a Lancer charge does not knock them back. Archer hp 3, Catapult dmg 2 hp 6, Ram hp 20 dmg 6, Lancer charge 6.
+- **Hold to take a king is 8 s** (`RULES.breach`, was 5): with 5 s no plan that saved for a second card beat the
+  cheap rush; with 8 s matches are a median 78 s for Master (was 47 s).
+- **How it was measured** (`tests/fight.mjs`): pure fights on a 41-wide board with kings out of reach, random
+  line-ups, any group against any group, optional starting health. Stats came from a hill-climb over about 1,300
+  stat sets (close to a million fights) toward a spectrum of bands: a few hard counters, most medium, some narrow.
+  `tests/counters.mjs` (in CI) checks the mechanics, the 19 counters on the cards, that the winner at half health
+  loses 14 of them, that arrangement alone changes the winner in 72 of 120 even-energy mixed-group fights, and
+  named groups (Ram with Archer behind, five Pikemen cards against Hopper + Lancer).
+- **Skill gap**: Elite against an Elite with noisy judgement won 88% under the old rules and 92% under the new.
+  Ladder at 96 matches a rung: see the PR. Bots were re-tuned (`LEVELS`): squads count as one card in `value()`;
+  Sharp and Elite look 6 s ahead, Master 6 s at 60 ideas with energy weight 4. Chill and Normal sometimes follow a
+  build plan (`STYLES`, e.g. Ram then Archer, Champion then Hopper), so they show the big cards.
+- **Open**: Master against Master still plays Pikemen, Runner and Hopper for 90% of its cards (it never saves up).
+  Lancer is the weakest job (beats only the Archer clearly). Batches under about 96 matches are noise.
+- **Game review**: graded in the background on the results screen (`makeGrader`), offered as a gold card with an
+  accuracy % (`accuracy()`), "Every play" stepping, arrow keys, and "Review last match" on the menu (this session).
+- Fixed a drawing error from the weapon-timing update: every big hit threw in `render.js onEvent`.
+- Puzzles regenerated: 135.

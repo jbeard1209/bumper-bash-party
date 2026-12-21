@@ -24,24 +24,24 @@ const N8 = DIRS;
 export const CARDS = {
   scout:    { name: 'Runner',   cost: 1, kind: 'unit', hp: 4,  dmg: 0, cd: 0,   step: 0.6, move: 'run',  zone: 'none', runner: true, life: 15,
               blurb: 'Fast land-grabber. Never fights. Runs on, painting every square it crosses; turns aside at edges and pieces. Lasts 15 s.' },
-  wall:     { name: 'Wall',     cost: 3, kind: 'unit', hp: 9, dmg: 0, cd: 0,   step: 0,   move: 'stay', zone: 'none', life: 20,
+  wall:     { name: 'Wall',     cost: 3, kind: 'unit', hp: 9, dmg: 0, cd: 0,   step: 0,   move: 'stay', zone: 'none', life: 20, heavy: true,
               blurb: 'The one piece that stands still. Blocks its square, paths and lines of fire for 20 s.' },
-  pike:     { name: 'Pikeman',  cost: 2, kind: 'unit', hp: 6,  dmg: 2, cd: 1.2, step: 1.5, move: 'walk', zone: 'arc',
-              blurb: 'Cheap line-holder. Jabs all 3 squares in front, so it catches anything walking into its row.' },
-  archer:   { name: 'Archer',   cost: 3, kind: 'unit', hp: 4,  dmg: 2, cd: 1.4, step: 1.3, move: 'walk', zone: 'line:4', kite: true,
-              blurb: 'Shoots the first enemy in its line, up to 4 squares. Keeps its distance: steps aside from anything next to it. Fragile.' },
-  hopper:   { name: 'Hopper',   cost: 3, kind: 'unit', hp: 8,  dmg: 3, cd: 1.1, step: 1.6, move: 'hop',  zone: 'x',
-              blurb: 'Jumps 2 squares at a time, over rocks, walls and pieces, to get round a front line. Strikes the 4 corner squares.' },
-  lancer:   { name: 'Lancer',   cost: 4, kind: 'unit', hp: 8,  dmg: 2, cd: 1.5, step: 0.8, move: 'walk', zone: 'line:2', charge: 5, push: 1,
-              blurb: 'Fast. Its first strike after moving is a charge for 5, and knocks the target back a square. Then 2 a hit. Reaches 2 squares ahead.' },
-  assassin: { name: 'Assassin', cost: 4, kind: 'unit', hp: 10,  dmg: 3, cd: 1.1, step: 0.9, move: 'diag', zone: 'ring',
-              blurb: 'Fast and fragile. Slips forward on the diagonals and stabs all 8 squares round it.' },
-  ram:      { name: 'Ram',      cost: 5, kind: 'unit', hp: 21, dmg: 7, cd: 3.2, step: 1.8, move: 'walk', zone: 'line:1', bold: true,
-              blurb: 'The siege piece: slow, huge health, and one huge hit (7) every 3.2 s on the square in front. A crowd of small pieces wears it down.' },
-  catapult: { name: 'Catapult', cost: 5, kind: 'unit', hp: 8,  dmg: 3, cd: 2.6, step: 2.0, move: 'walk', zone: 'lob', splash: 1,
-              blurb: 'Lobs a boulder 2 to 4 squares ahead: 3 damage to everything in a 3x3. Can’t hit anything next to it.' },
-  champion: { name: 'Champion', cost: 7, kind: 'unit', hp: 15, dmg: 3, cd: 1.2, step: 1.2, move: 'walk', zone: 'champ', turns: true, unique: true,
-              blurb: 'Strong at everything: turns to the nearest enemy, guards all round and 2 ahead. One at a time.' },
+  pike:     { name: 'Pikemen',  cost: 2, kind: 'unit', hp: 4,  dmg: 1, cd: 1.1, step: 1.8, move: 'walk', zone: 'arc', squad: 3,
+              blurb: 'Three soldiers for one card. Each is weak, but a huge single hit is wasted on one of them. Anything that hits an area hurts all three.' },
+  archer:   { name: 'Archer',   cost: 3, kind: 'unit', hp: 3,  dmg: 2, cd: 1.2, step: 1.3, move: 'walk', zone: 'line:4', kite: true,
+              blurb: 'Shoots the first enemy in its line, up to 4 squares. Keeps its distance: steps aside from anything next to it. Very fragile once caught.' },
+  hopper:   { name: 'Hopper',   cost: 3, kind: 'unit', hp: 6,  dmg: 5, cd: 1.4, step: 0.9, move: 'hop',  zone: 'ring', hop12: true, pounce: true,
+              blurb: 'The diver. Jumps 1 or 2 squares over anything and strikes the moment it lands, for 5. Made to reach the shooter at the back. Thin health.' },
+  lancer:   { name: 'Lancer',   cost: 4, kind: 'unit', hp: 8,  dmg: 3, cd: 1.8, step: 0.7, move: 'walk', zone: 'line:2', charge: 6, push: 1,
+              blurb: 'The fastest piece. Its first strike after moving is a charge for 6 that knocks a small piece back a square. Then 3 a hit. Reaches 2 squares ahead.' },
+  assassin: { name: 'Assassin', cost: 4, kind: 'unit', hp: 8,  dmg: 10, cd: 2.4, step: 0.9, move: 'diag', zone: 'ring',
+              blurb: 'The giant killer. One huge stab of 10 every 2.4 s on one enemy next to it. Two stabs fell a Ram. Wasted on small soldiers.' },
+  ram:      { name: 'Ram',      cost: 5, kind: 'unit', hp: 20, dmg: 6, cd: 3.0, step: 1.8, move: 'walk', zone: 'line:1', bold: true, heavy: true,
+              blurb: 'The tank: slow, huge health, one huge hit (6) every 3 s on the square in front. Too heavy to knock back. A crowd of small soldiers wears it down.' },
+  catapult: { name: 'Catapult', cost: 5, kind: 'unit', hp: 6,  dmg: 2, cd: 2.0, step: 1.5, move: 'walk', zone: 'lob', splash: 1,
+              blurb: 'Lobs a boulder 2 to 4 squares ahead: 2 damage to everything in a 3x3. Can’t hit anything next to it, so keep something in front.' },
+  champion: { name: 'Champion', cost: 7, kind: 'unit', hp: 21, dmg: 2, cd: 1.0, step: 1.2, move: 'walk', zone: 'champ', turns: true, unique: true, sweep: true, heavy: true,
+              blurb: 'A tank whose every swing hits ALL enemies around it (and 2 ahead) for 2. Turns to the nearest enemy. Too heavy to knock back. One at a time.' },
   keg:      { name: 'Firebomb', cost: 3, kind: 'spell', fuse: 0.6, dmg: 6, r: 1,
               blurb: 'The one spell. Throw it anywhere: a moment later it bursts, 6 damage to every enemy piece in a 3x3. Never hurts a king.' },
 };
@@ -59,7 +59,7 @@ export const RULES = {
   catchUp: 0.06, catchUpCap: 0.3,  // +6 % energy per 10 % of the board behind the leader (max +30 %)
   wellBoost: 0.15,                 // each gold well you own: +15 % energy
   load: 1.0,                       // a dropped piece powers up this long before it acts or claims
-  breach: 5, breachDecay: 2,       // hold a king-side square this long; the bar drains twice as fast when you leave
+  breach: 8, breachDecay: 2,       // hold a king-side square this long; the bar drains twice as fast when you leave
   flank: 0, flankBack: true,       // +1 damage when striking a piece from behind (walls and the Champion have no weak side); flankBack false = sides count too
   kingDmg: 1, kingCd: 2.0,         // the king hits back, weakly
   capture: 3, capDecay: 0.5, ownSpeed: 0.85, foeSpeed: 1.25,
@@ -376,6 +376,12 @@ export class Match {
       load: RULES.load, cd: 0.3, mvT: c.step ? c.step * 0.3 : 0, frozen: 0, life: c.life || 0, tgt: 0, born: this.t, moved: this.t, wait: 0, aimF: f };
     this.units.push(u); this.occ[this.idx(x, y)] = u.id;
     this.ev.push({ e: 'spawn', side, card, x, y, f, id: u.id });
+    if (c.squad && !this._sq) { // a squad card: the other bodies stand on the nearest free squares behind and beside the first
+      this._sq = 1; let n = c.squad - 1;
+      for (const k of [4, 2, 6, 3, 5, 1, 7]) { if (!n) break; const d = N8[(f + k) % 8]; const nx = x + d[0], ny = y + d[1];
+        if (this.floor(nx, ny) && this.occ[this.idx(nx, ny)] === 0) { this.spawn(side, card, nx, ny, f); n--; } }
+      this._sq = 0;
+    }
     return u;
   }
 
@@ -457,14 +463,18 @@ export class Match {
     const charged = c.charge && this.t - u.moved < 1.2;
     if (charged) d = Math.max(d, c.charge);
     const fl = this.flanked(u, tgt); if (fl) d += RULES.flank;
-    this.ev.push({ e: 'hit', id: u.id, side: u.side, to: tgt.id, x: tgt.x, y: tgt.y, dmg: d, big: charged || d > c.dmg, flank: fl ? 1 : 0 });
+    this.ev.push({ e: 'hit', id: u.id, side: u.side, to: tgt.id, x: tgt.x, y: tgt.y, dmg: d, big: charged || d > c.dmg || d >= 5, flank: fl ? 1 : 0, late: this._late || 0 });
     if (c.splash) {
       const hit = this.units.filter((v) => v.hp > 0 && this.foe(v.side, u.side) && cheb(v.x, v.y, tgt.x, tgt.y) <= c.splash);
       for (const v of hit) this.damage(v, dmgVs(c, v.card), u);
       this.ev.push({ e: 'boom', side: u.side, x: tgt.x, y: tgt.y, small: 1 });
+    } else if (c.sweep) { // one swing hits every enemy in its reach
+      this.ev.push({ e: 'sweep', id: u.id, side: u.side, x: u.x, y: u.y });
+      this.damage(tgt, d, u);
+      this.zoneOf(u, (i) => { const o = this.occ[i]; if (o <= 0 || o === tgt.id) return; const v = this.unit(o); if (v && v.hp > 0 && this.foe(v.side, u.side)) this.damage(v, dmgVs(c, v.card), u); }, u.f);
     } else this.damage(tgt, d, u);
     if (tgt.hp <= 0) tgt.deadStep = this.stepN;
-    else if (c.push && charged) this.slide(tgt, u.f, 0.25);
+    else if (c.push && charged && !CARDS[tgt.card].heavy) this.slide(tgt, u.f, 0.25);
     if (charged) u.moved = -9;
   }
 
@@ -526,6 +536,10 @@ export class Match {
         // the Assassin keeps its slanted step
         const all = (c.move === 'diag' ? [1, 7, 2, 6, 3, 5] : [0, 1, 7, 2, 6, 3, 5, 4]).map((k) => (u.f + k) % 8).filter((f) => this.freeStep(u, N8[f], jump));
         for (const f of all) { const [x, y] = at(f); if (jump === 2 && cheb(x, y, tv.x, tv.y) === 0) continue; const dd = dist(x, y) + (f === u.f ? -0.001 : 0); if (dd < bd && (jump === 1 || cheb(x, y, tv.x, tv.y) < cheb(u.x, u.y, tv.x, tv.y))) { bd = dd; bf = f; } }
+        u.j1 = 0;
+        if (jump === 2 && c.hop12) { // a short hop (1 square) when that lands nearer than any long one
+          for (const k of [0, 1, 7, 2, 6, 3, 5, 4]) { const f = (u.f + k) % 8; if (!this.freeStep(u, N8[f], 1)) continue; const x = u.x + N8[f][0], y = u.y + N8[f][1]; const dd = dist(x, y) + 0.002; if (dd < bd) { bd = dd; bf = f; u.j1 = 1; } }
+        }
         if (bf != null) return bf;
       }
     }
@@ -583,9 +597,9 @@ export class Match {
     if (c.runner) return this.runStep(u);
     if (crowd) { const kf = this.backOff(u, crowd); if (kf != null) { this.moveTo(u, kf, 1, false); return; } if (tgt) return; }
     this.reaim(u);
-    const f = this.chooseMove(u);
+    u.j1 = 0; const f = this.chooseMove(u);
     if (f == null) { u.wait += 0.4; u.mvT = 0.4; return; }
-    this.moveTo(u, f, c.move === 'hop' ? 2 : 1, true);
+    this.moveTo(u, f, c.move === 'hop' && !u.j1 ? 2 : 1, true);
   }
   moveTo(u, f, jump, charge) {
     const c = CARDS[u.card]; const d = N8[f];
@@ -595,6 +609,8 @@ export class Match {
     u.px = u.x; u.py = u.y; u.x = nx; u.y = ny; u.mv = 0; u.mvDur = Math.min(0.7, c.step * sp * 0.5); u.mvT = c.step * sp; u.wait = 0;
     if (charge && (f === u.f || jump === 2)) u.moved = this.t; // a charge needs a run-up straight ahead
     this.ev.push({ e: jump === 2 ? 'hop' : 'step', id: u.id });
+    // the Hopper strikes as it lands (the hit is shown when the jump ends: `late`)
+    if (c.pounce && u.cd <= 0) { const pa = this.pickAny(u); if (pa) { u.f = pa.fd; this._late = u.mvDur; this.strike(u, pa.v); this._late = 0; } }
   }
   // an enemy fighting piece right next to u (the nearest, by a fixed order), or null
   adjFoe(u) {

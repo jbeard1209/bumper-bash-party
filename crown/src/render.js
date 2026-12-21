@@ -39,19 +39,20 @@ const KINDS = ['scout', 'pike', 'lancer', 'hopper', 'archer', 'assassin', 'ram',
 export const PIECE_H = { scout: 0.75, pike: 1.0, lancer: 1.05, hopper: 0.8, archer: 1.15, assassin: 1.05, ram: 0.75, catapult: 0.95, champion: 1.25, wall: 0.7, keg: 0.6 };
 
 // size tells the role at a glance: tanks are big, fragile pieces small (like a card game's troops)
-export const ROLE_SCALE = { scout: 0.8, pike: 0.95, lancer: 1.08, hopper: 0.95, archer: 0.9, assassin: 0.9, ram: 1.25, catapult: 1.1, champion: 1.3, wall: 1.0, keg: 1 };
+export const ROLE_SCALE = { scout: 0.8, pike: 0.74, lancer: 1.08, hopper: 0.95, archer: 0.9, assassin: 0.9, ram: 1.25, catapult: 1.1, champion: 1.3, wall: 1.0, keg: 1 };
 // the role line under every head tag: how it fights and what it beats (numbers, no advice)
 //   ✊ melee · 🎯n shoots n squares · 💥 splash · ⤴ jumps over · » charge · ⟲ turns to strike all round
-//   🛡 tank / blocker · 🏃 no attack
+//   🛡 tank / blocker · 🏃 no attack · ×3 three bodies for one card · ⟲all every swing hits everything in reach
 export const ROLE_TAG = (k, C) => {
   const r = [];
+  if (C.squad) r.push('×' + C.squad);
   if (!C.dmg) r.push(C.runner ? '🏃' : '🛡');
   else if (C.zone === 'lob') r.push('💥' + (C.splash ? '3x3' : ''));
   else if (/^line:(\d)/.test(C.zone) && +C.zone.split(':')[1] > 2) r.push('🎯' + C.zone.split(':')[1]);
   else r.push('✊');
   if (C.move === 'hop') r.push('⤴');
   if (C.charge) r.push('»' + C.charge);
-  if (C.turns) r.push('⟲');
+  if (C.sweep) r.push('⟲all'); else if (C.turns) r.push('⟲');
   if (C.dmg && C.hp >= 20) r.push('🛡');
   if (C.vs) { const by = {}; for (const [t, x] of Object.entries(C.vs)) (by[x] = by[x] || []).push(KIND_ICON[t] || t); for (const [x, ts] of Object.entries(by)) r.push('×' + x + ts.join('')); }
   return r.join(' ');
@@ -638,16 +639,19 @@ export class View {
         const a = this.ents.get(e.id); if (!a) break;
         const tp = e.to ? this.entPos(e.to) : (e.throne != null ? B.thrones[e.throne].position : null);
         if (!tp) break;
-        a.userData.atk = 1; a.userData.punch = e.big ? 1.6 : 1; if (e.big && card !== 'catapult') this.shake(0.09); // a charge or a Ram blow lands with a thump a.userData.pdx = tp.x - a.position.x; a.userData.pdz = tp.z - a.position.z;
-        const card = a.userData.kind;
+        const card = a.userData.kind; const late = e.late || 0; // late: a Hopper's landing strike shows when the jump ends
+        a.userData.atk = 1 + late * 2.4; a.userData.punch = e.big ? 1.6 : 1;
+        a.userData.pdx = tp.x - a.position.x; a.userData.pdz = tp.z - a.position.z;
+        if (e.big && card !== 'catapult') { if (late) (this.later || (this.later = [])).push({ at: this.time + late, shake: 0.09, m }); else this.shake(0.09); } // a charge, a stab, a Ram blow or a landing lands with a thump
         if (card === 'catapult') { for (const [id, o] of this.ents) if (id !== e.to && o.userData.side !== a.userData.side && Math.hypot(o.position.x - tp.x, o.position.z - tp.z) < 1.6) { o.userData.hurtIn = 0.5; o.userData.hitBy = a.userData.side; o.userData.hitDelay = 0.5; } }
         if (card === 'catapult') { if (!e.splash) this.boulder(new THREE.Vector3(a.position.x, 0.9, a.position.z), new THREE.Vector3(tp.x, 0.3, tp.z), 0.5); }
         else if (card === 'archer') this.bolt(new THREE.Vector3(a.position.x, 0.6, a.position.z), new THREE.Vector3(tp.x, 0.5, tp.z), a.userData.side, 0.12 + 0.05 * Math.hypot(a.userData.pdx, a.userData.pdz));
         else this.sparks.emit(tp.x - a.userData.pdx * 0.2, 0.5, tp.z - a.userData.pdz * 0.2, card === 'ram' ? 0xffc83d : 0xffffff, card === 'champion' || card === 'ram' ? 12 : 7, 1.6, 1.4, 0.09, 0.35);
-        if (e.to) { const t = this.ents.get(e.to); if (t) { if (card !== 'catapult' && card !== 'archer') this.ring(tp.x, tp.z, this.RING.white, 1.5, 0.3, 0.6); const fly = card === 'catapult' ? 0.5 : card === 'archer' ? 0.12 + 0.05 * Math.hypot(a.userData.pdx, a.userData.pdz) : 0; if (fly) t.userData.hurtIn = fly; else t.userData.hurt = 1; t.userData.hitBy = a.userData.side; t.userData.hitDelay = fly; t.userData.big = e.big; if (e.flank) this.float(e.to, (PIECE_H[t.userData.kind] || 1) * 1.25 + 0.45, 'FLANK +' + RULES.flank, '#ffc83d', false, t.userData.hitDelay); } }
+        if (e.to) { const t = this.ents.get(e.to); if (t) { if (card !== 'catapult' && card !== 'archer') this.ring(tp.x, tp.z, this.RING.white, 1.5, 0.3, 0.6); const fly = card === 'catapult' ? 0.5 : card === 'archer' ? 0.12 + 0.05 * Math.hypot(a.userData.pdx, a.userData.pdz) : late; if (fly) t.userData.hurtIn = fly; else t.userData.hurt = 1; t.userData.hitBy = a.userData.side; t.userData.hitDelay = fly; t.userData.big = e.big; if (e.flank) this.float(e.to, (PIECE_H[t.userData.kind] || 1) * 1.25 + 0.45, 'FLANK +' + RULES.flank, '#ffc83d', false, t.userData.hitDelay); } }
         else { B.thrones[e.throne].userData.hit = 1; this.shake(0.12); }
         break;
       }
+      case 'sweep': { const p = this.entPos(e.id); if (p) { this.ring(p.x, p.z, this.RING.gold, 3.1, 0.32, 0.8); for (let k = 0; k < 8; k++) { const an = k * Math.PI / 4; this.sparks.emit(p.x + Math.cos(an) * 1.0, 0.55, p.z + Math.sin(an) * 1.0, 0xffe08a, 3, 1.4, 0.8, 0.08, 0.28); } const a = this.ents.get(e.id); if (a) { a.userData.spin = 1; for (const [, o] of this.ents) if (o.userData.side !== a.userData.side && Math.hypot(o.position.x - p.x, o.position.z - p.z) < 1.6) { o.userData.hurt = 1; o.userData.hitBy = a.userData.side; } } } break; }
       case 'thShot': {
         const t = B.thrones[e.side], tp = this.entPos(e.to);
         if (t && tp) this.bolt(new THREE.Vector3(t.position.x, 1.9, t.position.z), new THREE.Vector3(tp.x, 0.5, tp.z), e.side);
@@ -729,7 +733,7 @@ export class View {
     for (const r of this.rings) if (r.visible) { r.userData.t -= dt; const k = 1 - r.userData.t / r.userData.life; r.scale.setScalar(r.userData.s * (0.4 + k * 0.9)); if (r.userData.t <= 0) r.visible = false; }
     for (const b of this.bolts) if (b.visible) { const u = b.userData; u.t += dt / u.dur; if (u.t >= 1) { b.visible = false; this.sparks.emit(u.b.x, u.b.y, u.b.z, 0xffffff, 5, 1.4, 1.2, 0.08, 0.3); continue; } b.position.lerpVectors(u.a, u.b, u.t); b.position.y += Math.sin(u.t * Math.PI) * 0.35; }
     for (const b of this.boulders) if (b.visible) { const u = b.userData; u.t += dt / u.dur; if (u.t >= 1) { b.visible = false; this.sparks.emit(u.b.x, 0.3, u.b.z, 0xd9b38c, 12, 2.2, 1.8, 0.12, 0.45); continue; } b.position.lerpVectors(u.a, u.b, u.t); b.position.y += Math.sin(u.t * Math.PI) * 2.2; b.rotation.x += dt * 9; b.rotation.z += dt * 7; }
-    while (this.later && this.later.length && this.later[0].at <= this.time) { const q = this.later.shift(); if (q.m === this.mNow) this.onEvent(q.e, q.m); }
+    if (this.later && this.later.length) { const due = this.later.filter((q) => q.at <= this.time); if (due.length) { this.later = this.later.filter((q) => q.at > this.time); for (const q of due) if (q.m === this.mNow) { if (q.shake) this.shake(q.shake); else this.onEvent(q.e, q.m); } } }
     for (const f of this.floats) { f.t += dt; const e = this.ents.get(f.id); if (e) { f.x = e.position.x; f.z = e.position.z; } } while (this.floats.length && this.floats[0].t > 1.1) this.floats.shift();
     this.sparks.update(dt);
     this.clouds.rotation.y = t * 0.004;
@@ -849,6 +853,7 @@ export class View {
       d.inner.scale.set(s * (1 + d.hurt * 0.12), s * (0.82 + 0.18 * load) * (1 - d.hurt * 0.14 + breathe), s * (1 + d.hurt * 0.12));
       // turn smoothly to the facing
       const want = yawOf(u.f); let dd = want - d.inner.rotation.y; dd = Math.atan2(Math.sin(dd), Math.cos(dd)); d.inner.rotation.y += dd * Math.min(1, dt * 10);
+      if (d.spin > 0) { d.spin = Math.max(0, d.spin - dt * 3); d.inner.rotation.y += dt * 3 * Math.PI * 2; } // the Champion's sweep: one full turn
       if (u.card === 'banner') d.gold.rotation.y = 0;
       d.ice.visible = u.frozen > 0;
       d.team.material = this.m.team[u.side];
@@ -986,6 +991,8 @@ export class View {
           const nf = (hov ? 12.5 : 11.5) * sc; g.font = `900 ${nf}px system-ui`; let ny = by - nf * 0.62;
           // crowded pieces: a name that would sit on another one steps up a line (same name twice in one spot is written once)
           const nw = g.measureText(C.name).width / 2 + 2 * sc; const seen = this._nm; let skip = false;
+          // a squad is named once: on its lowest-numbered soldier still standing close by
+          if (C.squad && m && m.units.some((v) => v !== u && v.card === u.card && v.side === u.side && v.hp > 0 && v.id < u.id && Math.max(Math.abs(v.x - u.x), Math.abs(v.y - u.y)) <= 2)) skip = true;
           for (let k = 0; k < 2 && !skip; k++) { const hit = seen.find((q) => Math.abs(q.x - x) < q.w + nw && Math.abs(q.y - ny) < nf * 0.9); if (!hit) break; if (hit.n === C.name && Math.abs(hit.x - x) < nw) skip = true; else ny -= nf * 0.95; }
           if (!skip) {
             seen.push({ x, y: ny, w: nw, n: C.name });

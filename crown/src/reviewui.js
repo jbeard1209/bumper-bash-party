@@ -2,7 +2,7 @@
 import { CARDS } from './sim.js';
 import { startRollout, advance, ROLL_DT } from './ai.js';
 import { TEAM, KIND_ICON } from './render.js';
-import { gradeSteps, turningPoint, tally, LABELS, REVIEW_LEVEL, TUNE } from './review.js';
+import { makeGrader, accuracy, turningPoint, tally, LABELS, REVIEW_LEVEL, TUNE } from './review.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
@@ -13,32 +13,27 @@ export function closeReview() { if (live) { live.dead = true; live = null; } }
 
 // m: the finished match (m.rec holds a board copy per play). view: the seat the review is for.
 // screen(html): shows a full-screen panel. onBack(): return to the result screen. youName: label for the viewer.
-export function showReview({ m, view, won, screen, onBack, sfx = () => {}, solo = true }) {
+export function showReview({ m, view, won, screen, onBack, sfx = () => {}, solo = true, grader = null }) {
   closeReview();
-  const R = live = { dead: false, grades: [], sel: -1, anim: null };
+  const GR = grader || makeGrader(m, view); // the results screen may have started (or finished) the grading already
+  const R = live = { dead: false, grades: GR.grades, sel: -1, anim: null, all: false };
   const recs = m.rec || [];
   const who = (s) => (solo && s === view ? 'You' : m.p[s].name);
   screen(`<div class="panel review"><h2>Game review</h2>
-    <p class="sub" id="rvprog">Looking at play 1 of ${recs.length}…</p>
+    <p class="sub" id="rvprog">Looking at play ${Math.min(recs.length, GR.i + 1)} of ${recs.length}…</p>
     <div class="rvbar"><i id="rvfill"></i></div>
     <div class="row"><button class="btn ghost" id="rvskip">Skip</button></div></div>`);
   document.getElementById('rvskip').addEventListener('click', () => { sfx('click'); closeReview(); onBack(); });
   // grade every play in short bursts with a breath between them, so the page (and the Skip button) stays live
-  let i = 0, gen = null;
   const work = () => {
     if (R.dead) return;
-    const t0 = performance.now();
-    while (performance.now() - t0 < 28 && i < recs.length) {
-      if (!gen) gen = gradeSteps(recs[i], view);
-      const r = gen.next();
-      if (r.done) { R.grades.push(r.value); gen = null; i++; }
-    }
+    GR.pump(28); const i = GR.i;
     const pf = document.getElementById('rvfill'), pp = document.getElementById('rvprog');
     if (pf) pf.style.width = `${Math.round(i / Math.max(1, recs.length) * 100)}%`;
     if (pp && i < recs.length) pp.textContent = `Looking at play ${i + 1} of ${recs.length}…`;
     if (i < recs.length) setTimeout(work, 0); else ready();
   };
-  setTimeout(work, 0);
+  if (GR.done) ready(); else setTimeout(work, 0);
 
   function ready() {
     const G = R.grades; const tp = turningPoint(G, won); R.tp = tp;
@@ -49,8 +44,9 @@ export function showReview({ m, view, won, screen, onBack, sfx = () => {}, solo 
     const theirs = G.map((g, k) => k).filter((k) => k !== tp && G[k].side !== view && (G[k].label === 'blunder' || G[k].label === 'great')).sort((a, b) => G[b].loss - G[a].loss);
     R.keys = mine.concat(theirs.slice(0, Math.max(2, 10 - mine.length))).sort((a, b) => a - b);
     if (!R.keys.length) R.keys = G.map((g, k) => k);
+    R.keyOnly = R.keys; R.allKeys = G.map((g, k) => k);
     const seats = m.p.map((p) => p.side).filter((s) => T[s].plays);
-    const tl = (s) => `<div class="rvp" style="--tc:${TEAM[s].css}"><b>${esc(who(s))}</b>${['great', 'best', 'good', 'mistake', 'blunder'].map((k) => `<span class="rvc" style="--lc:${LABELS[k].col}" title="${LABELS[k].name}"><i>${LABELS[k].mark}</i>${T[s][k]}</span>`).join('')}</div>`;
+    const tl = (s) => `<div class="rvp" style="--tc:${TEAM[s].css}"><b>${esc(who(s))}</b><span class="rvacc" title="Accuracy: 100 means every play was the best one found">${accuracy(G, s)}%</span>${['great', 'best', 'good', 'mistake', 'blunder'].map((k) => `<span class="rvc" style="--lc:${LABELS[k].col}" title="${LABELS[k].name}"><i>${LABELS[k].mark}</i>${T[s][k]}</span>`).join('')}</div>`;
     screen(`<div class="panel review done">
       <div class="rvh"><h2>Game review</h2><button class="btn ghost" id="rvx">Back</button></div>
       <div class="rvtal">${seats.map(tl).join('')}</div>
@@ -59,7 +55,7 @@ export function showReview({ m, view, won, screen, onBack, sfx = () => {}, solo 
       <div class="rvbody">
         <canvas id="rvboard"></canvas>
         <div class="rvinfo"><div id="rvtext"></div>
-          <div class="rvnav"><button class="btn ghost" id="rvprev">◀</button><span id="rvcount"></span><button class="btn ghost" id="rvnext">▶</button></div>
+          <div class="rvnav"><button class="btn ghost" id="rvprev" aria-label="Previous">◀</button><span id="rvcount"></span><button class="btn ghost" id="rvnext" aria-label="Next">▶</button><button class="btn ghost" id="rvall">Every play</button></div>
           <div class="rvnav"><button class="btn go" id="rvplay">▶ Replay it</button><button class="btn ghost" id="rvalt">▶ Better move</button></div>
         </div>
       </div>
@@ -68,6 +64,9 @@ export function showReview({ m, view, won, screen, onBack, sfx = () => {}, solo 
     const step = (d) => { const at = R.keys.indexOf(R.sel); const n = R.keys.length; pick(R.keys[((at < 0 ? 0 : at + d) + n) % n]); sfx('click'); };
     document.getElementById('rvprev').addEventListener('click', () => step(-1));
     document.getElementById('rvnext').addEventListener('click', () => step(1));
+    document.getElementById('rvall').addEventListener('click', (e) => { sfx('click'); R.all = !R.all; R.keys = R.all ? R.allKeys : R.keyOnly; e.currentTarget.textContent = R.all ? 'Key moments' : 'Every play'; pick(R.keys.includes(R.sel) ? R.sel : R.keys[0]); });
+    const onKey = (e) => { if (R.dead) { removeEventListener('keydown', onKey); return; } if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'ArrowRight') step(1); };
+    addEventListener('keydown', onKey);
     document.getElementById('rvplay').addEventListener('click', () => { sfx('click'); replay(false); });
     document.getElementById('rvalt').addEventListener('click', () => { sfx('click'); replay(true); });
     const line = document.getElementById('rvline');
@@ -87,9 +86,10 @@ export function showReview({ m, view, won, screen, onBack, sfx = () => {}, solo 
     const better = !g.better ? '' : g.better.wait ? 'Better: keep the energy and wait.' : `Better: ${g.better.card === g.card ? `the same ${esc(CARDS[g.better.card].name)} on the green square` : `${esc(CARDS[g.better.card].name)} on the green square`}.`;
     document.getElementById('rvtext').innerHTML = `${k === R.tp ? '<div class="rvtp">⚑ Turning point</div>' : ''}
       <div class="rvlab" style="--lc:${L.col}"><i>${L.mark}</i>${L.name}</div>
-      <p><b style="color:${TEAM[g.side].css}">${esc(who(g.side))}</b> played <b>${esc(c.name)}</b> at ${clock(g.t)}.${g.label === 'great' ? ' Nothing else came close.' : g.label === 'blunder' ? ' It gave away a lot.' : ''}</p>
+      <p><b style="color:${TEAM[g.side].css}">${esc(who(g.side))}</b> played <b>${esc(c.name)}</b> at ${clock(g.t)}.${g.label === 'great' ? ' Nothing else came close.' : g.label === 'best' ? ' The best play on the board.' : ''}</p>
+      ${g.label === 'mistake' || g.label === 'blunder' ? `<p class="rvcost">${g.loss >= 12 ? 'In the look-ahead this decided the match.' : `It gave away about ${Math.max(1, Math.round(g.loss * 2))} energy’s worth of pieces and ground.`}</p>` : ''}
       ${better ? `<p class="rvbet">${better}</p>` : ''}`;
-    document.getElementById('rvcount').textContent = at >= 0 ? `Key moment ${at + 1} of ${R.keys.length}` : 'Play ' + (k + 1);
+    document.getElementById('rvcount').textContent = R.all ? `Play ${k + 1} of ${R.grades.length}` : at >= 0 ? `Key moment ${at + 1} of ${R.keys.length}` : `Play ${k + 1} of ${R.grades.length}`;
     const alt = document.getElementById('rvalt'); alt.style.display = g.better ? '' : 'none'; alt.textContent = g.better && g.better.wait ? '▶ If you waited' : '▶ Better move';
     drawLine(); drawBoard(recs[k].s, k);
   }
