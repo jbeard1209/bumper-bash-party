@@ -35,7 +35,9 @@ for (let i = 0; i < 8; i++) {
   let ok = false;
   if (i === 0) { await place('pike', k0.x + 1, k0.y); ok = await waitNext(i, 6000); }
   if (i === 1) { await place('scout', k0.x + 1, k0.y); ok = await waitNext(i, 20000); }
-  if (i === 2) { await place('archer', k0.x + 5, k0.y, true); ok = await waitNext(i, 6000); }
+  // a free square out on your colour: the three Pikemen of lesson 1 are walking up the lane, so look for one no
+  // piece is on or next to, and try again if a piece steps onto it first ("That square is taken")
+  if (i === 2) { for (let n = 0; n < 6 && !ok; n++) { const fr = await p.evaluate((k) => { const m = CS.S.m; let best = null, bd = 1e9; for (let y = 0; y < m.H; y++) for (let x = 0; x < m.W; x++) { if (!m.canDropAt(0, x, y) || m.b.home[0][m.idx(x, y)] || m.occ[m.idx(x, y)] !== 0) continue; if (m.units.some((u) => u.hp > 0 && Math.max(Math.abs(u.x - x), Math.abs(u.y - y)) <= 1)) continue; const d = Math.hypot(x - k.x - 4, y - k.y); if (d < bd) { bd = d; best = [x, y]; } } return best || [k.x + 5, k.y]; }, k0); await place('archer', fr[0], fr[1], true); ok = await waitNext(i, 2500); } }
   if (i === 3 || i === 4) { for (let n = 0; n < 12 && !ok; n++) { const f = await foe(); if (f) await place('pike', f[0] - 1, f[1]); ok = await waitNext(i, 3000); } }
   if (i === 5) { const pt = await at(12, 5); await tap(...(await card('keg'))); await tap(...pt); ok = await waitNext(i, 8000); }
   if (i === 6) { for (let n = 0; n < 8 && !ok; n++) { const f = await foe(); if (f) await place('pike', f[0], f[1]); ok = await waitNext(i, 4000); } }

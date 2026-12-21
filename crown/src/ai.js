@@ -11,20 +11,35 @@ export const LEVELS = {
   // Chill (Dec 20): used to pick a random idea and place only Runners and Walls for 45 s, and lost to Normal 0-60.
   // Now it reasons like Normal (a shorter look-ahead, fewer ideas) but only once every 6.5 s or so, and it wakes
   // up when a fighter reaches its king. Loses to Normal about 3 in 4. `random` is the old picker, kept for the rule test.
-  easy:   { name: 'Chill',  think: 6.5, react: 0.8, horizon: 3,  cands: 6,  noise: 0, search: true, opp: 'rule', save: 0.5, alert: true },
+  easy:   { name: 'Chill',  think: 6.5, react: 0.8, horizon: 3,  cands: 6,  noise: 0, search: true, opp: 'rule', save: 0.5, alert: true,
+            styles: [null, null, 'mixed', 'ramArcher', 'lancerArcher', 'catPike'] },
   random: { name: 'Random', calm: 45, think: 2.2, react: 0.8, horizon: 0,  cands: 0,  noise: 1, search: false },
-  normal: { name: 'Normal', think: 1.6, react: 0.4, horizon: 4,  cands: 10, noise: 0, search: true, opp: 'rule', save: 0.5 },
+  normal: { name: 'Normal', think: 1.6, react: 0.4, horizon: 4,  cands: 10, noise: 0, search: true, opp: 'rule', save: 0.5,
+            styles: [null, 'catPike', 'hopAssassin', 'mixed', 'ramArcher', 'champHop'] },
   // Dec 20 (placement on any own square): what makes a bot stronger is looking further ahead (horizon), not
   // saving up for one big card (save 0) and valuing banked energy. Each level gets one more step of that.
-  hard:   { name: 'Sharp',  think: 1.4, react: 0.2, horizon: 4,  cands: 22, noise: 0, search: true, opp: 'rule', save: 0,
+  hard:   { name: 'Sharp',  think: 1.4, react: 0.2, horizon: 6,  cands: 22, noise: 0, search: true, opp: 'rule', save: 0,
             w: { def: 1, att: 1, army: 1, foe: 1, press: 1, danger: 1, en: 1.3 } },
   elite:  { name: 'Elite',  think: 1.2, react: 0.15, horizon: 6, cands: 30, noise: 0, search: true, opp: 'rule', save: 0,
             w: { def: 1, att: 1, army: 1, foe: 1, press: 1, danger: 1, en: 2.6 } },
-  // Master: same rules, energy and view as everyone. Looks 8 s ahead at 40 ideas, twice each (the rival
-  // answers differently in each look) and averages. Longer horizons (12, 16) and a "rival's best answer"
-  // second ply both played worse.
-  master: { name: 'Master', think: 1.2, react: 0.15, horizon: 8, cands: 40, samples: 2, noise: 0, search: true, opp: 'rule', save: 0,
-            w: { def: 1, att: 1, army: 1, foe: 1, press: 1, danger: 1, en: 2.6 } },
+  // Master (re-tuned Dec 21 for squads and the 8 s hold, 96 matches a version): what wins now is patience with
+  // energy and more ideas per decision, not a longer look-ahead. Against Elite: energy weight 4 with 60 ideas 68%;
+  // weight 4 alone 61%; weight 6 54%; weight 1.3 28%; look-ahead 10 s 36%, 4 s 39%; the old Master (8 s, 40 ideas
+  // looked at twice) 49%.
+  master: { name: 'Master', think: 1.2, react: 0.15, horizon: 6, cands: 60, noise: 0, search: true, opp: 'rule', save: 0,
+            w: { def: 1, att: 1, army: 1, foe: 1, press: 1, danger: 1, en: 4 } },
+};
+// Build orders ("styles"): a bot with a style saves for the next card on its list, picks the square by look-ahead,
+// and drops the plan only while its own king is really being taken. 'free:N' = N seconds of ordinary play.
+// Measured in round robins (Dec 21): Champion + Hoppers ties plain Master; the others are weaker but show the
+// player what pairs look like, so lower levels use them more.
+export const STYLES = {
+  champHop: ['champion', 'hopper', 'free:5'],
+  hopAssassin: ['hopper', 'assassin', 'free:4'],
+  catPike: ['catapult', 'pike', 'free:5'],
+  ramArcher: ['ram', 'archer', 'free:5'],
+  lancerArcher: ['lancer', 'archer', 'free:4'],
+  mixed: ['pike', 'archer', 'hopper', 'catapult', 'assassin', 'ram'],
 };
 export function makeCpu(m, side, level, opts = {}) {
   const L = LEVELS[level] || LEVELS.normal;
@@ -37,6 +52,7 @@ const TK = (m, s) => (m.key ? m.key[s] : s);
 const BIG = ['ram', 'catapult', 'champion', 'lancer', 'keg'];
 // how much a point of banked energy is worth next to a point of army on the board
 export let WEN = 0.45; export function setWen(v) { WEN = v; }
+export let SQP = 1; export function setSqp(v) { SQP = v; }
 const isFoe = (m, a, b) => TK(m, a) !== TK(m, b);
 const zoneIgnoresFacing = c => c.zone === 'ring' || c.zone === 'aura' || (c.zone === 'none' && !c.runner);
 
@@ -61,12 +77,13 @@ export function value(m, side, W = null) {
   let army = 0, foe = 0, press = 0, danger = 0;
   for (const u of m.units) {
     const c = CARDS[u.card];
-    const w = c.cost * (0.4 + 0.6 * u.hp / u.max) * (c.life ? Math.min(1, Math.max(0, u.life) / 30) : 1);
+    const w = c.cost / (c.squad || 1) * (0.4 + 0.6 * u.hp / u.max) * (c.life ? Math.min(1, Math.max(0, u.life) / 30) : 1);
     const mine = !isFoe(m, u.side, side);
     if (mine) army += u.side === side ? w : w * 0.5; else foe += w;
     if (!canBreach(c) || u.load > 0.5) continue;
-    if (mine) { const k = m.nearKing(u.side, u.x, u.y); if (k.d < 9) press += (9 - k.d) * (k.d <= 1 ? 2.5 : 1) * (0.3 + 0.7 * u.hp / u.max); }
-    else { const t = m.b.thrones[side]; const d = cheb(u.x, u.y, t.x, t.y); if (d < 7) danger += (7 - d) * (d <= 1 ? 3 : 1) * (0.3 + 0.7 * u.hp / u.max); }
+    const sq = c.squad ? Math.pow(c.squad, -SQP) : 1; // one soldier of a squad is not a whole card's worth of pressure
+    if (mine) { const k = m.nearKing(u.side, u.x, u.y); if (k.d < 9) press += sq * (9 - k.d) * (k.d <= 1 ? 2.5 : 1) * (0.3 + 0.7 * u.hp / u.max); }
+    else { const t = m.b.thrones[side]; const d = cheb(u.x, u.y, t.x, t.y); if (d < 7) danger += sq * (7 - d) * (d <= 1 ? 3 : 1) * (0.3 + 0.7 * u.hp / u.max); }
   }
   v += army * 0.5 * w8.army - foe * 0.5 / no * w8.foe + press * 0.25 * w8.press - danger * 0.35 * w8.danger;
   v += me.en * WEN * w8.en;
@@ -224,10 +241,24 @@ export class SearchCpu extends RuleCpu {
     this.horizon = opts.horizon || L.horizon; this.K = opts.cands || L.cands;
     this.budget = opts.budget == null ? Infinity : opts.budget; // ms per update() call in the browser
     this.job = null;
+    // style: opts.style names one, or the level lists the ones it may draw (null = plain play)
+    let st = opts.style; if (st === undefined && L.styles) st = L.styles[Math.floor(this.r() * L.styles.length)];
+    this.style = st || null; this.plan = st ? STYLES[st] : null; this.pi = 0; this.freeTill = -1; this.firm = !!this.plan;
+  }
+  // follow the build order: set the next card as the goal, count it done once it is played
+  planStep() {
+    const m = this.m, p = m.p[this.side];
+    if (this._g && !this.goal) { if (p.last === this._g && p.played > this._gp) this.pi++; this._g = null; }
+    if (this.goal || this.t < this.freeTill) return;
+    const step = this.plan[this.pi % this.plan.length];
+    if (step.startsWith('free:')) { this.freeTill = this.t + +step.slice(5); this.pi++; return; }
+    if (p.last === step || !p.hand.includes(step) || (CARDS[step].unique && m.hasUnique(this.side, step))) { this.pi++; return; }
+    this.goal = step; this.goalT = this.t + 40; this._g = step; this._gp = p.played;
   }
   update(dt) {
     const m = this.m; if (m.over || m.p[this.side].out) { this.job = null; return; }
     this.t += dt;
+    if (this.plan && !this.job && !this.pending) this.planStep();
     if (this.pending && this.t >= this.pending.at) { this.exec(this.pending); this.pending = null; return; }
     if (this.pending) return;
     if (!this.job) {
@@ -240,7 +271,7 @@ export class SearchCpu extends RuleCpu {
       // now and then, save up for a big card instead of spending on small ones (unless our king is raided)
       if (this.L.save && !this.goal && this.t >= (this.saveT || 0)) { this.saveT = this.t + 10; if (this.r() < this.L.save) { const big = BIG.filter((id) => p.hand.includes(id) && !(CARDS[id].unique && m.hasUnique(this.side, id))); if (big.length) { this.goal = big[Math.floor(this.r() * big.length)]; this.goalT = this.t + 25; } } }
       const tk = m.b.thrones[this.side]; const raid = p.breach > 0 || raiders(m, this.side).some((u) => cheb(u.x, u.y, tk.x, tk.y) <= 2);
-      if (this.goal && (raid || p.last === this.goal || this.t > this.goalT)) this.goal = null;
+      if (this.goal && ((this.firm ? p.breach > 1.5 : raid) || p.last === this.goal || this.t > this.goalT)) this.goal = null;
       if (this.goal && p.en < CARDS[this.goal].cost) return;
       let cs = candidates(m, this.side, this.K, this.L.noise ? this.r : null, this.L);
       if (this.goal) { const only = cs.filter((c) => c.card === this.goal); if (only.length) cs = only; }

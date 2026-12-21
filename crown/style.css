@@ -471,7 +471,15 @@ body.holding #toasts { opacity: 0; transition: opacity .12s; }
 .review .rvinfo p { margin: 6px 0; font-size: 15px; line-height: 1.35; }
 .review .rvlab { display: inline-flex; align-items: center; gap: 6px; font-size: 19px; font-weight: 900; color: var(--lc); }
 .review .rvtp { font-size: 13px; font-weight: 800; color: #ffd86b; letter-spacing: .04em; text-transform: uppercase; margin-bottom: 2px; }
-.review .rvbet { color: #9df5bd; }
+.review .rvbet { color: #9df5bd; } .review .rvcost { color: #ffc9a3; }
+.review .rvacc { font-weight: 900; font-size: 15px; color: #fff; background: rgba(255,255,255,.14); border-radius: 8px; padding: 1px 7px; font-variant-numeric: tabular-nums; }
+/* the review, offered on the results screen as its own card (not a small button in the row) */
+.revcard { display: flex; align-items: center; gap: 12px; flex: 1 1 100%; max-width: 440px; margin: 2px auto 0; padding: 10px 14px; border: 2px solid #ffd86b; border-radius: 14px; background: linear-gradient(180deg, rgba(255,216,107,.22), rgba(255,170,28,.12)); color: #fff; font: inherit; text-align: left; cursor: pointer; }
+.revcard:hover { background: linear-gradient(180deg, rgba(255,216,107,.34), rgba(255,170,28,.2)); }
+.revcard .rvi { font-size: 26px; color: #ffd86b; line-height: 1; } .revcard .rvt { flex: 1; min-width: 0; } .revcard b { display: block; font-size: 18px; } .revcard b i { font-style: normal; display: none; } .revcard small { display: block; font-size: 13px; opacity: .9; }
+.revcard .rvgo { font-size: 18px; color: #ffd86b; }
+/* a short sideways screen: the card sits in the pinned button row as a gold button, with the accuracy in its name */
+@media (max-height: 500px) { .revcard { flex: 0 1 auto; margin: 0; padding: 8px 12px; gap: 8px; } .revcard b { font-size: 15px; white-space: nowrap; } .revcard b i { display: inline; } .revcard small, .revcard .rvgo { display: none; } .revcard .rvi { font-size: 18px; } }
 .review .rvnav { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; } .review .rvnav .btn { padding: 9px 14px; font-size: 15px; min-height: 42px; } .review #rvcount { font-size: 13px; opacity: .8; flex: 1; text-align: center; }
 .review .rvnote { font-size: 12px; opacity: .65; margin: 10px 0 0; }
 @media (max-width: 620px) and (orientation: portrait) { .review .rvbody { grid-template-columns: 1fr; } }
@@ -501,5 +509,5 @@ body.holding #toasts { opacity: 0; transition: opacity .12s; }
 .gsec p, .gsec li { font-size: 14px; line-height: 1.5; margin: 6px 0; opacity: .93; } .gsec ul { margin: 4px 0; padding-left: 20px; }
 .gbar { display: grid; grid-template-columns: minmax(120px, 210px) 1fr 44px; align-items: center; gap: 8px; margin: 4px 0; font-size: 13.5px; } .gbar i { height: 10px; border-radius: 5px; background: rgba(255,255,255,.12); overflow: hidden; } .gbar u { display: block; height: 100%; border-radius: 5px; } .gbar b { text-align: right; }
 .gtab { display: grid; gap: 4px; margin: 8px 0; } .gr { display: grid; grid-template-columns: 110px 1fr 1fr; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 10px; background: rgba(0,0,0,.22); font-size: 13px; }
-.gr .mc { width: 16px; height: 16px; font-size: 10px; margin: 0 4px 0 2px; vertical-align: -3px; } .gr .gn { font-weight: 800; } .gr .gg { color: #9af0c0; } .gr .gb { color: #ffa3b1; }
+.gr .mc { width: 16px; height: 16px; font-size: 10px; margin: 0 4px 0 2px; vertical-align: -3px; } .gr .gn { font-weight: 800; } .gr .gw { grid-column: 1 / -1; font-size: 12.5px; opacity: .88; } .gr .gg { color: #9af0c0; } .gr .gb { color: #ffa3b1; }
 @media (max-width: 560px) { .gr { grid-template-columns: 1fr; gap: 2px; } .gbar { grid-template-columns: 130px 1fr 40px; font-size: 12.5px; } }
