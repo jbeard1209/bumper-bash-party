@@ -56,3 +56,18 @@ is done twice: the partner lets you, then resists. Progress is kept in `localSto
 A fight that is level on the judges' cards after the last round goes to one sudden-victory round (`sudden` in
 `src/sim.js`). That round alone decides it: every judge has to pick a winner for it (any edge counts; dead even
 goes to whoever did more over the whole fight). `tests/sim-test.mjs` checks that no fight ends tied.
+
+## Finish replays
+
+Every finish is replayed in slow motion (`cueReplay` / `startReplay` in `src/main.js`): knockouts and stoppages
+from 100 ticks before, taps from 170 ticks before (the lock-in fight). The replay is played by fight tick, not
+by buffer entry, so it also works for the online guest (one snapshot every other tick). Online, the fight keeps
+running under the replay (`stepSim`) and the result screen waits for the replay to end. The camera drops and
+moves in when the finish is on the mat.
+
+## Stand-in guards
+
+`GUARDS` in `tools/author.mjs`: `std` (orthodox MMA guard: gloves by the face, elbows down) and `mt` (Muay Thai:
+taller, squarer, gloves at eyebrow height). `clips-standin-mt.json` is the same moves from the `mt` guard; a
+roster entry picks it with `clipset`. The block is a high-guard shell (`SHELL`). The old generic `STANCE` flared
+the elbows above the shoulders; it is kept only as the base the ground poses were tuned on.

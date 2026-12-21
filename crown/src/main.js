@@ -3,6 +3,7 @@
 import { Match, CARDS, CARD_IDS, ALL_CARDS, HAND, EN_MAX, RULES, DIRS, dirTo, makeBoard, makePuzzleBoard, canBreach } from './sim.js';
 import { LEVELS, makeCpu } from './ai.js';
 import { showReview, closeReview } from './reviewui.js';
+import { makeGrader, accuracy, tally } from './review.js';
 import { buildPuzzle, place, judge, goalText, PUZ_START, rate, pickNext, PUZ_DT } from './puzzles.js';
 import { PUZZLES } from './puzzledata.js';
 import { View, TEAM, KIND_ICON, KIND_CSS, ROLE_TAG, PIECE_H as PIECE_TALL } from './render.js';
@@ -103,36 +104,35 @@ function zonePic(id, cls = 'pat') {
   return s + '</svg>';
 }
 // how each card meets the others, drawn on the card itself: green rings = what it beats (for its cost),
-// red rings = what beats it. No hidden bonuses: measured in cost-matched army fights (equal energy on
-// each side, every pairing), keeping the clearest wins and losses. Re-measured Dec 20 evening as PURE FIGHTS over
-// 64 random starting line-ups, three times, with the kings far away: only matchups with the same clear winner every
-// time are shown. (The first chart came from 4 fixed line-ups, and counted a piece that walked past and reached the
-// king first as the winner: that is how it said the Pikeman beats the Ram.)
+// red rings = what beats it. No hidden bonuses: every counter comes from something you can see (three bodies
+// against one big hit, a swing or boulder that hits an area, a jump that lands on the shooter, a huge single stab
+// against a big body). Measured Dec 21 as PURE FIGHTS: equal energy a side, kings far away, 64 random starting
+// line-ups, three times over. Listed strongest first; only matchups with the same clear winner all three times.
 const MATCH = {
   scout:    { g: [], b: ['pike', 'hopper'] },
   wall:     { g: ['scout', 'lancer'], b: ['ram', 'hopper'] },
-  pike:     { g: [], b: ['archer', 'ram'] },
-  archer:   { g: ['assassin', 'pike'], b: ['ram', 'lancer'] },
-  hopper:   { g: ['pike'], b: ['lancer', 'catapult'] },
-  lancer:   { g: ['hopper', 'archer'], b: ['assassin'] },
-  assassin: { g: ['champion', 'lancer'], b: ['archer'] },
-  ram:      { g: ['archer', 'pike'], b: [] },
-  catapult: { g: ['hopper', 'pike'], b: [] },
-  champion: { g: ['hopper'], b: ['assassin', 'ram'] },
-  keg:      { g: ['pike', 'archer', 'scout'], b: [] },
+  pike:     { g: ['assassin', 'lancer', 'ram'], b: ['catapult', 'archer', 'champion'] },
+  archer:   { g: ['pike', 'assassin'], b: ['hopper', 'champion', 'lancer', 'ram'] },
+  hopper:   { g: ['catapult', 'archer'], b: ['ram'] },
+  lancer:   { g: ['archer'], b: ['pike', 'assassin'] },
+  assassin: { g: ['ram', 'lancer', 'champion'], b: ['pike', 'archer', 'catapult'] },
+  ram:      { g: ['catapult', 'hopper', 'archer'], b: ['pike', 'assassin'] },
+  catapult: { g: ['pike', 'assassin'], b: ['ram', 'hopper', 'champion'] },
+  champion: { g: ['pike', 'archer', 'catapult'], b: ['assassin'] },
+  keg:      { g: ['pike', 'archer', 'hopper'], b: [] },
 };
-// one plain line per card, shown while you hold it
+// one plain line per card, shown while you hold it: what it is and WHY it wins what it wins
 const TIP = {
   scout: 'Fast, never fights. Paints every square it runs over.',
   wall: 'Stands still for 20 s and blocks paths and shots.',
-  pike: 'Cheap and sturdy. Jabs all 3 squares in front: a wide front line.',
-  archer: 'Shoots the first enemy up to 4 squares ahead. Fragile.',
-  hopper: 'Jumps 2 squares over anything. Hits its 4 corners.',
-  lancer: 'Fast. First hit after a run-up is a 5-damage charge.',
-  assassin: 'Slips along diagonals and stabs all round, fast.',
-  ram: 'The siege piece: slow, huge health, one huge hit (7). Crowds wear it down.',
-  catapult: 'Lobs a boulder 2 to 4 ahead: splash on a 3x3. Blind up close.',
-  champion: 'Strong all round: hits all 8 squares round it and 2 ahead. One at a time.',
+  pike: 'Three soldiers for one card. A big single hit only kills one of them. Area hits hurt all three.',
+  archer: 'Shoots the first enemy up to 4 squares ahead and backs away. Dies fast once caught.',
+  hopper: 'Jumps over the front line and hits for 5 the moment it lands. Made to catch shooters.',
+  lancer: 'Fastest piece. First hit after a run-up is a 6-damage charge that knocks a small piece back.',
+  assassin: 'One huge stab of 10 on one enemy. Two stabs fell a Ram. Wasted on small soldiers.',
+  ram: 'The tank: 20 health, one hit of 6 every 3 s. Soaks up shots. A crowd wears it down.',
+  catapult: 'Lobs a boulder 2 to 4 ahead: 2 damage to a whole 3x3. Blind up close, so guard it.',
+  champion: 'Big tank whose every swing hits ALL enemies round it. Crowds melt. One at a time.',
   keg: 'Throw anywhere: 6 damage to every enemy in the 3x3. Never a king.',
 };
 const chip = (id, cls) => `<b class="mc ${cls}" style="--kc:${KIND_CSS[id]}" title="${esc(CARDS[id].name)}">${KIND_ICON[id]}</b>`;
@@ -152,7 +152,7 @@ function tipHTML(id) {
 function statBits(id) {
   const C = CARDS[id];
   if (C.kind === 'spell') return [[ '⚔', C.dmg ]];
-  return [['♥', C.hp], ['⚔', C.dmg || '–']];
+  return [['♥', C.squad ? `${C.squad}×${C.hp}` : C.hp], ['⚔', C.dmg || '–']];
 }
 function cardHTML(id, side, cls = '', hint = '') {
   const C = CARDS[id];
@@ -164,7 +164,7 @@ function cardHTML(id, side, cls = '', hint = '') {
   if (/slot/.test(cls)) return `<div class="card v6 ${cls}" data-id="${id}" style="--tc:${TEAM[side].css};--kc:${KIND_CSS[id]}"><span class="nt">${esc(C.name)}</span><span class="cost">${C.cost}</span>${zp}${art}${sb}${matchRow(id)}${hint ? `<kbd class="hk">${esc(hint)}</kbd>` : ''}<span class="fill"></span><span class="rt"></span></div>`;
   return `<div class="card ${cls}" data-id="${id}" style="--tc:${TEAM[side].css}"><span class="cost">${C.cost}</span>${zp}${art}<span class="nm">${KIND_ICON[id] ? `<b class="ki" style="--kc:${KIND_CSS[id]}">${KIND_ICON[id]}</b>` : ''}${esc(C.name)}</span>${sb}${C.kind !== 'spell' ? `<span class="rl">${esc(ROLE_TAG(id, C))}</span>` : ''}${hint ? `<kbd class="hk">${esc(hint)}</kbd>` : ''}<span class="fill"></span><span class="rt"></span></div>`;
 }
-const MOVE_NAME = { walk: 'walks forward and sideways', diag: 'slips along the forward diagonals', hop: 'hops 2 squares, over anything', run: 'runs on and never stops', stay: 'never moves' };
+const MOVE_NAME = { walk: 'walks forward and sideways', diag: 'slips along the forward diagonals', hop: 'hops 1 or 2 squares, over anything', run: 'runs on and never stops', stay: 'never moves' };
 const REACH_NAME = { arc: '3 squares in front', 'line:1': '1 square ahead', 'line:2': '2 squares ahead (first thing in line)', 'line:4': 'up to 4 squares ahead (first thing in line)', x: 'the 4 corner squares', ring: 'all 8 squares round it', champ: 'all 8 round it + 2 ahead', lob: '2 to 4 squares ahead, splashing a 3x3', none: 'nothing' };
 // every number for a card, as label/value rows
 function statRows(id) {
@@ -177,10 +177,14 @@ function statRows(id) {
     return r;
   }
   r.push(['Role', ROLE_TAG(id, C)]);
-  r.push(['Health', `${C.hp}`]);
+  if (C.squad) r.push(['Bodies', `${C.squad} soldiers for one card (numbers below are for each one)`]);
+  r.push(['Health', `${C.hp}${C.squad ? ' each' : ''}`]);
+  if (C.heavy) r.push(['Heavy', 'cannot be knocked back']);
   if (C.dmg) {
     r.push(['Damage', `${C.dmg} every ${C.cd} s (${(C.dmg / C.cd).toFixed(1)}/s)${C.splash ? ' to every enemy in a 3x3' : ''}`]);
-    if (C.charge) r.push(['Charge', `first hit after moving: ${C.charge}, knocks back 1`]);
+    if (C.sweep) r.push(['Sweep', 'every swing hits ALL enemies in its reach']);
+    if (C.pounce) r.push(['Landing hit', 'strikes the moment it lands from a jump']);
+    if (C.charge) r.push(['Charge', `first hit after moving: ${C.charge}, knocks back 1 (not heavy pieces)`]);
     if (C.vs) r.push(['Bonus', Object.entries(C.vs).map(([k, v]) => `${C.dmg * v} vs ${CARDS[k].name}`).join(', ')]);
   } else r.push(['Damage', 'none']);
   if (C.zone !== 'none') r.push(['Reach', REACH_NAME[C.zone] || C.zone]);
@@ -226,7 +230,7 @@ function showTitle() {
         <div class="fe-menu">
           <button class="fe-item primary" data-act="cpu">Play<small>VS CPU · ${S.foes + 1} PLAYERS · ${esc(LEVEL_LABEL[S.level].toUpperCase())}</small></button>
           <button class="fe-item" data-act="couch">Couch<small>2 TO 4 ON ONE SCREEN</small></button>
-          <button class="fe-item" data-act="puz">Puzzles<small>RATING ${puzState().rating} · ${Object.values(puzState().done).filter((v) => v === 1).length} OF ${PUZZLES.length} SOLVED</small></button>
+          ${S.lastRev ? `<div class="fe-pair"><button class="fe-item" data-act="puz">Puzzles</button><button class="fe-item" data-act="rev">★ Review last match</button></div>` : `<button class="fe-item" data-act="puz">Puzzles<small>RATING ${puzState().rating} · ${Object.values(puzState().done).filter((v) => v === 1).length} OF ${PUZZLES.length} SOLVED</small></button>`}
           <div class="fe-pair"><button class="fe-item" data-act="host">Host online</button><button class="fe-item" data-act="join">Join code</button></div>
           <div class="fe-pair"><button class="fe-item" data-act="tut">Tutorial</button><button class="fe-item" data-act="guide">Pro guide</button></div>
           <div class="fe-pair"><button class="fe-item" data-act="how">Rules + cards</button><button class="fe-item" data-act="set">Settings</button></div>
@@ -249,6 +253,7 @@ function showTitle() {
     if (a === 'guide') showGuide();
     if (a === 'tut') startTutorial();
     if (a === 'puz') showPuzzles();
+    if (a === 'rev' && S.lastRev) { S.reviewing = true; showReview({ ...S.lastRev(), onBack: () => { S.reviewing = false; showTitle(); } }); }
     if (a === 'set') showSettings();
   }));
   if (!ls('cs_tut')) { const hb = $('[data-act=tut]'); if (hb) { hb.classList.add('new'); hb.innerHTML = 'Tutorial<small>NEW</small>'; } }
@@ -256,7 +261,7 @@ function showTitle() {
 function nameCard() { return `<label class="namecard"><small>Your name</small><input id="nm" maxlength="14" placeholder="Player" value="${esc(S.name)}"></label>`; }
 function bindName() { const n = $('#nm'); if (n) n.addEventListener('change', () => { S.name = n.value.trim().slice(0, 14); save('cs_name', S.name); setSharedName(S.name); }); }
 const PLACE_NOTE = { auto: 'Tap a card, tap a square. The piece faces the nearest enemy, or else their king. To aim it yourself, press the square and swipe.', drag: 'Drag a card onto the board and hold it on a square for a moment. When the square lights up, pull the way it should walk and let go.', arrows: 'Tap a card, tap a square, then tap one of 4 big arrows. The arrow toward their king is already chosen: tap anywhere else to accept it.' };
-const LEVEL_NOTE = { easy: 'Makes sensible moves, but slowly. Good for learning.', normal: 'Plans a few seconds ahead.', hard: 'Plans ahead and never wastes energy.', elite: 'Looks further ahead and waits for the right moment.', master: 'The strongest. Looks 8 seconds ahead at 40 ideas, twice each, before every move. Same rules, energy and view as you.' };
+const LEVEL_NOTE = { easy: 'Makes sensible moves, but slowly. Good for learning.', normal: 'Plans a few seconds ahead.', hard: 'Plans ahead and never wastes energy.', elite: 'Looks further ahead and waits for the right moment.', master: 'The strongest. Looks 6 seconds ahead at 60 ideas before every move. Same rules, energy and view as you.' };
 function couchBindings(n) {
   const pads = padIndices(); const out = ['mouse'];
   const kb = ['kb1', 'kb2'];
@@ -394,7 +399,7 @@ function showHow() {
       <li><b>Every card is in your hand.</b> You can play any of them except the one you just played. Energy charges ${Math.round(1 / RULES.enRate * 10) / 10} s a point, twice as fast in the last minute, and faster for each gold well you hold.</li>
       <li><b>How every piece thinks</b> (the same rules, in this order, every time):
         <ol class="prules">
-          <li><b>Strike:</b> an enemy piece in reach, whichever way it is, gets hit. The nearest first; if two are as near, the one with less health. The piece turns to face it.</li>
+          <li><b>Strike:</b> an enemy piece in reach, whichever way it is, gets hit. The nearest first; if two are as near, the one with less health. The piece turns to face it. The Champion’s swing hits every enemy in its reach; the Hopper strikes the moment it lands.</li>
           <li><b>Archer and Catapult step back</b> from an enemy fighter right next to them, then shoot. They never walk up to a fight.</li>
           <li><b>Take the king's side:</b> a fighting piece that can step next to an enemy king does, and stays there.</li>
           <li><b>Go for the nearest enemy</b> within ${RULES.sight} squares, in any direction, even right behind it.</li>
@@ -403,7 +408,8 @@ function showHow() {
       <li><b>Placing:</b> tap a card, then tap a square. The piece faces the nearest enemy, or their king, by itself; press and swipe on the square to aim it yourself. The setup screen has two other ways (one drag, or four big arrows) under <b>Placing a piece</b>.</li>
       <li>If you switch on the Fall back button in the setup, <kbd>R</kbd> (2 energy) turns all your pieces for home for 6 s.</li>
       <li><b>You only choose the start:</b> where a piece lands and which way it sets off. After that it plays itself: when its way runs out (an edge, a rock, nothing to do) it turns for the nearest enemy king.</li>
-      <li><b>The line under every piece's tag</b> says how it fights: ✊ hits next to it · 🎯4 shoots 4 squares · 💥3x3 lobs a splash · ⤴ hops over pieces · »6 charge hit · ⟲ strikes all round · 🛡 tank or blocker · 🏃 no attack (the line shows on the piece under your pointer). No hidden bonuses: who beats whom comes from reach, speed and size. Big pieces are tough, small ones are fragile; the Hopper floats because it jumps over things.</li>
+      <li><b>The line under every piece's tag</b> says how it fights: ✊ hits next to it · 🎯4 shoots 4 squares · 💥3x3 lobs a splash · ⤴ hops over pieces · »6 charge hit · ⟲ turns to strike · ⟲all every swing hits everything in reach · ×3 three soldiers for one card · 🛡 tank or blocker · 🏃 no attack (the line shows on the piece under your pointer). No hidden bonuses: who beats whom comes from reach, speed and size. Big pieces are tough, small ones are fragile; the Hopper floats because it jumps over things.</li>
+      <li><b>Why one piece beats another</b> is always something you can see. <b>Many small bodies</b> (Pikemen) beat a piece with one big hit, because each hit only kills one soldier. <b>Area hits</b> (Catapult, Champion, Firebomb) beat many small bodies. <b>The Hopper</b> jumps the front line and lands on shooters. <b>The Assassin’s</b> single huge stab kills big pieces and is wasted on small ones. <b>Tanks</b> (Ram, Champion) soak up shots, so shooters lose to them. None of these is a sure thing: a hurt piece, a helper beside it, or where you place it can turn the fight round.</li>
       <li><b>Zoom in</b> to watch a fight up close: pinch the trackpad or the screen, or use the + and − buttons under pause. Zoomed in, a two-finger scroll moves the view.</li>
       <li><b>One spell:</b> the Firebomb. Throw it anywhere; it bursts a moment later and hurts every enemy piece in a 3x3. It never hurts a king.</li>
       <li>Every piece shows its health left out of its full health (7/18). On each card, <b style="color:#3ee37f">green rings</b> show what it beats and a <b style="color:#ff6a80">red ring</b> what beats it; hold a card to read them by name. The Cards page lists every number.</li>
@@ -418,38 +424,51 @@ function showHow() {
 }
 
 // ---------------------------------------------------------------- pro guide
-// Every number here was measured (Dec 20): 2,100 Master v Master matches, 960 matches where one Master was made to
-// open a set way against a free Master, and equal-energy fights of every piece against every other. See README.
+// Every number here was measured on the Dec 21 rules (three Pikemen per card, sweep, landing hit, 8 s hold):
+// 100 Master v Master and 100 Normal v Normal matches, pure fights of every piece against every other (64 random
+// line-ups, three times), and 120 random mixed-group fights (tests/counters.mjs repeats the fight checks). See README.
 const GUIDE_BEATS = ['pike', 'hopper', 'archer', 'assassin', 'catapult', 'lancer', 'ram', 'champion'];
+const GUIDE_WHY = {
+  pike: 'Three bodies. One big hit kills one soldier and the other two keep stabbing. Anything that hits an area gets all three.',
+  hopper: 'Jumps the front line and hits for 5 as it lands, right beside the shooter. Thin health: a tank shrugs it off.',
+  archer: 'Hurts pieces while they walk in. Dies in one hit, so anything fast or tough that reaches it wins.',
+  assassin: 'One stab of 10: two of them fell a Ram. Into a 4-health soldier most of it is wasted, and it is a long wait for the next.',
+  catapult: 'Every boulder hits a whole 3x3. Cannot shoot the square next to it, so divers and tanks walk in.',
+  lancer: 'The fastest piece: gets to a shooter and charges for 6. Three small bodies soak the charge up, and an Assassin survives it and stabs back.',
+  ram: 'Twenty health soaks up arrows and boulders. One slow hit is wasted on small soldiers; big stabs cut it down.',
+  champion: 'Each swing hits everything round it, so crowds melt. Its 2 a swing is slow work against one tough piece with a big stab.',
+};
 function showGuide(back = showTitle) {
   const nm = (id) => `<b style="color:${KIND_CSS[id]}">${esc(CARDS[id].name)}</b>`;
-  const bar = (label, pct, note = '') => `<div class="gbar"><span>${label}</span><i><u style="width:${pct}%;background:${pct >= 48 ? '#46d39a' : pct >= 40 ? '#ffc83d' : '#ff6a80'}"></u></i><b>${pct}%</b>${note ? `<small>${note}</small>` : ''}</div>`;
+  const bar = (label, pct, note = '') => `<div class="gbar"><span>${label}</span><i><u style="width:${pct}%;background:${pct >= 48 ? '#46d39a' : pct >= 20 ? '#ffc83d' : '#ff6a80'}"></u></i><b>${pct}%</b>${note ? `<small>${note}</small>` : ''}</div>`;
   screen(`<div class="panel how guide"><h2>Pro guide</h2>
-    <p class="sub">What the strongest bot does, measured over <b>2,100 Master against Master matches</b> and 960 test matches. At the top, half of all matches are over in <b>47 seconds</b>: this is a race.</p>
-    <div class="gsec"><h3><em>1</em> Open with a Runner, straight away</h3>
-      <p>We made a Master open one set way against a Master playing freely (120 matches each). 50% would be dead even.</p>
-      ${bar('Runner, then Hopper', 51)}${bar('Runner, then anything', 45)}${bar('Runner, then Catapult', 44)}${bar('Runner, then Pikeman', 43)}${bar('Runner, then Archer', 38)}${bar('Pikeman first', 36)}${bar('Hopper first', 33)}${bar('Save up for a Champion', 16)}
-      <p>The Runner costs 1, so it is out first, and the lane it paints is where your next pieces can land. Waiting for 3 or 4 energy before your first card gives that lane away.</p></div>
+    <p class="sub">Measured on today's rules: <b>100 Master against Master matches</b>, 100 Normal against Normal, and thousands of straight fights between every piece and every group. At the top, half of all matches are over in <b>78 seconds</b>.</p>
+    <div class="gsec"><h3><em>1</em> Start with a Runner</h3>
+      <p>The Runner costs 1, so it is out first, and the lane it paints is where your next pieces can land. In Master matches one card in three is a Runner. Waiting for 3 or 4 energy before your first card gives that lane away.</p></div>
     <div class="gsec"><h3><em>2</em> Ground is your reach</h3>
-      <p>You can drop on any square of your colour. Winners finished with <b>65 squares to 50</b>, and dropped their Pikemen about <b>6 squares</b> from the enemy king; losers were dropping them 13 away, next to their own. Every square you paint moves your whole army forward. Keep a Runner going whenever you have 1 energy spare.</p></div>
+      <p>You can drop on any square of your colour. Every square you paint moves your whole army forward, and takes a landing square away from the other side. Keep a Runner going whenever you have 1 energy spare.</p></div>
     <div class="gsec"><h3><em>3</em> How kings actually fall</h3>
-      <p>Two kings in three fell to a <b>Pikeman</b> dropped close on painted ground, nearly all the rest to a <b>Hopper</b>. The finish is cheap: paint to within 2 squares of their king, drop a fighter there, and it walks the last step and holds for ${RULES.breach} seconds. Drop a second one beside it so one defender cannot pause the clock.</p></div>
-    <div class="gsec"><h3><em>4</em> What beats what</h3>
-      <p>A straight fight, equal energy on each side, kings out of reach, averaged over 64 random starting line-ups. Only matchups that came out the same way every time are listed, so a short list means no sure win or no sure loss. There are no hidden bonuses.</p>
-      <div class="gtab">${GUIDE_BEATS.map((id) => `<div class="gr"><span class="gn">${chip(id, '')}${esc(CARDS[id].name)}</span><span class="gg">beats ${MATCH[id].g.map((k) => chip(k, 'g') + esc(CARDS[k].name)).join(' ') || 'nothing for sure'}</span><span class="gb">loses to ${MATCH[id].b.map((k) => chip(k, 'b') + esc(CARDS[k].name)).join(' ') || 'nothing for sure'}</span></div>`).join('')}</div>
-      <p>Real matches agree: Hoppers killed three Pikemen for every Hopper lost to one, Archers won 63% of their fights with Hoppers, and a Catapult killed three Pikemen for each time Pikemen got to it. The Pikeman wins no straight fight. It wins matches anyway because it is cheap and gets to the king first, so do not fight with it: walk it past.</p></div>
-    <div class="gsec"><h3><em>5</em> The right answer</h3>
-      <p>When an enemy piece is close, this is what won most often for the Master that answered it:</p>
-      <ul><li>Against a ${nm('pike')}: a ${nm('hopper')} (won 62% of those matches; answering with your own Pikeman won 44%).</li>
-      <li>Against a ${nm('hopper')}: an ${nm('archer')} or your own Hopper (52%). A Pikeman is the wrong answer (32%).</li>
-      <li>Against a ${nm('catapult')}: jump it with a ${nm('hopper')} (50%). Walking Pikemen at it won 32%.</li>
-      <li>Against an ${nm('archer')}: a ${nm('hopper')} lands next to it (55%).</li></ul></div>
-    <div class="gsec"><h3><em>6</em> Defend early, not at the throne</h3>
-      <p>Once an enemy fighter was within 3 squares of a king, the side dropping a Pikeman or Runner there still lost <b>4 matches in 5</b>. By then it is late. Fight for the middle so their colour never reaches you, and if a fighter does get beside your king, drop your own fighter right next to it: that pauses the clock.</p></div>
-    <div class="gsec"><h3><em>7</em> Things the best bot almost never does</h3>
-      <ul><li><b>Lean on the Firebomb.</b> It threw one in only every fourth match, and the side that threw it lost more often than it won. 3 energy for one Pikeman is a bad trade: save it for a group.</li>
-      <li><b>Sit on energy at the start.</b> The side that played first won 61%.</li>
-      <li><b>Play the big pieces.</b> Champion, Ram, Lancer and Wall came out in fewer than 1 match in 20. In a 47 second race they arrive too late. They are much better against calmer opponents, where a match lasts minutes.</li></ul></div>
+      <p>Who was holding the square when the king fell, in 100 Master matches:</p>
+      ${bar('Pikemen', 65)}${bar('Hopper', 22)}${bar('Assassin', 6)}${bar('Everything else', 7)}
+      <p>The hold is ${RULES.breach} seconds, long enough for the defender to answer once. So bring two things: three Pikemen cannot all be paused by one defender, and a second card beside the first usually decides it.</p></div>
+    <div class="gsec"><h3><em>4</em> What beats what, and why</h3>
+      <p>A straight fight, equal energy on each side, kings out of reach, 64 random starting line-ups, three times over. Only matchups that came out the same way every time are listed, strongest first. There are no hidden bonuses: the reason is always something you can see.</p>
+      <div class="gtab">${GUIDE_BEATS.map((id) => `<div class="gr"><span class="gn">${chip(id, '')}${esc(CARDS[id].name)}</span><span class="gg">beats ${MATCH[id].g.map((k) => chip(k, 'g') + esc(CARDS[k].name)).join(' ') || 'nothing for sure'}</span><span class="gb">loses to ${MATCH[id].b.map((k) => chip(k, 'b') + esc(CARDS[k].name)).join(' ') || 'nothing for sure'}</span><small class="gw">${esc(GUIDE_WHY[id])}</small></div>`).join('')}</div></div>
+    <div class="gsec"><h3><em>5</em> No counter is a sure thing</h3>
+      <p>Counters come in strengths. Catapult against Pikemen is close to a wipe. Most are medium: the winner keeps a quarter to half of its health. Some are narrow, like Champion against Catapult.</p>
+      <ul><li><b>Health flips them.</b> When the piece that should win starts at half health, it loses in 14 of the 19 counters on the cards. A hurt Ram loses to the Archer it normally walks through.</li>
+      <li><b>Placement flips them.</b> In fights between mixed groups worth the same energy, just changing where the pieces stood changed the winner in more than half of them.</li>
+      <li><b>So finish what is hurt</b>, and do not trust a piece that has already been in a fight.</li></ul></div>
+    <div class="gsec"><h3><em>6</em> Play groups, not single cards</h3>
+      <ul><li>${nm('ram')} in front, ${nm('archer')} behind. Alone, an Archer loses to a Hopper. Behind a Ram, the pair held level against a Hopper, a second Hopper and Pikemen together.</li>
+      <li>${nm('pike')} in front of a ${nm('catapult')}: the soldiers keep divers busy while the boulders land.</li>
+      <li>${nm('champion')} with a ${nm('hopper')}: the Champion clears the crowd, the Hopper jumps to whatever shoots at it.</li>
+      <li>Answer a group with an area hit: Catapult, Champion or the Firebomb. Answer one big piece with Pikemen or an Assassin.</li></ul></div>
+    <div class="gsec"><h3><em>7</em> Defend early, not at the throne</h3>
+      <p>Fight for the middle so their colour never reaches you. If a fighter does get beside your king, drop your own fighter right next to it: that pauses the clock while yours finishes it off.</p></div>
+    <div class="gsec"><h3><em>8</em> What the best bot plays (and what it misses)</h3>
+      ${bar('Pikemen', 38)}${bar('Runner', 32)}${bar('Hopper', 20)}${bar('Firebomb', 5)}${bar('All six other cards', 5)}
+      <p>Master plays cheap and fast: it only looks 6 seconds ahead, so it never saves up. That is a limit of the bot, not proof the big cards are weak. In 100 Normal matches, where the bot follows a plan and saves for it, kings fell to a <b>Ram 25</b> times, <b>Pikemen 24</b>, a <b>Champion 22</b> and a Hopper 12. Against people, a Champion or a Ram with support is a real way to win.</p></div>
     <div class="row"><button class="btn ghost big" id="gtut">Play the tutorial</button><button class="btn go big" data-back>Got it</button></div></div>`);
   $('[data-back]').addEventListener('click', () => { sfx('click'); back(); });
   $('#gtut').addEventListener('click', () => { sfx('click'); startTutorial(); });
@@ -1101,10 +1120,21 @@ function endMatch(w, why) {
       <p class="sub">${w >= 0 ? esc(WHY[why] || '') : ''}</p>
       <div class="podium">${order.map((p) => { const i = p.side; return `<div class="pr ${w >= 0 && teamOf(m, i) === teamOf(m, w) ? 'win' : ''}" style="--tc:${TEAM[i].css}"><b>${p.place || '–'}</b><span class="pn">${esc(p.name)}${m.teams ? ` <small>${TEAM_NAME[TEAMS4[i]]}</small>` : ''}</span><span class="pp">${Math.round(gc[teamOf(m, i)] / m.floorN * 100)}%</span><span class="ps"><span>${p.out ? 'king taken' : 'king standing'}</span><span>${st[i] ? st[i].played : 0} pieces</span><span>${p.kills} takedowns</span></span></div>`; }).join('')}</div>
       <div class="rv-wrap">${watched ? spec.tallyHTML('CPU matches watched this session') : S.role !== 'guest' ? rivalryHTML('crown', humans.length >= 2 ? humans.map((h) => h.name) : [S.name || 'You']) : ''}</div>
-      <div class="row">${can ? `<button class="btn go big" id="again">${watched ? 'Watch another' : 'Rematch'}</button>` : '<p class="sub">Waiting for the host…</p>'}${canRev ? '<button class="btn ghost" id="rev">Game review</button>' : ''}<button class="btn ghost" id="menu">Menu</button></div></div>`);
+      <div class="row">${can ? `<button class="btn go big" id="again">${watched ? 'Watch another' : 'Rematch'}</button>` : '<p class="sub">Waiting for the host…</p>'}<button class="btn ghost" id="menu">Menu</button>
+      ${canRev ? '<button class="revcard" id="rev"><span class="rvi">★</span><span class="rvt"><b>Game review<i id="revpct"></i></b><small id="revsub">Your best moves, your mistakes and the turning point</small></span><span class="rvgo">▶</span></button>' : ''}</div></div>`);
+    // the review is graded quietly while this screen is up (a sliver of each frame), so it opens at once and the
+    // card can already say how you played
+    const seatR = S.locals.length ? S.locals[0].seat : 0;
+    const grader = canRev ? makeGrader(m, seatR) : null;
+    const revArgs = () => ({ m, view: seatR, won: w >= 0 && teamOf(m, seatR) === teamOf(m, w), screen, sfx, solo: S.locals.length === 1, grader });
+    if (canRev) S.lastRev = revArgs;
+    const revTease = () => { const el = $('#revsub'); if (!el || !grader.done) return; const pc = $('#revpct'); if (pc && accuracy(grader.grades, seatR) != null) pc.textContent = ` · ${accuracy(grader.grades, seatR)}%`; const T = tally(grader.grades, m.n)[seatR]; const who = S.locals.length === 1 ? 'Your' : `${m.p[seatR].name}’s`;
+      el.textContent = T.plays ? `${who} accuracy ${accuracy(grader.grades, seatR)}% · ${T.great + T.best} best · ${T.mistake} mistake${T.mistake === 1 ? '' : 's'} · ${T.blunder} blunder${T.blunder === 1 ? '' : 's'}` : 'See every play graded'; };
+    const pumpRev = () => { if (!grader || S.m !== m || !S.over) return; if (S.reviewing || !$('#revsub')) { setTimeout(pumpRev, 400); return; } if (grader.pump(10)) revTease(); else setTimeout(pumpRev, 30); };
+    if (grader) setTimeout(pumpRev, 1200);
     const bindResults = () => {
-      if (canRev) $('#rev').addEventListener('click', () => { sfx('click'); const html = $('#screen').innerHTML; S.reviewing = true; const seat = S.locals.length ? S.locals[0].seat : 0;
-        showReview({ m, view: seat, won: w >= 0 && teamOf(m, seat) === teamOf(m, w), screen, sfx, solo: S.locals.length === 1, onBack: () => { S.reviewing = false; screen(html); bindResults(); } }); });
+      if (canRev) $('#rev').addEventListener('click', () => { sfx('click'); const html = $('#screen').innerHTML; S.reviewing = true;
+        showReview({ ...revArgs(), onBack: () => { S.reviewing = false; screen(html); bindResults(); revTease(); } }); });
       if (can) $('#again').addEventListener('click', () => { sfx('click'); if (S.role === 'host') hostStart(); else startLocal(); });
       $('#menu').addEventListener('click', () => { sfx('click'); showTitle(); });
     };
@@ -1277,13 +1307,14 @@ function tutClear(m, side) { for (const u of m.units.slice()) if (u.hp > 0 && (s
 function tutSpawn(m, card, x, y, f = 4) {
   let best = null, bd = 99;
   for (let yy = 0; yy < m.H; yy++) for (let xx = 0; xx < m.W; xx++) if (m.floor(xx, yy) && m.occ[m.idx(xx, yy)] === 0) { const d = Math.hypot(xx - x, yy - y); if (d < bd) { bd = d; best = [xx, yy]; } }
-  if (best) { m.spawn(1, card, best[0], best[1], f); const u = m.units[m.units.length - 1]; u.load = 0.6; return u.id; }
+  tutSpawn.ids = [];
+  if (best) { const n0 = m.units.length; m.spawn(1, card, best[0], best[1], f); const nu = m.units.slice(n0); for (const u of nu) u.load = 0.6; tutSpawn.ids = nu.map((u) => u.id); return nu[0] ? nu[0].id : 0; } // a Pikemen card is three bodies
   return 0;
 }
 function tutPaint(m, x0, x1, y0, y1) { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) if (m.floor(x, y) && !m.b.home[1][m.idx(x, y)]) { const i = m.idx(x, y); m.own[i] = m.key[0]; m.paint[i] = m.key[0]; } }
 const TUT = [
   { h: 'Place a piece', allow: ['pike'],
-    p: () => `${T_GLYPH.Click} the Pikeman card, then ${T_GLYPH.click} a glowing square by your king. It walks toward the Rival’s king by itself.`,
+    p: () => `${T_GLYPH.Click} the Pikemen card, then ${T_GLYPH.click} a glowing square by your king. One card is three soldiers, and they walk toward the Rival’s king by themselves.`,
     done: (m, p) => m.units.some((u) => u.side === 0 && u.card === 'pike') },
   { h: 'Paint the floor', allow: ['scout'],
     p: () => 'Pieces paint the squares they walk over, and the colour stays. Play a Runner: it is fast, costs 1, and never fights.',
@@ -1294,16 +1325,16 @@ const TUT = [
     enter: (m, T) => { T.away = false; },
     done: (m, p, T) => T.away },
   { h: 'Pieces fight by themselves', allow: FIGHTERS,
-    p: () => 'A Rival Pikeman is coming. Your pieces hit the nearest enemy they can reach, in any direction. Every piece shows its name and health. Place a fighter near it.',
-    enter: (m, T) => { tutClear(m, 1); T.foe = tutSpawn(m, 'pike', 9, 5); },
-    done: (m, p, T) => !m.unit(T.foe) || m.unit(T.foe).hp <= 0 },
+    p: () => 'Rival Pikemen are coming. Your pieces hit the nearest enemy they can reach, in any direction. Every piece shows its name and health. Place a fighter near them.',
+    enter: (m, T) => { tutClear(m, 1); tutSpawn(m, 'pike', 9, 5); T.grp = tutSpawn.ids; },
+    done: (m, p, T) => T.grp.every((id) => !m.unit(id) || m.unit(id).hp <= 0) },
   { h: 'Many small beat one big', allow: ['pike'],
-    p: () => 'A Ram: 21 health and one huge hit every 3 seconds. One slow hit only kills one small piece at a time. Surround it with Pikemen (2 energy each) until it falls.',
+    p: () => `A Ram: ${CARDS.ram.hp} health and one huge hit every ${CARDS.ram.cd} seconds. One slow hit only kills one small soldier at a time. Surround it with Pikemen (three soldiers for 2 energy) until it falls.`,
     enter: (m, T) => { tutClear(m, 1); T.foe = tutSpawn(m, 'ram', 9, 5); },
     done: (m, p, T) => !m.unit(T.foe) || m.unit(T.foe).hp <= 0 },
   { h: 'Firebomb a group', allow: ['keg'],
-    p: () => 'Firebomb does 6 damage to everything in a 3 by 3 square, anywhere on the board. It never hurts a king. Drop it on the three Pikemen.',
-    enter: (m, T) => { tutClear(m); T.grp = [tutSpawn(m, 'pike', 12, 5, 4), tutSpawn(m, 'pike', 13, 5, 4), tutSpawn(m, 'pike', 12, 4, 4)]; for (const id of T.grp) { const u = m.unit(id); if (u) u.frozen = 600; } },
+    p: () => 'Firebomb does 6 damage to everything in a 3 by 3 square, anywhere on the board. It never hurts a king. Drop it on the Pikemen: one hit that covers an area takes all three.',
+    enter: (m, T) => { tutClear(m); tutSpawn(m, 'pike', 12, 5, 4); T.grp = tutSpawn.ids; for (const id of T.grp) { const u = m.unit(id); if (u) u.frozen = 600; } },
     done: (m, p, T) => T.grp.every((id) => !m.unit(id) || m.unit(id).hp <= 0) },
   { h: 'Save your king', allow: FIGHTERS,
     p: () => `An enemy fighter beside your king starts a ${RULES.breach} second clock: the red ring. Place a fighter of your own right next to it. That pauses the clock, and your piece finishes it off.`,

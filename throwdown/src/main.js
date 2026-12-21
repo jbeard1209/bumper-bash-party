@@ -39,7 +39,7 @@ const DEFAULTS = [
 // original pro fighters, each with their own style (pickable for either corner)
 const PROS = [
   { pro: true, name: 'Viktor Hale', nick: 'The Anchor', body: 'male', skin: SKIN_TONES[1], hairStyle: 'buzz', hair: HAIR_COLORS[4], gloves: '#111318', gear: '#1f6dff', moves: 'standin', style: 'wrestler', outfit: 'tee', top: '#1f6dff', pants: '#2b2d31' },
-  { pro: true, name: 'Kanya Roj', nick: 'Eight Limbs', body: 'female', skin: SKIN_TONES[3], hairStyle: 'bun', hair: HAIR_COLORS[5], gloves: '#e8173c', gear: '#ffb000', moves: 'standin', style: 'muaythai', outfit: 'tee', top: '#ffb000', pants: '#2b2d31' },
+  { pro: true, name: 'Kanya Roj', nick: 'Eight Limbs', clipset: 'standin-mt', body: 'female', skin: SKIN_TONES[3], hairStyle: 'bun', hair: HAIR_COLORS[5], gloves: '#e8173c', gear: '#ffb000', moves: 'standin', style: 'muaythai', outfit: 'tee', top: '#ffb000', pants: '#2b2d31' },
   { pro: true, name: 'Dre Calloway', nick: 'Quick Hands', body: 'male', skin: SKIN_TONES[4], hairStyle: 'short', hair: HAIR_COLORS[5], gloves: '#f4f4f4', gear: '#18b866', moves: 'standin-sp', style: 'boxer', outfit: 'tee', top: '#18b866', pants: '#2b2d31' },
   { pro: true, name: 'Ines Duarte', nick: 'The Storm', body: 'female', skin: SKIN_TONES[2], hairStyle: 'ponytail', hair: HAIR_COLORS[6], gloves: '#8b3dff', gear: '#111318', moves: 'standin', style: 'balanced', outfit: 'longsleeve', top: '#8b3dff', pants: '#2b2d31' },
 ];
@@ -57,7 +57,7 @@ function loadRoster() {
 }
 const roster = loadRoster();
 const saveRoster = () => localStorage.setItem('td-roster', JSON.stringify(roster));
-const clipFile = (look) => 'clips-' + (MOVESETS[look.moves] ? look.moves : 'standin');
+const clipFile = (look) => 'clips-' + (look.clipset || (MOVESETS[look.moves] ? look.moves : 'standin')); // clipset: the same moves from another guard
 
 // ---------------------------------------------------------------- app state
 const app = {
@@ -389,7 +389,7 @@ function handleEvents(events) {
         if (app.train && e.who === 0 && e.kind === 'pass') trainMark('g:pass');
         break;
       case 'sweep': gcall((e.name || 'Sweep').toUpperCase() + '!', e.by, 1); sfx('thud'); crowd(1, 0.15); R.shake = Math.max(R.shake, 0.6 * shakeScale()); if (app.train && e.by === 0) trainMark('g:sweep'); break;
-      case 'tap': callout('TAP!', 'ko', 2.4); sfx('heavy'); setTimeout(() => sfx('bell', 2), 500); crowd(1.3, 0.1); R.camT = 0; rumble(0.9, 300, 'all'); break;
+      case 'tap': callout('TAP!', 'ko', 2.4); sfx('heavy'); setTimeout(() => sfx('bell', 2), 500); crowd(1.3, 0.1); R.camT = 0; rumble(0.9, 300, 'all'); cueReplay(170); break; // a tap is replayed from the lock-in fight
       case 'sprawl': callout2('SPRAWL!', e.who, 0.9); sfx('block'); crowd(0.7, 0.2); break;
       case 'standUp':
         callout2(e.why === 'ref' ? 'REF STANDS THEM UP' : e.why === 'escape' ? 'BACK ON THE FEET!' : e.why === 'scramble' ? 'SCRAMBLE!' : 'BACK UP', e.who, 1); sfx('swing', 0.6);
@@ -397,7 +397,7 @@ function handleEvents(events) {
         break;
       case 'guardBreak': callout2('TOO TIRED TO BLOCK!', e.who, 1.1, true); break;
       case 'knockdown': callout('KNOCKDOWN!', 'kd', 1.3); sfx('thud'); crowd(1, 0.15); R.shake = 1.2 * shakeScale(); app.slow = 0.35; app.slowT = 0.45; break;
-      case 'ko': callout(e.how === 'tko' ? 'REFEREE STOPS IT!' : 'K.O.!', 'ko', 2.2); sfx('heavy'); setTimeout(() => sfx('thud'), 450); crowd(1.3, 0.1); R.shake = 1.4 * shakeScale(); app.slow = 0.22; app.slowT = 1.3; R.camT = 0; app.camMode = 'ko'; if (app.fight && replayOn() && app.kind !== 'online' && !(app.kind === 'watch' && spec.skipping)) { app.replayAt = 1; app.replayKo = app.fight.tick; } break;
+      case 'ko': callout(e.how === 'tko' ? 'REFEREE STOPS IT!' : 'K.O.!', 'ko', 2.2); sfx('heavy'); setTimeout(() => sfx('thud'), 450); crowd(1.3, 0.1); R.shake = 1.4 * shakeScale(); app.slow = 0.22; app.slowT = 1.3; R.camT = 0; app.camMode = 'ko'; cueReplay(100); break;
       case 'circle': callout2('CIRCLES OUT', e.who, 0.8, true); break;
       case 'surge': callout2('SURGE!', e.who, 1.2); sfx('surge'); { const v = V[e.who]; if (v.ready) R.fx.burst(v.headPos(tmp), 'surge', 2); } crowd(0.9, 0.2); break;
       case 'armor': callout2('TOUGHED IT OUT', e.who, 0.8); sfx('block'); break;
@@ -414,7 +414,10 @@ function handleEvents(events) {
           callout(`${who}  ·  ${e.cards.map((c) => c[0] + '-' + c[1]).join('  ')}`, 'small', 2);
         }, 1300);
         break;
-      case 'match': { const F0 = app.fight; setTimeout(() => { if (app.fight === F0) showResults(e.winner); }, 900); break; } // not over a fight started since
+      case 'match': { const F0 = app.fight, go = () => { if (app.fight === F0 && app.mode === 'fight') showResults(e.winner); };
+        // online the fight runs on under the replay: the result waits until the replay is over
+        if (app.replay || app.replayAt) { app.afterReplay = go; setTimeout(() => { if (app.afterReplay === go && !app.replay) { app.afterReplay = null; go(); } }, 4000); } else setTimeout(go, 900);
+        break; } // not over a fight started since
     }
   }
 }
@@ -702,7 +705,7 @@ function startFight({ kind, cpu = [false, true], net = null, role = null, level 
   document.body.classList.toggle('td-watch', kind === 'watch');
   app.train = kind === 'training' ? { done: new Set(), dummy: app.train ? app.train.dummy : 'stand', cpu: makeCPU('easy', 99), last: '', drill: !tut && app.tmode === 'drills' ? newDrill() : null, tut: tut ? { L: null, t: null, wait: 0 } : null } : null;
   app.fight = new Fight({ p1: { name: app.looks[0].name, cpu: cpu[0], style: app.looks[0].style, moves: app.looks[0].moves, boost: app.career ? app.career.boost : undefined }, p2: { name: app.looks[1].name, cpu: cpu[1], style: app.looks[1].style, moves: app.looks[1].moves }, rounds, roundTime: roundTime() });
-  replayBuf.length = 0; app.replayAt = 0; if (app.replay) endReplay();
+  app.afterReplay = null; replayBuf.length = 0; app.replayAt = 0; if (app.replay) endReplay();
   app.mode = 'fight'; app.paused = false; app.camMode = 'intro'; R.camT = 0; app.acc = 0; trails[0] = trails[1] = 100;
   screen.innerHTML = ''; screen.classList.add('hidden');
   buildHUD(); hud.classList.remove('hidden'); document.body.classList.add('ingame');
@@ -735,6 +738,33 @@ function snapAcc(acc) {
   const n = Math.round(acc / TICK);
   return n >= 1 && Math.abs(acc - n * TICK) < TICK * 0.3 ? n * TICK + 1e-9 : acc;
 }
+// one frame of the fight itself: the guest sends its buttons, everyone else steps the sim (and the host streams it)
+function stepSim(now, sdt) {
+  const F = app.fight;
+  if (app.kind === 'online' && app.role === 'guest') {
+    app.net.sendInput(readPlayer({ solo: true, useTouch: isTouch }), now);
+    handleEvents(app.guestEvents.splice(0));
+  } else {
+    const sp = app.kind === 'watch' ? spec.speed : 1;
+    if (app.kind === 'watch' && spec.skipping && F.phase !== 'over') {
+      // skip to the result: fight the rest out as fast as this device allows
+      runFor(30, () => { F.step(inputsFor(F)); handleEvents(F.events.splice(0).filter((e) => e.type === 'match' || e.type === 'round')); return F.phase === 'over'; });
+      app.acc = 0;
+    }
+    app.acc = app.slowT > 0 || sp > 1 ? app.acc + sdt * sp : snapAcc(app.acc + sdt);
+    let steps = 0;
+    while (app.acc >= TICK && steps < 5 * sp) {
+      F.step(inputsFor(F)); trainTick(F); app.acc -= TICK; steps++;
+      replayBuf.push(F.snapshot()); if (replayBuf.length > 320) replayBuf.shift();
+      const ev = F.events.splice(0);
+      handleEvents(ev);
+      if (app.kind === 'online') app.net.pendingEvents = (app.net.pendingEvents || []).concat(ev);
+    }
+    if (app.kind === 'online' && now - snapT > 33) {
+      snapT = now; app.net.send({ t: 's', s: F.snapshot(), e: app.net.pendingEvents || [] }); app.net.pendingEvents = [];
+    }
+  }
+}
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - (app.last || now)) / 1000); app.last = now;
@@ -743,36 +773,14 @@ function frame(now) {
     // the replay starts once the knocked-out fighter has hit the canvas (70 sim ticks after the KO)
     if (app.replayAt && app.fight.tick >= app.replayKo + 70 && !app.paused) startReplay();
     if (app.paused && (keyPressed('Escape') || keyPressed('KeyP'))) togglePause(false); // the same key that paused resumes
-    else if (app.replay && !document.hidden) replayFrame(dt);
+    else if (app.replay && !document.hidden) { replayFrame(dt); if (app.kind === 'online' && app.replay) stepSim(now, dt); } // online the other side keeps going, so the fight does too
     else if (!app.paused && !document.hidden) {
       if (keyPressed('Escape') || keyPressed('KeyP')) togglePause(true);
       if (app.train && !app.train.drill && !app.train.tut && keyPressed('KeyT')) cycleDummy();
       let sdt = dt;
       if (app.slowT > 0) { app.slowT -= dt; sdt *= app.slow; } // slow motion on knockdowns and KOs
       const F = app.fight;
-      if (app.kind === 'online' && app.role === 'guest') {
-        app.net.sendInput(readPlayer({ solo: true, useTouch: isTouch }), now);
-        handleEvents(app.guestEvents.splice(0));
-      } else {
-        const sp = app.kind === 'watch' ? spec.speed : 1;
-        if (app.kind === 'watch' && spec.skipping && F.phase !== 'over') {
-          // skip to the result: fight the rest out as fast as this device allows
-          runFor(30, () => { F.step(inputsFor(F)); handleEvents(F.events.splice(0).filter((e) => e.type === 'match' || e.type === 'round')); return F.phase === 'over'; });
-          app.acc = 0;
-        }
-        app.acc = app.slowT > 0 || sp > 1 ? app.acc + sdt * sp : snapAcc(app.acc + sdt);
-        let steps = 0;
-        while (app.acc >= TICK && steps < 5 * sp) {
-          F.step(inputsFor(F)); trainTick(F); app.acc -= TICK; steps++;
-          if (app.kind !== 'online') { replayBuf.push(F.snapshot()); if (replayBuf.length > 320) replayBuf.shift(); }
-          const ev = F.events.splice(0);
-          handleEvents(ev);
-          if (app.kind === 'online') app.net.pendingEvents = (app.net.pendingEvents || []).concat(ev);
-        }
-        if (app.kind === 'online' && now - snapT > 33) {
-          snapT = now; app.net.send({ t: 's', s: F.snapshot(), e: app.net.pendingEvents || [] }); app.net.pendingEvents = [];
-        }
-      }
+      stepSim(now, sdt);
       if (F.phase === 'fight' && app.camMode === 'intro') app.camMode = 'fight';
       if (F.phase === 'intro' && app.camMode !== 'intro') { app.camMode = 'intro'; R.camT = 0; }
       // hit-stop: freeze the bodies for a few frames on impact
@@ -803,37 +811,52 @@ function frame(now) {
 // ---------------------------------------------------------------- slow-motion knockout replay from a TV angle
 const replayBuf = [];
 const replayOn = () => localStorage.getItem('td-replay') !== '0';
+// a finish just happened (knockout, stoppage or tap): replay it once it has played out. lead = ticks of build-up shown
+function cueReplay(lead) {
+  if (!app.fight || !replayOn() || app.train || (app.kind === 'watch' && spec.skipping)) return;
+  app.replayAt = 1; app.replayKo = app.fight.tick; app.replayLead = lead;
+}
 function startReplay() {
   app.replayAt = 0;
-  const F = app.fight; if (!F || app.replay) return;
-  const ko = replayBuf.findIndex((s) => s.t >= app.replayKo); if (ko < 0) return;
-  const from = Math.max(0, ko - 100), buf = replayBuf.slice(from);
+  const done = () => { const g = app.afterReplay; app.afterReplay = null; if (g) g(); };
+  const F = app.fight; if (!F || app.replay) return done();
+  const ko = replayBuf.findIndex((s) => s.t >= app.replayKo); if (ko < 0) return done();
+  const t0 = app.replayKo - (app.replayLead || 100), from = Math.max(0, replayBuf.findIndex((s) => s.t >= t0)), buf = replayBuf.slice(from);
+  if (buf.length < 8) return done();
   const scratch = new Fight({ p1: { style: F.f[0].style, moves: F.f[0].moves }, p2: { style: F.f[1].style, moves: F.f[1].moves } });
   for (let i = 0; i < 2; i++) scratch.f[i].mv = F.f[i].mv;
   const el = document.createElement('div'); el.id = 'td-replay';
   el.innerHTML = '<i class="lb t"></i><i class="lb b"></i><div class="tag">REPLAY</div><div class="skip">Tap or press any key to skip</div>';
   document.body.appendChild(el); document.body.classList.add('td-replaying');
   const skip = () => { if (app.replay) app.replay.skip = true; };
-  app.replay = { buf, i: 0, ko: ko - from, scratch, t: 0, skip: false, el, off: () => { removeEventListener('keydown', skip); removeEventListener('pointerdown', skip); } };
+  // tk: where the replay is, in fight ticks (the guest online has a snapshot every other tick, so it is played by time, not by entry)
+  app.replay = { buf, i: 0, tk: buf[0].t, koT: app.replayKo, ko: ko - from, scratch, t: 0, skip: false, el, cy: -1, off: () => { removeEventListener('keydown', skip); removeEventListener('pointerdown', skip); } };
   setTimeout(() => { addEventListener('keydown', skip); addEventListener('pointerdown', skip); }, 250);
+  // start on the first frame itself: no blending up from the pose the fight ended in
+  scratch.applySnapshot(buf[0]);
+  for (let n = 0; n < 3; n++) for (let k = 0; k < 2; k++) app.views[k].update(scratch.f[k], 0.5, buf[0].ph, scratch.ground);
   sfx('swing', 0.5);
 }
 function replayFrame(dt) {
   const Rp = app.replay; Rp.t += dt;
-  const rel = Rp.i - Rp.ko, speed = rel < -30 ? 0.7 : rel < 14 ? 0.22 : 0.5;
-  Rp.i += dt * 60 * speed;
+  const rel = Rp.tk - Rp.koT, speed = rel < -30 ? 0.7 : rel < 14 ? 0.22 : 0.5;
+  Rp.tk += dt * 60 * speed;
+  while (Rp.i < Rp.buf.length - 1 && Rp.buf[Rp.i + 1].t <= Rp.tk) Rp.i++;
   if (Rp.skip || Rp.i >= Rp.buf.length - 1) { endReplay(); return; }
-  const s = Rp.buf[Math.floor(Rp.i)], S = Rp.scratch; S.applySnapshot(s);
+  const s = Rp.buf[Rp.i], S = Rp.scratch; S.applySnapshot(s);
   for (let k = 0; k < 2; k++) { app.views[k].update(S.f[k], s.hs > 0 ? 0 : dt * speed, s.ph, S.ground); app.views[k].setGlow('#000000', 0); }
-  // TV angle: low ringside camera, slowly tracking around the two of them
-  const mid = (S.f[0].x + S.f[1].x) / 2, a = -0.42 + Rp.t * 0.07, d = 3.4 + Math.abs(S.f[0].x - S.f[1].x) * 0.5;
-  R.cam.position.set(mid + Math.sin(a) * d, 0.8 + 0.06 * Math.sin(Rp.t * 0.6), Math.cos(a) * d);
-  R.cam.lookAt(mid, 0.95, 0); R.focus.set(mid, 0.95, 0);
+  // TV angle: low ringside camera, slowly tracking around the two of them; lower and closer when it ends on the mat
+  const low = S.ground || S.f.some((f) => f.st === 'ko' || f.st === 'knockdown') ? 1 : 0, mat = S.ground ? 1 : 0;
+  Rp.cy = Rp.cy < 0 ? low : Rp.cy + (low - Rp.cy) * Math.min(1, dt * 2.5); Rp.cm = Rp.cm === undefined ? mat : Rp.cm + (mat - Rp.cm) * Math.min(1, dt * 2.5);
+  const mid = (S.f[0].x + S.f[1].x) / 2, a = -0.42 + Rp.t * 0.07, d = 3.4 + Math.abs(S.f[0].x - S.f[1].x) * 0.5 - 0.8 * Rp.cm, y = 0.95 - 0.45 * Rp.cm - 0.2 * Rp.cy * (1 - Rp.cm); // a standing knockout keeps both heads in the picture
+  R.cam.position.set(mid + Math.sin(a) * d, 0.8 - 0.1 * Rp.cm + 0.06 * Math.sin(Rp.t * 0.6), Math.cos(a) * d);
+  R.cam.lookAt(mid, y, 0); R.focus.set(mid, y, 0);
 }
 function endReplay() {
   const Rp = app.replay; if (!Rp) return;
   Rp.off(); Rp.el.remove(); document.body.classList.remove('td-replaying');
   app.replay = null; app.last = performance.now(); app.acc = 0;
+  { const g = app.afterReplay; app.afterReplay = null; if (g) setTimeout(g, 300); }
   // put the live bodies back where the fight left them
   if (app.fight) for (let k = 0; k < 2; k++) app.views[k].update(app.fight.f[k], 0.016, app.fight.phase, app.fight.ground);
 }
@@ -916,7 +939,7 @@ function showResults(w) {
 function show(html) { screen.innerHTML = html; screen.classList.remove('hidden'); applyHudScale(screen); }
 function leaveFight() {
   stopTutor();
-  if (app.replay) endReplay(); app.replayAt = 0;
+  app.afterReplay = null; if (app.replay) endReplay(); app.replayAt = 0;
   if (app.net) { app.net.close(); app.net = null; }
   spec.stop(); document.body.classList.remove('td-watch');
   app.fight = null; app.mode = 'menu'; app.kind = 'cpu'; hud.classList.add('hidden'); hud.innerHTML = ''; ctl.show(false); touchUI(false);
@@ -1077,7 +1100,7 @@ const GO = {
       <label class="opt"><span>Sound effects</span><input type="range" min="0" max="1" step="0.05" value="${vol.sfx}" data-v="sfx"></label>
       <label class="opt"><span>Music</span><input type="range" min="0" max="1" step="0.05" value="${vol.music}" data-v="music"></label>
       <div class="opt"><span>Round length</span><div class="seg">${[60, 90, 120, 180].map((t) => `<button class="${roundTime() === t ? 'on' : ''}" data-a="roundset" data-v="${t}">${t / 60 | 0}:${String(t % 60).padStart(2, '0')}</button>`).join('')}</div></div>
-      <div class="opt"><span>Knockout replays</span><div class="seg"><button class="${replayOn() ? 'on' : ''}" data-a="replayset" data-v="1">On</button><button class="${replayOn() ? '' : 'on'}" data-a="replayset" data-v="0">Off</button></div></div>
+      <div class="opt"><span>Finish replays</span><div class="seg"><button class="${replayOn() ? 'on' : ''}" data-a="replayset" data-v="1">On</button><button class="${replayOn() ? '' : 'on'}" data-a="replayset" data-v="0">Off</button></div></div>
       <div id="comfort"></div>
       <div class="row"><button class="btn primary" data-go="title">Done</button></div></div>`);
     $('#comfort').replaceWith(comfortControls({ autoPause: true }));
@@ -1178,6 +1201,7 @@ async function onNet(d) {
     startFight({ kind: 'online', cpu: [false, false], net: app.net, role: 'guest' });
   } else if (d.t === 's' && app.fight) {
     app.fight.applySnapshot(d.s);
+    replayBuf.push(d.s); if (replayBuf.length > 320) replayBuf.shift(); // the guest's replay comes from what the host sent
     if (d.e && d.e.length) app.guestEvents.push(...d.e);
   } else if (d.t === 'full') netGone('That fight is already full.');
 }
@@ -1254,6 +1278,6 @@ async function boot() {
   await GO.title();
   requestAnimationFrame(frame);
   // test hook (playwright): window.__td
-  window.__td = { app, R, ACT, GO, updateHUD, trainDummy, ESC_DRILLS, showResults, startReplay, replayFrame, endReplay, replayBuf, startFight, setLooks, allFighters, step: (n = 1, inp) => { for (let k = 0; k < n; k++) { app.fight.step(inp || inputsFor(app.fight)); trainTick(app.fight); replayBuf.push(app.fight.snapshot()); if (replayBuf.length > 320) replayBuf.shift(); handleEvents(app.fight.events.splice(0)); } } };
+  window.__td = { app, R, ACT, GO, updateHUD, onNet, trainDummy, ESC_DRILLS, showResults, startReplay, replayFrame, endReplay, replayBuf, startFight, setLooks, allFighters, step: (n = 1, inp) => { for (let k = 0; k < n; k++) { app.fight.step(inp || inputsFor(app.fight)); trainTick(app.fight); replayBuf.push(app.fight.snapshot()); if (replayBuf.length > 320) replayBuf.shift(); handleEvents(app.fight.events.splice(0)); } } };
 }
 boot().catch((e) => { console.error(e); const l = document.getElementById('loading'); if (l) l.textContent = 'Could not load the game: ' + e.message; });

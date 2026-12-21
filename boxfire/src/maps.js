@@ -74,11 +74,9 @@ class Grid {
     this.rect(0, 0, this.W - 1, 0, h, c); this.rect(0, this.D - 1, this.W - 1, this.D - 1, h, c);
     this.rect(0, 0, 0, this.D - 1, h, c); this.rect(this.W - 1, 0, this.W - 1, this.D - 1, h, c);
   }
-  padR(x, z, sym = 4) {
-    const W = this.W, D = this.D;
-    const pts = sym === 4 ? [[x, z], [W - 1 - z, x], [W - 1 - x, D - 1 - z], [z, D - 1 - x]] : [[x, z], [W - 1 - x, D - 1 - z]];
-    for (const [a, b] of pts) { this.pad[this.idx(a, b)] = 1; this.c[this.idx(a, b)] = 7; }
-  }
+  // Launch pads were removed (Dec 21: the owner found being thrown into the air dumb). Old map code still
+  // calls this, so it stays as a no-op; the high ground a pad led to is now just scenery.
+  padR() {}
   // staircase from (x,z) stepping by dx/dz, heights h0..h1 in 0.5 steps
   stairs(x, z, dx, dz, h0, h1, c, width = 2, sym = 4) {
     let k = 0;
@@ -187,7 +185,7 @@ function canopy() {
   g.border(6, 2);
   // stepped temple in the middle
   g.rect(11, 11, 22, 22, 1, 6); g.rect(13, 13, 20, 20, 2, 3); g.rect(15, 15, 18, 18, 3, 5);
-  g.rect(16, 16, 17, 17, 3, 7); g.pad[g.idx(16, 16)] = 0; g.pad[g.idx(17, 17)] = 0; g.rect(16, 16, 17, 17, 3, 5);
+  g.rect(16, 16, 17, 17, 3, 5);
   g.stairs(16, 10, 0, 1, 0.5, 0.5, 6, 2); g.stairs(16, 12, 0, 1, 1.5, 1.5, 6, 2); g.stairs(16, 14, 0, 1, 2.5, 2.5, 6, 2);
   // ruined walls and pillars
   g.rectR(4, 4, 8, 4, 2.5, 2); g.rectR(4, 4, 4, 8, 2.5, 2); g.rectR(6, 4, 6, 4, 0, 0);
@@ -339,7 +337,7 @@ export function remixSeed(code) {
 export const MAP_LIST = [
   { id: 'sunbaked', name: 'Sunbaked Plaza', blurb: 'Warm courtyard, corner towers, big middle.' },
   { id: 'frost', name: 'Frostline Depot', blurb: 'Icy shipping yard with long lanes.' },
-  { id: 'neon', name: 'Neon Heights', blurb: 'Night rooftops with glowing jump pads.' },
+  { id: 'neon', name: 'Neon Heights', blurb: 'Night rooftops under neon lights.' },
   { id: 'canopy', name: 'Canopy Ruins', blurb: 'Jungle temple with a king-of-the-hill top.' },
   { id: 'killhouse', name: 'Killhouse', blurb: 'Tight concrete rooms and corridors. Tall walls, no long sightlines.', tight: true },
   { id: 'alleys', name: 'Back Alleys', blurb: 'Night streets between tall buildings. Three ways across.', tight: true },
@@ -406,22 +404,23 @@ export function loadMap(id, seed = 1, scale = 1) {
   map.width = g.W * CELL; map.depth = g.D * CELL;
   ensureReachable(map);
   map.scale = scale;
-  if (scale < 0.99) {
-    // a cut can leave a pickup or zone on a wall top nobody can reach: those are dropped (one zone always stays)
+  {
+    // a cut arena, or high ground that only a launch pad used to reach, can leave a pickup or zone where
+    // nobody can walk: pickups move to the nearest floor, such zones are dropped (one zone always stays)
     const ok = (p) => !!map.navOk[Math.floor(p.z / CELL) * map.W + Math.floor(p.x / CELL)];
     // a pickup that landed on a wall top moves to the nearest floor next to it
-    const near = (p) => {
+    const near = (p, R = 4) => {
       if (ok(p)) return p;
       const cx = Math.floor(p.x / CELL), cz = Math.floor(p.z / CELL);
-      let best = null, bd = 9;
-      for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+      let best = null, bd = 99;
+      for (let dz = -R; dz <= R; dz++) for (let dx = -R; dx <= R; dx++) {
         const x = cx + dx, z = cz + dz, d = Math.hypot(dx, dz);
         if (x > 0 && z > 0 && x < map.W - 1 && z < map.D - 1 && map.navOk[z * map.W + x] && d < bd) { bd = d; best = { ...p, x: (x + 0.5) * CELL, z: (z + 0.5) * CELL }; }
       }
       return best;
     };
-    map.pickups = map.pickups.map(near).filter(Boolean);
-    const hills = map.hills.filter((p) => ok(p) || walkSpot(map, p));
+    map.pickups = map.pickups.map((p) => near(p)).filter(Boolean);
+    const hills = map.hills.map((p) => (ok(p) || walkSpot(map, p) ? p : scale < 0.99 ? null : near(p, 5))).filter(Boolean);
     map.hills = hills.length ? hills : [{ x: map.width / 2, z: map.depth / 2, r: 3 * CELL }];
   }
   map.pickups.forEach((p) => { p.y = groundAt(map, p.x, p.z, 0.3); });
