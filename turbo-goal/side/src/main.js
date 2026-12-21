@@ -48,7 +48,7 @@ hud.innerHTML = `
   <div id="sbsub"></div>
   <div id="feed"></div>
   <div id="big"></div>
-  <div id="replaytag">REPLAY <small>${hasTouch ? 'tap to skip' : 'any key skips'}</small></div>
+  <button id="replaytag" type="button">REPLAY <small>${hasTouch ? 'Skip ▸▸' : 'Skip ▸▸ Enter'}</small></button>
   <div id="labels"></div>
   <div id="kboost" class="kboost"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="40"/><circle class="fg" cx="50" cy="50" r="40"/></svg><b>100</b><small>BOOST</small></div>
   <div id="kboost2" class="kboost p2 hidden"><svg viewBox="0 0 100 100"><circle class="bg" cx="50" cy="50" r="40"/><circle class="fg" cx="50" cy="50" r="40"/></svg><b>100</b><small>P2 BOOST</small></div>
@@ -279,11 +279,13 @@ function simFrame(dt) {
 }
 // ------------------------------------------------------------------ goal replays
 // The last ~2.3 s before a goal and a beat after it, slowed down as the ball crosses the line,
-// zoomed in on the goal. About 3.5 s; any key or tap skips. Frames are kept at ~30 a second.
+// zoomed in on the goal. About 3.5 s; the Skip button or Enter skips. Frames are kept at ~30 a second.
 const REPLAY_LEAD = 2.3, REPLAY_TAIL = 0.45;
 let replaySkip = false;
-addEventListener('keydown', (e) => { if (!e.repeat && e.code !== 'Escape' && e.code !== 'KeyP') replaySkip = true; });
-for (const evn of ['pointerdown', 'touchstart']) addEventListener(evn, (e) => { if (!(e.target && e.target.closest && e.target.closest('#gn-tpause, #spec-bar, #screen.show'))) replaySkip = true; }, { capture: true, passive: true });
+// Only the Skip button or Enter ends a replay. Any key or tap used to, and a thumb still on Jump or
+// Boost when the goal went in skipped the replay before it had shown anything.
+addEventListener('keydown', (e) => { if (!e.repeat && (e.code === 'Enter' || e.code === 'NumpadEnter')) replaySkip = true; });
+addEventListener('click', (e) => { if (e.target && e.target.closest && e.target.closest('#replaytag')) replaySkip = true; });
 function newReplay() { return { frames: [], playing: false, n: 0, goalT: null, lastT: 0, t: 0, start: 0, end: 0, shown: 0, out: null, fx: false }; }
 function record(rp, st, t) {
   rp.lastT = t;
@@ -572,7 +574,7 @@ function helpScreen(back) {
         <div>🧱 Drive up the walls and along the ceiling if you are fast. Slow down and you drop off.</div>
         <div>🧤 Cars cannot enter the goals. Drive up the end wall to block a shot in front of the mouth.</div>
         <div>💥 Cars pass through each other, but hit a rival at full boost speed and you demolish it for a moment.</div>
-        <div>🎬 A short replay plays after each goal: any key or tap skips it (turn it off in Settings).</div>
+        <div>🎬 A short replay plays after each goal: the Skip button or Enter skips it (turn it off in Settings).</div>
       </div>
       <div class="row center"><button class="btn primary" data-a="back">Got it</button></div>
     </div>`, { back, tutorial: () => startTutorial() });
@@ -587,7 +589,7 @@ function settingsScreen() {
       <div class="row">${opt('quality', 'low', 'Fast')}${opt('quality', 'medium', 'Balanced')}${opt('quality', 'high', 'Sharp')}</div>
       <div class="hint">Graphics changes apply after a reload.</div>
       <div class="sec">Goal replays</div>
-      <div class="row"><button class="chip ${replaysOn() ? 'on' : ''}" data-a="rep" data-v="1">On (3 s, any key or tap skips)</button><button class="chip ${replaysOn() ? '' : 'on'}" data-a="rep" data-v="0">Off (quick kickoff)</button></div>
+      <div class="row"><button class="chip ${replaysOn() ? 'on' : ''}" data-a="rep" data-v="1">On (3 s, with a Skip button)</button><button class="chip ${replaysOn() ? '' : 'on'}" data-a="rep" data-v="0">Off (quick kickoff)</button></div>
       <div class="sec">Sound</div>
       <div class="row"><button class="chip ${audio.isMuted() ? '' : 'on'}" data-a="mute">Sound ${audio.isMuted() ? 'off' : 'on'}</button><button class="chip ${audio.isMusicOn() ? 'on' : ''}" data-a="music">Music ${audio.isMusicOn() ? 'on' : 'off'}</button></div>
       <div class="row center"><button class="btn primary" data-a="back">Done</button><button class="btn" data-a="reload">Apply graphics (reload)</button></div>
