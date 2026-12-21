@@ -42,10 +42,11 @@ function makeSightGlass(kind) {
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d');
   g.fillStyle = 'rgba(120,160,190,0.10)'; g.fillRect(0, 0, 128, 128);
-  g.shadowColor = '#ff2a1a'; g.shadowBlur = 8;
-  g.fillStyle = '#ff3b22';
+  // green, not red: red now means an enemy (their whole body glows red), so your own sight must not be
+  g.shadowColor = '#12e84a'; g.shadowBlur = 8;
+  g.fillStyle = '#4dff7a';
   if (kind === 'holo') {
-    g.strokeStyle = '#ff3b22'; g.lineWidth = 3;
+    g.strokeStyle = '#4dff7a'; g.lineWidth = 3;
     g.beginPath(); g.arc(64, 64, 34, 0, Math.PI * 2); g.stroke();
   }
   g.beginPath(); g.arc(64, 64, kind === 'holo' ? 4 : 5, 0, Math.PI * 2); g.fill();
