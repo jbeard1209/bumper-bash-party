@@ -285,7 +285,11 @@ export class Renderer {
   updateAvatar(p, dt, t, showTag) {
     const a = this.avatar(p);
     if (p.alive && !a.wasAlive) { a.deadT = 0; a.g.rotation.x = 0; a.g.rotation.z = 0; a.py = undefined; }
-    if (!p.alive && a.wasAlive) { a.deadT = 0.0001; a.fallYaw = p.yaw; a.fallDir = Math.random() < 0.5 ? 1 : -1; }
+    if (!p.alive && a.wasAlive) {
+      a.deadT = 0.0001; a.fallYaw = p.yaw; a.fallDir = Math.random() < 0.5 ? 1 : -1;
+      // a body is not a target: drop the enemy red at once, so nobody keeps shooting at it
+      if (a.soldier && a.enemyOn) { a.soldier.setEnemy(false); a.enemyOn = false; }
+    }
     a.wasAlive = p.alive;
     const showSelf = this.celebrate && this.celebrate.has(p.id);
     const mine = p.isMe && !this.endCam;
@@ -293,8 +297,8 @@ export class Renderer {
     if (!p.alive) {
       if (a.deadT <= 0 || a.deadT > 3 || mine) { a.g.visible = false; return; }
       a.deadT += dt;
-      const k = Math.min(1, a.deadT / 0.55);
-      const ease = k * k * (3 - 2 * k);
+      const k = Math.min(1, a.deadT / 0.4);
+      const ease = 1 - (1 - k) * (1 - k); // drops at once instead of standing a moment first
       a.g.visible = true;
       a.g.rotation.set(-ease * 1.45 * (a.fallDir > 0 ? 1 : 0.9), a.fallYaw, ease * 0.25 * a.fallDir, 'YXZ');
       a.g.position.y = (a.baseY ?? p.y) + ease * 0.05 - Math.max(0, a.deadT - 2.2) * 0.9;
