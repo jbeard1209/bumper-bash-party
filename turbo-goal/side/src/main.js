@@ -492,7 +492,7 @@ function titleScreen() {
           <button class="btn" data-a="settings">⚙️ Settings</button>
         </div>
       </div>
-      <div class="foot"><a href="../">← Turbo Goal (3D)</a></div>
+      <div class="foot"><a href="../${/[?&]dev\b/.test(location.search) ? '?dev' : ''}">← Turbo Goal (3D)</a></div>
     </div>`, {
     quick: () => { startMatch('local', { size: 1 }); },
     custom: () => setupScreen(),
