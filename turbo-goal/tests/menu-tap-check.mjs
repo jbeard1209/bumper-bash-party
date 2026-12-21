@@ -45,9 +45,22 @@ for (const bn of process.argv.slice(2).length ? process.argv.slice(2) : ['chromi
   const browser = await pw[bn].launch();
   for (const [w, h, tag] of SIZES) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: true, isMobile: bn !== 'firefox', deviceScaleFactor: 2 });
-    const page = await ctx.newPage();
-    const errs = []; page.on('pageerror', (e) => errs.push(e.message));
-    const open = async (url, sel) => { await page.goto(base + url); await page.waitForSelector(sel, { timeout: 45000 }); await page.waitForTimeout(900); };
+    const errs = [];
+    let page = null;
+    // a fresh tab for every step: leaving a running 3D match is slow in WebKit on a CI machine
+    const open = async (url, sel) => {
+      for (let attempt = 0; ; attempt++) {
+        if (page) await page.close().catch(() => {});
+        page = await ctx.newPage();
+        page.on('pageerror', (e) => errs.push(e.message));
+        try {
+          await page.goto(base + url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+          await page.waitForSelector(sel, { timeout: 60000 });
+          await page.waitForTimeout(900);
+          return;
+        } catch (e) { if (attempt >= 1) throw e; }
+      }
+    };
     const centre = async (sel) => { const r = await page.locator(sel).first().boundingBox(); return [r.x + r.width / 2, r.y + r.height / 2]; };
     const shows = async (want) => {
       for (let i = 0; i < 40; i++) {
