@@ -1,7 +1,7 @@
 // Side Kick rule test (runs in CI, no browser): node turbo-goal/side/tests/rules.mjs
 // Checks the match rules and that the three bot levels are a clear step apart. Matches are seeded,
 // so the numbers are the same on every run until the sim or the bots change.
-import { Game, W, H, GY0, GY1, BALL_R, RIDE, DEMO_T, DEMO_SPEED, DEMO_HOLD } from '../src/sim.js';
+import { DRIVE_MAX, Game, W, H, GY0, GY1, BALL_R, RIDE, DEMO_T, DEMO_SPEED, DEMO_HOLD } from '../src/sim.js';
 import { playMatch, seeded } from './ladder.mjs';
 
 let failed = 0;
@@ -71,6 +71,11 @@ const toPlay = (g) => { run(g, 3.2); g.takeEvents(); };
   ok(air > 20 && gained === 0, 'no refill in the air');
   run(g, 2.5, (gg) => gg.setInput(0, idle));
   ok(c.boost > used + 30, 'refills on the wheels');
+  const h = two(); toPlay(h);
+  const hc = h.cars[0];
+  let empty = 0, pushed = 0;
+  run(h, 6, (gg) => { gg.setInput(0, { ...idle, x: hc.x > 12 ? -1 : hc.x < -12 ? 1 : (hc.f > 0 ? 1 : -1), boost: true }); if (hc.boost === 0) empty++; else if (empty && hc.boosting) pushed++; });
+  ok(empty > 100 && pushed === 0 && hc.speed() < DRIVE_MAX + 1.5, `an empty tank stays empty while the boost button is held, and the speed falls back to driving speed (${hc.speed().toFixed(1)})`);
 }
 // --- the goals are for the ball: a car driving up the ramp goes straight up the end wall, past the mouth
 {
@@ -106,12 +111,39 @@ const toPlay = (g) => { run(g, 3.2); g.takeEvents(); };
   let onCeil = 0;
   run(k, 1, (gg) => { gg.setInput(0, { ...idle, x: -1 }); if (d.grounded && d.ny < -0.3) onCeil++; });
   ok(onCeil <= 2, `a slow car on the ceiling drops even with the stick held (stayed ${onCeil} ticks)`);
-  // fast on the ceiling: still rides it (wall and ceiling driving is kept)
+  // pushing into a surface stays with it: right to the wall, then up, carries on along the ceiling
   const q = two(); toPlay(q);
   const e = q.cars[0];
   let ceilTicks = 0;
-  run(q, 5, (gg) => { gg.setInput(0, { ...idle, x: 1, boost: true }); if (e.grounded && e.ny < -0.9) ceilTicks++; });
-  ok(ceilTicks > 20, `a car going fast still drives up the wall and along the ceiling (${ceilTicks} ticks)`);
+  let onWallQ = false;
+  run(q, 3, (gg) => { if (e.grounded && Math.abs(e.nx) > 0.9) onWallQ = true; gg.setInput(0, { ...idle, x: onWallQ ? 0 : 1, y: onWallQ ? 1 : 0, boost: true }); if (e.grounded && e.ny < -0.9) ceilTicks++; });
+  ok(ceilTicks > 20, `right to the wall, then up: a fast car rides up the wall and along the ceiling (${ceilTicks} ticks)`);
+  // ...so holding one direction never loops the arena: held right with boost, the car lets go at the top corner
+  const q2 = two(); toPlay(q2);
+  const e2 = q2.cars[0];
+  let across = 0, regrab = 0, wasG = true, minX = 99, top = false;
+  run(q2, 4, (gg) => { gg.setInput(0, { ...idle, x: 1, boost: true }); if (e2.grounded && e2.ny < -0.9) across++; if (e2.y > H - 4) top = true; if (top) { minX = Math.min(minX, e2.x); if (e2.grounded && !wasG && e2.ny < 0.3) regrab++; } wasG = e2.grounded; });
+  ok(top && across <= 70 && minX > 0, `holding right with boost does not carry the car back across the ceiling: it brakes and drops (${across} ticks on the flat ceiling, furthest back x ${minX.toFixed(1)}, never past midfield)`);
+  ok(regrab <= 1, `a car that let go does not grab the wall or ceiling again on the way off (${regrab} re-grabs)`);
+  // letting go of the stick on the ceiling drops at once; pushing away from a wall lets go of it
+  const q3 = two(); toPlay(q3);
+  const e3 = q3.cars[0];
+  e3.x = 0; e3.y = H - RIDE; e3.nx = 0; e3.ny = -1; e3.th = -Math.PI / 2; e3.f = 1; e3.vx = -20; e3.vy = 0; e3.grounded = true;
+  let held = 0;
+  run(q3, 0.5, (gg) => { gg.setInput(0, idle); if (e3.grounded && e3.ny < -0.3) held++; });
+  ok(held <= 1, `letting go of the stick on the ceiling drops the car at once (stayed ${held} ticks)`);
+  const q4 = two(); toPlay(q4);
+  const e4 = q4.cars[0];
+  e4.x = W - RIDE; e4.y = 9; e4.nx = -1; e4.ny = 0; e4.th = Math.PI; e4.f = 1; e4.vx = 0; e4.vy = 14; e4.grounded = true;
+  let onW = 0;
+  run(q4, 0.5, (gg) => { gg.setInput(0, { ...idle, x: -1 }); if (e4.grounded && Math.abs(e4.nx) > 0.9) onW++; });
+  ok(onW <= 1, `pushing the stick away from a wall lets go of it (stayed ${onW} ticks)`);
+  // without boost the engine cannot climb the whole wall: up past the goal, then back down
+  const q5 = two(); toPlay(q5);
+  const e5 = q5.cars[0];
+  let top5 = 0, ceil5 = 0;
+  run(q5, 6, (gg) => { gg.setInput(0, { ...idle, x: 1 }); top5 = Math.max(top5, e5.y); if (e5.grounded && e5.ny < -0.35) ceil5++; });
+  ok(top5 > GY1 && top5 < H - 3 && ceil5 === 0, `without boost a car climbs past the goal (top ${top5.toFixed(1)}, goal top ${GY1}) but never reaches the ceiling`);
   // stalled on a wall with the stick held: drops
   const w = two(); toPlay(w);
   const f = w.cars[0];

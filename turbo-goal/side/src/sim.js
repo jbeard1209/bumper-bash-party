@@ -123,6 +123,7 @@ export class Car {
     this.stats = { goals: 0, assists: 0, saves: 0, shots: 0, touches: 0, demos: 0, score: 0 };
     this.offT = 0; // seconds since last on the wheels (for "air time" bits)
     this.dead = 0; // > 0: demolished, seconds until the respawn
+    this.dropT = 0; // > 0: just let go of a wall or the ceiling
   }
   noseX() { return this.f * Math.sin(this.th); }
   noseY() { return -this.f * Math.cos(this.th); }
@@ -133,7 +134,7 @@ export class Car {
     this.x = x; this.y = RIDE; this.vx = this.vy = 0; this.th = Math.PI / 2; this.f = f; this.w = 0;
     this.grounded = true; this.nx = 0; this.ny = 1; this.boost = 100; this.boosting = false;
     this.jumpT = 9; this.hasSecond = false; this.jumped = false; this.flipT = 0; this.turnT = 0; this.latchKey = 0;
-    this.dead = 0;
+    this.dead = 0; this.dropT = 0;
   }
 
   step(dt, inp, events) {
@@ -159,6 +160,14 @@ export class Car {
       // pushing across the surface (up/down on the floor) does nothing; along it drives that way
       this.latchSign = Math.abs(dot) < 0.35 * mag ? 0 : dot > 0 ? 1 : -1;
     }
+    else {
+      // The latch only carries a held stick round a bend. Once the road has turned so far that the
+      // stick points against the way the car is going (held right, now upside down heading left on
+      // the ceiling), the stick wins: the car brakes and drops instead of looping the whole arena.
+      const dot = inp.x * this.noseX() + inp.y * this.noseY();
+      if (this.latchSign > 0 && dot < -0.75 * mag) this.latchSign = -1;
+      else if (this.latchSign < 0 && dot > 0.75 * mag) this.latchSign = 1;
+    }
     return this.latchSign;
   }
 
@@ -176,10 +185,9 @@ export class Car {
     }
     let acc = 0; // along the nose
     const thr = sign * mag;
-    if (inp.boost && this.boost > 0) {
+    if (inp.boost && this.boost > 0 && thr >= 0) { // no boost while braking: it only ever pushes the way the stick asks
       this.boosting = true; this.boost = Math.max(0, this.boost - BOOST_USE * dt);
       acc += fwd < BOOST_MAX_SPEED ? BOOST_ACC : 0;
-      if (thr < 0) acc += 0; // boosting overrides braking
     }
     if (thr > 0) {
       // the engine pulls fully on the floor and the ceiling, weakly up a wall
@@ -214,11 +222,12 @@ export class Car {
     const wall = ny <= 0.35 && ny > -0.35, ceil = ny <= -0.35;
     // Letting go of the stick on the ceiling, or pushing the stick away from a wall or the ceiling,
     // lets go of it at once: the way off is always "stop pushing" or "push away".
-    const driving = thr > 0 || this.boosting;
+    const driving = thr !== 0 || this.boosting; // braking counts: the wheels slow the car first, then it drops
     const away = mag > 0.5 && inp.x * nx + inp.y * ny > 0.7 * mag;
     if ((ceil && (Math.abs(vt) < CEIL_HOLD || !driving || away)) || (wall && ((Math.abs(vt) < WALL_HOLD && !this.boosting) || away))) {
       this.grounded = false; this.jumped = false; this.hasSecond = true; this.jumpT = 0; this.holdT = 0;
-      this.vx += nx * 1.2; this.vy += ny * 1.2;
+      this.vx += nx * 3; this.vy += ny * 3;
+      this.dropT = 0.45; // let go means let go: no grabbing the same wall again on the way off
       return;
     }
     this.x += this.vx * dt; this.y += this.vy * dt;
@@ -238,6 +247,7 @@ export class Car {
 
   stepAir(dt, inp, mag, events) {
     this.offT += dt;
+    if (this.dropT > 0) this.dropT -= dt;
     // longer jump while held
     if (this.holdT > 0) {
       if (inp.jump) { this.vx += this.jumpNx * JUMP_HOLD * dt; this.vy += this.jumpNy * JUMP_HOLD * dt; this.holdT -= dt; } else this.holdT = 0;
@@ -313,9 +323,9 @@ export class Car {
     if (sy <= 0.35) {
       const wheels = uX * sx + uY * sy; // 1 = wheels flat on the surface
       const vt = Math.abs(this.vx * sy - this.vy * sx);
-      if (wheels < 0.5 || vt < (sy <= -0.35 ? CEIL_HOLD : WALL_HOLD) + 1) {
+      if (wheels < 0.5 || this.dropT > 0 || vt < (sy <= -0.35 ? CEIL_HOLD : WALL_HOLD) + 1) {
         if (vn < 0) { this.vx -= 1.3 * vn * sx; this.vy -= 1.3 * vn * sy; }
-        if (this.flipT <= 0) this.w *= 0.5;
+        if (this.flipT <= 0 && vn < -2) this.w *= 0.5; // a real knock upsets the spin; resting against a wall must not freeze the steering
         if (events && vn < -4) events.push({ t: 'bump', car: this.id, v: -vn });
         return;
       }
