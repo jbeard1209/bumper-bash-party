@@ -886,6 +886,19 @@ function tagSeen(g, p, t) {
   return p.tagSeen;
 }
 
+// A grenade is a knockout up close now, so say so the moment an enemy's lands near you: you get the
+// rest of its fuse to move. Each grenade warns once.
+function nadeWarn(g, me) {
+  for (const n of g.nadeList) {
+    if (n.warned || n.done || n.hitT === undefined || n.owner === me.id) continue;
+    const o = g.byId(n.owner);
+    if (o && !g.enemies(o, me)) continue;
+    if (Math.hypot(n.x - me.x, n.y - me.y - 0.9, n.z - me.z) > 5) continue;
+    n.warned = true;
+    callout('💣 <b>Grenade!</b> Move'); sfx.countdown(true);
+  }
+}
+
 // ping (T / d-pad down / 📍): mark the enemy you are looking at for your team
 function pingSight(g, me) {
   if (!g.mode.teams || g.mode.coop) return;
@@ -917,6 +930,7 @@ function controlMe(g, me, inp, dt) {
   const C = S.cam;
   if (inp && inp.order) giveOrder(g, me);
   if (inp && inp.ping && me.alive) pingSight(g, me);
+  if (me.alive) nadeWarn(g, me);
   const w = WEAPONS[me.weapon];
   // aim down sights: tap/hold Q (or LT / AIM). Every gun has sights; the rail has a 6x scope.
   // sprinting or reloading lowers the sights (aim is a toggle on Q, so drop it for real)
@@ -1071,7 +1085,14 @@ function endReplay() {
   S.replay = null;
   hud.classList.remove('replaying');
   const tag = $('#replay-tag'); if (tag) tag.remove();
-  for (const a of R.avatars.values()) { a.py = undefined; a.deadT = Math.max(a.deadT || 0, 3.1); }
+  // The replay stood everyone back up to play the past. Anyone who is really knocked out must not be seen
+  // as "just knocked out" again when the live view returns, or their body stands up and falls a second time.
+  const g = S.game;
+  for (const [id, a] of R.avatars) {
+    a.py = undefined; a.deadT = Math.max(a.deadT || 0, 3.1);
+    const p = g && g.byId(id);
+    if (p && !p.alive) { a.wasAlive = false; a.g.visible = false; }
+  }
 }
 function samplePose(frames, t) {
   let i = 1; while (i < frames.length - 1 && frames[i].t < t) i++;
@@ -1900,7 +1921,7 @@ function openHelp() {
     <h3>Play it smart</h3>
     <p>Listen: footsteps and gunfire come from their real direction, so headphones help. Play it slow: move between cover, aim down sights before you peek, and crouch to steady your shots. Running and jumping make you easy to spot and hard to aim with. Jump into a waist-high ledge to vault onto it. Glowing pads launch you up high.</p>
     <h3>Grenades and streaks</h3>
-    <p>You get 2 grenades per life. Jump on your own grenade to rocket-jump. Kill streaks give rewards: 3 kills shows enemies on your map, 5 gives an overshield, 7 gives Hyper mode. Enemies also show on the map for a moment when they shoot.</p>
+    <p>You get 2 grenades per life. A grenade goes off just after it lands, and a close one is a knockout. Jump on your own grenade to rocket-jump. Kill streaks give rewards: 3 kills shows enemies on your map, 5 gives an overshield, 7 gives Hyper mode. Enemies also show on the map for a moment when they shoot.</p>
     <h3>Catch-up</h3>
     <p>If you fall behind you become an <b>Underdog</b>: up to +30% damage and faster respawns. The leader wears a gold crown that shows through walls.</p>
     <p><b>★ Bounty</b> (Frenzy, Squad Clash, Hill Hold, Weapon Ladder, Showdown): 2 kills in a row and a gold star badge appears over your head, and it grows every 2 kills (up to 5). From 3 up it shows through walls. Take down someone with a bounty for extra points (Hill Hold: bonus points, Ladder: straight to the next gun, Showdown: a full heal and armour).</p>

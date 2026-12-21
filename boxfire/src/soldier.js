@@ -73,6 +73,9 @@ function curlFingers(b, side, amt) {
   const t = b[`${side}HandThumb2`]; if (t) t.rotation.z += s * amt * 0.4;
 }
 
+// How enemies stand out: a red glow on the whole soldier (helmet cap and visor on top of it).
+const ENEMY_GLOW = '#ff1a0c', ENEMY_GLOW_K = 0.6;
+
 export function makeSoldier({ fp = false } = {}) {
   const src = A.models.soldier;
   if (!src) return null;
@@ -138,7 +141,7 @@ export function makeSoldier({ fp = false } = {}) {
   // wall that hides the head hides the red too. Same no-shadow reasoning as the armband.
   let hband = null;
   if (bones.Head && !fp) {
-    hband = new THREE.Mesh(new THREE.SphereGeometry(0.134, 16, 9, 0, Math.PI * 2, 0, Math.PI * 0.68), new THREE.MeshBasicMaterial({ color: '#ff2a1f', toneMapped: false })); // same shader as the boost ring: nothing new to compile mid-match
+    hband = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.8), new THREE.MeshBasicMaterial({ color: '#ff2a1f', toneMapped: false })); // same shader as the boost ring: nothing new to compile mid-match
     hband.castShadow = false; hband.visible = false;
     bones.Head.add(hband);
     const s = 1 / bones.Head.getWorldScale(_a).x;
@@ -150,6 +153,9 @@ export function makeSoldier({ fp = false } = {}) {
     setEnemy(on) {
       if (hband) hband.visible = !!on;
       if (visor) { visor.material.emissive.set(on ? '#ff2418' : this.col || '#000'); visor.material.emissiveIntensity = on ? 1.4 : 0.55; }
+      // the whole enemy glows red, not only the head: a helmet alone was too small to spot on a phone.
+      // It is the soldier's own surface, so cover hides it exactly as it hides the soldier.
+      for (const m of mats) if (!visor || m !== visor.material) { m.emissive.set(on ? ENEMY_GLOW : '#000'); m.emissiveIntensity = on ? ENEMY_GLOW_K : 1; }
     },
     setColor(c) {
       this.col = c;

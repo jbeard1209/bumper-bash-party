@@ -38,7 +38,11 @@ WEAPONS.pistol = {
 
 export const LOADOUTS = ['rifle', 'smg', 'scatter', 'rail', 'cannon'];
 export const SWAP_TIME = 0.32;
-export const NADE = { count: 2, fuse: 1.6, radius: 6, dmg: 95, selfMul: 0.4, push: 15, grav: 20 };
+// Grenades (reworked Dec 21: the owner found them pointless; they could never knock out a healthy enemy
+// and went off on a timer wherever they happened to be). Now a grenade goes off `fuse` seconds after it
+// first lands or hits a wall (`maxFuse` at the latest), so it bursts where you put it, and a burst
+// within about 1.8 m is a knockout from full health. Further out it still only hurts.
+export const NADE = { count: 2, fuse: 0.7, maxFuse: 3, radius: 6, dmg: 130, selfMul: 0.3, push: 15, grav: 20 };
 export const DASH = { cd: 6, speed: 8, up: 0.8 }; // a short tactical sidestep, not a launch
 export const STREAKS = { 3: 'radar', 5: 'shield', 7: 'hyper' };
 // Weapon Ladder: two kills on each rung, last kill wins
