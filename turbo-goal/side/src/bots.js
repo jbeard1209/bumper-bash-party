@@ -250,7 +250,7 @@ export class Bot {
       const early = hot && want < vAlong - 6 && Math.abs(dx) > 6;
       inp.x = fwdSign * clamp(L.speed * (hot ? (early ? 0.4 : 1) : want > vAlong - 2 ? 1 : 0.35), 0.3, 1);
       const facing = c.noseX() * fwdSign > 0.5;
-      if (facing && c.boost > 5 && ((P.kind === 'kick') || ((want > 15 || (P.kind === 'ground' && Math.abs(dx) < 9 && Math.abs(dx) > 3)) && this.rnd() < L.boostUse + 0.1) || (P.kind === 'back' && (Math.abs(dx) > 12 || P.rush) && L.boostUse > 0.5))) inp.boost = true;
+      if (facing && c.boost > 5 && ((P.kind === 'kick') || ((want > 12 || (Math.abs(dx) > 11 && P.kind !== 'pos') || (P.kind === 'ground' && Math.abs(dx) < 9 && Math.abs(dx) > 3)) && this.rnd() < L.boostUse + 0.1) || (P.kind === 'back' && (Math.abs(dx) > 12 || P.rush) && L.boostUse > 0.5))) inp.boost = true;
     }
     // jump over a ball that's in the way when going back round it
     if (P.kind === 'back') {

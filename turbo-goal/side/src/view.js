@@ -440,7 +440,8 @@ export class View {
     for (const cv of this.carViews) this.scene.remove(cv.view.group);
     this.carViews = list.map((p, i) => {
       const view = new CarView(p.body | 0, TEAM_COLORS[p.team], p.paint || 'team');
-      view.group.traverse((o) => { if (o.isMesh) o.castShadow = this.quality !== 'low'; });
+      // cars cast shadows but never take them: under the curve of a wall the arena's own shadow turned them black
+      view.group.traverse((o) => { if (o.isMesh) { o.castShadow = this.quality !== 'low'; o.receiveShadow = false; } });
       view.glow.visible = false;
       this.scene.add(view.group);
       return { view, z: CAR_Z[i % CAR_Z.length], q: new THREE.Quaternion(), init: false, smokeT: 0, team: p.team };

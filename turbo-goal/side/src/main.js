@@ -443,22 +443,26 @@ function bump(el) { el.classList.remove('bump'); void el.offsetWidth; el.classLi
 const _p = { x: 0, y: 0, on: true };
 function placeLabels(st) {
   if (!S.labels) return;
+  const shown = [];
   S.labels.forEach((L, i) => {
     const c = st.cars[i]; if (!c) return;
     view.project(c.x, c.y + 1.8, 0, _p);
     const x = Math.round(_p.x), y = Math.round(_p.y);
     if (L.x !== x || L.y !== y) { L.x = x; L.y = y; L.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`; }
+    // name tags that would sit on top of each other: only the first is shown (your own marker always is)
+    const me = L.el.classList.contains('me');
+    const hide = !me && (!!c.hidden || shown.some((o) => Math.abs(o.x - x) < 64 && Math.abs(o.y - y) < 18));
+    if (!hide && !me) shown.push(L);
+    if (L.hide !== hide) { L.hide = hide; L.el.style.visibility = hide ? 'hidden' : ''; }
   });
 }
 
 // ------------------------------------------------------------------ first-time tips
 function firstTips() {
-  if (localStorage.getItem('sk-played')) return;
-  localStorage.setItem('sk-played', '1');
-  const lines = hasTouch
-    ? ['Left thumb: drive left and right.', 'JUMP, then JUMP again to double jump.', 'Hold a direction + JUMP twice to flip into the ball.', 'In the air the car points where your thumb points. BOOST to fly.']
-    : ['A / D drive. Push the other way to turn round.', 'Space jumps. Space again = double jump, or flip with a direction.', 'In the air, W A S D point the nose. Shift boosts.', 'Boost refills while your wheels are down.'];
-  feed('💡 ' + lines.join('<br>💡 '));
+  // one line, once: the moves are taught hands-on by the Tutorial on the menu (this used to be four lines nobody could read in time)
+  if (localStorage.getItem('sk-tip2')) return;
+  localStorage.setItem('sk-tip2', '1');
+  feed('💡 ' + (hasTouch ? 'Let go of the stick to drop off a wall.' : 'Let go of the keys to drop off a wall.'));
 }
 
 // ------------------------------------------------------------------ screens
@@ -568,10 +572,10 @@ function helpScreen(back) {
       </div>
       <div class="tips">
         <div>🔄 Push the other way on the floor to swing the car round. No reversing by accident.</div>
-        <div>🚀 Boost only refills while your wheels touch something (floor, walls or ceiling).</div>
+        <div>🚀 Boost refills on your wheels, with the Boost button let go.</div>
         <div>🤸 Jump, then jump again with a direction to flip: the hardest hits come from flips.</div>
-        <div>🛞 Land your wheels on the ball in the air and you get your flip back.</div>
-        <div>🧱 Drive up the walls and along the ceiling if you are fast. Slow down and you drop off.</div>
+        <div>🛞 Land your wheels on the ball in the air: your flip comes back, with some boost.</div>
+        <div>🧱 Boost carries you up a wall and onto the ceiling. Let go of the stick, or push away, to drop off.</div>
         <div>🧤 Cars cannot enter the goals. Drive up the end wall to block a shot in front of the mouth.</div>
         <div>💥 Cars pass through each other, but hit a rival at full boost speed and you demolish it for a moment.</div>
         <div>🎬 A short replay plays after each goal: the Skip button or Enter skips it (turn it off in Settings).</div>
