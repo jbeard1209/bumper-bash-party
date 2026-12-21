@@ -32,6 +32,19 @@ const STANCE = {
   la: v(0.13, 0.09, 0.24), ra: v(-0.16, 0.09, -0.24), lkPole: v(0.2, 0.5, 1), rkPole: v(-0.1, 0.5, 1),
   lToe: v(0.25, -0.07, 0.9), rToe: v(-0.6, -0.07, 0.7),
 };
+// The guards the stand-in fighters stand in. A real guard has the gloves up by the face and the ELBOWS DOWN,
+// forearms close to upright in front of the ribs (the generic STANCE above flares the elbows up: it stays
+// only as the base the ground poses were tuned on).
+//   std: the orthodox MMA / boxing guard: lead glove at cheekbone height a forearm in front of the face,
+//        rear glove on the jaw, elbows tucked in over the body, chin down
+//   mt:  the Muay Thai guard: taller and squarer, both gloves at eyebrow height with the lead one further
+//        out, elbows a little wider (still under the hands), narrow stance with the weight back
+export const GUARDS = {
+  std: { ...STANCE, lw: v(0.12, 1.46, 0.31), rw: v(-0.10, 1.47, 0.14), lPole: v(0.22, -1, 0.12), rPole: v(-0.3, -1, -0.02), headPitch: 0.16 },
+  mt: { ...STANCE, crouch: 0.04, lean: 0.02, hipYaw: -0.3, shYaw: -0.38, headYaw: 0.22, headPitch: 0.12,
+    lw: v(0.14, 1.52, 0.37), rw: v(-0.12, 1.51, 0.19), lPole: v(0.42, -1, 0.1), rPole: v(-0.45, -1, 0),
+    la: v(0.11, 0.09, 0.2), ra: v(-0.14, 0.09, -0.2) },
+};
 function landmarks(P) {
   const hipC = v(P.px, 0.95 - P.crouch, P.pz);
   const L = {};
@@ -71,7 +84,7 @@ function lerpP(a, b, t) {
   for (const k in a) o[k] = a[k] instanceof THREE.Vector3 ? a[k].clone().lerp(b[k], t) : a[k] + (b[k] - a[k]) * t;
   return o;
 }
-let BASE = STANCE; // the guard every stand-in starts and ends in (replaced by a fighter's own guard)
+let BASE = GUARDS.std; // the guard every stand-in starts and ends in (replaced by a fighter's own guard)
 const S = (over = {}) => { const o = { ...BASE }; for (const k in over) o[k] = over[k]; return o; };
 // A fighter's recorded guard (cleaned landmarks, orthodox frame) -> stance parameters
 export function stanceFromGuard(g) {
@@ -103,12 +116,14 @@ function animate(keys, { loop = false } = {}) {
   return out;
 }
 const G = STANCE;
-const SHELL = (B) => ({
-  lw: v(0.085, Math.max(B.lw.y, B.rw.y) + 0.07, Math.min(B.lw.z, 0.2)), rw: v(-0.085, Math.max(B.lw.y, B.rw.y) + 0.07, Math.min(B.rw.z + 0.04, 0.18)),
-  lPole: v(0.25, -1, 0.15), rPole: v(-0.25, -1, 0.15), crouch: B.crouch + 0.03, lean: B.lean + 0.1, headPitch: 0.3,
-});
+// the high-guard shell (how a pro covers up): shoulders squared a little, both gloves on the forehead a
+// fist apart, forearms upright and parallel in front of the face, elbows down in front of the chest, chin tucked
+const SHELL = (B) => { const y = Math.min(Math.max(B.lw.y, B.rw.y) + 0.05, 1.5); return {
+  lw: v(0.105, y, 0.26), rw: v(-0.095, y, 0.22), lPole: v(0.3, -1, 0.3), rPole: v(-0.3, -1, 0.3),
+  shYaw: B.shYaw * 0.45, crouch: B.crouch + 0.03, lean: B.lean + 0.1, headPitch: 0.3, headYaw: B.headYaw * 0.6,
+}; };
 const MOVES = {
-  idle: { loop: true, keys: [[0, {}], [0.45, { crouch: 0.1, lw: v(0.11, 1.40, 0.33), rw: v(-0.07, 1.44, 0.15), shYaw: -0.5 }], [0.9, {}]] },
+  idle: { loop: true, keys: [[0, {}], [0.45, (B) => ({ crouch: B.crouch + 0.03, lw: B.lw.clone().add(v(0.01, -0.02, -0.01)), rw: B.rw.clone().add(v(0, -0.02, -0.01)), shYaw: B.shYaw + 0.05 })], [0.9, {}]] },
   walkF: { loop: true, keys: [[0, {}], [0.2, { la: v(0.13, 0.15, 0.36), pz: 0.05, crouch: 0.09 }], [0.4, { la: v(0.13, 0.09, 0.30), ra: v(-0.16, 0.14, -0.14), pz: 0.06 }], [0.6, {}]] },
   walkB: { loop: true, keys: [[0, {}], [0.2, { ra: v(-0.16, 0.15, -0.34), pz: -0.05, crouch: 0.09 }], [0.4, { ra: v(-0.16, 0.09, -0.30), la: v(0.13, 0.14, 0.14), pz: -0.06 }], [0.6, {}]] },
   jab: { impact: 0.1, limb: 'hand_l', keys: [[0, {}], [0.1, { lw: v(0.04, 1.5, 0.78), shYaw: -0.8, lean: 0.1, headYaw: 0.55, lPole: v(0.5, -0.2, 0) }], [0.16, { lw: v(0.04, 1.5, 0.76), shYaw: -0.8, lean: 0.1, headYaw: 0.55, lPole: v(0.5, -0.2, 0) }], [0.36, {}]] },
@@ -186,8 +201,8 @@ export function mirrorLandmarks(L) {
   return o;
 }
 
-export function buildStandIns({ mirror = false, only = null, guard = null } = {}) {
-  BASE = guard ? stanceFromGuard(guard) : STANCE;
+export function buildStandIns({ mirror = false, only = null, guard = null, stance = 'std' } = {}) {
+  BASE = guard ? stanceFromGuard(guard) : GUARDS[stance];
   const rt = makeRetargeter({ rig: loadRig(), hinges });
   const out = { fps: FPS, bones: BONES, clips: {} };
   for (const [name, m] of Object.entries(MOVES)) {
@@ -206,10 +221,14 @@ export function buildStandIns({ mirror = false, only = null, guard = null } = {}
   return out;
 }
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const out = buildStandIns();
+  // the victory pose is kept as committed (it was patched on its own)
+  const keep = (file, o) => { try { const old = JSON.parse(fs.readFileSync(here + '../assets/' + file)); if (old.clips.victory) o.clips.victory = old.clips.victory; } catch { /* first build */ } return o; };
+  const out = keep('clips-standin.json', buildStandIns());
   fs.writeFileSync(here + '../assets/clips-standin.json', JSON.stringify(out));
+  // the Muay Thai guard (same moves, same timing; only the stance they start and end in differs)
+  fs.writeFileSync(here + '../assets/clips-standin-mt.json', JSON.stringify(keep('clips-standin.json', buildStandIns({ stance: 'mt' }))));
   // southpaw copy for left-handed fighters
-  fs.writeFileSync(here + '../assets/clips-standin-sp.json', JSON.stringify({ ...buildStandIns({ mirror: true }), stance: 'southpaw' }));
+  fs.writeFileSync(here + '../assets/clips-standin-sp.json', JSON.stringify({ ...keep('clips-standin-sp.json', buildStandIns({ mirror: true })), stance: 'southpaw' }));
   console.log('wrote', Object.keys(out.clips).join(' '), fs.statSync(here + '../assets/clips-standin.json').size);
 }
 // for tools/author-grapple.mjs (two-body ground clips)
