@@ -1,0 +1,32 @@
+# Turbo Goal and Side Kick: every title-menu button must open what it says with real touch taps
+# at phone sizes (upright and sideways), in WebKit (Safari's engine) and Chromium, and the Ranked
+# flow must start a match. See turbo-goal/tests/menu-tap-check.mjs.
+name: Menu tap check
+
+on:
+  pull_request:
+    paths: ['turbo-goal/**', 'shared/**', 'vendor/**', '.github/workflows/menu-tap-check.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  menu-taps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright with WebKit and Chromium
+        run: |
+          npm install --no-save --no-package-lock playwright@1
+          npx playwright install --with-deps webkit chromium
+      - name: Tap every Turbo Goal and Side Kick menu button on phones
+        run: node turbo-goal/tests/menu-tap-check.mjs webkit chromium

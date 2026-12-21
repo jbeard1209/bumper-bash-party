@@ -33,6 +33,8 @@ Run what covers your change, and paste the output in the PR, not just "tests pas
   `node tests/start-button-check.mjs webkit chromium`, and the same for `rotate-check`,
   `offline-check`, `render-check`, `errlog-check`, `lock-check`, `hub-check` (nothing covers the
   home screen cards).
+- `node turbo-goal/tests/menu-tap-check.mjs webkit chromium`: taps every Turbo Goal and Side Kick menu
+  button at phone size and plays Ranked through to a match. Run it after any menu change there.
 - CI runs all of these on every PR. A new rule test must be added to
   `.github/workflows/logic-check.yml` or it will not run.
 - **Live is not main.** Players get the last finished Pages deploy. Before saying a game is locked,

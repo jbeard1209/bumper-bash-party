@@ -4,6 +4,7 @@ import { Bot, LEVELS, LEVEL_KEYS } from './bots.js';
 import { View, THEMES, TEAM_HEX } from './view.js';
 import { BODIES, PAINTS } from '../../src/cars.js';
 import * as audio from '../../src/audio.js';
+import { pressGuard, settleViewport } from '../../src/taps.js';
 import { readInput, endFrame, setupTouch, showTouch, bindMouse, pausePressed, touchBoostGauge, HELP_KEYS, HELP_PAD, HELP_TOUCH, padCount } from './input.js';
 import { makeSpectator } from '../../../shared/spectate.js';
 import { touchPause } from '../../../shared/touchpause.js';
@@ -452,14 +453,17 @@ function openScreen(html, actions = {}) {
   screen.innerHTML = html;
   screen.classList.add('show');
   screen.onclick = (e) => {
-    const b = e.target.closest('[data-a]');
-    if (!b) return;
+    const hit = e.target.closest('[data-a]');
+    if (!hit) return;
+    const b = aimed(hit); // the button the finger went down on, in case the menu moved (../../src/taps.js)
     audio.initAudio(); audio.sfx('click');
     const a = b.dataset.a;
     if (a === 'set') { const k = b.dataset.k; let v = b.dataset.v; if (/^-?\d+$/.test(v)) v = +v; if (v === 'true' || v === 'false') v = v === 'true'; cfg[k] = v; saveCfg(); if (actions.refresh) actions.refresh(); return; }
     if (actions[a]) actions[a](b);
   };
 }
+const aimed = pressGuard(screen);
+settleViewport();
 function closeScreen() { screen.classList.remove('show'); screen.innerHTML = ''; }
 const opt = (k, v, label, extra = '') => `<button class="chip ${String(cfg[k]) === String(v) ? 'on' : ''}" data-a="set" data-k="${k}" data-v="${v}" ${extra}>${label}</button>`;
 
