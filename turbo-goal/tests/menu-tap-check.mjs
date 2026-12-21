@@ -120,6 +120,10 @@ for (const bn of process.argv.slice(2).length ? process.argv.slice(2) : ['chromi
     await page.touchscreen.tap(...await centre('[data-a="side"]'));
     await page.waitForSelector('.logo.sk', { timeout: 45000 }).catch(() => {});
     note(/\/turbo-goal\/side\/$/.test(new URL(page.url()).pathname) && (await page.locator('.logo.sk').count()) > 0, `${bn} ${tag}: Side Kick button opens the Side Kick menu`);
+    // from a ?dev test link the Side Kick page must be a test link too, or a locked game throws the tester out
+    note(/[?&]dev\b/.test(new URL(page.url()).search), `${bn} ${tag}: the ?dev test link is carried into Side Kick`);
+    await page.waitForTimeout(2500);
+    note((await page.locator('#fe-lock').count()) === 0, `${bn} ${tag}: no lock screen over Side Kick on a test link`);
     const skeys = await page.$$eval('#screen [data-a]', (els) => els.map((e) => e.dataset.a));
     for (const k of skeys) {
       await open('/turbo-goal/side/?dev', `[data-a="${k}"]`);

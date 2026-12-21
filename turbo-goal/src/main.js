@@ -1199,7 +1199,7 @@ function titleScreen() {
     stats: () => statsScreen(),
     surprise: () => { cfg.mode = pickNew(Object.keys(MODES).filter((m) => m !== 'practice'), cfg.mode); cfg.arena = pickNew(Object.keys(ARENAS), cfg.arena); saveCfg(); startLocal(); },
     online: () => onlineScreen(),
-    side: () => { location.href = 'side/'; },
+    side: () => { location.href = 'side/' + (/[?&]dev\b/.test(location.search) ? '?dev' : ''); }, // a test link stays a test link
     help: () => helpScreen(titleScreen),
     settings: () => settingsScreen(),
   });
