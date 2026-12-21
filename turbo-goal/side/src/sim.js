@@ -2,7 +2,9 @@
 // The pitch is a vertical slice: x runs end to end, y is up. The floor curves up into quarterpipes at
 // both ends, the goals sit above them (you have to get the ball up the ramp or through the air),
 // and the walls curve over into the ceiling, so cars can drive all the way round.
-// Cars ghost through each other; only the ball, the walls and the clock matter.
+// Cars pass through each other, except that a car at full boost speed demolishes a rival it hits.
+// The goals are for the ball only: to a car the goal mouth is solid wall, so driving up the ramp
+// carries on straight up the end wall, across the mouth, where a save can be made.
 
 export const STEP = 1 / 120;
 export const W = 24; // half length of the pitch (end walls at x = +-W)
@@ -17,9 +19,13 @@ export const CL = 1.32, CH = 0.42; // car hitbox half length / half height
 export const RIDE = 0.58; // car centre above the surface when driving
 export const G_CAR = 15, G_BALL = 11.5;
 export const DRIVE_MAX = 15.5, BOOST_MAX_SPEED = 27, CAR_MAX = 30, BALL_MAX = 40;
-export const BOOST_ACC = 31, BOOST_USE = 34, BOOST_REFILL = 42; // per second; refill only on wheels, not boosting
-export const JUMP_V = 8.2, JUMP_HOLD = 14, JUMP_HOLD_T = 0.2, DODGE_V = 9.5, DODGE_T = 0.55, SECOND_WINDOW = 1.45;
+export const BOOST_ACC = 34, BOOST_USE = 40, BOOST_REFILL = 60; // per second; refill only on wheels, not boosting
+export const JUMP_V = 8.2, JUMP_HOLD = 14, JUMP_HOLD_T = 0.2, DODGE_V = 9.5, DODGE_T = 0.55, SECOND_WINDOW = 1e9; // the second jump / flip never times out
+export const WALL_DRIVE = 0.35; // share of the engine's pull that works straight up a wall: climbing takes speed or boost
+export const RESET_BOOST = 25; // wheels on the ball in the air: the flip comes back, with this much boost
 export const MATCH_SECONDS = 120;
+export const DEMO_SPEED = 26, DEMO_T = 2.5, DEMO_HOLD = 0.7; // a hit after DEMO_HOLD s at this speed (flat-out boost only) takes a rival out for DEMO_T seconds
+export const CEIL_HOLD = 7, WALL_HOLD = 4; // slower than this along a ceiling / wall and the car drops off
 export const TEAM_NAMES = ['Blue', 'Orange'];
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -51,6 +57,16 @@ export function inside(x, y) {
   // (bottom and top edge of the mouth), the floor and the ceiling
   if (ax <= W && y > GY0 && y < GY1) return Math.min(Math.hypot(W - ax, y - GY0), Math.hypot(W - ax, GY1 - y), y, H - y);
   return Math.max(inRoundBox(x, y), inGoals(x, y));
+}
+// what a car sees: the same pitch with the goal mouths walled off
+export const insideCar = inRoundBox;
+export function surfaceCar(x, y, out = nrm) {
+  const e = 0.01;
+  const d = inRoundBox(x, y);
+  const gx = inRoundBox(x + e, y) - inRoundBox(x - e, y), gy = inRoundBox(x, y + e) - inRoundBox(x, y - e);
+  const l = Math.hypot(gx, gy) || 1;
+  out.d = d; out.x = gx / l; out.y = gy / l;
+  return out;
 }
 // inside distance + the normal pointing into the open space
 const nrm = { d: 0, x: 0, y: 1 };
@@ -104,8 +120,9 @@ export class Car {
     this.flipT = 0; this.flipSpin = 0; this.flipKind = 0; // 1 front flip, -1 back flip, 2 side dodge
     this.turnT = 0; // turn-around animation timer
     this.latchKey = 0; this.latchSign = 1;
-    this.stats = { goals: 0, assists: 0, saves: 0, shots: 0, touches: 0, score: 0 };
+    this.stats = { goals: 0, assists: 0, saves: 0, shots: 0, touches: 0, demos: 0, score: 0 };
     this.offT = 0; // seconds since last on the wheels (for "air time" bits)
+    this.dead = 0; // > 0: demolished, seconds until the respawn
   }
   noseX() { return this.f * Math.sin(this.th); }
   noseY() { return -this.f * Math.cos(this.th); }
@@ -116,6 +133,7 @@ export class Car {
     this.x = x; this.y = RIDE; this.vx = this.vy = 0; this.th = Math.PI / 2; this.f = f; this.w = 0;
     this.grounded = true; this.nx = 0; this.ny = 1; this.boost = 100; this.boosting = false;
     this.jumpT = 9; this.hasSecond = false; this.jumped = false; this.flipT = 0; this.turnT = 0; this.latchKey = 0;
+    this.dead = 0;
   }
 
   step(dt, inp, events) {
@@ -164,8 +182,10 @@ export class Car {
       if (thr < 0) acc += 0; // boosting overrides braking
     }
     if (thr > 0) {
-      if (fwd < DRIVE_MAX * thr) acc += 30 * (1 - Math.max(0, fwd) / (DRIVE_MAX + 4));
-      else if (!this.boosting && fwd > DRIVE_MAX) acc -= 4;
+      // the engine pulls fully on the floor and the ceiling, weakly up a wall
+      const pull = WALL_DRIVE + (1 - WALL_DRIVE) * Math.min(1, Math.abs(ny) / 0.7);
+      if (fwd < DRIVE_MAX * thr) acc += 30 * pull * (1 - Math.max(0, fwd) / (DRIVE_MAX + 4));
+      else if (!this.boosting && fwd > DRIVE_MAX) acc -= 12; // boost speed bleeds off quickly once the boost stops
     } else if (thr < 0) {
       if (fwd > 0.5) acc -= 48; // brake
       else if (fwd > -8) acc -= 18; // reverse (only on walls / ceiling where there is no turn-around)
@@ -179,7 +199,8 @@ export class Car {
     // gravity along the slope
     vt += (-G_CAR * ty) * dt;
     this.vx = tx * vt; this.vy = ty * vt;
-    if (!this.boosting) this.boost = Math.min(100, this.boost + BOOST_REFILL * dt);
+    // refills on the wheels with the boost button up (holding it on an empty tank used to trickle-feed free boost)
+    if (!inp.boost) this.boost = Math.min(100, this.boost + BOOST_REFILL * dt);
     // jump
     if (inp.jumpPressed) {
       this.vx += nx * JUMP_V; this.vy += ny * JUMP_V;
@@ -189,17 +210,21 @@ export class Car {
       this.x += nx * 0.05; this.y += ny * 0.05;
       return;
     }
-    // fall off walls / ceiling when too slow
-    const need = ny > 0.35 ? -1 : ny > -0.35 ? 3.2 : 6.5;
-    if (Math.abs(vt) < need && !(thr > 0 || this.boosting)) {
+    // drop off walls and the ceiling when too slow (only boost holds a slow car on a wall).
+    const wall = ny <= 0.35 && ny > -0.35, ceil = ny <= -0.35;
+    // Letting go of the stick on the ceiling, or pushing the stick away from a wall or the ceiling,
+    // lets go of it at once: the way off is always "stop pushing" or "push away".
+    const driving = thr > 0 || this.boosting;
+    const away = mag > 0.5 && inp.x * nx + inp.y * ny > 0.7 * mag;
+    if ((ceil && (Math.abs(vt) < CEIL_HOLD || !driving || away)) || (wall && ((Math.abs(vt) < WALL_HOLD && !this.boosting) || away))) {
       this.grounded = false; this.jumped = false; this.hasSecond = true; this.jumpT = 0; this.holdT = 0;
       this.vx += nx * 1.2; this.vy += ny * 1.2;
       return;
     }
     this.x += this.vx * dt; this.y += this.vy * dt;
     // stick to the surface
-    const s = surface(this.x, this.y);
-    if (s.d > RIDE + 0.45 || s.x * nx + s.y * ny < 0.9) { // drove off an edge (the goal lip, etc.)
+    const s = surfaceCar(this.x, this.y);
+    if (s.d > RIDE + 0.45 || s.x * nx + s.y * ny < 0.9) { // lost the surface
       this.grounded = false; this.jumped = false; this.hasSecond = true; this.jumpT = 0; this.holdT = 0;
       return;
     }
@@ -273,19 +298,32 @@ export class Car {
     let worst = 0, wx = 0, wy = 0;
     for (const [a, b] of CORNERS) {
       const px = this.x + nX * CL * a + uX * CH * b, py = this.y + nY * CL * a + uY * CH * b;
-      const d = inside(px, py);
+      const d = insideCar(px, py);
       if (d < worst) { worst = d; wx = px; wy = py; }
     }
     if (worst >= 0) return;
-    const s = surface(wx, wy);
-    this.x += s.x * -worst; this.y += s.y * -worst;
-    const vn = this.vx * s.x + this.vy * s.y;
+    const s = surfaceCar(wx, wy);
+    const sx = s.x, sy = s.y;
+    this.x += sx * -worst; this.y += sy * -worst;
+    const vn = this.vx * sx + this.vy * sy;
     if (this.jumpT < 0.12 && vn > -1) return; // just jumped off this surface
-    // goal box insides and the lips: just bounce, no landing (stay a car, not a wall crawler in the net)
+    // The floor always catches the car on its wheels. A wall or the ceiling only does when the
+    // wheels arrive first and the car is fast enough to ride it; a roof, nose or slow touch bumps
+    // off and the car keeps falling (it used to glue itself on whatever it touched).
+    if (sy <= 0.35) {
+      const wheels = uX * sx + uY * sy; // 1 = wheels flat on the surface
+      const vt = Math.abs(this.vx * sy - this.vy * sx);
+      if (wheels < 0.5 || vt < (sy <= -0.35 ? CEIL_HOLD : WALL_HOLD) + 1) {
+        if (vn < 0) { this.vx -= 1.3 * vn * sx; this.vy -= 1.3 * vn * sy; }
+        if (this.flipT <= 0) this.w *= 0.5;
+        if (events && vn < -4) events.push({ t: 'bump', car: this.id, v: -vn });
+        return;
+      }
+    }
     this.land(events, Math.max(0, -vn));
   }
   land(events, impact) {
-    const s = surface(this.x, this.y);
+    const s = surfaceCar(this.x, this.y);
     const tX = s.y, tY = -s.x;
     const along = this.noseX() * tX + this.noseY() * tY;
     this.f = along >= 0 ? 1 : -1;
@@ -373,6 +411,7 @@ export function carBall(car, ball, events, now) {
   // wheels on the ball: refreshes the second jump (a "flip reset")
   if (!car.grounded && lny < -0.75 && car.jumpT > 0.25 && !car.hasSecond) {
     car.hasSecond = true; car.jumpT = 0;
+    car.boost = Math.min(100, car.boost + RESET_BOOST);
     events.push({ t: 'reset', car: car.id });
   }
   if (ball.lastTouch !== car) { if (ball.lastTouch) ball.prevTouch = ball.lastTouch; }
@@ -412,7 +451,7 @@ export const MODES = {
 
 export class Game {
   // players: [{ name, team, bot, human }]
-  constructor({ players, mode = 'match', seconds = MATCH_SECONDS }) {
+  constructor({ players, mode = 'match', seconds = MATCH_SECONDS, demos = true }) {
     this.mode = mode;
     this.cars = players.map((p, i) => { const c = new Car(i, p.team, p.name); c.bot = !!p.bot; c.human = !p.bot; c.skill = p.skill; return c; });
     this.ball = new Ball();
@@ -424,6 +463,7 @@ export class Game {
     this.inputs = this.cars.map(() => blankInput());
     this.lastGoal = null;
     this.waitGround = false;
+    this.demos = demos && mode !== 'free';
     this.acc = 0;
     this.kickoff();
   }
@@ -472,7 +512,7 @@ export class Game {
     if (this.phase === 'goal') {
       this.phaseT -= dt;
       // cars keep driving during the celebration (fun), the ball is gone
-      for (let i = 0; i < this.cars.length; i++) { this.cars[i].step(dt, this.inputs[i], ev); this.inputs[i].jumpPressed = false; }
+      for (let i = 0; i < this.cars.length; i++) { if (this.cars[i].dead > 0) continue; this.cars[i].step(dt, this.inputs[i], ev); this.inputs[i].jumpPressed = false; }
       // the ball keeps bouncing in the net (hidden live, shown in the replay)
       this.ball.step(dt, NOEV);
       if (this.phaseT <= 0) {
@@ -493,13 +533,15 @@ export class Game {
     // play
     for (let i = 0; i < this.cars.length; i++) {
       const c = this.cars[i];
+      if (c.dead > 0) { c.dead -= dt; this.inputs[i].jumpPressed = false; if (c.dead <= 0) this.respawn(c); continue; }
       c.step(dt, this.inputs[i], ev);
       this.inputs[i].jumpPressed = false;
-      this.unjam(c, dt);
     }
+    if (this.demos) this.demolitions();
     const b = this.ball;
     b.step(dt, ev);
     for (const c of this.cars) {
+      if (c.dead > 0) continue;
       const before = b.lastTouch;
       const snap = SNAP; snap.x = b.x; snap.y = b.y; snap.vx = b.vx; snap.vy = b.vy; snap.spin = b.spin; snap.r = b.r;
       if (carBall(c, b, ev, this.time) && (before !== c || this.time - b.prevT > 0.3)) this.touchStats(c, before, snap);
@@ -524,16 +566,34 @@ export class Game {
       }
     }
   }
-  // safety net: a car wedged in a corner of the goal box (hanging in the air, going nowhere) is
-  // popped back out through the goal mouth
-  unjam(c, dt) {
-    if (Math.abs(c.x) <= W || Math.hypot(c.x - (c.jx || 0), c.y - (c.jy || 0)) > 0.5) { c.jx = c.x; c.jy = c.y; c.jamT = 0; c.jamAir = 0; return; }
-    c.jamT += dt; if (!c.grounded) c.jamAir += dt;
-    if (c.jamT > 1 && c.jamAir > 0.5) {
-      const sg = Math.sign(c.x);
-      c.x = sg * (W + 0.8); c.y = (GY0 + GY1) / 2; c.vx = -sg * 9; c.vy = 2; c.th = Math.PI / 2; c.f = -sg; c.w = 0;
-      c.grounded = false; c.hasSecond = false; c.flipT = 0; c.jamT = 0; c.jamAir = 0;
+  // Demolitions: a car going flat out (only boost gets there) that drives into a rival takes it
+  // out for DEMO_T seconds. It comes back on its own half with a full tank.
+  demolitions() {
+    const cars = this.cars;
+    for (const a of cars) {
+      if (a.dead > 0) continue;
+      const sp = Math.hypot(a.vx, a.vy);
+      // flat out for a moment first: brushing past a rival while chasing the ball is not a demolition
+      a.fastT = sp >= DEMO_SPEED ? (a.fastT || 0) + STEP : 0;
+      if (a.fastT < DEMO_HOLD) continue;
+      for (const v of cars) {
+        if (v === a || v.team === a.team || v.dead > 0) continue;
+        const dx = v.x - a.x, dy = v.y - a.y, d = Math.hypot(dx, dy);
+        if (d > 1.7) continue;
+        if ((a.vx * dx + a.vy * dy) / (sp * (d || 1)) < 0.75) continue; // a square hit, not a graze
+        // the attacker has to be driving at the victim, faster than the victim is getting away
+        const closing = ((a.vx - v.vx) * dx + (a.vy - v.vy) * dy) / (d || 1);
+        if (closing < 12) continue;
+        v.dead = DEMO_T; v.boosting = false; v.vx = v.vy = 0;
+        a.stats.demos++; a.stats.score += 20;
+        this.events.push({ t: 'demo', car: v.id, by: a.id, x: v.x, y: v.y });
+      }
     }
+  }
+  respawn(c) {
+    const sg = c.team === 0 ? -1 : 1;
+    c.place(sg * (W - RB - 3), -sg);
+    this.events.push({ t: 'respawn', car: c.id });
   }
   touchStats(c, before, snap) {
     // a save: the ball was going into c's own goal before this touch and now isn't

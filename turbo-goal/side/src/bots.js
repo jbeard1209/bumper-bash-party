@@ -4,8 +4,8 @@
 import { W, H, GY0, GY1, BALL_R, CL, CH, RIDE, G_CAR, JUMP_V, predict, goalWithin } from './sim.js';
 
 export const LEVELS = {
-  rookie: { name: 'Rookie', react: 0.8, err: 5, boostUse: 0.05, flip: 0.05, maxH: 3.6, aerial: false, speed: 0.5, jumpSkill: 0.4, guard: 0.15 },
-  pro: { name: 'Pro', react: 0.5, err: 2, boostUse: 0.3, flip: 0.4, maxH: 6, aerial: false, speed: 0.72, jumpSkill: 0.6, guard: 0.25 },
+  rookie: { name: 'Rookie', react: 0.8, err: 6, boostUse: 0.3, flip: 0.05, maxH: 3.6, aerial: false, speed: 0.6, jumpSkill: 0.4, guard: 0.15 },
+  pro: { name: 'Pro', react: 0.5, err: 2, boostUse: 0.65, flip: 0.4, maxH: 6, aerial: false, speed: 0.9, jumpSkill: 0.6, guard: 0.25 },
   allstar: { name: 'All-Star', react: 0.07, err: 0.3, boostUse: 1, flip: 1, maxH: 16, aerial: true, speed: 1, jumpSkill: 1, guard: 0.6, keeper: true },
 };
 export const LEVEL_KEYS = Object.keys(LEVELS);
@@ -38,7 +38,7 @@ export class Bot {
     const g = this.game, b = g.ball;
     let best = null, bestS = 1e9;
     for (const c of g.cars) {
-      if (c.team !== this.car.team) continue;
+      if (c.team !== this.car.team || c.dead > 0) continue;
       const d = this.dir();
       const wrong = (c.x - b.x) * d > 0 ? 9 : 0;
       const s = Math.hypot(c.x - b.x, c.y - b.y) + wrong;

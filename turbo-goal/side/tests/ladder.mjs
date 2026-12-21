@@ -17,12 +17,13 @@ export function playMatch(lvA, lvB, size = 1, swap = false, rnd = Math.random) {
   const bots = g.cars.map((c, i) => new Bot(c, g, i % 2 === 0 ? lvA : lvB, rnd));
   const teamOf = (side) => (side === 'A' ? (swap ? 1 : 0) : (swap ? 0 : 1));
   const lastTouch = [-99, -99];
-  const out = { goals: { A: 0, B: 0 }, made: { A: 0, B: 0 }, gift: { A: 0, B: 0 }, winner: null, stuck: 0, ot: false };
+  const out = { goals: { A: 0, B: 0 }, made: { A: 0, B: 0 }, gift: { A: 0, B: 0 }, winner: null, stuck: 0, ot: false, demos: 0 };
   let still = 0, guard = 0;
   while (g.phase !== 'over' && guard++ < 60 * 900) {
     g.update(1 / 60, (gg) => bots.forEach((b, i) => gg.setInput(i, b.think(1 / 120))));
     for (const e of g.takeEvents()) {
       if (e.t === 'hit') lastTouch[g.cars[e.car].team] = g.time;
+      if (e.t === 'demo') out.demos++;
       if (e.t === 'goal') {
         const side = e.team === teamOf('A') ? 'A' : 'B';
         out.goals[side]++;

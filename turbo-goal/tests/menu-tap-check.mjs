@@ -124,7 +124,19 @@ for (const bn of process.argv.slice(2).length ? process.argv.slice(2) : ['chromi
     note(/[?&]dev\b/.test(new URL(page.url()).search), `${bn} ${tag}: the ?dev test link is carried into Side Kick`);
     await page.waitForTimeout(2500);
     note((await page.locator('#fe-lock').count()) === 0, `${bn} ${tag}: no lock screen over Side Kick on a test link`);
-    const skeys = await page.$$eval('#screen [data-a]', (els) => els.map((e) => e.dataset.a));
+    // the team size picker on the Side Kick title: each choice shows on Quick Play, and 1v1 is not the default
+    await open('/turbo-goal/side/?dev', '[data-a="set"][data-k="size"]');
+    note(/[23]v[23]/.test(await page.locator('[data-a="quick"]').innerText()), `${bn} ${tag}: Side Kick Quick Play does not start as 1v1 (${(await page.locator('[data-a="quick"]').innerText()).replace(/\s+/g, ' ')})`);
+    for (const n of [3, 1, 2]) {
+      await page.touchscreen.tap(...await centre(`[data-a="set"][data-k="size"][data-v="${n}"]`));
+      await page.waitForTimeout(400);
+      const label = (await page.locator('[data-a="quick"]').innerText()).replace(/\s+/g, ' ');
+      note(label.includes(`${n}v${n}`) && (await page.locator(`[data-a="set"][data-v="${n}"].on`).count()) === 1, `${bn} ${tag}: Side Kick team size ${n}v${n} is picked and shown on Quick Play (${label})`);
+    }
+    await page.touchscreen.tap(...await centre('[data-a="quick"]'));
+    note(await shows({ js: `!!window.__sk && !!__sk.S && __sk.S.kind === 'local' && __sk.S.game.cars.length === 4` }), `${bn} ${tag}: Side Kick Quick Play starts the 2v2 that was picked`);
+    await open('/turbo-goal/side/?dev', '[data-a="quick"]');
+    const skeys = [...new Set((await page.$$eval('#screen [data-a]', (els) => els.map((e) => e.dataset.a))).filter((k) => k !== 'set'))];
     for (const k of skeys) {
       await open('/turbo-goal/side/?dev', `[data-a="${k}"]`);
       const at = await page.locator(`[data-a="${k}"]`).first().boundingBox({ timeout: 5000 }).catch(() => null);
