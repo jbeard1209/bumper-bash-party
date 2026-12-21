@@ -238,7 +238,7 @@ console.log(`team sides: ${sideSpawns} respawns, ${wrongSide} on the wrong side,
 
   // range: the rifle keeps most of its damage at long range, and never does more far away than up close
   const hitsAt = (w, d) => Math.ceil(100 / (WEAPONS[w].dmg * falloff(WEAPONS[w], d)));
-  ok(hitsAt('rifle', 45) <= 7 && hitsAt('rifle', 80) <= 8, `rifle: ${hitsAt('rifle', 45)} body hits to knock out at 45 m, ${hitsAt('rifle', 80)} at 80 m (was 9 and 10)`);
+  ok(hitsAt('rifle', 45) <= 7 && hitsAt('rifle', 80) <= 8, `rifle: ${hitsAt('rifle', 45)} body hits to knock out at 45 m, ${hitsAt('rifle', 80)} at 80 m (was 7 and 10)`);
   for (const w of Object.keys(WEAPONS)) { let okk = true; for (let d = 1; d < 150; d++) if (falloff(WEAPONS[w], d) > falloff(WEAPONS[w], d - 1) + 1e-9) okk = false; ok(okk, `${w}: damage never rises with distance`); }
   ok(WEAPONS.rifle.zoom >= 2 && WEAPONS.rail.zoom >= 6, 'rifle sight magnifies 2x, the rail scope 6x');
 }
