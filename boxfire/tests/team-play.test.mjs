@@ -7,6 +7,7 @@
 //   node boxfire/tests/team-play.test.mjs
 import { loadMap, arenaScale, MAP_LIST } from '../src/maps.js';
 import { Game, mvpScore, pickMvp, MVP, ASSIST, PING } from '../src/game.js';
+import { NADE } from '../src/weapons.js';
 
 let fails = 0, checks = 0;
 const ok = (cond, msg) => { checks++; if (!cond) { fails++; console.log('  ✗ ' + msg); } };
@@ -173,6 +174,26 @@ console.log(`team sides: ${sideSpawns} respawns, ${wrongSide} on the wrong side,
   console.log(`Squad Clash 4v4: time in a clump of 3+ ${(100 * clump / samples).toFixed(1)}%, knockouts per minute ${(kills / 8).toFixed(1)}`);
   ok(clump / samples < 0.08, `teams do not bunch up (clump of 3+ under 8% of the time, was 8.5% before Dec 20)`);
   ok(kills / 8 > 4, 'teams still find each other and fight (over 4 knockouts a minute in 4v4)');
+}
+
+// ---- grenades (reworked Dec 21: they must matter): burst where they land, a close one is a knockout
+{
+  const g = mk('frenzy', 2); run(g, 4);
+  const [a, v] = g.players; const place = (d) => { a.alive = v.alive = true; a.hp = v.hp = 100; a.spawnShield = v.spawnShield = 0; v.x = a.x + d; v.z = a.z; v.y = a.y; if (v.body) { v.body.x = v.x; v.body.z = v.z; v.body.y = v.y; } };
+  // the fuse starts on landing: dropped at the feet it bursts after NADE.fuse, thrown high it waits to land
+  const fuseOf = (vel) => { const n = g.spawnNade(a, [a.x, a.y + 1.5, a.z], vel); let t = 0; while (!n.done && t < 6) { g.updateNades(1 / 60); t += 1 / 60; } return { t, hitT: n.hitT }; };
+  const drop = fuseOf([0, 0, 0]), high = fuseOf([0, 14, 0]);
+  ok(drop.hitT !== undefined && Math.abs(drop.t - drop.hitT - NADE.fuse) < 0.05, `a grenade bursts ${NADE.fuse}s after it lands (${(drop.t - drop.hitT).toFixed(2)}s)`);
+  ok(high.t > drop.t + 1 && high.t <= NADE.maxFuse + 0.05, `a grenade in the air waits to land, ${NADE.maxFuse}s at most (${high.t.toFixed(2)}s)`);
+  const hurt = (d) => { place(d); const hp0 = v.hp; g.explode({ id: 0, owner: a.id, x: a.x + d, y: v.y + 0.9, z: a.z }); return { d: hp0 - Math.max(0, v.hp), out: !v.alive }; };
+  place(1.5); g.explode({ id: 0, owner: a.id, x: v.x + 1.5, y: v.y + 0.9, z: v.z }); ok(!v.alive, 'a grenade bursting 1.5 m away knocks out a healthy enemy');
+  place(4); const hp0 = v.hp; g.explode({ id: 0, owner: a.id, x: v.x, y: v.y + 0.9, z: v.z + 4 }); ok(v.alive && v.hp < hp0, `at 4 m it hurts but does not knock out (${Math.round(hp0 - v.hp)} damage)`);
+  place(30); a.hp = 100; g.explode({ id: 0, owner: a.id, x: a.x, y: a.y + 0.9, z: a.z }); ok(a.alive, 'your own grenade at your feet never knocks you out from full health');
+  // bot matches: grenades take a real but small share of knockouts
+  let kills = 0, nk = 0;
+  for (const id of ['sunbaked', 'killhouse', 'frost', 'quarter', 'alleys', 'neon']) { const g2 = mk('frenzy', 8, { map: id }, (e) => { if (e.e === 'kill') { kills++; if (e.w === 'nade') nk++; } }); run(g2, 120); }
+  console.log(`grenades in bot matches: ${nk} of ${kills} knockouts (${(100 * nk / kills).toFixed(1)}%)`);
+  ok(nk / kills > 0.02 && nk / kills < 0.2, 'grenades take between 2% and 20% of knockouts in bot matches');
 }
 
 console.log(fails ? `\nTEAM PLAY TEST FAILED: ${fails} of ${checks} checks` : `\nteam play test ok: ${checks} checks`);

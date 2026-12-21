@@ -11,6 +11,7 @@ import { readInput, endFrame, setupTouch, showTouch, HELP, PAD_HELP, STRIP, bind
 import { comfortControls, rumble, HitStop, onLeave, applyHudScale } from '../../shared/feel.js';
 import { makeResGovernor } from '../../shared/perf.js';
 import { continueKey } from '../../shared/continuekey.js';
+import { pressGuard, settleViewport } from './taps.js';
 import { awardsHTML, best, recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
 import { rollTwist } from '../../shared/twist.js';
 import { makeSpectator, runFor } from '../../shared/spectate.js';
@@ -1132,10 +1133,13 @@ function openScreen(html, actions = {}) {
   screen.innerHTML = html;
   screen.classList.add('show');
   screen.querySelectorAll('[data-a]').forEach((b) => {
-    b.addEventListener('click', (e) => { audio.initAudio(); audio.sfx('click'); const f = actions[b.dataset.a]; if (f) f(b, e); if (!S) audio.music('menu'); });
+    // aimed(): the button the finger went down on, in case the menu moved before the click (taps.js)
+    b.addEventListener('click', (e) => { audio.initAudio(); audio.sfx('click'); const t = aimed(b); const f = actions[t.dataset.a]; if (f) f(t, e); if (!S) audio.music('menu'); });
   });
   return screen;
 }
+const aimed = pressGuard(screen);
+settleViewport();
 function closeScreen() { screen.classList.remove('show'); screen.innerHTML = ''; }
 
 function titleScreen() {
@@ -1195,7 +1199,7 @@ function titleScreen() {
     stats: () => statsScreen(),
     surprise: () => { cfg.mode = pickNew(Object.keys(MODES).filter((m) => m !== 'practice'), cfg.mode); cfg.arena = pickNew(Object.keys(ARENAS), cfg.arena); saveCfg(); startLocal(); },
     online: () => onlineScreen(),
-    side: () => { location.href = 'side/'; },
+    side: () => { location.href = 'side/' + (/[?&]dev\b/.test(location.search) ? '?dev' : ''); }, // a test link stays a test link
     help: () => helpScreen(titleScreen),
     settings: () => settingsScreen(),
   });
