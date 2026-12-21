@@ -157,6 +157,8 @@ export function makeSoldier({ fp = false } = {}) {
       // It is the soldier's own surface, so cover hides it exactly as it hides the soldier.
       for (const m of mats) if (!visor || m !== visor.material) { m.emissive.set(on ? ENEMY_GLOW : '#000'); m.emissiveIntensity = on ? ENEMY_GLOW_K : 1; }
     },
+    // k: how hard the enemy red glows (1 = close up; more for far enemies, who are only a few pixels tall)
+    setGlow(k) { for (const m of mats) if (!visor || m !== visor.material) m.emissiveIntensity = ENEMY_GLOW_K * k; },
     setColor(c) {
       this.col = c;
       band.material.color.set(c); band.material.emissive.set(c); band.material.emissiveIntensity = 0.35;

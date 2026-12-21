@@ -2,7 +2,7 @@
 import { Renderer, isTouch, QUALITY, botSub } from './render.js';
 import { BOT_STYLES } from './bots.js';
 import { loadAll } from './assets.js';
-import { loadMap, MAP_LIST, CELL, remixCode, remixSeed, newRemixSeed, arenaScale, sizeName } from './maps.js';
+import { loadMap, MAP_LIST, CELL, remixCode, remixSeed, newRemixSeed, arenaScale, sizeName, phoneHeads } from './maps.js';
 import { Game, MODES, TEAM_COLORS, TEAM_NAMES, bountyOf, pickMvp, hasKillCam } from './game.js';
 import { WEAPONS, LOADOUTS, LADDER, NADE, DASH } from './weapons.js';
 import { knockback } from './game.js';
@@ -160,7 +160,9 @@ function headCount(setup, humans) {
   return Math.max(2, Math.min(10, n));
 }
 // arena size for this match: fitted to the head count unless the setup asks for the full arena
-const sizeFor = (setup, humans) => (setup.arena === 'full' ? 1 : arenaScale(headCount(setup, humans), setup.mode));
+// On a phone the arena is cut a step tighter (sized as if for about a third fewer players): enemies are
+// small on that screen, so shorter sight lines matter more than room to roam.
+const sizeFor = (setup, humans) => { const n = headCount(setup, humans); return setup.arena === 'full' ? 1 : arenaScale(isTouch ? phoneHeads(n) : n, setup.mode); };
 
 function makeGame(setup, seed, authority) {
   stopTutor();
@@ -530,7 +532,7 @@ function handleEvent(e, demo) {
     } break;
     case 'call': if (!demo) {
       const meP = g.byId(S.myId), who = g.byId(e.id);
-      if (meP && who && who !== meP && g.mode.teams && who.team === meP.team && meP.alive) callout(`<b>${esc(who.name)}</b>: enemy <em>${sideWord(meP, S.cam.yaw, e.x, e.z)}</em>`);
+      if (meP && who && who !== meP && g.mode.teams && who.team === meP.team && meP.alive && !inMyView(g, meP, e.x, e.z)) callout(`<b>${esc(who.name)}</b>: enemy <em>${sideWord(meP, S.cam.yaw, e.x, e.z)}</em>`);
     } break;
     case 'order': if (!demo) {
       const meP = g.byId(S.myId), who = g.byId(e.id);
@@ -598,7 +600,7 @@ function handleEvent(e, demo) {
         const words = e.bounty ? `★ BOUNTY CLAIMED ${g.mode.br ? '· HEALED' : g.s.mode === 'ladder' ? '· NEXT GUN' : g.s.mode === 'hill' ? `+${5 * (e.bounty - 1)} PTS` : `+${e.bounty}`}` : e.w === 'nade' ? 'BOOM · KNOCKOUT' : e.head ? 'HEADSHOT KNOCKOUT' : 'KNOCKOUT';
         centerPop(`${words}<small>${esc(v ? v.name : '')}</small>`, e.bounty ? 'gold' : '');
       }
-      if (e.vic === S.myId) { S.killer = a && a !== v ? a.name : null; sfx.death(); rumble(1, 280); if (me) me.alive = false; startKillCam(g, e); }
+      if (e.vic === S.myId) { S.killer = a && a !== v ? a.name : null; S.killerSide = a && a !== v && me ? sideWord(me, S.cam.yaw, a.x, a.z) : ''; if (a && a !== v && me) showHurtDir(a, me, true); sfx.death(); rumble(1, 280); if (me) me.alive = false; startKillCam(g, e); }
       break;
     }
     case 'spawn': {
@@ -867,6 +869,12 @@ function callout(html) {
   el.innerHTML = html; el.classList.add('show');
   clearTimeout(calloutTimer); calloutTimer = setTimeout(() => el.classList.remove('show'), 2400);
 }
+// true when a spot is on your screen with nothing in the way: a teammate need not tell you about it
+function inMyView(g, me, x, z) {
+  let d = Math.atan2(-(x - me.x), -(z - me.z)) - S.cam.yaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+  return Math.abs(d) < 0.75 && canSee(g.map, { x: me.x, y: me.y + 1.6, z: me.z }, { x, y: groundY(g, x, z) + 1.3, z });
+}
+const groundY = (g, x, z) => heightAt(g.map, x, z);
 // where a spot is from where you are looking: ahead / left / right / behind you
 function sideWord(me, yaw, x, z) {
   let d = Math.atan2(-(x - me.x), -(z - me.z)) - yaw;
@@ -954,8 +962,10 @@ function controlMe(g, me, inp, dt) {
   if (inp) {
     // slower turning when zoomed in, so the same hand movement covers the same part of the screen
     const zoom = Math.pow(Math.tan(settings.fov * Math.PI / 360) / Math.tan((C.fov || settings.fov) * Math.PI / 360), -0.9);
-    C.yaw += inp.dYaw * zoom; C.pitch += inp.dPitch * zoom;
-    if ((isTouch || inp.pad) && inp.fire !== undefined) aimAssist(g, me, dt, inp.pad ? 0.06 : 0.09);
+    // touch and gamepad aim help (you still pull the trigger yourself): the view turns slower while an
+    // enemy is near the middle of the sight, and drifts a little toward them
+    const help = (isTouch || inp.pad) && inp.fire !== undefined ? aimHelp(g, me, dt, inp.pad ? 0.7 : 1) : 1;
+    C.yaw += inp.dYaw * zoom * help; C.pitch += inp.dPitch * zoom * help;
     C.pitch = Math.max(-1.5, Math.min(1.5, C.pitch));
     C.swayX += (-inp.dYaw * 0.4 - C.swayX) * Math.min(1, dt * 10);
     C.swayY += (inp.dPitch * 0.4 - C.swayY) * Math.min(1, dt * 10);
@@ -1024,21 +1034,35 @@ function controlMe(g, me, inp, dt) {
 const round2 = (v) => Math.round(v * 100) / 100;
 
 // gentle aim help on touch screens: drift the view toward an enemy near the crosshair
-function aimAssist(g, me, dt, cone = 0.09) {
+// Aim help numbers (radians at the hip; both cones shrink as the sight magnifies, so help stays the same
+// size on screen). SLOW: inside this cone the view turns at SLOW_MIN of normal speed at the centre,
+// easing back to full speed at the edge ("sticky"). PULL: inside this cone the view drifts to the target.
+const AIM_HELP = { slow: 0.16, slowMin: 0.42, pull: 0.11, pullRate: 3.2 };
+function aimHelp(g, me, dt, k = 1) {
   const C = S.cam;
-  let best = null, bestA = cone;
+  const mag = Math.tan(settings.fov * Math.PI / 360) / Math.tan((C.fov || settings.fov) * Math.PI / 360); // 1 at the hip, 2 with a 2x sight
+  const slowCone = AIM_HELP.slow / mag, pullCone = AIM_HELP.pull / mag;
+  let best = null, bestA = slowCone;
   const ey = me.y + eyeHeight(me.body);
   for (const o of g.players) {
     if (o === me || !o.alive || !g.enemies(me, o)) continue;
-    // never pull aim toward someone behind a wall
-    if (!canSee(g.map, { x: me.x, y: ey, z: me.z }, { x: o.x, y: o.y + 1.1, z: o.z })) continue;
-    const dx = o.x - me.x, dy = o.y + 1.1 - ey, dz = o.z - me.z;
-    const yaw = Math.atan2(-dx, -dz), pitch = Math.atan2(dy, Math.hypot(dx, dz));
+    const dx = o.x - me.x, dz = o.z - me.z, flat = Math.hypot(dx, dz);
+    const yaw = Math.atan2(-dx, -dz);
     let dyaw = yaw - C.yaw; while (dyaw > Math.PI) dyaw -= 2 * Math.PI; while (dyaw < -Math.PI) dyaw += 2 * Math.PI;
+    if (Math.abs(dyaw) > slowCone) continue;
+    // the nearest point of their body to where you are aiming (chest to head), so aiming at a head is not dragged down
+    const lo = Math.atan2(o.y + (o.crouch ? 0.7 : 1.0) - ey, flat), hi = Math.atan2(o.y + (o.crouch ? 1.05 : 1.6) - ey, flat);
+    const pitch = Math.max(lo, Math.min(hi, C.pitch));
     const a = Math.hypot(dyaw, pitch - C.pitch);
-    if (a < bestA) { bestA = a; best = { dyaw, dp: pitch - C.pitch }; }
+    if (a >= bestA) continue;
+    // never help toward someone behind a wall
+    if (!canSee(g.map, { x: me.x, y: ey, z: me.z }, { x: o.x, y: o.y + 1.1, z: o.z }) && !canSee(g.map, { x: me.x, y: ey, z: me.z }, { x: o.x, y: o.y + 1.6, z: o.z })) continue;
+    bestA = a; best = { dyaw, dp: pitch - C.pitch };
   }
-  if (best) { C.yaw += best.dyaw * Math.min(1, dt * 3); C.pitch += best.dp * Math.min(1, dt * 3); }
+  if (!best) return 1;
+  if (bestA < pullCone) { const r = Math.min(1, dt * AIM_HELP.pullRate * k); C.yaw += best.dyaw * r; C.pitch += best.dp * r; }
+  const t = bestA / slowCone; // 0 at the centre, 1 at the edge
+  return 1 - (1 - AIM_HELP.slowMin) * k * (1 - t * t);
 }
 
 // ------------------------------------------------------------------ final-elimination replay (Defuse)
@@ -1199,7 +1223,7 @@ function objectiveText(g) {
 }
 const PAD_CHIPS = [['L stick', 'move'], ['R stick', 'look'], ['RT', 'shoot'], ['LT', 'aim'], ['X', 'reload'], ['L3', 'sprint'], ['A', 'jump'], ['B', 'crouch'], ['RB', 'grenade'], ['LB', 'dash'], ['Y', 'swap gun']];
 const CONTROL_CHIPS = isTouch
-  ? [['Left thumb', 'move'], ['Drag right side', 'look'], ['FIRE', 'shoot'], ['AIM', 'tap: sights on / off'], ['R', 'reload'], ['💣', 'grenade'], ['»', 'dash']]
+  ? [['Left thumb', 'move'], ['Drag right side', 'look'], ['FIRE', 'shoot'], ['AIM', 'tap: sights on / off'], ['R', 'reload'], ['💣', 'grenade'], ['⋯', 'more: crouch, swap, dash']]
   : [['WASD', 'move'], ['Mouse', 'look'], ['Click', 'shoot'], ['Q', 'aim / scope'], ['R', 'reload'], ['Shift', 'sprint'], ['C', 'crouch'], ['Z / X', 'lean'], ['Space', 'jump'], ['G', 'grenade'], ['E', 'dash'], ['F', 'swap gun'], ['Tab', 'scores']];
 // always-on reference card, top right (H hides it; the choice is remembered)
 const KEY_ROWS = [['Click', 'shoot'], ['Q (tap or hold)', 'aim / scope'], ['R', 'reload'], ['F or 1 / 2', 'swap gun'], ['W A S D', 'move'], ['Shift (hold)', 'sprint'], ['C (hold)', 'crouch'], ['Z / X (hold)', 'lean left / right'], ['Space', 'jump'], ['G', 'grenade'], ['E', 'dash'], ['V', 'order bot teammates'], ['T', 'ping enemy for team'], ['Tab (hold)', 'scores'], ['Esc', 'pause']];
@@ -1382,7 +1406,7 @@ function updateHUD(g, me, dt, inp) {
     death.classList.toggle('hidden', false);
     // before your first spawn this is a "get ready" card, not a death
     const first = !me.deaths && !S.killer && !me.life;
-    setText(deathTitle, first ? 'Get ready' : S.killer ? `Taken out by ${S.killer}` : 'You fell!');
+    setText(deathTitle, first ? 'Get ready' : S.killer ? `Taken out by ${S.killer}${S.killerSide ? ' · from ' + S.killerSide : ''}` : 'You fell!');
     const who = S.specOn && S.watchId != null ? g.byId(S.watchId) : null;
     setText(deathTimer, who ? `Watching ${who.name} · shoot or jump for the next player` : g.mode.br ? 'Out until the next round.' : g.mode.rounds ? 'Out until the next round. Your team can still win it.' : first ? 'Dropping in…' : me.respawnT > 0 ? `Back in ${Math.max(0, me.respawnT).toFixed(1)}s` : 'Respawning…');
     renderLoadoutPicker($('#death-loadout'), g);
@@ -1514,8 +1538,13 @@ function hitMarker(head, kill) {
 }
 const pop = $('#pop');
 const tension = makeTension({ setRate: setMusicRate, tick: () => sfx.countdown(false), announce: (t) => centerPop(t, 'gold') });
+// One message at a time, in one place near the top. A pop (your own knockout, a round call) shows at once;
+// a toast (news about someone else) waits until the pop is gone, and only the newest waiting toast is kept.
+let popUntil = 0, toastWait = null;
 function centerPop(html, cls = '') {
   pop.innerHTML = html; pop.className = ''; void pop.offsetWidth; pop.className = 'show ' + cls;
+  popUntil = performance.now() + (cls.includes('big') ? 2400 : 1500);
+  if (toastEl.classList.contains('show')) { toastEl.classList.remove('show'); clearTimeout(toastTimer); }
 }
 const toastEl = $('#toast');
 let toastTimer = null;
@@ -1527,6 +1556,9 @@ function setOrderChip(k) {
   el.className = k === 'go' ? 'dim' : '';
 }
 function toast(text) {
+  const wait = popUntil - performance.now();
+  clearTimeout(toastWait);
+  if (wait > 0 && S.view === 'play') { toastWait = setTimeout(() => toast(text), wait + 60); return; }
   toastEl.textContent = text; toastEl.classList.add('show');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
 }
@@ -1534,12 +1566,13 @@ function toast(text) {
 // floating damage numbers
 const dmgLayer = $('#dmg');
 const dmgs = [];
+let dmgSide = 1;
 function dmgNumber(e) {
   const el = document.createElement('div');
   el.className = 'dn' + (e.head ? ' head' : '');
   el.textContent = e.dmg;
   dmgLayer.appendChild(el);
-  dmgs.push({ el, x: e.x + (Math.random() - 0.5) * 0.4, y: e.y + 0.5, z: e.z, t: 0 });
+  dmgs.push({ el, x: e.x, y: e.y + 0.2, z: e.z, t: 0, side: (dmgSide = -dmgSide) });
 }
 const _v = { x: 0, y: 0, z: 0 };
 function updateDmgNumbers(dt) {
@@ -1549,17 +1582,19 @@ function updateDmgNumbers(dt) {
     if (d.t > 0.8) { d.el.remove(); dmgs.splice(i, 1); continue; }
     const v = cam.position.clone().set(d.x, d.y, d.z).project(cam);
     if (v.z > 1) { d.el.style.opacity = 0; continue; }
-    d.el.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth}px, ${(-v.y * 0.5 + 0.5) * innerHeight}px)`;
+    // beside the target, never on it: the number must not hide what you are shooting at
+    d.el.style.transform = `translate(${(v.x * 0.5 + 0.5) * innerWidth + d.side * 46}px, ${(-v.y * 0.5 + 0.5) * innerHeight - 14}px)`;
     d.el.style.opacity = 1 - d.t / 0.8;
   }
   void _v;
 }
 
 const hurtDir = $('#hurtdir');
-function showHurtDir(a, me) {
+function showHurtDir(a, me, fatal = false) {
   const ang = Math.atan2(-(a.x - me.x), -(a.z - me.z)) - S.cam.yaw;
   hurtDir.style.transform = `rotate(${-ang}rad)`;
-  hurtDir.className = ''; void hurtDir.offsetWidth; hurtDir.className = 'show';
+  // the shot that knocked you out: a bigger arrow that stays long enough to read
+  hurtDir.className = ''; void hurtDir.offsetWidth; hurtDir.className = fatal ? 'show fatal' : 'show';
 }
 
 function endMatch(e) {

@@ -178,6 +178,7 @@ export function thinkBot(game, p, dt) {
   }
 
   let wishX = 0, wishZ = 0, jump = false, crouch = false, fire = false, reload = false;
+  p.scoping = false;
   let swap, nadeVel = null, dash = false;
   B.nadeT -= dt;
   let lookYaw = B.aimYaw, lookPitch = B.aimPitch;
@@ -381,6 +382,7 @@ export function thinkBot(game, p, dt) {
     const size = Math.atan2(0.45, dist);
     const tol = w.pellets > 1 ? size * 3 : w.scope ? size * 0.9 : size * 1.6;
     if (B.reactT <= 0 && !(T.spawnShield > 0) && off < tol && dist < w.range * 0.9) fire = true;
+    p.scoping = !!w.scope && dist > 8; // looking down the scope at someone: their lens glints (render.js)
     if (w.scope && Math.hypot(p.body.vx, p.body.vz) > 3 && dist > 15) { fire = fire && off < size * 0.5; }
     // strafe dance
     B.strafeT -= dt;
@@ -467,6 +469,15 @@ export function thinkBot(game, p, dt) {
     }
   }
 
+  // ---------------------------------------------------------- out of a person's line of fire
+  // a bot never stands or walks in front of a human teammate's gun: if it is inside the narrow lane they
+  // are looking down, it steps out sideways (this wins over following or holding)
+  if (B.mates && B.mates.length) {
+    const lane = laneStep(p, B.mates, FIRE_LANE.margin);
+    if (lane && lane.inside) { wishX += lane.x * FIRE_LANE.push; wishZ += lane.z * FIRE_LANE.push; }
+    else if (lane) { const d = wishX * lane.x + wishZ * lane.z; if (d < 0) { wishX -= lane.x * d; wishZ -= lane.z * d; } } // just outside: do not drift back in
+  }
+
   // ---------------------------------------------------------- unstick
   B.stuckT += dt;
   if (B.stuckT > 0.8) {
@@ -482,6 +493,27 @@ export function thinkBot(game, p, dt) {
   if (wl > 1) { wishX /= wl; wishZ /= wl; }
   if (p.slot === 1 && swap === undefined && p.ammo === 0) swap = 0;
   return { wishX, wishZ, jump, crouch, fire, reload, swap, nadeVel, dash, yaw: lookYaw, pitch: lookPitch, aimErr: L.shake || 0 }; // every shot wanders a little, more at low levels: bots miss the way people do
+}
+
+// The lane in front of a human teammate that bots keep out of: `len` metres long, `half` metres to each
+// side at the muzzle, widening by `spread` per metre. Inside it a bot is pushed out sideways; within
+// `margin` of its edge a bot may walk along it but not back in (otherwise it would hover on the edge).
+export const FIRE_LANE = { len: 10, half: 0.9, spread: 0.07, push: 1.3, margin: 0.7 };
+// The sideways direction (unit vector) that takes bot p out of a human teammate's lane, with `inside`
+// true when it is in the lane itself and false when it is only in the margin beside it; null when clear.
+export function laneStep(p, mates, margin = 0) {
+  for (const m of mates) {
+    if (!m.alive || (m.kind === 'bot' && !m.simHuman) || Math.abs(m.y - p.y) > 2.5) continue;
+    const fx = -Math.sin(m.yaw), fz = -Math.cos(m.yaw), rx = p.x - m.x, rz = p.z - m.z;
+    const along = rx * fx + rz * fz;
+    if (along < 0.2 || along > FIRE_LANE.len) continue;
+    const lx = rx - fx * along, lz = rz - fz * along, lat = Math.hypot(lx, lz), w = FIRE_LANE.half + along * FIRE_LANE.spread;
+    if (lat > w + margin) continue;
+    // step out on the side it is already on (to their right when dead centre)
+    const out = lat > 0.05 ? { x: lx / lat, z: lz / lat } : { x: -fz, z: fx };
+    return { x: out.x, z: out.z, inside: lat <= w };
+  }
+  return null;
 }
 
 // throw velocity that lands near the target (grenades bounce a little after)

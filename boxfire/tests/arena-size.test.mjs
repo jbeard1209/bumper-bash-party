@@ -2,7 +2,7 @@
 // arena, so a 1 v 1 or a match with 4 bots is not a hunt across an empty map. Checks the size rule,
 // that every cut arena is still fair and fully playable, and plays short bot matches on each.
 //   node boxfire/tests/arena-size.test.mjs
-import { loadMap, arenaScale, sizeName, MAP_LIST, CELL, findPath, canSee, FULL_AT, MIN_SCALE } from '../src/maps.js';
+import { loadMap, arenaScale, sizeName, MAP_LIST, CELL, findPath, canSee, FULL_AT, MIN_SCALE, phoneHeads } from '../src/maps.js';
 import { Game, MODES } from '../src/game.js';
 
 let fails = 0, checks = 0;
@@ -87,6 +87,17 @@ console.log(`bot matches: first contact after the countdown, median ${first[firs
   ok(pads === 0, `no arena has a launch pad (${pads} found)`);
   ok(stranded === 0, `every pickup and zone can be walked to (${stranded} of ${things} stranded)`);
   console.log(`launch pads: ${pads}; pickups and zones out of reach: ${stranded} of ${things}`);
+}
+// ---- phones get a tighter arena (Dec 21): never bigger than the computer's, a real step smaller with 6+ players
+{
+  let line = [];
+  for (let n = 2; n <= 10; n++) for (const mode of ['frenzy', 'squad', 'hill']) {
+    const a = arenaScale(n, mode), b = arenaScale(phoneHeads(n), mode);
+    ok(b <= a + 1e-9 && b >= MIN_SCALE - 1e-9, `${mode} with ${n}: the phone arena (${b.toFixed(2)}) is not bigger than the computer's (${a.toFixed(2)})`);
+    if (mode === 'squad') line.push(`${n}: ${a.toFixed(2)} -> ${b.toFixed(2)}`);
+  }
+  ok(arenaScale(phoneHeads(8), 'squad') <= 0.9 && arenaScale(phoneHeads(10), 'squad') < 1, 'with 8 or 10 players a phone no longer gets the full-size arena');
+  console.log(`arena scale, computer -> phone, by players: ${line.join(', ')}`);
 }
 console.log(fails ? `\nARENA SIZE TEST FAILED: ${fails} of ${checks} checks` : `\narena size test ok: ${checks} checks`);
 process.exit(fails ? 1 : 0);
