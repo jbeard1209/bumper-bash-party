@@ -110,7 +110,13 @@ for (const bn of process.argv.slice(2).length ? process.argv.slice(2) : ['chromi
     const skeys = await page.$$eval('#screen [data-a]', (els) => els.map((e) => e.dataset.a));
     for (const k of skeys) {
       await open('/turbo-goal/side/?dev', `[data-a="${k}"]`);
-      await page.touchscreen.tap(...await centre(`[data-a="${k}"]`));
+      const at = await page.locator(`[data-a="${k}"]`).first().boundingBox({ timeout: 5000 }).catch(() => null);
+      if (!at) {
+        const now = await page.evaluate(() => ({ btns: [...document.querySelectorAll('#screen [data-a]')].map((e) => e.dataset.a).join(' '), cls: document.querySelector('#screen').className, body: document.body.className }));
+        note(false, `${bn} ${tag}: Side Kick button "${k}" vanished from the title before the tap (screen now: ${JSON.stringify(now)})`);
+        continue;
+      }
+      await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
       await page.waitForTimeout(1200);
       const st = await page.evaluate(() => ({ title: !!document.querySelector('.logo.sk'), path: location.pathname }));
       note(!st.title && /\/side\/$/.test(st.path), `${bn} ${tag}: Side Kick tap "${k}" leaves the title for its own screen`);
