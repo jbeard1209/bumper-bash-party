@@ -74,5 +74,19 @@ first.sort((a, b) => a - b);
 ok(spawnsClose <= spawnsN * 0.02, `small arenas: respawns within 6 m of an enemy stay under 2% (${spawnsClose} of ${spawnsN})`);
 console.log(`respawns within 6 m of an enemy on the small arenas: ${spawnsClose} of ${spawnsN}`);
 console.log(`bot matches: first contact after the countdown, median ${first[first.length >> 1].toFixed(1)}s, slowest ${first[first.length - 1].toFixed(1)}s (${first.length} matches)`);
+// ---- no launch pads anywhere (removed Dec 21), and nothing that matters is left where only a pad led
+{
+  let pads = 0, stranded = 0, things = 0;
+  for (const { id } of MAP_LIST) for (const seed of [3, 77]) for (const sc of [1, 0.75, 0.5]) {
+    const map = loadMap(id, seed, sc);
+    pads += map.pad.reduce((a, b) => a + b, 0);
+    const walk = (p) => { for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (map.navOk[(Math.floor(p.z / CELL) + dz) * map.W + Math.floor(p.x / CELL) + dx]) return true; return false; };
+    for (const p of [...map.pickups, ...map.hills]) { things++; if (!walk(p.walk || p)) stranded++; }
+    ok(map.hills.length >= 1, `${id} at ${sc}: has a zone`);
+  }
+  ok(pads === 0, `no arena has a launch pad (${pads} found)`);
+  ok(stranded === 0, `every pickup and zone can be walked to (${stranded} of ${things} stranded)`);
+  console.log(`launch pads: ${pads}; pickups and zones out of reach: ${stranded} of ${things}`);
+}
 console.log(fails ? `\nARENA SIZE TEST FAILED: ${fails} of ${checks} checks` : `\narena size test ok: ${checks} checks`);
 process.exit(fails ? 1 : 0);

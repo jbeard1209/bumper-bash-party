@@ -407,19 +407,23 @@ export class Game {
           const before = groundAt(map, n.x, n.z, 0.12);
           if (n.y - 0.12 >= before - 0.01 && g - (n.y - 0.12) < 0.6) {
             // landed on top: bounce up
+            if (n.hitT === undefined) n.hitT = n.t;
             n.y = g + 0.12; n.vy = Math.abs(n.vy) * 0.38; n.vx *= 0.72; n.vz *= 0.72;
             if (n.vy < 1) n.vy = 0;
             n.x = nx; n.z = nz;
           } else {
             // hit a wall side: work out which axis
+            if (n.hitT === undefined) n.hitT = n.t;
             if (groundAt(map, nx, n.z, 0.12) > n.y - 0.12) n.vx = -n.vx * 0.5;
             if (groundAt(map, n.x, nz, 0.12) > n.y - 0.12) n.vz = -n.vz * 0.5;
             n.y = ny;
           }
         } else { n.x = nx; n.y = ny; n.z = nz; }
       }
-      if (n.t >= NADE.fuse && this.authority && !n.done) { n.done = true; this.explode(n); }
-      if (n.t >= NADE.fuse + 1) n.done = true;
+      // the fuse starts when it first touches something, so it bursts where it was thrown to
+      const due = n.t >= NADE.maxFuse || (n.hitT !== undefined && n.t - n.hitT >= NADE.fuse);
+      if (due && this.authority && !n.done) { n.done = true; this.explode(n); }
+      if (n.t >= NADE.maxFuse + 1) n.done = true;
     }
     this.nadeList = this.nadeList.filter((n) => !n.done);
   }
