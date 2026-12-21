@@ -47,10 +47,12 @@ export const SPAWN_SHIELD = 3; // seconds of spawn protection (ends early if you
 const RESPAWN = 3.0, REGEN_DELAY = 4.5, REGEN_RATE = 18;
 const PICKUP_RESPAWN = { health: 14, overdrive: 35 };
 
-// Face the middle of the arena, unless a wall is right there: then turn to the most open view
-// (leaning toward the middle), so nobody appears staring into a wall.
-function spawnYaw(map, c) {
-  const mid = Math.atan2(-(map.width / 2 - c.x), -(map.depth / 2 - c.z)), y = c.y + 1.6;
+// Face the action: toward where the enemies are (the middle of the arena if there are none), unless a
+// wall is right there: then turn to the most open view leaning that way, so nobody appears staring
+// into a wall or with their back to the fight.
+export function spawnYaw(map, c, focus = null) {
+  const fx = focus ? focus.x : map.width / 2, fz = focus ? focus.z : map.depth / 2;
+  const mid = Math.atan2(-(fx - c.x), -(fz - c.z)), y = c.y + 1.6;
   const open = (a) => rayMap(map, c.x, y, c.z, -Math.sin(a), 0, -Math.cos(a), 30).d;
   if (open(mid) >= 14) return mid;
   let best = mid, bestS = -1e9;
@@ -263,11 +265,19 @@ export class Game {
     return best || sp[0];
   }
 
+  // where the fight is for this player: the middle of the living enemies (not the nearest one, which
+  // would point straight at somebody), or null when nobody is up
+  actionSpot(p) {
+    let x = 0, z = 0, n = 0;
+    for (const o of this.players) if (o !== p && o.alive && this.enemies(p, o)) { x += o.x; z += o.z; n++; }
+    return n ? { x: x / n, z: z / n } : null;
+  }
+
   respawn(p) {
     const c = this.spawnPoint(p);
     p.body = newBody(c.x, c.y, c.z);
     p.x = c.x; p.y = c.y; p.z = c.z;
-    p.yaw = spawnYaw(this.map, c);
+    p.yaw = spawnYaw(this.map, c, this.actionSpot(p));
     p.pitch = 0;
     p.alive = true; p.hp = 100; p.spawnShield = SPAWN_SHIELD;
     p.spawnT = this.time; p.spawnX = c.x; p.spawnZ = c.z;
@@ -1002,7 +1012,7 @@ export class Game {
       p: this.players.map((p) => ({
         id: p.id, n: p.name, k: p.kind === 'bot' ? 'b' : 'h', bs: p.style, bl: p.kind === 'bot' ? p.skill : undefined, c: p.color, tm: p.team,
         x: r(p.x), y: r(p.y), z: r(p.z), vx: r(p.vx || 0), vz: r(p.vz || 0), yw: r(p.yaw), pt: r(p.pitch),
-        a: p.alive ? 1 : 0, cr: p.crouch ? 1 : 0, ad: p.ads ? 1 : 0, ln: r(p.lean || 0), ss: p.spawnShield > 0 ? 1 : 0, rl: p.reloadT > 0 ? r(1 - p.reloadT / WEAPONS[p.weapon].reload) : 0, hp: Math.ceil(p.hp), w: p.weapon, am: p.ammo,
+        a: p.alive ? 1 : 0, cr: p.crouch ? 1 : 0, ad: p.ads || p.scoping ? 1 : 0, ln: r(p.lean || 0), ss: p.spawnShield > 0 ? 1 : 0, rl: p.reloadT > 0 ? r(1 - p.reloadT / WEAPONS[p.weapon].reload) : 0, hp: Math.ceil(p.hp), w: p.weapon, am: p.ammo,
         s: p.score, ki: p.kills, de: p.deaths, dm: Math.round(p.dmg || 0), as: p.assists || 0, mk: p.markT > 0 ? p.markTeam + 2 : 0, ti: p.tier, l: p.leader ? 1 : 0, od: p.overdriveT > 0 ? 1 : 0,
         rs: r(p.respawnT), rg: p.rung, rk: p.rungKills,
         sh: Math.ceil(p.shield), sk: p.streak, nd: p.nades, rd: p.radarT > 0 ? 1 : 0, pg: p.pingT > 0 ? 1 : 0, li: p.life, lv: p.level, dc: r(p.dashCd),
