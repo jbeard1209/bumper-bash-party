@@ -92,17 +92,19 @@ function glass(g, m, r, z, y) {
   const mesh = new THREE.Mesh(new THREE.CircleGeometry(r, 24), m);
   mesh.position.set(0, y, z); mesh.renderOrder = 5; g.add(mesh); return mesh;
 }
+// The sight sits on a tall riser and its ring is thin and wide (Dec 21): on a phone the old thick tube and
+// the gun body under it covered the very enemy you were aiming at.
 function redDot(g, m, y, z, holo = false) {
   if (holo) {
-    rbox(g, m.black, 0.04, 0.016, 0.07, 0, y - 0.028, z);
-    rbox(g, m.black, 0.006, 0.05, 0.05, -0.022, y, z); rbox(g, m.black, 0.006, 0.05, 0.05, 0.022, y, z);
-    rbox(g, m.black, 0.05, 0.007, 0.05, 0, y + 0.026, z);
-    glass(g, m.holo, 0.02, z - 0.01, y).scale.set(1.05, 1, 1);
+    rbox(g, m.black, 0.03, 0.036, 0.05, 0, y - 0.044, z);
+    rbox(g, m.black, 0.004, 0.056, 0.03, -0.026, y, z); rbox(g, m.black, 0.004, 0.056, 0.03, 0.026, y, z);
+    rbox(g, m.black, 0.056, 0.004, 0.03, 0, y + 0.028, z); rbox(g, m.black, 0.056, 0.004, 0.03, 0, y - 0.028, z);
+    glass(g, m.holo, 0.024, z - 0.01, y).scale.set(1.05, 1, 1);
   } else {
-    rbox(g, m.black, 0.03, 0.016, 0.05, 0, y - 0.026, z);
-    tube(g, m.black, 0.021, 0.021, z + 0.03, z - 0.035, y, 0, 20, true).material = dsMat(m, 'black');
-    tube(g, m.steel, 0.023, 0.023, z - 0.03, z - 0.038, y, 0, 20, true).material = dsMat(m, 'steel');
-    glass(g, m.dot, 0.019, z - 0.03, y);
+    rbox(g, m.black, 0.022, 0.04, 0.04, 0, y - 0.048, z);
+    tube(g, m.black, 0.028, 0.028, z + 0.004, z - 0.012, y, 0, 24, true).material = dsMat(m, 'black');
+    tube(g, m.steel, 0.0295, 0.0295, z - 0.008, z - 0.014, y, 0, 24, true).material = dsMat(m, 'steel');
+    glass(g, m.dot, 0.027, z - 0.008, y);
   }
 }
 
@@ -128,8 +130,8 @@ const BUILD = {
     stock(tube(g, m.black, 0.016, 0.016, 0.07, 0.24, 0.03));
     stock(profile(g, m.poly, [[0.12, 0.055], [0.3, 0.05], [0.33, -0.075], [0.28, -0.08], [0.2, -0.005], [0.12, 0.005]].map(([f, y]) => [-f, y]), 0.044));
     rbox(g, m.black, 0.014, 0.012, 0.03, 0.03, 0.05, 0.05, 0.003); // charging handle
-    redDot(g, m, 0.112, -0.04);
-    return { grip: [0, -0.075, 0.04], fore: [0, -0.012, -0.33], sight: [0, 0.112, -0.07], eye: 0.17, muzzleZ: -0.74 };
+    redDot(g, m, 0.142, -0.04);
+    return { grip: [0, -0.075, 0.04], fore: [0, -0.012, -0.33], sight: [0, 0.142, -0.048], rise: 0.03, eye: 0.19, muzzleZ: -0.74 };
   },
   smg(g, m) {
     rbox(g, m.black, 0.052, 0.075, 0.26, 0, 0.02, -0.07);
@@ -142,8 +144,8 @@ const BUILD = {
     rail(g, m.black, 0.05, -0.2, 0.06);
     stock(rbox(g, m.steel, 0.008, 0.008, 0.2, -0.02, 0.03, 0.16, 0.002)); stock(rbox(g, m.steel, 0.008, 0.008, 0.2, 0.02, 0.03, 0.16, 0.002));
     stock(rbox(g, m.black, 0.05, 0.1, 0.02, 0, -0.005, 0.26, 0.005));
-    redDot(g, m, 0.098, -0.06, true);
-    return { grip: [0, -0.07, 0.045], fore: [0, -0.04, -0.2], sight: [0, 0.098, -0.07], eye: 0.2, muzzleZ: -0.44 };
+    redDot(g, m, 0.124, -0.06, true);
+    return { grip: [0, -0.07, 0.045], fore: [0, -0.04, -0.2], sight: [0, 0.124, -0.07], rise: 0.026, eye: 0.2, muzzleZ: -0.44 };
   },
   scatter(g, m) {
     rbox(g, m.black, 0.058, 0.085, 0.24, 0, 0.02, -0.05);

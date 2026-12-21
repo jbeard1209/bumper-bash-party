@@ -6,7 +6,10 @@
 //   - bot levels scale together: a higher level out-fights a lower one
 //   node boxfire/tests/team-play.test.mjs
 import { loadMap, arenaScale, MAP_LIST } from '../src/maps.js';
-import { Game, mvpScore, pickMvp, MVP, ASSIST, PING } from '../src/game.js';
+import { Game, mvpScore, pickMvp, MVP, ASSIST, PING, spawnYaw } from '../src/game.js';
+import { laneStep, FIRE_LANE } from '../src/bots.js';
+import { rayMap } from '../src/maps.js';
+import { WEAPONS, falloff } from '../src/weapons.js';
 import { NADE } from '../src/weapons.js';
 
 let fails = 0, checks = 0;
@@ -194,6 +197,50 @@ console.log(`team sides: ${sideSpawns} respawns, ${wrongSide} on the wrong side,
   for (const id of ['sunbaked', 'killhouse', 'frost', 'quarter', 'alleys', 'neon']) { const g2 = mk('frenzy', 8, { map: id }, (e) => { if (e.e === 'kill') { kills++; if (e.w === 'nade') nk++; } }); run(g2, 120); }
   console.log(`grenades in bot matches: ${nk} of ${kills} knockouts (${(100 * nk / kills).toFixed(1)}%)`);
   ok(nk / kills > 0.02 && nk / kills < 0.2, 'grenades take between 2% and 20% of knockouts in bot matches');
+}
+
+// ---- Dec 21 phone pass: respawns face the action, bots keep out of a person's line of fire, range damage
+{
+  // respawns: looking toward the enemies (within a quarter turn), and never at a wall closer than 3 m
+  let n = 0, away = 0, wall = 0;
+  for (const id of ['sunbaked', 'killhouse', 'frost', 'quarter', 'alleys', 'neon', 'canopy']) for (const mode of ['frenzy', 'squad']) {
+    let g; g = mk(mode, 8, { map: id }, (e) => {
+      if (e.e !== 'spawn' || !g || g.time < 3) return;
+      const p = g.byId(e.id), spot = g.actionSpot(p); if (!spot) return;
+      let d = Math.atan2(-(spot.x - p.x), -(spot.z - p.z)) - p.yaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI;
+      n++; if (Math.abs(d) > Math.PI / 2) away++;
+      if (rayMap(g.map, p.x, p.y + 1.6, p.z, -Math.sin(p.yaw), 0, -Math.cos(p.yaw), 30).d < 3) wall++;
+    });
+    run(g, 90);
+  }
+  console.log(`respawn facing: ${n} respawns, ${away} looking away from the enemies (${(100 * away / n).toFixed(1)}%), ${wall} facing a wall closer than 3 m (${(100 * wall / n).toFixed(1)}%)`);
+  ok(n > 200 && away / n < 0.12, 'respawns look toward the enemies (under 12% look away, only where a wall forces it)');
+  ok(wall / n < 0.04, 'respawns do not face a wall closer than 3 m (under 4%)');
+  ok(typeof spawnYaw === 'function', 'spawnYaw is exported');
+
+  // line of fire: the sideways step is given inside the lane and only there
+  const me = { alive: true, kind: 'local', x: 10, y: 0, z: 10, yaw: 0 }; // yaw 0 looks toward -z
+  const at = (x, z) => laneStep({ x, y: 0, z }, [me]);
+  ok(at(10.2, 6) && Math.abs(at(10.2, 6).x) > 0.9, 'a bot 4 m in front of a person, slightly right, is told to step right');
+  ok(at(9.7, 4) && at(9.7, 4).x < -0.9, 'slightly left: it steps left');
+  ok(at(10, 5) !== null, 'dead centre: it still steps out');
+  ok(at(13, 6) === null && at(10, 14) === null && at(10, 10 - FIRE_LANE.len - 1) === null, 'beside, behind or beyond the lane: left alone');
+  ok(laneStep({ x: 10, y: 0, z: 6 }, [{ ...me, kind: 'bot' }]) === null, 'bots do not clear lanes for other bots');
+  // and in a real match: a still person with bot teammates is hardly ever looking at a teammate's back
+  let inLane = 0, samples = 0;
+  for (const id of ['sunbaked', 'killhouse', 'quarter']) {
+    const g = mk('squad', 8, { map: id }); const h = g.players[0]; h.simHuman = true; h.dummy = () => ({ wishX: 0, wishZ: 0 });
+    for (let t = 0; t < 90 * 30; t++) { g.update(1 / 30);
+      if (t % 10 === 0 && h.alive && g.time > 5) { samples++; for (const q of g.players) if (q !== h && q.alive && q.team === h.team && laneStep(q, [h])) { inLane++; break; } } }
+  }
+  console.log(`bot teammates inside a person's firing lane: ${(100 * inLane / samples).toFixed(1)}% of the time (${samples} samples)`);
+  ok(inLane / samples < 0.03, 'bot teammates stay out of a person\'s firing lane (under 3% of the time; 2.8% before the rule, 0.8% after, in a wider sample)');
+
+  // range: the rifle keeps most of its damage at long range, and never does more far away than up close
+  const hitsAt = (w, d) => Math.ceil(100 / (WEAPONS[w].dmg * falloff(WEAPONS[w], d)));
+  ok(hitsAt('rifle', 45) <= 7 && hitsAt('rifle', 80) <= 8, `rifle: ${hitsAt('rifle', 45)} body hits to knock out at 45 m, ${hitsAt('rifle', 80)} at 80 m (was 7 and 10)`);
+  for (const w of Object.keys(WEAPONS)) { let okk = true; for (let d = 1; d < 150; d++) if (falloff(WEAPONS[w], d) > falloff(WEAPONS[w], d - 1) + 1e-9) okk = false; ok(okk, `${w}: damage never rises with distance`); }
+  ok(WEAPONS.rifle.zoom >= 2 && WEAPONS.rail.zoom >= 6, 'rifle sight magnifies 2x, the rail scope 6x');
 }
 
 console.log(fails ? `\nTEAM PLAY TEST FAILED: ${fails} of ${checks} checks` : `\nteam play test ok: ${checks} checks`);

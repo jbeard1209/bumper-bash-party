@@ -156,6 +156,9 @@ td.mvp, .mvpstar { color: #ffd23d; font-weight: 900; }
 #hurtdir { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; }
 #hurtdir i { position: absolute; left: -40px; top: -150px; width: 80px; height: 24px; background: radial-gradient(ellipse at 50% 100%, rgba(255,60,70,0.95), transparent 70%); border-radius: 50%; }
 #hurtdir.show { animation: fade 1s ease-out; }
+/* the shot that knocked you out: bigger, and it stays long enough to read */
+#hurtdir.fatal i { left: -70px; top: -170px; width: 140px; height: 40px; }
+#hurtdir.show.fatal { animation: fade 2.8s ease-in; }
 @keyframes fade { 0% { opacity: 1; } 100% { opacity: 0; } }
 #topbar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
 #topbar .row { display: flex; align-items: center; gap: 4px; background: var(--panel); border-radius: 14px; padding: 5px; font-weight: 800; border: 1px solid var(--line); }
@@ -249,6 +252,8 @@ tr.th td { font-weight: 900; text-transform: uppercase; letter-spacing: 0.08em; 
 #death-timer { font-size: 15px; font-weight: 700; color: rgba(255,255,255,0.75); margin: 4px 0 8px; }
 #toast { position: fixed; left: 50%; bottom: 120px; transform: translateX(-50%) translateY(20px); background: var(--panel); padding: 10px 18px; border-radius: 12px; font-weight: 800; opacity: 0; transition: all .25s; pointer-events: none; z-index: 40; }
 #toast.show { opacity: 1; transform: translateX(-50%); }
+/* in a match every message uses one place near the top, never under the crosshair (pops and toasts take turns: main.js) */
+body:has(#hud:not(.hidden)) #toast { bottom: auto; top: 26%; padding: 7px 14px; font-size: 14px; background: rgba(10,14,24,.78); }
 #pause { position: fixed; inset: 0; background: rgba(10,12,24,0.5); display: flex; align-items: center; justify-content: center; z-index: 30; }
 #pause .panel { width: min(320px, 92vw); }
 
@@ -279,6 +284,9 @@ body:has(#death:not(.hidden)) #touch { visibility: hidden; }
 #t-dash { right: 150px; bottom: 215px; }
 #t-order { right: 220px; bottom: 170px; display: none; }
 #t-ping { right: 284px; bottom: 170px; display: none; }
+#t-more { right: 220px; bottom: 230px; font-size: 20px; line-height: 1; background: rgba(20,23,42,0.3); }
+/* few, big buttons by default: the rest wait behind the ... button */
+body:not(.bf-more) #touch :is(#t-crouch, #t-swap, #t-dash, #t-order, #t-ping) { display: none !important; }
 body.bf-team #t-ping { display: block; }
 body.bf-squad #t-order { display: block; }
 
@@ -366,26 +374,28 @@ body.bf-squad #t-order { display: block; }
   #keys:not(.off) ~ #feed, #feed { top: 104px; left: 6px; right: auto; align-items: flex-start; transform: scale(0.72); transform-origin: left top; }
   #hpbox { left: 50%; bottom: 6px; transform: translateX(-118%) scale(0.56); transform-origin: right bottom; }
   #ammobox { top: auto; bottom: 6px; right: auto; left: 50%; transform: translateX(-12%) scale(0.56); transform-origin: left bottom; }
-  #badges { top: 56px; transform: translateX(-50%) scale(0.8); }
+  #badges { top: 180px; left: 140px; transform: scale(0.8); transform-origin: left top; align-items: flex-start; } /* off the stats row */
   #brief { top: 22%; } #brief .goal { font-size: 14px; padding: 6px 12px; }
   #hints { bottom: auto; top: 58%; transform: translate(-50%, 0) scale(0.72); transform-origin: top center; }
   #hints.show { transform: translate(-50%, 0) scale(0.72); }
-  #pop { top: 24%; font-size: 22px; } #pop.big { font-size: 32px; }
+  #pop { top: 26%; font-size: 22px; } #pop.big { font-size: 32px; }
   #death { bottom: 70px; padding: 10px 14px; } #death-title { font-size: 18px; }
   #t-joy { left: 22px; bottom: 18px; width: 112px; height: 112px; }
   #t-knob { left: 31px; top: 31px; }
   .tbtn { width: 56px; height: 56px; font-size: 11px; }
-  .tbtn.big { width: 82px; height: 82px; right: 20px; bottom: 76px; }
-  #t-crouch { right: 24px; bottom: 12px; width: 52px; height: 52px; }
-  #t-jump { right: 112px; bottom: 14px; width: 62px; height: 62px; }
-  #t-scope { right: 112px; bottom: 96px; width: 52px; height: 52px; }
+  .tbtn.big { width: 98px; height: 98px; right: 18px; bottom: 70px; font-size: 16px; }
+  #t-scope { right: 128px; bottom: 102px; width: 70px; height: 70px; font-size: 13px; }
+  #t-jump { right: 124px; bottom: 18px; width: 68px; height: 68px; font-size: 12px; }
   .tbtn.sm { width: 42px; height: 42px; font-size: 14px; }
-  #t-reload { right: 188px; bottom: 18px; }
-  #t-swap { right: 188px; bottom: 70px; }
-  #t-nade { right: 30px; bottom: 170px; }
-  #t-dash { right: 86px; bottom: 160px; }
-  #t-order { right: 188px; bottom: 122px; }
-  #t-ping { right: 250px; bottom: 122px; }
+  #t-reload { right: 206px; bottom: 22px; width: 56px; height: 56px; font-size: 17px; }
+  #t-nade { right: 32px; bottom: 178px; width: 54px; height: 54px; font-size: 20px; }
+  #t-more { right: 212px; bottom: 96px; width: 40px; height: 40px; }
+  #t-crouch { right: 22px; bottom: 8px; width: 54px; height: 54px; font-size: 9px; }
+  #spawnprot { top: auto; bottom: 62px; font-size: 10px; } /* nothing under the crosshair */
+  #t-dash { right: 102px; bottom: 184px; }
+  #t-swap { right: 270px; bottom: 28px; }
+  #t-order { right: 270px; bottom: 82px; }
+  #t-ping { right: 270px; bottom: 136px; }
 }
 
 /* ---------------------------------------------------------------- menus on short (phone landscape) screens */

@@ -302,7 +302,7 @@ export class Renderer {
       a.g.visible = true;
       a.g.rotation.set(-ease * 1.45 * (a.fallDir > 0 ? 1 : 0.9), a.fallYaw, ease * 0.25 * a.fallDir, 'YXZ');
       a.g.position.y = (a.baseY ?? p.y) + ease * 0.05 - Math.max(0, a.deadT - 2.2) * 0.9;
-      a.crown.visible = false; a.tag.visible = false; if (a.bounty) a.bounty.visible = false; a.boost.visible = false; if (a.shieldM) a.shieldM.visible = false; if (a.xray) a.xray.visible = false;
+      a.crown.visible = false; a.tag.visible = false; if (a.bounty) a.bounty.visible = false; a.boost.visible = false; if (a.shieldM) a.shieldM.visible = false; if (a.xray) a.xray.visible = false; if (a.glint) a.glint.visible = false; if (a.ghost && a.ghostOn) { a.ghostOn = false; a.ghost.visible = false; if (a.soldier) a.soldier.root.visible = true; if (a.gun) a.gun.visible = true; }
       return;
     }
     a.g.visible = !mine;
@@ -356,10 +356,12 @@ export class Renderer {
     a.boost.visible = !!p.overdrive;
     if (a.boost.visible) { a.boost.rotation.y = -t * 4; a.boost.position.y = 0.15 + (Math.sin(t * 5) * 0.5 + 0.5) * 1.6; }
     if (a.shieldM) { a.shieldM.visible = p.spawnShield > 0; if (a.shieldM.visible) { a.shieldM.material.opacity = 0.1 + Math.sin(t * 12) * 0.04; a.shieldM.rotation.y = t; } }
-    const tk = `${p.name}|${p.color}|${p.style}|${p.skill}`;
-    if (a.tagKey !== tk) { // name, colour or bot style changed (a guest learns a bot's style from the first update)
-      if (a.tagKey !== undefined) { const old = a.tag, nt = makeNameTag(p.name, p.color, botSub(p)); nt.position.copy(old.position); old.parent.add(nt); old.parent.remove(old); old.material.map.dispose(); old.material.dispose(); a.tag = nt; }
-      a.tagKey = tk; a.tagLift = botSub(p) ? 0.15 : 0;
+    // a teammate's tag is the name only (their bot style under it was clutter right where you look)
+    const tsub = p.mateOfMe ? null : botSub(p);
+    const tk = `${p.name}|${p.color}|${tsub ? p.style + '|' + p.skill : ''}`;
+    if (a.tagKey !== tk) { // name, colour, side or bot style changed (a guest learns a bot's style from the first update)
+      if (a.tagKey !== undefined || !tsub !== !botSub(p)) { const old = a.tag, nt = makeNameTag(p.name, p.color, tsub); nt.position.copy(old.position); old.parent.add(nt); old.parent.remove(old); old.material.map.dispose(); old.material.dispose(); a.tag = nt; }
+      a.tagKey = tk; a.tagLift = tsub ? 0.15 : 0;
     }
     a.tag.visible = showTag && !this.endCam;
     a.tag.position.y = 2.2 - a.crouchK * 0.5;
@@ -376,7 +378,23 @@ export class Renderer {
     }
     if (a.teamColor !== p.color) { a.teamColor = p.color; a.setColor(p.color); a.enemyOn = undefined; }
     const foe = !!p.enemyOfMe && !this.endCam;
-    if (a.enemyOn !== foe && a.soldier) { a.enemyOn = foe; a.soldier.setEnemy(foe); }
+    if (a.enemyOn !== foe && a.soldier) { a.enemyOn = foe; a.soldier.setEnemy(foe); a.glowStep = -1; }
+    const cp = this.camera.position, camD = Math.hypot(p.x - cp.x, p.z - cp.z);
+    // far enemies are only a few pixels tall, so their red glows harder the further off they are (in steps,
+    // so the material is only touched when the step changes)
+    if (foe && a.soldier) { const st = Math.max(0, Math.min(5, Math.floor((camD - 10) / 7))); if (st !== a.glowStep) { a.glowStep = st; a.soldier.setGlow(1 + st * 0.32); } }
+    // a teammate right in front of you would fill the screen: up close they turn into a faint blue shape
+    if (a.ghost) {
+      const near = !!p.mateOfMe && !this.endCam && camD < MATE_FADE;
+      if (near !== a.ghostOn) { a.ghostOn = near; a.ghost.visible = near; if (a.soldier) a.soldier.root.visible = !near; if (a.gun) a.gun.visible = !near; }
+      if (near) { a.ghost.scale.y = 1 - a.crouchK * 0.28; a.ghost.position.y = 0.92 - a.crouchK * 0.26; a.tag.visible = false; }
+    }
+    // an enemy looking down a rail scope: the lens glints, so you know which way the danger is
+    if (a.glint) {
+      const on = foe && p.weapon === 'rail' && !!(p.ads || p.scoping);
+      a.glint.visible = on;
+      if (on) { a.glint.position.y = 1.55 - a.crouchK * 0.5; const k = 0.75 + Math.sin(t * 9 + a.seed) * 0.25; a.glint.scale.set(0.05 * k, 0.05 * k, 1); }
+    }
     const f0 = a.flash;
     a.flash = Math.max(0, a.flash - dt * 6);
     if (f0 > 0 || a.flash > 0) for (const m of a.mats) m.emissive.setRGB(a.flash * 0.6, a.flash * 0.08, a.flash * 0.05);
@@ -446,7 +464,7 @@ export class Renderer {
     const gun = makeGun(key, { shadows: false, fp: true });
     const tex = A.sprites.burst || flashTex();
     const flash = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.16), new THREE.MeshBasicMaterial({ map: tex, color: '#ffc27a', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false }));
-    flash.position.set(0, gun.userData.sight[1] - (gun.userData.scope ? 0.07 : gun.userData.pistol ? 0.03 : 0.075), gun.userData.muzzleZ - 0.04);
+    flash.position.set(0, gun.userData.sight[1] - (gun.userData.rise || 0) - (gun.userData.scope ? 0.07 : gun.userData.pistol ? 0.03 : 0.075), gun.userData.muzzleZ - 0.04);
     flash.visible = false;
     gun.add(flash);
     gun.userData.flash = flash;
@@ -901,12 +919,40 @@ function crownAndTag(g, p, y = 2.45) {
   const xray = new THREE.Mesh(XRAY_GEO, xrayMat('#4da3ff'));
   xray.position.y = 0.92; xray.visible = false; xray.renderOrder = 9; xray.frustumCulled = true;
   g.add(xray);
-  return { crown, boost, tag, shieldM, bounty, xray };
+  // the same shape, drawn normally and very faint: what a teammate turns into when they stand right in
+  // front of you (see MATE_FADE), so they never block your view or your thumbs
+  const ghost = new THREE.Mesh(XRAY_GEO, ghostMat());
+  ghost.position.y = 0.92; ghost.visible = false; ghost.renderOrder = 9;
+  g.add(ghost);
+  // scope glint: a small bright star at head height, a fixed size on screen, hidden by walls like the head
+  const glint = new THREE.Sprite(glintMat());
+  glint.position.y = 1.55; glint.visible = false; glint.renderOrder = 7;
+  g.add(glint);
+  return { crown, boost, tag, shieldM, bounty, xray, ghost, glint };
 }
 const XRAY_GEO = new THREE.CapsuleGeometry(0.34, 1.1, 3, 10);
 const XRAY_MATS = {};
 function xrayMat(color) {
   return XRAY_MATS[color] || (XRAY_MATS[color] = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5, depthFunc: THREE.GreaterDepth, depthWrite: false, toneMapped: false, fog: false }));
+}
+// a teammate closer than this (metres from the camera) is drawn as the faint ghost shape
+const MATE_FADE = 3.2;
+let GHOST_MAT = null;
+function ghostMat() {
+  return GHOST_MAT || (GHOST_MAT = new THREE.MeshBasicMaterial({ color: '#4da3ff', transparent: true, opacity: 0.16, depthWrite: false, toneMapped: false, fog: false }));
+}
+let GLINT_MAT = null;
+function glintMat() {
+  if (GLINT_MAT) return GLINT_MAT;
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d');
+  const gr = x.createRadialGradient(32, 32, 0, 32, 32, 30); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,240,200,0.9)'); gr.addColorStop(1, 'rgba(255,220,160,0)');
+  x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+  x.fillStyle = 'rgba(255,255,255,0.95)'; x.fillRect(2, 30, 60, 4); x.fillRect(30, 2, 4, 60); // a four-point star
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.userData = { shared: true };
+  GLINT_MAT = new THREE.SpriteMaterial({ map: t, sizeAttenuation: false, depthWrite: false, transparent: true, blending: THREE.AdditiveBlending, toneMapped: false });
+  GLINT_MAT.userData.shared = true;
+  return GLINT_MAT;
 }
 const BOUNTY_MATS = {};
 function bountyMat(n) {
@@ -964,7 +1010,7 @@ function setAvatarGun(a, key) {
   a.armPivot.add(m);
   a.gun = m;
   const fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: A.sprites.burst || flashTex(), color: '#ffc27a', transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-  fl.position.set(0, m.userData.sight[1] - 0.07, m.userData.muzzleZ - 0.06);
+  fl.position.set(0, m.userData.sight[1] - (m.userData.rise || 0) - 0.07, m.userData.muzzleZ - 0.06);
   fl.scale.setScalar(0.4); fl.visible = false;
   m.add(fl);
   a.gunFlash = fl;

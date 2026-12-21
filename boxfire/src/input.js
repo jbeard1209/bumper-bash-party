@@ -234,7 +234,8 @@ function buildTouch() {
     <button id="t-nade" class="tbtn sm">💣</button>
     <button id="t-dash" class="tbtn sm">»</button>
     <button id="t-order" class="tbtn sm" title="Squad order">📣</button>
-    <button id="t-ping" class="tbtn sm" title="Ping the enemy in your sights">📍</button>`;
+    <button id="t-ping" class="tbtn sm" title="Ping the enemy in your sights">📍</button>
+    <button id="t-more" class="tbtn sm" title="More buttons" aria-pressed="false">⋯</button>`;
   document.body.appendChild(root);
   const joy = root.querySelector('#t-joy'), knob = root.querySelector('#t-knob'), move = root.querySelector('#t-move');
   // Every finger is tracked on its own, by its identifier, so the move thumb and the fire thumb never
@@ -303,6 +304,13 @@ function buildTouch() {
     setTouchScope(!touch.scope); e.preventDefault();
   }, { passive: false });
   const tap = (id, key) => root.querySelector(id).addEventListener('touchstart', (e) => { touch[key] = true; e.preventDefault(); }, { passive: false });
+  // Few, big buttons by default (fire, aim, reload, jump, grenade). ⋯ brings out the rest (crouch, swap,
+  // dash, squad order, ping) and the choice is remembered.
+  const moreBtn = root.querySelector('#t-more');
+  const setMore = (v) => { document.body.classList.toggle('bf-more', v); moreBtn.setAttribute('aria-pressed', v ? 'true' : 'false'); moreBtn.textContent = v ? '×' : '⋯'; try { localStorage.setItem('bf_tmore', v ? '1' : '0'); } catch { /* private mode */ } };
+  let more = false; try { more = localStorage.getItem('bf_tmore') === '1'; } catch { /* private mode */ }
+  setMore(more);
+  moreBtn.addEventListener('touchstart', (e) => { setMore(!document.body.classList.contains('bf-more')); e.preventDefault(); }, { passive: false });
   tap('#t-reload', 'reloadP'); tap('#t-swap', 'swapP'); tap('#t-nade', 'nadeP'); tap('#t-dash', 'dashP'); tap('#t-order', 'orderP'); tap('#t-ping', 'pingP');
 }
 let touchOn = false, scopeBtn = null;

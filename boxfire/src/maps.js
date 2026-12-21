@@ -355,6 +355,8 @@ const BUILDERS = { sunbaked, frost, neon, canopy, killhouse, alleys, quarter };
 // what a full 8-player match has. 8 or more players: the whole arena. 2 players: half the side.
 export const FULL_AT = 8, MIN_SCALE = 0.5;
 const MIN_CELLS = 18; // never under ~50 m a side: a duel still needs room to spawn out of sight
+// On a phone the arena is cut a step tighter: sized as if for about a third fewer players.
+export const phoneHeads = (n) => Math.max(2, Math.round(n * 0.7));
 export function arenaScale(players, mode) {
   if (mode === 'siege') return 1; // co-op waves grow to a crowd: always the whole arena
   const n = Math.max(2, players | 0);
