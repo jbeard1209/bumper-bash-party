@@ -14,7 +14,7 @@ export const LEVELS = {
   easy:   { name: 'Chill',  think: 6.5, react: 0.8, horizon: 3,  cands: 6,  noise: 0, search: true, opp: 'rule', save: 0.5, alert: true,
             styles: [null, null, 'mixed', 'ramArcher', 'lancerArcher', 'catPike'] },
   random: { name: 'Random', calm: 45, think: 2.2, react: 0.8, horizon: 0,  cands: 0,  noise: 1, search: false },
-  normal: { name: 'Normal', ahead: 3, think: 1.6, react: 0.4, horizon: 4,  cands: 10, noise: 0, search: true, opp: 'rule', save: 0.5,
+  normal: { name: 'Normal', ahead: 3, think: 1.6, react: 0.4, horizon: 5,  cands: 10, noise: 0, search: true, opp: 'rule', save: 0.5,
             styles: [null, 'catPike', 'hopAssassin', 'mixed', 'ramArcher', 'champHop'] },
   // Dec 20 (placement on any own square): what makes a bot stronger is looking further ahead (horizon), not
   // saving up for one big card (save 0) and valuing banked energy. Each level gets one more step of that.
