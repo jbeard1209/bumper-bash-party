@@ -257,7 +257,7 @@ function buildTouch() {
     <button id="t-jump" class="tbtn">JUMP</button>
     <button id="t-crouch" class="tbtn" aria-pressed="false">CROUCH</button>
     <button id="t-scope" class="tbtn">AIM</button>
-    <button id="t-reload" class="tbtn sm" aria-label="Reload">R</button>
+    <button id="t-reload" class="tbtn sm" aria-label="Reload">RELOAD</button>
     <button id="t-nade" class="tbtn sm" aria-label="Grenade: tap to throw, hold to aim"><span>💣</span><em>PUT<br>AWAY</em><i id="t-nade-n">2</i></button>
     <div id="t-nadehint" aria-hidden="true">Grenade out · <b>THROW</b> throws it · tap <b>PUT AWAY</b> to keep it</div>
     <button id="t-swap" class="tswap" aria-label="Swap to your other gun"><span>⇄</span><b id="t-swap-n">Pistol</b><i id="t-swap-a"></i></button>

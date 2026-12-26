@@ -94,6 +94,7 @@ function inspect() {
     if (hit) bad.push(`"${word(e)}" is covered by ${hit.tagName.toLowerCase()}${hit.id ? '#' + hit.id : ''} "${word(hit)}"`);
     if (r.width < 30 || r.height < 24) { if (e.type !== 'checkbox' && e.type !== 'radio' && e.type !== 'range' && e.type !== 'color') bad.push(`"${word(e)}" is too small to tap (${Math.round(r.width)}x${Math.round(r.height)})`); }
   }
+  for (const e of document.querySelectorAll('[data-pmc]')) e.removeAttribute('data-pmc'); // a sheet laid over the pause menu (Boxfire's Settings): the menu's old numbers must not answer for the sheet's buttons
   ctl.forEach((e, i) => e.setAttribute('data-pmc', i));
   return { bad, names: ctl.map((e, i) => ({ i, w: word(e), tag: e.tagName, type: e.type || '' })) };
 }
@@ -122,7 +123,6 @@ for (const engine of process.argv.slice(2).length ? process.argv.slice(2) : ['we
     const ctx = await b.newContext({ viewport: { width: w, height: h }, isMobile: engine === 'chromium', hasTouch: true, userAgent: UA });
     for (const [g, [path, nav, pauseSel]] of Object.entries(GAMES)) {
       if (only && !only.includes(g) && !only.includes(path.split('/')[0])) continue; // GAMES=turbo-goal checks Side Kick too
-      if (g === 'boxfire' && !(only && only.includes(g))) continue; // Boxfire's settings close and its "R" key cap need its own pass first: GAMES=boxfire runs it
       const p = await ctx.newPage(); const errs = []; const notes = []; let ok = true;
       const fail = (m) => { ok = false; notes.push(m); };
       p.on('pageerror', (e) => errs.push(e.message.split('\n')[0]));

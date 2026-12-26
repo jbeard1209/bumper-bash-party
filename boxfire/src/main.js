@@ -297,7 +297,7 @@ function startTutorial() {
     look: { say: { touch: 'Drag the right side to look', keys: 'Look around with the mouse or trackpad' }, sub: 'Have a good look both ways' },
     shoot: { say: { touch: 'Tap FIRE to shoot the Target Bot', keys: 'Click to shoot the Target Bot' }, sub: 'Put the crosshair on it first', point: '#t-fire', help: lost, helpAfter: 9 },
     aim: { say: { touch: 'Tap AIM to aim down the sights', keys: `Press ${kb('Q')} to aim down the sights` }, sub: { touch: 'Steadier shots. Tap again to lower.', keys: 'Steadier shots. Press again to lower.' }, point: '#t-scope' },
-    reload: { say: { touch: 'Tap R to reload', keys: `Press ${kb('R')} to reload` }, sub: 'An empty gun reloads by itself', point: '#t-reload' },
+    reload: { say: { touch: 'Tap RELOAD', keys: `Press ${kb('R')} to reload` }, sub: 'An empty gun reloads by itself', point: '#t-reload' },
     sprint: { say: `Hold ${kb('Shift')} and ${kb('W')} to sprint`, sub: 'You cannot shoot while sprinting' },
     ko: { say: 'Knock out the Target Bot', sub: 'It moves now. Headshots hurt more.', ok: 'Knockout!', hold: 1.4, help: lost, helpAfter: 12 },
   };
@@ -1279,7 +1279,7 @@ function objectiveText(g) {
 }
 const PAD_CHIPS = [['L stick', 'move'], ['R stick', 'look'], ['RT', 'shoot'], ['LT', 'aim'], ['X', 'reload'], ['L3', 'sprint'], ['A', 'jump'], ['B', 'crouch'], ['RB', 'grenade'], ['LB', 'dash'], ['Y', 'swap gun']];
 const CONTROL_CHIPS = isTouch
-  ? [['Left thumb', 'move'], ['Drag right side', 'look'], ['FIRE', 'shoot'], ['AIM', 'tap: sights on / off'], ['R', 'reload'], ['CROUCH', 'tap: get low / stand'], ['💣', 'grenade'], ['⋯', 'more: swap, dash']]
+  ? [['Left thumb', 'move'], ['Drag right side', 'look'], ['FIRE', 'shoot'], ['AIM', 'tap: sights on / off'], ['RELOAD', 'refill your gun'], ['CROUCH', 'tap: get low / stand'], ['💣', 'grenade'], ['⋯', 'more: swap, dash']]
   : [['WASD', 'move'], ['Mouse', 'look'], ['Click', 'shoot'], ['Q', 'aim / scope'], ['R', 'reload'], ['Shift', 'sprint'], ['C', 'crouch'], ['Z / X', 'lean'], ['Space', 'jump'], ['G', 'grenade'], ['E', 'dash'], ['F', 'swap gun'], ['Tab', 'scores']];
 // always-on reference card, top right (H hides it; the choice is remembered)
 const KEY_ROWS = [['Click', 'shoot'], ['Q (tap or hold)', 'aim / scope'], ['R', 'reload'], ['F or 1 / 2', 'swap gun'], ['W A S D', 'move'], ['Shift (hold)', 'sprint'], ['C (hold)', 'crouch'], ['Z / X (hold)', 'lean left / right'], ['Space', 'jump'], ['G (hold to aim it)', 'grenade'], ['E', 'dash'], ['V', 'order bot teammates'], ['T', 'ping enemy for team'], ['Tab (hold)', 'scores'], ['Esc', 'pause']];
@@ -1335,7 +1335,7 @@ function rulesFor(g) {
 const CARD_CONTROLS = () => padActive()
   ? [['L stick', 'move'], ['R stick', 'look'], ['RT', 'shoot'], ['LT', 'aim'], ['X', 'reload'], ['Y', 'swap to backup gun'], ['A', 'jump'], ['B', 'crouch'], ['RB', 'grenade'], ['LB', 'dash']]
   : isTouch
-    ? [['Left thumb', 'move'], ['Drag right side', 'look · swipe fast for a big turn'], ['FIRE', 'shoot'], ['AIM', 'tap: sights up / down'], ['CROUCH', 'tap: get low / stand'], ['JUMP', 'jump, climb low walls'], ['R', 'reload'], ['💣', 'tap: throw · hold: take it out, then THROW'], ['⇄', 'swap to your backup gun'], ['⋯', 'dash, ping, orders']]
+    ? [['Left thumb', 'move'], ['Drag right side', 'look · swipe fast for a big turn'], ['FIRE', 'shoot'], ['AIM', 'tap: sights up / down'], ['CROUCH', 'tap: get low / stand'], ['JUMP', 'jump, climb low walls'], ['RELOAD', 'refill your gun'], ['💣', 'tap: throw · hold: take it out, then THROW'], ['⇄', 'swap to your backup gun'], ['⋯', 'dash, ping, orders']]
     : [['W A S D', 'move'], ['Mouse / trackpad', 'look'], ['Click', 'shoot'], ['Q', 'aim / scope'], ['R', 'reload'], ['F', 'swap to backup gun'], ['Shift', 'sprint'], ['C', 'crouch'], ['Space', 'jump'], ['G', 'grenade (hold to aim it)'], ['Z / X', 'lean'], ['Esc', 'pause']];
 const cardEl = document.createElement('div'); cardEl.id = 'startcard'; cardEl.className = 'hidden'; document.body.appendChild(cardEl);
 const tapWord = () => (isTouch ? 'Tap' : padActive() ? 'Press A' : 'Click or press Space');
