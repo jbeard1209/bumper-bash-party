@@ -23,6 +23,9 @@ function bigMatch(game = 'boxfire', secs = 600, players = 10, cols = 9) {
   return { id: `${game}-abc-1`, game, at: 1798270000000, meta: { mode: 'ffa', map: 'yard', me: 0, cols, frame: ['time', 'count', 'rows'], roster: Array.from({ length: players }, (_, i) => ({ id: i, name: 'P' + i })) }, result: { won: true, secs }, events, frames: new Int16Array(f) };
 }
 
+// the address shipped in the file is a Google Form's write-only door and a code hash, never the code
+assert.match(S.BOX.url, /^https:\/\/docs\.google\.com\/forms\/d\/e\/[\w-]+\/formResponse$/); assert.match(S.BOX.field, /^entry\.\d+$/); assert.match(S.BOX.code, /^[0-9a-f]{64}$/);
+S.BOX.url = ''; // from here on the test uses its own stand-in drop box
 // 1. not set up: nothing can turn it on
 assert.equal(S.ready(), false); assert.equal(await S.turnOn('anything'), false); assert.equal(S.isOn(), false); ok('not set up means off');
 

@@ -15,9 +15,13 @@
 import { sharedName } from './profile.js';
 
 // The drop box. `field` is the form's one Paragraph question ("entry.<number>").
-// Empty url = not set up yet: the switch says so and nothing is sent.
+// Empty url = not set up: the switch says so and nothing is sent.
 // `code` is the SHA-256 of the owner's code; the code itself is not in the repo.
-export const BOX = { url: '', field: '', code: '' };
+export const BOX = {
+  url: 'https://docs.google.com/forms/d/e/1FAIpQLSfoIQLEYPq4XqWjEYy5Tkc-FgH1zC1Vuqdg8g5nR-SNTUqQ7g/formResponse',
+  field: 'entry.131376681',
+  code: '9dc206efffd67ff8aa8ba4c975272dc67b88770b041120cef1106d0ae8bfd1e1',
+};
 export const PART = 40000, PARTS = 2;
 const NEVER = new Set(['tbc']);
 const K_ON = 'gn.watch', K_TODO = 'gn.watch.todo', K_LAST = 'gn.watch.last';
