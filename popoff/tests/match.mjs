@@ -3,10 +3,11 @@
 //   node popoff/tests/match.mjs
 import { TOPICS } from '../src/data.js';
 import { readFileSync } from 'node:fs';
-import { makeMatcher, setCommonWords } from '../../shared/answermatch.js';
+import { matcherFor } from '../src/game.js';
+import { setCommonWords } from '../../shared/answermatch.js';
 setCommonWords(readFileSync(new URL('../../shared/words.txt', import.meta.url), 'utf8').split(/\s+/).filter(Boolean));
 
-const get = (id) => makeMatcher(TOPICS.find((t) => t.id === id).answers);
+const get = (id) => matcherFor(TOPICS.find((t) => t.id === id)); // the game's own matcher: lists, extras and sound-alikes
 const cases = [
   // [topic, typed, expected display name or null]
   ['countries', 'Frnace', 'France'], ['countries', 'argentna', 'Argentina'], ['countries', 'phillipines', 'Philippines'],
@@ -15,9 +16,9 @@ const cases = [
   ['countries', 'jim', null], ['countries', 'Ger', null], ['countries', 'Irax', null], ['countries', 'male', null],
   ['countries', 'nuclear reactor', null], ['countries', 'asdf', null], ['countries', 'qwerty', null], ['countries', 'pert', null],
   ['cities', 'chicgo', 'Chicago'], ['cities', 'Los Angelas', 'Los Angeles'], ['cities', 'san fransisco', 'San Francisco'],
-  ['cities', 'new yrok', 'New York'], ['cities', 'barcelna', 'Barcelona'], ['cities', 'jim', null], ['cities', 'philly', null],
+  ['cities', 'new yrok', 'New York'], ['cities', 'barcelna', 'Barcelona'], ['cities', 'jim', null], ['cities', 'philly', 'Philadelphia'],
   ['animals', 'lions', 'Lion'], ['animals', 'girafe', 'Giraffe'], ['animals', 'foxes', 'Fox'], ['animals', 'ponies', 'Pony'],
-  ['animals', 'fish', null], ['animals', 'bta', null], ['animals', 'doge', null], ['animals', 'foz', null],
+  ['animals', 'fish', 'Fish'], ['animals', 'bta', null], ['animals', 'doge', null], ['animals', 'foz', null],
   ['elements', 'sodum', 'Sodium'], ['elements', 'tine', null],
   ['countries', 'mail', null], ['painters', 'money', null], ['animals', 'beat', null], ['countries', 'china', 'China'], ['countries', 'turkey', 'Turkey'],
 ];

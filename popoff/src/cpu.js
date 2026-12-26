@@ -2,7 +2,7 @@
 // than rare ones), take a moment to think, then type their answer letter by letter so you
 // can watch it appear, the same way a human's typing shows. Sometimes they blank, fumble
 // a used answer or run out of time, more often on Easy and when the topic is nearly used up.
-import { topicById } from './data.js';
+import { topicById, answerAt } from './data.js';
 import { rng } from './game.js';
 
 export const LEVELS = {
@@ -51,7 +51,7 @@ export function planTurn({ seed, level, topicId, used, secs, pace = secs, salt =
   // a fumble: say something already used (players see it bounce), then think again
   if (usedSet.size && r() < L.slip) {
     const u = used[Math.floor(r() * used.length)];
-    const word = topic.answers[u.i].names[0];
+    const word = answerAt(topic, u.i).names[0];
     t = type(word, t);
     steps.push({ at: t + 250, submit: true });
     steps.push({ at: t + 700, text: '' });
