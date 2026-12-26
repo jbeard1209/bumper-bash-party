@@ -583,9 +583,9 @@ function renderHUD(m) {
   if (tip) {
     const l = S.locals[0], p = l && m.p[l.seat];
     const id = p && !p.out && (l.armed || S.drag) && !S.over ? p.hand[S.drag ? S.drag.s : l.sel] : '';
-    if (tip.dataset.k !== (id || '')) { tip.dataset.k = id || ''; if (id) tip.innerHTML = tipHTML(id); S.tipAt = performance.now(); document.body.classList.toggle('holding', !!id); }
-    // on an upright phone the tip sits over the far end of the board: show it for a few seconds after you pick the card, then get out of the way
-    const tipOn = !!id && !(innerWidth < 700 && innerHeight > innerWidth && performance.now() - (S.tipAt || 0) > 3200);
+    if (tip.dataset.k !== (id || '')) { tip.dataset.k = id || ''; tip.innerHTML = id ? tipHTML(id) : ''; S.tipAt = performance.now(); document.body.classList.toggle('holding', !!id); }
+    // on phones the tip is a slim strip in its own slot (above the hand upright, under the board sideways): it never covers the board
+    const tipOn = !!id;
     if (tip.classList.contains('on') !== tipOn) tip.classList.toggle('on', tipOn);
   }
   S.locals.forEach((l, j) => {
@@ -629,7 +629,11 @@ function measureInsets() {
   if (!top || !hands) return;
   const a = top.getBoundingClientRect(), b = hands.getBoundingClientRect();
   const side = getComputedStyle(hands).flexDirection === 'column' && S.locals.length === 1;
-  if (side) view.setInsets(Math.round(a.bottom / 8) * 8, 0, Math.round((innerWidth - b.left) / 8) * 8);
+  if (side) {
+    // sideways phone: the card tip is a strip along the bottom edge, left of the hand. The board is laid out above it.
+    const tip = $('#ctip'); const strip = TOUCHY && tip && innerHeight <= 500; if (strip) tip.style.maxWidth = Math.round(b.left - 16) + 'px';
+    view.setInsets(Math.round(a.bottom / 8) * 8, strip ? (b.left >= 540 ? 48 : 64) : 0, Math.round((innerWidth - b.left) / 8) * 8);
+  }
   else {
     // upright phone in the tutorial: the lesson card sits above the board, never on it
     const les = S.tut && $('#tut.lesson'); const tb = les && innerHeight > innerWidth ? Math.max(a.bottom, les.getBoundingClientRect().bottom + 4) : a.bottom;
