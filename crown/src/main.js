@@ -106,31 +106,29 @@ function zonePic(id, cls = 'pat') {
 // how each card meets the others, drawn on the card itself: green rings = what it beats (for its cost),
 // red rings = what beats it. No hidden bonuses: every counter comes from something you can see (three bodies
 // against one big hit, a swing or boulder that hits an area, a jump that lands on the shooter, a huge single stab
-// against a big body). Measured Dec 21 as PURE FIGHTS: equal energy a side, kings far away, 64 random starting
-// line-ups, three times over. Listed strongest first; only matchups with the same clear winner all three times.
+// against a big body). Measured Dec 26 (new costs) as PURE FIGHTS: equal energy a side, kings far away, random starting
+// line-ups both ways round. Listed strongest first; tests/counters.mjs checks every ring on every change.
 const MATCH = {
   scout:    { g: [], b: ['pike', 'hopper'] },
-  wall:     { g: ['scout', 'lancer'], b: ['ram', 'hopper'] },
-  pike:     { g: ['assassin', 'lancer', 'ram'], b: ['catapult', 'archer', 'champion'] },
-  archer:   { g: ['pike', 'assassin'], b: ['hopper', 'champion', 'lancer', 'ram'] },
-  hopper:   { g: ['catapult', 'archer'], b: ['ram'] },
-  lancer:   { g: ['archer'], b: ['pike', 'assassin'] },
-  assassin: { g: ['ram', 'lancer', 'champion'], b: ['pike', 'archer', 'catapult'] },
-  ram:      { g: ['catapult', 'hopper', 'archer'], b: ['pike', 'assassin'] },
-  catapult: { g: ['pike', 'assassin'], b: ['ram', 'hopper', 'champion'] },
-  champion: { g: ['pike', 'archer', 'catapult'], b: ['assassin'] },
+  pike:     { g: ['lancer', 'assassin'], b: ['catapult', 'champion', 'archer'] },
+  archer:   { g: ['assassin', 'pike', 'hopper'], b: ['champion', 'lancer'] },
+  hopper:   { g: ['catapult'], b: ['lancer', 'ram', 'champion'] },
+  lancer:   { g: ['hopper', 'archer'], b: ['ram', 'champion', 'pike'] },
+  assassin: { g: ['catapult', 'hopper', 'ram'], b: ['archer', 'pike'] },
+  ram:      { g: ['lancer', 'hopper', 'catapult'], b: ['assassin'] },
+  catapult: { g: ['pike'], b: ['ram', 'assassin', 'champion'] },
+  champion: { g: ['pike', 'hopper', 'lancer', 'archer'], b: ['assassin'] },
   keg:      { g: ['pike', 'archer', 'hopper'], b: [] },
 };
 // one plain line per card, shown while you hold it: what it is and WHY it wins what it wins
 const TIP = {
-  scout: 'Fast, never fights. Paints every square it runs over.',
-  wall: 'Stands still for 20 s and blocks paths and shots.',
+  scout: 'Fast, never fights. Every square it touches turns your colour at once, enemy ground too.',
   pike: 'Three soldiers for one card. A big single hit only kills one of them. Area hits hurt all three.',
-  archer: 'Shoots the first enemy up to 4 squares ahead and backs away. Dies fast once caught.',
-  hopper: 'Jumps over the front line and hits for 5 the moment it lands. Made to catch shooters.',
+  archer: 'Shoots the first enemy up to 4 squares away, over your own pieces. Lines up its shot and backs away. Dies fast once caught.',
+  hopper: 'Jumps over the front line and hits for 5 the moment it lands. One landing ends an Archer or a hurt Catapult.',
   lancer: 'Fastest piece. First hit after a run-up is a 6-damage charge that knocks a small piece back.',
-  assassin: 'One huge stab of 10 on one enemy. Two stabs fell a Ram. Wasted on small soldiers.',
-  ram: 'The tank: 20 health, one hit of 6 every 3 s. Soaks up shots. A crowd wears it down.',
+  assassin: 'One huge stab of 10 on one enemy. Two stabs fell a Ram or a Champion. Wasted on small soldiers.',
+  ram: 'The tank: 20 health, one hit of 6 every 3 s. Soaks up shots and charges. Big stabs bring it down.',
   catapult: 'Lobs a boulder 2 to 4 ahead: 2 damage to a whole 3x3. Blind up close, so guard it.',
   champion: 'Big tank whose every swing hits ALL enemies round it. Crowds melt. One at a time.',
   keg: 'Throw anywhere: 6 damage to every enemy in the 3x3. Never a king.',
@@ -393,23 +391,25 @@ function showHow() {
     <div class="steps">
       <div class="st"><b>1</b><h3>Take ground</h3><p>Squares your pieces walk over or cover turn your colour and <b>stay</b> yours. You can drop on any square of your colour, so ground is how you get close.</p></div>
       <div class="st"><b>2</b><h3>Reach a king</h3><p>You can drop on any square in your colour, anywhere on the board, except the squares touching an enemy king (those show a red dotted rim): the last step you have to walk. Its flag goes up black when your fighters are close.</p></div>
-      <div class="st"><b>3</b><h3>Hold the square</h3><p>A fighting piece standing next to an enemy king for <b>${RULES.breach} s</b> takes it (the flag turns red). A defending fighter right next to the attacker pauses the clock. The king hits back, weakly. Last king standing wins; at the bell, the most ground wins. Level on ground at the bell is sudden death: the first side to pull ahead wins. There are no draws.</p></div>
+      <div class="st"><b>3</b><h3>Hold the square</h3><p>A fighting piece standing next to an enemy king for <b>${RULES.breach} s</b> takes it (the flag turns red). A defending fighter right next to the attacker slows the clock to half speed, so a defender buys time but has to win the fight. A piece you have just placed takes a second to arrive: until then it cannot be hurt and cannot act. The king hits back, weakly. Last king standing wins; at the bell, the most ground wins. Level on ground at the bell is sudden death: the first side to pull ahead wins. There are no draws.</p></div>
     </div>
     <ul class="rules">
       <li><b>Every card is in your hand.</b> You can play any of them except the one you just played. Energy charges ${Math.round(1 / RULES.enRate * 10) / 10} s a point, twice as fast in the last minute, and faster for each gold well you hold.</li>
       <li><b>How every piece thinks</b> (the same rules, in this order, every time):
         <ol class="prules">
           <li><b>Strike:</b> an enemy piece in reach, whichever way it is, gets hit. The nearest first; if two are as near, the one with less health. The piece turns to face it. The Champion’s swing hits every enemy in its reach; the Hopper strikes the moment it lands.</li>
-          <li><b>Archer and Catapult step back</b> from an enemy fighter right next to them, then shoot. They never walk up to a fight.</li>
+          <li><b>Archer and Catapult step back</b> from an enemy fighter right next to them, then shoot. The Archer shoots over your own pieces.</li>
           <li><b>Take the king's side:</b> a fighting piece that can step next to an enemy king does, and stays there.</li>
-          <li><b>Go for the nearest enemy</b> within ${RULES.sight} squares, in any direction, even right behind it.</li>
+          <li><b>Guard your own king:</b> a piece within ${RULES.guard} squares of its own king turns back for an enemy fighter standing next to that king.</li>
+          <li><b>Go for the nearest enemy</b> within ${RULES.sight} squares, in any direction, even right behind it. The Archer steps sideways to line up its shot instead.</li>
+          <li><b>Go for a king in sight:</b> with no enemy piece to deal with, a fighting piece within ${RULES.kingSight} squares of an enemy king walks to it, whichever way it was facing.</li>
           <li><b>Otherwise walk the way you aimed it</b>, stepping round anything in the way. When that way runs out it turns for the nearest enemy king.</li>
-        </ol>The Wall never moves; the Runner never fights and just runs on.</li>
+        </ol>The Runner never fights and just runs on, turning every square it touches your colour.</li>
       <li><b>Placing:</b> tap a card, then tap a square. The piece faces the nearest enemy, or their king, by itself; press and swipe on the square to aim it yourself. The setup screen has two other ways (one drag, or four big arrows) under <b>Placing a piece</b>.</li>
       <li>If you switch on the Fall back button in the setup, <kbd>R</kbd> (2 energy) turns all your pieces for home for 6 s.</li>
       <li><b>You only choose the start:</b> where a piece lands and which way it sets off. After that it plays itself: when its way runs out (an edge, a rock, nothing to do) it turns for the nearest enemy king.</li>
       <li><b>The line under every piece's tag</b> says how it fights: ✊ hits next to it · 🎯4 shoots 4 squares · 💥3x3 lobs a splash · ⤴ hops over pieces · »6 charge hit · ⟲ turns to strike · ⟲all every swing hits everything in reach · ×3 three soldiers for one card · 🛡 tank or blocker · 🏃 no attack (the line shows on the piece under your pointer). No hidden bonuses: who beats whom comes from reach, speed and size. Big pieces are tough, small ones are fragile; the Hopper floats because it jumps over things.</li>
-      <li><b>Why one piece beats another</b> is always something you can see. <b>Many small bodies</b> (Pikemen) beat a piece with one big hit, because each hit only kills one soldier. <b>Area hits</b> (Catapult, Champion, Firebomb) beat many small bodies. <b>The Hopper</b> jumps the front line and lands on shooters. <b>The Assassin’s</b> single huge stab kills big pieces and is wasted on small ones. <b>Tanks</b> (Ram, Champion) soak up shots, so shooters lose to them. None of these is a sure thing: a hurt piece, a helper beside it, or where you place it can turn the fight round.</li>
+      <li><b>Why one piece beats another</b> is always something you can see. <b>Many small bodies</b> (Pikemen) beat a piece that lives on one big hit (Lancer, Assassin), because each hit only kills one soldier. <b>Area hits</b> (Catapult, Champion, Firebomb) beat many small bodies. <b>The Hopper</b> jumps the front line and lands on shooters. <b>The Assassin’s</b> single huge stab kills big pieces and is wasted on small ones. <b>Tanks</b> (Ram, Champion) soak up shots, so shooters lose to them. None of these is a sure thing: a hurt piece, a helper beside it, or where you place it can turn the fight round.</li>
       <li><b>Zoom in</b> to watch a fight up close: pinch the trackpad or the screen, or use the + and − buttons under pause. Zoomed in, a two-finger scroll moves the view.</li>
       <li><b>One spell:</b> the Firebomb. Throw it anywhere; it bursts a moment later and hurts every enemy piece in a 3x3. It never hurts a king.</li>
       <li>Every piece shows its health left out of its full health (7/18). On each card, <b style="color:#3ee37f">green rings</b> show what it beats and a <b style="color:#ff6a80">red ring</b> what beats it; hold a card to read them by name. The Cards page lists every number.</li>
@@ -430,45 +430,46 @@ function showHow() {
 const GUIDE_BEATS = ['pike', 'hopper', 'archer', 'assassin', 'catapult', 'lancer', 'ram', 'champion'];
 const GUIDE_WHY = {
   pike: 'Three bodies. One big hit kills one soldier and the other two keep stabbing. Anything that hits an area gets all three.',
-  hopper: 'Jumps the front line and hits for 5 as it lands, right beside the shooter. Thin health: a tank shrugs it off.',
-  archer: 'Hurts pieces while they walk in. Dies in one hit, so anything fast or tough that reaches it wins.',
+  hopper: 'Jumps the front line and hits for 5 as it lands, right beside a Catapult that cannot shoot back. Thin health: a charge, a tank or a sweep ends it.',
+  archer: 'Hurts pieces while they walk in, over the heads of your own. Fragile, so anything fast or tough that reaches it wins.',
   assassin: 'One stab of 10: two of them fell a Ram. Into a 4-health soldier most of it is wasted, and it is a long wait for the next.',
   catapult: 'Every boulder hits a whole 3x3. Cannot shoot the square next to it, so divers and tanks walk in.',
-  lancer: 'The fastest piece: gets to a shooter and charges for 6. Three small bodies soak the charge up, and an Assassin survives it and stabs back.',
-  ram: 'Twenty health soaks up arrows and boulders. One slow hit is wasted on small soldiers; big stabs cut it down.',
-  champion: 'Each swing hits everything round it, so crowds melt. Its 2 a swing is slow work against one tough piece with a big stab.',
+  lancer: 'The fastest piece: gets to a shooter or a Hopper and charges for 6. Three small bodies soak the charge up, and tanks are too heavy to knock back.',
+  ram: 'Twenty health soaks up arrows, boulders and charges. Two Assassin stabs cut it down before its second hit.',
+  champion: 'Each swing hits everything round it, so crowds and divers melt. Two Assassin stabs fell it.',
 };
 function showGuide(back = showTitle) {
   const nm = (id) => `<b style="color:${KIND_CSS[id]}">${esc(CARDS[id].name)}</b>`;
-  const bar = (label, pct, note = '') => `<div class="gbar"><span>${label}</span><i><u style="width:${pct}%;background:${pct >= 48 ? '#46d39a' : pct >= 20 ? '#ffc83d' : '#ff6a80'}"></u></i><b>${pct}%</b>${note ? `<small>${note}</small>` : ''}</div>`;
+  const bar = (label, pct, note = '') => `<div class="gbar"><span>${label}</span><i><u style="width:${pct}%;background:${pct >= 48 ? '#46d39a' : '#ffc83d'}"></u></i><b>${pct}%</b>${note ? `<small>${note}</small>` : ''}</div>`;
   screen(`<div class="panel how guide"><h2>Pro guide</h2>
-    <p class="sub">Measured on today's rules: <b>100 Master against Master matches</b>, 100 Normal against Normal, and thousands of straight fights between every piece and every group. At the top, half of all matches are over in <b>78 seconds</b>.</p>
+    <p class="sub">Measured on today's rules (Dec 26): bot matches at four levels and thousands of straight fights between every piece and every group. Between two Master bots, half of all matches are over in <b>76 seconds</b>.</p>
     <div class="gsec"><h3><em>1</em> Start with a Runner</h3>
-      <p>The Runner costs 1, so it is out first, and the lane it paints is where your next pieces can land. In Master matches one card in three is a Runner. Waiting for 3 or 4 energy before your first card gives that lane away.</p></div>
+      <p>The Runner costs 1, so it is out first, and the lane it paints is where your next pieces can land. Every square it touches turns your colour at once, enemy ground too. Waiting for 3 or 4 energy before your first card gives that lane away.</p></div>
     <div class="gsec"><h3><em>2</em> Ground is your reach</h3>
       <p>You can drop on any square of your colour. Every square you paint moves your whole army forward, and takes a landing square away from the other side. Keep a Runner going whenever you have 1 energy spare.</p></div>
     <div class="gsec"><h3><em>3</em> How kings actually fall</h3>
-      <p>Who was holding the square when the king fell, in 100 Master matches:</p>
-      ${bar('Pikemen', 65)}${bar('Hopper', 22)}${bar('Assassin', 6)}${bar('Everything else', 7)}
-      <p>The hold is ${RULES.breach} seconds, long enough for the defender to answer once. So bring two things: three Pikemen cannot all be paused by one defender, and a second card beside the first usually decides it.</p></div>
+      <p>Who was holding the square when the king fell, between Master bots. No single piece does it any more:</p>
+      ${bar('Ram', 25)}${bar('Hopper', 21)}${bar('Lancer', 21)}${bar('Everything else', 33)}
+      <p>The hold is ${RULES.breach} seconds, long enough for the defender to answer once. So bring two things: a defender beside your piece only slows the clock to half speed, so a second card that removes the defender usually decides it.</p></div>
     <div class="gsec"><h3><em>4</em> What beats what, and why</h3>
       <p>A straight fight, equal energy on each side, kings out of reach, 64 random starting line-ups, three times over. Only matchups that came out the same way every time are listed, strongest first. There are no hidden bonuses: the reason is always something you can see.</p>
       <div class="gtab">${GUIDE_BEATS.map((id) => `<div class="gr"><span class="gn">${chip(id, '')}${esc(CARDS[id].name)}</span><span class="gg">beats ${MATCH[id].g.map((k) => chip(k, 'g') + esc(CARDS[k].name)).join(' ') || 'nothing for sure'}</span><span class="gb">loses to ${MATCH[id].b.map((k) => chip(k, 'b') + esc(CARDS[k].name)).join(' ') || 'nothing for sure'}</span><small class="gw">${esc(GUIDE_WHY[id])}</small></div>`).join('')}</div></div>
     <div class="gsec"><h3><em>5</em> No counter is a sure thing</h3>
-      <p>Counters come in strengths. Catapult against Pikemen is close to a wipe. Most are medium: the winner keeps a quarter to half of its health. Some are narrow, like Champion against Catapult.</p>
-      <ul><li><b>Health flips them.</b> When the piece that should win starts at half health, it loses in 14 of the 19 counters on the cards. A hurt Ram loses to the Archer it normally walks through.</li>
+      <p>Counters come in strengths. Catapult against Pikemen is close to a wipe. Most are medium: the winner keeps a quarter to half of its health. Some are narrow, like Assassin against Champion.</p>
+      <ul><li><b>Health flips them.</b> When the piece that should win starts at half health, it loses in 15 of the 22 counters on the cards. A hurt Ram loses to the Archer it normally walks through.</li>
       <li><b>Placement flips them.</b> In fights between mixed groups worth the same energy, just changing where the pieces stood changed the winner in more than half of them.</li>
       <li><b>So finish what is hurt</b>, and do not trust a piece that has already been in a fight.</li></ul></div>
     <div class="gsec"><h3><em>6</em> Play groups, not single cards</h3>
-      <ul><li>${nm('ram')} in front, ${nm('archer')} behind. Alone, an Archer loses to a Hopper. Behind a Ram, the pair held level against a Hopper, a second Hopper and Pikemen together.</li>
+      <ul><li>${nm('ram')} in front, ${nm('archer')} behind: the Archer shoots over the Ram. Alone, an Archer is about even with a Hopper. Behind a Ram, the pair clearly beat a Hopper and Pikemen worth the same energy.</li>
       <li>${nm('pike')} in front of a ${nm('catapult')}: the soldiers keep divers busy while the boulders land.</li>
       <li>${nm('champion')} with a ${nm('hopper')}: the Champion clears the crowd, the Hopper jumps to whatever shoots at it.</li>
-      <li>Answer a group with an area hit: Catapult, Champion or the Firebomb. Answer one big piece with Pikemen or an Assassin.</li></ul></div>
+      <li>Answer a group with an area hit: Catapult, Champion or the Firebomb. Answer one big piece with an Assassin, and a Lancer or an Assassin with Pikemen.</li></ul></div>
     <div class="gsec"><h3><em>7</em> Defend early, not at the throne</h3>
-      <p>Fight for the middle so their colour never reaches you. If a fighter does get beside your king, drop your own fighter right next to it: that pauses the clock while yours finishes it off.</p></div>
-    <div class="gsec"><h3><em>8</em> What the best bot plays (and what it misses)</h3>
-      ${bar('Pikemen', 38)}${bar('Runner', 32)}${bar('Hopper', 20)}${bar('Firebomb', 5)}${bar('All six other cards', 5)}
-      <p>Master plays cheap and fast: it only looks 6 seconds ahead, so it never saves up. That is a limit of the bot, not proof the big cards are weak. In 100 Normal matches, where the bot follows a plan and saves for it, kings fell to a <b>Ram 25</b> times, <b>Pikemen 24</b>, a <b>Champion 22</b> and a Hopper 12. Against people, a Champion or a Ram with support is a real way to win.</p></div>
+      <p>Fight for the middle so their colour never reaches you. If a fighter does get beside your king, drop your own fighter right next to it: that slows the clock to half speed while yours finishes it off.</p></div>
+    <div class="gsec"><h3><em>8</em> What the best bot plays</h3>
+      <p>Share of all the energy a Master bot spends, by card. No card is the answer to everything any more (Pikemen and Hopper used to take three quarters between them):</p>
+      ${bar('Hopper', 19)}${bar('Pikemen', 17)}${bar('Lancer', 14)}${bar('Runner', 12)}${bar('Catapult', 11)}${bar('Assassin', 8)}${bar('Ram', 6)}${bar('Archer', 6)}${bar('Firebomb', 5)}${bar('Champion', 2)}
+      <p>The bots now save up when a bigger card is worth the wait. A bot allowed only Pikemen and Runners loses to the full bot 5 times in 6. The Champion is the one card the bots underplay: when one does come out, its side wins more often than not.</p></div>
     <div class="row"><button class="btn ghost big" id="gtut">Play the tutorial</button><button class="btn go big" data-back>Got it</button></div></div>`);
   $('[data-back]').addEventListener('click', () => { sfx('click'); back(); });
   $('#gtut').addEventListener('click', () => { sfx('click'); startTutorial(); });
@@ -1058,7 +1059,7 @@ function handleEvent(e) {
     case 'sudden': toast('<b>Sudden death!</b> Level on ground: the next side to pull ahead wins.'); sfx('count'); break;
     case 'breach': {
       const by = e.by >= 0 ? e.by : -1;
-      if (mine(e.side)) { sfx('lost'); rumble(0.4, 90); announce(`⚑ Your king is under attack! ${RULES.breach} s`, 'big warn', 1600); hintOnce('breach', `An enemy fighter is next to your king. Kill it, push it off, or drop a fighter right next to it (that pauses the clock) before the ${RULES.breach} s run out.`); }
+      if (mine(e.side)) { sfx('lost'); rumble(0.4, 90); const first = !S.tut && !ls('cs3_hint_breach'); if (!first) announce(`⚑ Your king is under attack! ${RULES.breach} s`, 'big warn', 1600); hintOnce('breach', `⚑ Your king is under attack! An enemy fighter is next to it. Kill it, push it off, or drop a fighter right next to it (that slows the clock to half speed) before the ${RULES.breach} s run out.`); } // the first time ever the hint says it: the banner on top of the hint was unreadable on a phone
       else if (by >= 0 && (mine(by) || mineK(teamOf(m, by)))) { sfx('pickup'); announce(`⚑ Hold it! ${RULES.breach} s to take ${who(e.side)}’s king`, 'gold', 1500); }
       break;
     }
@@ -1332,8 +1333,8 @@ const TUT = [
     p: () => 'Rival Pikemen are coming. Your pieces hit the nearest enemy they can reach, in any direction. Every piece shows its name and health. Place a fighter near them.',
     enter: (m, T) => { tutClear(m, 1); tutSpawn(m, 'pike', 9, 5); T.grp = tutSpawn.ids; },
     done: (m, p, T) => T.grp.every((id) => !m.unit(id) || m.unit(id).hp <= 0) },
-  { h: 'Many small beat one big', allow: ['pike'],
-    p: () => `A Ram: ${CARDS.ram.hp} health and one huge hit every ${CARDS.ram.cd} seconds. One slow hit only kills one small soldier at a time. Surround it with Pikemen (three soldiers for 2 energy) until it falls.`,
+  { h: 'A big stab beats a big body', allow: ['assassin'],
+    p: () => `A Ram: ${CARDS.ram.hp} health, too much for small hits. The Assassin stabs for ${CARDS.assassin.dmg}: two stabs and the Ram falls. Place an Assassin close to it.`,
     enter: (m, T) => { tutClear(m, 1); T.foe = tutSpawn(m, 'ram', 9, 5); },
     done: (m, p, T) => !m.unit(T.foe) || m.unit(T.foe).hp <= 0 },
   { h: 'Firebomb a group', allow: ['keg'],
@@ -1341,7 +1342,7 @@ const TUT = [
     enter: (m, T) => { tutClear(m); tutSpawn(m, 'pike', 12, 5, 4); T.grp = tutSpawn.ids; for (const id of T.grp) { const u = m.unit(id); if (u) u.frozen = 600; } },
     done: (m, p, T) => T.grp.every((id) => !m.unit(id) || m.unit(id).hp <= 0) },
   { h: 'Save your king', allow: FIGHTERS,
-    p: () => `An enemy fighter beside your king starts a ${RULES.breach} second clock: the red ring. Place a fighter of your own right next to it. That pauses the clock, and your piece finishes it off.`,
+    p: () => `An enemy fighter beside your king starts a ${RULES.breach} second clock: the red ring. Place a fighter of your own right next to it. That halves the clock’s speed while your piece finishes it off.`,
     enter: (m, T) => { tutClear(m); const t = m.b.thrones[0]; T.foe = tutSpawn(m, 'hopper', t.x + 1, t.y, 4); },
     tick: (m) => { const p = m.p[0]; if (p.breach > RULES.breach - 1.2) p.breach = RULES.breach - 1.2; }, // the king cannot fall in a lesson
     done: (m, p, T) => (!m.unit(T.foe) || m.unit(T.foe).hp <= 0) && p.breach <= 0.05 },

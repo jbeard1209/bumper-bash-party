@@ -51,6 +51,7 @@ jobs:
           node crown/tests/review.mjs
           node crown/tests/rules.mjs
           node crown/tests/counters.mjs
+          node crown/tests/usage.mjs
           node wobble-rush/tests/rules.mjs
           node wobble-rush/tests/school.mjs
           node turbo-goal/tests/tutorial.test.mjs

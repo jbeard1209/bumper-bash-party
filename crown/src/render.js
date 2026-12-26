@@ -1015,7 +1015,7 @@ export class View {
       const [x, y] = this.toScreen(this.gx(sh.x), 0.5, this.gz(sh.y));
       g.font = `800 ${10 * sc}px system-ui`; g.lineWidth = 3 * sc; g.strokeStyle = 'rgba(40,20,70,.85)'; g.fillStyle = o >= 0 ? TEAM[o].css : '#ffc83d';
       const pct = Math.round(RULES.wellBoost * 100); const mineW = o >= 0 && (this.local || []).some((q) => (m.key ? m.key[q] : q) === o);
-      const txt = o < 0 ? `⚡ well: +${pct}% energy` : mineW ? `⚡ yours: +${pct}% energy` : `⚡ theirs: +${pct}% energy`; g.strokeText(txt, x, y + 14 * sc); g.fillText(txt, x, y + 14 * sc);
+      const txt = o < 0 ? `⚡ +${pct}% energy` : mineW ? `⚡ yours +${pct}%` : `⚡ theirs +${pct}%`; g.strokeText(txt, x, y + 14 * sc); g.fillText(txt, x, y + 14 * sc);
     }
     // damage numbers
     for (const f of this.floats) {
@@ -1076,7 +1076,8 @@ export class View {
         const left = Math.max(0, RULES.breach - p.breach), r = 17 * sc;
         g.fillStyle = 'rgba(40,0,10,.8)'; g.beginPath(); g.arc(x, y + 8 * sc, r + 3 * sc, 0, Math.PI * 2); g.fill();
         g.lineWidth = 4 * sc; g.strokeStyle = p.cont ? '#b9b0d6' : '#ff2a3d'; g.beginPath(); g.arc(x, y + 8 * sc, r, -Math.PI / 2, -Math.PI / 2 + (p.breach / RULES.breach) * Math.PI * 2); g.stroke();
-        g.font = `400 ${17 * sc}px 'Lilita One', 'Arial Black', sans-serif`; g.fillStyle = p.cont ? '#cfc8e6' : '#fff'; g.fillText(p.cont ? '❚❚' : left.toFixed(1), x, y + 9 * sc);
+        g.font = `400 ${17 * sc}px 'Lilita One', 'Arial Black', sans-serif`; g.fillStyle = p.cont ? '#cfc8e6' : '#fff'; g.fillText(left.toFixed(1), x, y + 9 * sc);
+        if (p.cont) { g.font = `800 ${9 * sc}px system-ui`; g.fillStyle = '#cfc8e6'; g.fillText(RULES.contest > 0 ? 'SLOWED' : 'HELD', x, y + 34 * sc); }
       }
     });
   }

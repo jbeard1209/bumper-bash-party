@@ -1,6 +1,6 @@
 // Rule test for the piece rules and the bell (node crown/tests/rules.mjs). Exits 1 on any failure.
 //  1. a piece goes for an enemy behind it (within sight)   2. no match ends in a draw: level at the bell = sudden death
-import { Match, RULES, CARDS, rng } from '../src/sim.js';
+import { Match, RULES, CARDS, ALL_CARDS, DIRS, rng, makePuzzleBoard } from '../src/sim.js';
 import { makeCpu } from '../src/ai.js';
 
 let failed = 0;
@@ -15,6 +15,63 @@ for (const gap of [1, 2, 3]) {
   for (let i = 0; i < 160; i++) { m.step(0.05); for (const e of m.ev) if (e.e === 'hit' && e.id === me.id) hits++; m.ev.length = 0; }
   check(`an enemy ${gap} behind a Pikeman gets attacked within 8 s`, hits > 0 && w.hp < w.max, `${hits} strikes, enemy ${Math.max(0, w.hp)}/${w.max}`);
 }
+
+// ---- Dec 26: the bugs the owner reported while playing, each pinned by a check ----
+const bare = (seed = 3) => new Match([{ name: 'a' }, { name: 'b' }], { seed, opening: false, board: makePuzzleBoard({ key: 't', W: 21, H: 11, rocks: [], shrines: [], thrones: [[1, 5], [19, 5]] }) });
+const run = (m, secs, each) => { for (let i = 0; i < secs * 20 && !m.over; i++) { m.step(0.05); if (each) each(); m.ev.length = 0; } };
+const last = (m) => m.units[m.units.length - 1];
+
+console.log('the Runner paints as it runs');
+{ const m = bare(); for (let x = 8; x <= 14; x++) m.paint[m.idx(x, 2)] = 1; m.territory();           // a strip of enemy ground
+  m.spawn(0, 'scout', 6, 2, 0); run(m, 8);
+  let mine = 0; for (let x = 8; x <= 14; x++) if (m.paint[m.idx(x, 2)] === 0) mine++;
+  check('enemy squares a Runner crosses turn its colour at once', mine >= 6, `${mine} of 7 squares`);
+  const m2 = bare(); m2.spawn(0, 'scout', 16, 4, 0); run(m2, 6); let home = 0; for (let i = 0; i < m2.paint.length; i++) if (m2.b.home[1][i] && m2.paint[i] !== 1) home++;
+  check('home squares round a king never change colour', home === 0); }
+
+console.log('a piece that is still arriving');
+{ check('a fresh piece cannot be hurt for its first second (RULES.freshSafe)', RULES.freshSafe === true);
+  for (const id of ['hopper', 'lancer', 'assassin', 'ram', 'champion']) {
+    const m = bare(); const a = m.spawn(0, id, 10, 5, 0); a.load = 0; a.cd = 0; a.mvT = 999; run(m, 2);     // a ready piece, standing
+    const b = m.spawn(1, id, 11, 5, 4); b.mvT = 999; let hurtEarly = false;
+    run(m, 60, () => { if (b.load > 0 && b.hp < b.max) hurtEarly = true; });
+    check(`${CARDS[id].name} dropped next to a ready ${CARDS[id].name}: an even fight, both fall together`, !hurtEarly && a.hp <= 0 && b.hp <= 0, `stander ${Math.max(0, a.hp)}/${a.max}, newcomer ${Math.max(0, b.hp)}/${b.max}`);
+  }
+  const m = bare(); m.spawn(1, 'ram', 10, 5, 4); const r = last(m); r.load = 0; r.mvT = 999; m.spawn(0, 'pike', 9, 5, 0); const pk = last(m);
+  run(m, 0.9); check('nothing strikes a piece while it arrives, and it holds no king clock yet', pk.hp === pk.max && r.cd <= 0); }
+
+console.log('going for a king');
+{ const m = bare(); m.spawn(0, 'hopper', 12, 0, 0); const h = last(m); h.load = 0;                       // aimed along the top edge, past the king
+  let gate = false; run(m, 14, () => { if (m.gateOf(0, m.idx(h.x, h.y)) >= 0) gate = true; });
+  check(`a fighter that comes within ${RULES.kingSight} squares of an enemy king walks to it (was: walked past)`, gate, `ended at ${h.x},${h.y}`);
+  const m3 = new Match([{}, {}, {}], { seed: 4, opening: false }); const t0 = m3.b.thrones[0]; const f = m3.b.face[0];
+  const u = m3.spawn(0, 'lancer', t0.x + DIRS[f][0] * 2, t0.y + DIRS[f][1] * 2, f); u.load = 0;        // 3 players: straight up the middle
+  let g3 = false, tk = 0; run(m3, 40, () => { if (m3.gateOf(0, m3.idx(u.x, u.y)) >= 0) g3 = true; tk = m3.t; });
+  check('3 players: a piece sent up the middle turns for a king instead of walking out the far side', g3 || m3.over, `at ${u.x},${u.y} after ${tk.toFixed(0)} s`);
+  const mg = bare(); mg.spawn(1, 'ram', 2, 4, 4); const raider = last(mg); raider.load = 0;              // an enemy Ram at my king
+  mg.spawn(0, 'assassin', 6, 5, 0); const d = last(mg); d.load = 0; let struck = false;                 // my Assassin, aimed away
+  run(mg, 7, () => { for (const e of mg.ev) if (e.e === 'hit' && e.id === d.id && e.to === raider.id) struck = true; });
+  check(`a piece within ${RULES.guard} squares of its own king turns back for a fighter at that king`, struck, `raider ${Math.max(0, raider.hp)}/${raider.max}`); }
+
+console.log('the Archer');
+{ const m = bare(); m.spawn(0, 'archer', 8, 5, 0); const a = last(m); a.load = 0; m.spawn(1, 'ram', 11, 4, 4); const r = last(m); r.load = 0; r.mvT = 999; // a knight's move off its lines
+  let hit = 0; run(m, 5, () => { for (const e of m.ev) if (e.e === 'hit' && e.id === a.id) hit++; });
+  check('an enemy in range but off its firing lines: the Archer steps to line it up and shoots (was: stood or walked on)', hit >= 1, `${hit} arrows in 5 s`);
+  const m2 = bare(); m2.spawn(0, 'archer', 8, 5, 0); const a2 = last(m2); a2.load = 0; a2.mvT = 999; m2.spawn(0, 'ram', 9, 5, 0); const mine = last(m2); mine.load = 0; mine.mvT = 999;
+  m2.spawn(1, 'ram', 11, 5, 4); const foe = last(m2); foe.load = 0; foe.mvT = 999; run(m2, 3);
+  check('the Archer shoots over your own piece in front of it (Ram in front, Archer behind)', foe.hp <= foe.max - CARDS.archer.dmg, `enemy ${foe.hp}/${foe.max}`); }
+
+console.log('the clock at a king');
+{ const m = bare(); m.spawn(0, 'ram', 18, 4, 0); const at = last(m); at.load = 0; at.mvT = 999; at.cd = 999; run(m, 2); const open = m.p[1].breach;
+  m.spawn(1, 'ram', 17, 4, 0); const df = last(m); df.load = 0; df.mvT = 999; df.cd = 999; const b0 = m.p[1].breach; run(m, 2); const slow = m.p[1].breach - b0;
+  check('an undefended attacker fills the clock at full speed', Math.abs(open - 2) < 0.15, `${open.toFixed(2)} in 2 s`);
+  check(`a defender beside the attacker slows it to ${RULES.contest}x, it no longer stops it (was: frozen for as long as defenders kept coming)`, RULES.contest === 0.5 && Math.abs(slow - 1) < 0.15, `${slow.toFixed(2)} in 2 s`);
+  check('the king still hits back weakly: one enemy, 1 damage every 2 s', RULES.kingDmg === 1 && RULES.kingCd === 2 && !RULES.kingAll); }
+
+console.log('the hand');
+check('the Wall is out of the hand (0.0 plays a match in 200 bot matches)', !ALL_CARDS.includes('wall') && ALL_CARDS.length === 10, ALL_CARDS.join(' '));
+check('energy charges 15% slower than before (3.1 s a point, was 2.7)', Math.abs(1 / RULES.enRate - 3.1) < 0.01);
+check('the Runner lasts 20 s (was 15)', CARDS.scout.life === 20);
 
 console.log('no draws');
 const players = (n) => Array.from({ length: n }, (_, i) => ({ name: 'p' + i }));

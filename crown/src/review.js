@@ -19,8 +19,11 @@ export const LABELS = {
 };
 // a win or loss inside the look-ahead counts as this many points (kept modest: one lucky look in four must not
 // turn a fine move into a blunder)
-export const TUNE = { cap: 20 };
-const clampV = (v) => Math.max(-TUNE.cap, Math.min(TUNE.cap, v));
+export const TUNE = { cap: 30, graph: 40 };
+// a soft ceiling: values bend toward +-cap and never reach it, so the order of options is always kept. (Until Dec 26
+// this was a hard cut at 20: with a king under attack every option ran past it and looked the same, so walking away
+// from your own king graded as Best.)
+const clampV = (v) => Math.sign(v) * TUNE.cap * (1 - Math.exp(-Math.abs(v) / TUNE.cap));
 const same = (a, b) => a && b && a.card === b.card && a.x === b.x && a.y === b.y && (a.f === b.f || CARDS[a.card].kind === 'spell');
 
 export function labelFor(loss, lead) {
@@ -64,8 +67,8 @@ export function* gradeSteps(rec, view = rec.side, L = REVIEW_LEVEL) {
   if (bestO.wait && (label === 'mistake' || label === 'blunder')) label = loss > TH.mistake ? 'mistake' : 'good';
   // the timeline: how the board looked for the viewer just before this play
   const vView = view === side ? vWait : (yield* looks(s, view, null, L, 0, n, view)) / n;
-  const better = loss <= TH.best || bestO.c === played || label === 'good' ? null : bestO.wait ? { wait: true } : { card: bestO.c.card, x: bestO.c.x, y: bestO.c.y, f: bestO.c.f };
-  return { t: rec.t, side, card: rec.card, x: rec.x, y: rec.y, f: rec.f, vPlayed, vBest: top, vWait, vView, loss, lead, label, better };
+  const better = loss <= TH.best || bestO.c === played || (bestO.wait && label === 'good') ? null : bestO.wait ? { wait: true } : { card: bestO.c.card, x: bestO.c.x, y: bestO.c.y, f: bestO.c.f };
+  return { t: rec.t, side, card: rec.card, x: rec.x, y: rec.y, f: rec.f, vPlayed, vBest: top, vWait, vView, loss, lead, label, better, waitBest: !!bestO.wait };
 }
 export function gradePlay(rec, view, L) { const g = gradeSteps(rec, view, L); let r = g.next(); while (!r.done) r = g.next(); return r.value; }
 

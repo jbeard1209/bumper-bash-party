@@ -183,7 +183,7 @@ export function showReview({ m, view, won, screen, onBack, sfx = () => {}, solo 
       if (n >= 16) R.acc = 0;
     }
     // the grade badge rides on the piece just played; the green one sits on the better square
-    for (const id of ['rvpin', 'rvpin2']) { const p = $(id); if (!p || !p.classList.contains('on')) continue; const [sx, sy] = v3.toScreen(v3.gx(+p.dataset.x), id === 'rvpin' ? 3.1 : 0.4, v3.gz(+p.dataset.y)); p.style.transform = `translate(${Math.round(sx)}px, ${Math.round(sy)}px) translate(-50%, -100%)`; }
+    for (const id of ['rvpin', 'rvpin2']) { const p = $(id); if (!p || !p.classList.contains('on')) continue; const [sx, sy] = v3.toScreen(v3.gx(+p.dataset.x), id === 'rvpin' ? 3.1 : 0.4, v3.gz(+p.dataset.y)); p.style.transform = `translate(${Math.round(sx)}px, ${Math.round(sy)}px) translate(-50%, ${id === 'rvpin' ? '-185%' : '-100%'})`; }
     if (Math.abs(R.sim.t - R.lineT) > 0.2) { R.lineT = R.sim.t; drawLine(); }
     return { m: R.sim, ui: R.ui };
   }
@@ -192,7 +192,7 @@ export function showReview({ m, view, won, screen, onBack, sfx = () => {}, solo 
   // the momentum graph: the viewer's advantage above the middle line, the rival's below; a marker follows the playback
   function drawLine() {
     const cv = $('rvline'); if (!cv) return;
-    const W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return; const x = fit(cv, W, H); const G = R.grades; const mid = H / 2, cap = TUNE.cap;
+    const W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return; const x = fit(cv, W, H); const G = R.grades; const mid = H / 2, cap = TUNE.graph;
     const X = (t) => 6 + (W - 12) * Math.min(1, t / Math.max(1, m.t)), Y = (v) => mid - Math.max(-cap, Math.min(cap, v)) / cap * (mid - 6);
     x.clearRect(0, 0, W, H);
     const rival = m.p.find((p) => p.side !== view && m.key[p.side] !== m.key[view]);

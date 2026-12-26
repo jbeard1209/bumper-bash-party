@@ -42,8 +42,9 @@ for (let g = 0; g < 5; g++) {
 }
 check('recording costs under 1 ms per play', cloneMs / plays < 1, `${(cloneMs / plays).toFixed(3)} ms`);
 check('no grade is better than the best option', all.every((q) => q.loss >= 0 && q.vPlayed <= q.vBest + 1e-9));
-check('the label matches the loss', all.every((q) => q.label === labelFor(q.loss, q.lead)));
-check('a better move is named exactly when the play was not Best', all.every((q) => (q.better === null) === (q.loss <= TH.best)));
+const soft = (q) => q.waitBest && q.loss > TH.best; // 'you should have waited' never grades worse than Good unless it is blunder-sized (then a Mistake)
+check('the label matches the loss', all.every((q) => (soft(q) ? q.label === (q.loss > TH.mistake ? 'mistake' : 'good') : q.label === labelFor(q.loss, q.lead))));
+check('a better move is named exactly when the play was not Best', all.every((q) => (q.better === null) === (q.loss <= TH.best || (soft(q) && q.label === 'good'))));
 check('a named better move is a different play (or waiting)', all.every((q) => !q.better || q.better.wait || q.better.card !== q.card || q.better.x !== q.x || q.better.y !== q.y || q.better.f !== q.f));
 const share = (l, k) => l.filter((q) => k.includes(q.label)).length / l.length;
 const mb = share(by.master, ['best', 'great']), nb = share(by.normal, ['best', 'great']);
