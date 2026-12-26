@@ -3,8 +3,8 @@
 // when they're hurt, play the objective, and aim like a person (reaction time,
 // a bit of shake that settles the longer they track you).
 import { findPath, canSee, CELL, sightGrid, rayMap } from './maps.js';
-import { eyeHeight, leanOffset } from './physics.js';
-import { WEAPONS } from './weapons.js';
+import { eyeHeight, leanOffset, stepNade, nadeDue } from './physics.js';
+import { WEAPONS, NADE } from './weapons.js';
 
 // five skill levels, from Rookie (slow to react, shaky aim) to Elite (fast, precise, aggressive)
 // (old aim, before Dec 20: react .8/.5/.34/.22/.06, err .17/.12/.09/.064/.028, head chance .02/.05/.12/.28/.7)
@@ -21,6 +21,15 @@ export const BOT_LEVELS = Object.keys(LEVELS);
 // Dec 20: aim came down a step and fight sense went up a step at every level, so a bot never shoots far
 // better than it thinks (the person: "super low IQ but excellent aim").
 const IQ = { rookie: 0.1, chill: 0.4, normal: 0.65, sharp: 0.85, elite: 0.95 };
+// Smart plays (Dec 26: the owner wanted the very good bots to think better, not aim better). Elite bots make
+// all of them, Sharp ones about half the time, nobody below. None of it uses anything a person could not know:
+//   - grenades are worked out before they are thrown (they land on the target or stay in the hand), and are
+//     used on someone who has sat in one spot, on a pair standing together, and on a spot they just ducked behind
+//   - outranged (a shotgun against a rifle down a long lane): break the sight line and come round, never a duel
+//   - an empty gun or a bad hit near cover: step behind it, reload, and come back out
+//   - a lost enemy is hunted where they were heading, round the side, with the gun already on the corner
+export const PLAYS = { grudge: true, nade: true, duck: true, range: false, lead: true, round: false, preaim: true, rest: true }; // each can be switched off to measure it
+export const SMART = { rookie: 0, chill: 0, normal: 0, sharp: 0.5, elite: 1 };
 // Temperament, separate from skill, so every level has its cautious and its reckless players
 export const BOT_STYLES = {
   anchor: { name: 'Anchor', label: 'CAUTIOUS', temper: -1, color: '#7fd4ff', blurb: 'Cautious: holds angles from cover, lets you come to them, falls back to heal.' },
@@ -33,7 +42,7 @@ const RANGE = { scatter: 7, smg: 11, rifle: 18, cannon: 16, rail: 32, pistol: 13
 export function newBrain(level, style = 'flanker') {
   const L = LEVELS[level] || LEVELS.normal;
   const b = {
-    iq: IQ[level] ?? 0.55, style: BOT_STYLES[style] ? style : 'flanker', temper: (BOT_STYLES[style] || BOT_STYLES.flanker).temper,
+    iq: IQ[level] ?? 0.55, smart: SMART[level] || 0, style: BOT_STYLES[style] ? style : 'flanker', temper: (BOT_STYLES[style] || BOT_STYLES.flanker).temper,
     retreat: null, retreatCd: 0, hold: null, vis: [],
     L, target: null, seen: new Map(), reactT: 0, trackT: 0, errX: 0, errY: 0,
     path: null, pathI: 0, pathGoal: null, repathT: 0, goalKind: null,
@@ -149,7 +158,8 @@ export function thinkBot(game, p, dt) {
       const lo = o.lean ? leanOffset(map, o) : null; // a peeking head can be seen even if the body is in cover
       const vis = canSee(map, eye, { x: o.x, y: o.y + (o.crouch ? 0.9 : 1.4), z: o.z }) || (lo && canSee(map, eye, { x: o.x + lo[0], y: o.y + (o.crouch ? 1.0 : 1.6), z: o.z + lo[1] }));
       if (!vis) continue;
-      B.seen.set(o.id, { x: o.x, y: o.y, z: o.z, t: game.time });
+      const was = B.seen.get(o.id);
+      B.seen.set(o.id, { x: o.x, y: o.y, z: o.z, t: game.time, vx: o.vx || 0, vz: o.vz || 0, still: was && !was.heard && Math.hypot(was.x - o.x, was.z - o.z) < 0.6 ? (was.still || 0) + (game.time - was.t) : 0 });
       B.vis.push(o);
       // prefer close, weak, and the leader (helps whoever is behind)
       // ...and anyone carrying a bounty: they're worth more
@@ -192,7 +202,21 @@ export function thinkBot(game, p, dt) {
   const now = game.time;
   if (B.retreat) {
     const r = B.retreat, healed = p.hp >= (B.temper > 0 ? 65 : 85) && p.ammo >= w.mag * 0.9 && p.reloadT <= 0;
-    if (now > r.until || (r.at && healed) || (T && Math.hypot(T.x - p.x, T.z - p.z) < 7)) { B.retreat = null; B.retreatCd = now + 3 + 2 * B.temper; }
+    const ducked = r.duck && r.at && p.reloadT <= 0 && p.ammo > 0 && now > r.t0 + 1; // a duck is short: reloaded, back out
+    if (now > r.until || (r.at && healed) || ducked || (T && Math.hypot(T.x - p.x, T.z - p.z) < 7)) { B.retreat = null; B.retreatCd = now + (r.duck ? 1.2 : 3 + 2 * B.temper); }
+  }
+  // smart plays: fight from cover, and never duel a longer gun down a long lane
+  if (T && !B.retreat && B.smart && now > B.retreatCd && now > (B.playT || 0)) {
+    B.playT = now + 0.25;
+    const dT = Math.hypot(T.x - p.x, T.z - p.z), myR = RANGE[p.weapon] || 15, theirR = RANGE[T.weapon] || 15;
+    const facing = Math.abs(angDiff(Math.atan2(-(p.x - T.x), -(p.z - T.z)), T.yaw)) < 0.5;
+    const dry = p.reloadT > 0 || (p.ammo === 0 && !(p.slot === 0 && p.slots[1])), stung = false;
+    const outranged = PLAYS.range && facing && dT > myR * 1.7 && theirR > myR * 1.4 && !(B.temper > 0 && T.hp < 50);
+    if ((((dry || stung) && dT > 6 && PLAYS.duck) || outranged) && Math.random() < B.smart) {
+      const spot = findCover(game, p, B.vis.length ? B.vis : [T], outranged ? 6.5 : 2.6);
+      if (spot) { B.retreat = { ...spot, until: now + (outranged ? 3 : 2.6), t0: now, fx: T.x, fz: T.z, at: false, duck: true }; B.hold = null; if (outranged) B.roundT = now + 9; }
+      else B.playT = now + 1;
+    }
   }
   if (T && !B.retreat && B.iq >= 0.3 && now > B.retreatCd) {
     const ammoF = p.reloadT > 0 ? 0 : p.ammo / w.mag;
@@ -252,11 +276,35 @@ export function thinkBot(game, p, dt) {
     if (recent && B.hold && B.temper < 0 && B.iq >= 0.3) { B.hold.yaw = Math.atan2(-(recent.x - p.x), -(recent.z - p.z)); B.hold.until = Math.min(B.hold.until + 0.05, B.hold.t0 + 14); }
     else if (recent && Math.hypot(recent.x - p.x, recent.z - p.z) > 3 && Math.hypot(recent.x - p.x, recent.z - p.z) < maxD) {
       goal = recent; kind = 'hunt';
+      // smart: go where they were heading, not where they were (people keep moving once out of sight)
+      if (B.smart && PLAYS.lead && !recent.heard && (recent.vx || recent.vz) && now - recent.t < 5) {
+        if (!recent.lead) { const k = Math.min(2.2, 0.6 + (now - recent.t) * 0.5), lx = recent.x + recent.vx * k, lz = recent.z + recent.vz * k, ci = Math.floor(lz / CELL) * map.W + Math.floor(lx / CELL); recent.lead = lx > 0 && lz > 0 && lx < map.width && lz < map.depth && map.navOk[ci] ? { x: lx, y: map.h[ci], z: lz, t: recent.t } : recent; }
+        goal = recent.lead;
+      }
       // a teammate is already closing on that spot: come at it from the side instead of filing in behind them
       if (B.iq >= 0.55 && B.temper <= 0 && B.mates && B.mates.length) {
         if (!B.side || B.side.t !== recent.t) B.side = { t: recent.t, at: sideSpot(map, p, recent, B.mates) };
         if (B.side.at && Math.hypot(B.side.at.x - p.x, B.side.at.z - p.z) > 3) goal = B.side.at;
       }
+    }
+  }
+  // smart: go and deal with whoever just knocked me (or a teammate) out from a held spot. Nothing fresher to
+  // chase, they are still alive: come at that spot round its sight lines, grenade it first, gun on it.
+  B.grudge = false;
+  if (B.smart && PLAYS.grudge && !T && !ordered && !B.retreat && B.danger && B.danger.id != null && (!goal || kind === 'hunt' && goal.heard)) {
+    const D = B.danger, o = game.byId(D.id), dd = Math.hypot(D.x - p.x, D.z - p.z);
+    if (!o || !o.alive || now > D.until) B.danger = null;
+    else if (dd < 4.5 && canSee(map, eye, { x: D.x, y: D.y + 1.2, z: D.z })) B.danger = null; // got there: nobody home
+    else { goal = D; kind = 'hunt'; B.grudge = true; B.hold = null; }
+  }
+  // smart: after a fight, get the health back before looking for the next one (it starts returning a few
+  // seconds after the last hit): stop out of the open, stay low, gun on where the trouble came from
+  if (B.smart && PLAYS.rest && !T && !ordered && !B.retreat && !B.wantHealth && p.hp < 72 && !game.mode.br && now - p.lastHurtT < 9 && (!hill || kind !== 'hill')) {
+    let fresh = null; for (const sn of B.seen.values()) if (now - sn.t < 2.5 && (!fresh || sn.t > fresh.t)) fresh = sn;
+    if (!fresh) {
+      if (!B.rest || now > B.rest.until) { const th = []; for (const sn of B.seen.values()) if (now - sn.t < 12) th.push(sn); const spot = th.length ? findCover(game, p, th, 3.2) : null; B.rest = { spot, until: now + 4 }; }
+      if (B.rest.spot && Math.hypot(B.rest.spot.x - p.x, B.rest.spot.z - p.z) > 0.9) { goal = B.rest.spot; kind = 'retreat'; }
+      else { goal = null; kind = 'hold'; if (!B.hold) B.hold = { t0: now, until: now + 1.2, yaw: B.aimYaw }; }
     }
   }
   if (!goal && B.hold && !T) kind = 'hold';
@@ -324,7 +372,7 @@ export function thinkBot(game, p, dt) {
   B.repathT -= dt;
   if (goal && (!B.path || B.repathT <= 0 || !B.pathGoal || Math.hypot(B.pathGoal.x - goal.x, B.pathGoal.z - goal.z) > 4)) {
     // flankers with fight sense walk round an enemy's sightline instead of straight down it
-    const flank = (kind === 'hunt' || kind === 'chase') && B.iq >= 0.55 && (B.temper === 0 || (B.temper < 0 && goal.call)); // tactical bots, and cautious ones warned by a teammate, go round the sight line
+    const flank = (kind === 'hunt' || kind === 'chase') && B.iq >= 0.55 && (B.temper === 0 || (B.temper < 0 && goal.call) || (B.smart && PLAYS.round && (kind === 'hunt' || now < (B.roundT || 0)))); // tactical bots, and cautious ones warned by a teammate, go round the sight line
     // a known held angle (it just knocked out this bot or a teammate): stay out of its sight lines on the way
     // anywhere, which brings the team in from the sides instead of down the same corridor one by one
     if (B.danger && now > B.danger.until) B.danger = null;
@@ -421,7 +469,14 @@ export function thinkBot(game, p, dt) {
     // a rail is clumsy point-blank: pull a close-range backup when someone is on top of you
     if (swap === undefined && p.slot === 0 && p.slots[0] === 'rail' && p.slots[1] && dist < 7 && WEAPONS[p.slots[1]].range <= 60) swap = 1;
     // grenade into a group or at someone camping mid-range
-    if (p.nades > 0 && B.nadeT <= 0 && dist > 7 && dist < 22 && Math.random() < dt * 0.5 * L.jumpy) {
+    if (p.nades > 0 && B.nadeT <= 0 && B.smart && PLAYS.nade && Math.random() < B.smart) {
+      // smart: only when it is worth one (they have sat still, or two of them stand together), and only a throw
+      // that has been worked out to land on them
+      const st = B.seen.get(T.id), still = st ? st.still || 0 : 0;
+      let pal = false; for (const o of B.vis) if (o !== T && Math.hypot(o.x - T.x, o.z - T.z) < 4.5) pal = true;
+      if (dist > 8 && dist < 30 && (still > 1.6 || pal)) { nadeVel = aimedLob(map, eye, T); B.nadeT = nadeVel ? 7 + Math.random() * 4 : 0.6; }
+      else B.nadeT = 0.3;
+    } else if (p.nades > 0 && B.nadeT <= 0 && dist > 7 && dist < 22 && Math.random() < dt * 0.5 * L.jumpy) {
       nadeVel = lob(eye, T); B.nadeT = 6 + Math.random() * 6;
     }
     // dodge with a dash when getting hit
@@ -435,8 +490,13 @@ export function thinkBot(game, p, dt) {
     if (kind === 'hold' && B.hold) { lyaw = B.hold.yaw + Math.sin(now * 0.7 + p.id) * 0.22; crouch = B.iq > 0.5; wishX = wishZ = 0; }
     if (kind === 'cover' && B.retreat) { lyaw = Math.atan2(-(B.retreat.fx - p.x), -(B.retreat.fz - p.z)); crouch = true; wishX = wishZ = 0; if (p.ammo < w.mag && p.reloadT <= 0) reload = true; }
     let recent = null;
-    for (const s of B.seen.values()) if (game.time - s.t < 3 && (!recent || s.t > recent.t)) recent = s;
+    for (const s of B.seen.values()) if (game.time - s.t < (B.smart && PLAYS.preaim ? 7 : 3) && (!recent || s.t > recent.t)) recent = s; // smart: the gun stays on where they will show
     if (recent && kind !== 'cover') lyaw = Math.atan2(-(recent.x - p.x), -(recent.z - p.z));
+    else if (B.grudge && B.danger) {
+      const D = B.danger, dd = Math.hypot(D.x - p.x, D.z - p.z);
+      if (dd < 26) lyaw = Math.atan2(-(D.x - p.x), -(D.z - p.z)); // gun on the spot before it comes into view
+      if (!D.naded && p.nades > 0 && dd > 8 && dd < 26 && B.nadeT <= 0.5) { const v = aimedLob(map, eye, D); if (v) { nadeVel = v; D.naded = true; B.nadeT = 6; } }
+    }
     const d = angDiff(lyaw, B.aimYaw);
     B.aimYaw += d * Math.min(1, dt * 6);
     B.aimPitch *= Math.max(0, 1 - dt * 4);
@@ -450,7 +510,7 @@ export function thinkBot(game, p, dt) {
         const o = game.byId(id);
         // (also at a spot a teammate just called out: people grenade the angle that dropped their friend)
         if (o && o.alive && age > 0.4 && age < (sn.call ? 4 : 2.5) && (!sn.heard || (sn.call && B.iq >= 0.55)) && d > 6 && d < 22 && Math.random() < Math.max(L.jumpy, sn.call ? 0.5 : 0) * 0.6) {
-          nadeVel = lob(eye, sn); B.nadeT = 8 + Math.random() * 6; break;
+          nadeVel = B.smart && PLAYS.nade ? aimedLob(map, eye, sn) : lob(eye, sn); B.nadeT = nadeVel ? 8 + Math.random() * 6 : 1; break;
         }
       }
       if (!nadeVel) B.nadeT = 0.5;
@@ -531,8 +591,24 @@ function lob(from, to) {
   return [dx / (d || 1) * sp, (dy + 0.5 * 20 * t * t) / t, dz / (d || 1) * sp];
 }
 
+// A grenade throw that has been checked: tries a few arcs with the real grenade physics (bounces, walls, the
+// no-roof rule) and returns the first that bursts within 2.6 m of the target, or null (keep it in the hand).
+export function aimedLob(map, from, to) {
+  const dx = to.x - from.x, dz = to.z - from.z, d = Math.hypot(dx, dz) || 1, dy = (to.y || 0) + 0.3 - from.y;
+  for (const tt of [Math.max(0.55, Math.min(1.25, d / 15)), Math.max(0.7, d / 11), Math.max(0.5, d / 19)]) {
+    for (const k of [0.92, 0.8, 1.0]) {
+      const sp = (d * k) / tt; if (Math.hypot(sp, (dy + 0.5 * NADE.grav * tt * tt) / tt) > NADE.speed * 1.25) continue; // no harder than an arm can throw
+      const v = [dx / d * sp, (dy + 0.5 * NADE.grav * tt * tt) / tt, dz / d * sp];
+      const n = { x: from.x + dx / d * 0.4, y: from.y - 0.1, z: from.z + dz / d * 0.4, vx: v[0], vy: v[1], vz: v[2], t: 0 };
+      let due = null; while (!(due = nadeDue(map, n, NADE.fuse, NADE.maxFuse)) || due === 'wait') stepNade(map, n, 1 / 20, NADE.grav);
+      if (due === 'boom' && Math.hypot(n.x - to.x, n.z - to.z) < 2.6 && Math.abs(n.y - (to.y || 0)) < 2.5) return v;
+    }
+  }
+  return null;
+}
+
 // the nearest spot (a few cells away, never toward them) that none of these enemies can see
-function findCover(game, p, threats) {
+function findCover(game, p, threats, reach = 6.5) {
   const map = game.map, W = map.W, cx = Math.floor(p.x / CELL), cz = Math.floor(p.z / CELL);
   const eyes = threats.slice(0, 3).map((o) => ({ x: o.x, y: o.y + 1.6, z: o.z }));
   if (!eyes.length) return null;
@@ -540,7 +616,7 @@ function findCover(game, p, threats) {
   const q = { x: 0, y: 0, z: 0 };
   for (let dz = -6; dz <= 6; dz++) for (let dx = -6; dx <= 6; dx++) {
     const d = Math.hypot(dx, dz);
-    if (d < 1.4 || d > 6.5) continue;
+    if (d < 1.4 || d > reach) continue;
     const ax = cx + dx, az = cz + dz;
     if (ax <= 0 || az <= 0 || ax >= W - 1 || az >= map.D - 1) continue;
     const i = az * W + ax;

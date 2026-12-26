@@ -613,7 +613,7 @@ export class Game {
     if (this.mode.coop && vic.kind !== 'bot') { this.lives--; vic.respawnT = this.lives >= 0 ? 4 : 1e9; } // shared team lives
     if (this.mode.teams && att && att !== vic) teamCall(this, vic, att, 45, 0.3, true); // the team knows where a teammate went down from
     // ...and the bot who just went down remembers the angle that got them, like anyone would
-    if (att && att !== vic && vic.brain && vic.brain.iq >= 0.3) vic.brain.danger = { x: att.x, y: att.y, z: att.z, until: this.time + DANGER_T };
+    if (att && att !== vic && vic.brain && vic.brain.iq >= 0.3) vic.brain.danger = { id: att.id, x: att.x, y: att.y, z: att.z, until: this.time + (vic.brain.smart ? 40 : DANGER_T) }; // smart bots come back for whoever is holding that spot
     // assists: anyone else who did real damage to them shortly before the knockout (teammates of the
     // finisher in team modes, anyone in free-for-all)
     if (att && att !== vic && vic.hurtBy) for (const id in vic.hurtBy) {
@@ -1100,7 +1100,7 @@ function teamCall(game, vic, att, range, minIq, down = false) {
     const old = m.brain.seen.get(att.id);
     if (!old || game.time - old.t > 0.5) m.brain.seen.set(att.id, { x: att.x, y: att.y, z: att.z, t: game.time, heard: true, call: true });
     // a teammate was knocked out from there: for a while, smart bots keep out of that spot's sight lines and come round it
-    if (down && m.brain.iq >= 0.55) m.brain.danger = { x: att.x, y: att.y, z: att.z, until: game.time + DANGER_T };
+    if (down && m.brain.iq >= 0.55) m.brain.danger = { id: att.id, x: att.x, y: att.y, z: att.z, until: game.time + (m.brain.smart ? 40 : DANGER_T) };
   }
 }
 
