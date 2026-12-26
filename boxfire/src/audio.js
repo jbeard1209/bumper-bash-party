@@ -20,7 +20,9 @@ function sample(name, { vol = 0.5, rate = 1, delay = 0 } = {}) {
   return true;
 }
 let vol = +(localStorage.getItem('bf_vol') ?? 0.6);
-let musicVol = +(localStorage.getItem('bf_music') ?? 0.5);
+// Music starts very quiet (Dec 26: the owner wants footsteps and shots to be what you hear). The key is
+// new on purpose, so a phone that saved the old loud default starts quiet too. 0 turns it off.
+let musicVol = +(localStorage.getItem('bf_music2') ?? 0.15);
 let musicBus = null, music = null, matchNo = 0, lastMatch = null;
 
 export function initAudio() {
@@ -42,7 +44,7 @@ export function getVolume() { return vol; }
 // in a match the music sits lower so footsteps and gunfire stay easy to hear
 let duck = 1;
 const musicGain = () => musicVol * 0.5 * duck;
-export function setMusicVolume(v) { musicVol = v; localStorage.setItem('bf_music', v); if (musicBus) musicBus.gain.value = musicGain(); }
+export function setMusicVolume(v) { musicVol = v; localStorage.setItem('bf_music2', v); if (musicBus) musicBus.gain.value = musicGain(); }
 export function getMusicVolume() { return musicVol; }
 
 // ---- music: original drum & bass soundtrack (shared/music.js + soundtracks.js)
@@ -85,6 +87,7 @@ const GUN = {
   rifle: [0.7, 0.05, 900, 0.75, 95, 0.45], smg: [0.55, 0.035, 1200, 0.55, 120, 0.32],
   pistol: [0.6, 0.04, 1000, 0.55, 110, 0.35], cannon: [0.8, 0.06, 650, 0.95, 70, 0.6],
   scatter: [0.75, 0.07, 520, 1.0, 60, 0.65], rail: [0.95, 0.06, 700, 0.9, 55, 0.9],
+  burst: [0.5, 0.03, 1350, 0.45, 130, 0.28], stub: [0.8, 0.075, 480, 1.0, 58, 0.6],
 };
 function gunshot(w, v, dist) {
   const g = GUN[w] || GUN.rifle; const far = Math.min(1, dist / 40);

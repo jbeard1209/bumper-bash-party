@@ -228,14 +228,26 @@ export class Renderer {
       arrow.position.set(x, map.h[i] + 0.7, z); arrow.userData.y0 = map.h[i] + 0.3;
       W.add(arrow); this.padArrows.push(arrow);
     }
-    // hill marker
+    // zone marker (Hill Hold, Defuse site). Dec 26: the owner could not tell where the zone was (it was a thin
+    // ring and a nearly invisible column). Now: a glowing filled floor, a bright edge, a wall of light round it,
+    // and a beam into the sky that shows over every wall, all in the colour of who holds it.
     this.hill = new THREE.Group();
-    const ringM = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9, toneMapped: false });
-    this.hillRing = new THREE.Mesh(new THREE.RingGeometry(0.95, 1, 64), ringM);
-    this.hillRing.rotation.x = -Math.PI / 2; this.hillRing.position.y = 0.06;
-    this.hillCol = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 3, 48, 1, true), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false }));
-    this.hillCol.position.y = 1.5;
-    this.hill.add(this.hillRing, this.hillCol);
+    const zm = (o, side = THREE.FrontSide) => { const m = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: o, toneMapped: false, depthWrite: false, side }); m.forceSinglePass = true; return m; };
+    this.hillRing = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 64), zm(0.95));
+    this.hillRing.rotation.x = -Math.PI / 2; this.hillRing.position.y = 0.08;
+    this.hillDisc = new THREE.Mesh(new THREE.CircleGeometry(0.9, 48), zm(0.3));
+    this.hillDisc.rotation.x = -Math.PI / 2; this.hillDisc.position.y = 0.06;
+    this.hillCol = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 6, 48, 1, true), zm(0.16, THREE.DoubleSide));
+    this.hillCol.position.y = 0.5;
+    this.hillBeam = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 40, 8, 1, true), zm(0.6));
+    this.hillBeam.position.y = 20;
+    this.hill.add(this.hillDisc, this.hillRing, this.hillCol, this.hillBeam);
+    // where the zone goes next (shown for the last seconds before it moves): a pale ring and beam
+    this.hillNext = new THREE.Group();
+    const nr = new THREE.Mesh(new THREE.RingGeometry(0.88, 1, 64), zm(0.7)); nr.rotation.x = -Math.PI / 2; nr.position.y = 0.08;
+    const nb = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 40, 8, 1, true), zm(0.35)); nb.position.y = 20;
+    this.hillNext.add(nr, nb); this.hillNext.visible = false; this.hillNextParts = [nr, nb];
+    W.add(this.hillNext);
     this.hill.visible = false;
     W.add(this.hill);
     this.r.shadowMap.needsUpdate = true;
@@ -262,12 +274,16 @@ export class Renderer {
     this.storm.scale.set(Math.max(0.5, st.r), 1, Math.max(0.5, st.r));
   }
 
-  setHill(h, color) {
+  setHill(h, color, next = null) {
+    if (this.hillNext) {
+      this.hillNext.visible = !!next;
+      if (next) { this.hillNext.position.set(next.x, next.y, next.z); this.hillNext.scale.set(next.r, 1, next.r); }
+    }
     if (!h) { this.hill.visible = false; return; }
     this.hill.visible = true;
     this.hill.position.set(h.x, h.y, h.z);
     this.hill.scale.set(h.r, 1, h.r);
-    this.hillRing.material.color.set(color); this.hillCol.material.color.set(color);
+    if (color !== this.hillColorNow) { this.hillColorNow = color; for (const m of [this.hillRing, this.hillDisc, this.hillCol, this.hillBeam]) m.material.color.set(color); }
   }
 
   // ---------------------------------------------------------------- soldiers
@@ -598,7 +614,8 @@ export class Renderer {
     this.updateNadesAndBooms(dt, t);
     this.updateFx(dt);
     this.updateShells(dt);
-    if (this.hill && this.hill.visible) this.hillCol.material.opacity = 0.07 + Math.sin(t * 3) * 0.025;
+    if (this.hill && this.hill.visible) { const k = Math.sin(t * 3); this.hillCol.material.opacity = 0.16 + k * 0.05; this.hillDisc.material.opacity = 0.3 + k * 0.08; }
+    if (this.hillNext && this.hillNext.visible) { const k = 0.5 + 0.5 * Math.sin(t * 6); this.hillNextParts[0].material.opacity = 0.35 + k * 0.5; this.hillNextParts[1].material.opacity = 0.2 + k * 0.3; }
   }
 
   setPickupVisible(i, v) { if (this.pickupMeshes && this.pickupMeshes[i]) this.pickupMeshes[i].visible = v; }
@@ -716,6 +733,31 @@ export class Renderer {
     this.nadePool = []; this.boomPool = [];
     for (let i = 0; i < 3; i++) this.nadePool.push(this.makeNadeMesh());
     for (let i = 0; i < 3; i++) this.boomPool.push(this.makeBoom());
+    this.makeAim();
+  }
+  // Grenade landing preview: a dotted green arc (your own aim visuals are green) and a ring on the
+  // ground where it will burst. One instanced mesh, made once and parked under the map when not in use.
+  makeAim() {
+    const N = 26;
+    const dots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.055, 8, 6), new THREE.MeshBasicMaterial({ color: '#4dff7a', toneMapped: false, transparent: true, opacity: 0.9, depthWrite: false }), N);
+    dots.frustumCulled = false; dots.count = 0; dots.renderOrder = 5;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 48), new THREE.MeshBasicMaterial({ color: '#4dff7a', toneMapped: false, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
+    const fill = new THREE.Mesh(new THREE.CircleGeometry(0.8, 32), new THREE.MeshBasicMaterial({ color: '#4dff7a', toneMapped: false, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }));
+    ring.rotation.x = fill.rotation.x = -Math.PI / 2;
+    ring.position.y = fill.position.y = -1000;
+    this.scene.add(dots, ring, fill);
+    this.aim = { dots, ring, fill, N, m: new THREE.Matrix4() };
+  }
+  // pts: [[x, y, z], ...] along the flight, end: where it bursts, r: how wide the knockout zone is. null hides it.
+  setNadeAim(pts, end, r = 1.8) {
+    if (!this.aim) { if (!pts) return; this.warmPools(); }
+    const A = this.aim;
+    if (!pts) { if (A.dots.count) { A.dots.count = 0; A.ring.position.y = A.fill.position.y = -1000; } return; }
+    const n = Math.min(A.N, Math.max(2, pts.length - 1));
+    for (let i = 0; i < n; i++) { const q = pts[Math.min(pts.length - 1, 1 + Math.round(i * (pts.length - 2) / (n - 1)))]; A.m.makeTranslation(q[0], q[1], q[2]); A.dots.setMatrixAt(i, A.m); }
+    A.dots.count = n; A.dots.instanceMatrix.needsUpdate = true;
+    A.ring.position.set(end[0], end[1] - 0.08, end[2]); A.fill.position.set(end[0], end[1] - 0.09, end[2]);
+    A.ring.scale.setScalar(r); A.fill.scale.setScalar(r);
   }
   makeNadeMesh() {
     const g = new THREE.Group();

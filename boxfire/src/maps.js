@@ -42,7 +42,7 @@ const PALETTES = {
 const GLYPHS = {
   '.': [0, 0], 'W': [7, 2], '#': [4.5, 2], 'B': [5, 3], 'K': [5, 4], 'k': [2.5, 4], 'j': [2.5, 3],
   'c': [1, 5], 'b': [1.5, 6],
-  '1': [0.5, 6], '2': [1, 6], '3': [1.5, 6], '4': [2, 6],
+  '1': [0.5, 6], '2': [1, 6], '3': [1.5, 6], '4': [2, 6], '5': [2.5, 6],
 };
 
 class Grid {
@@ -101,102 +101,125 @@ class Grid {
   }
 }
 
+// Sunbaked Plaza (rebuilt Dec 26). It was one open courtyard with chest-high cover only: from most spots
+// you could see, and be shot from, over half the arena (the owner: "shot from 8 angles at once"). Now it is
+// a mix: an open raised plaza round a tall fountain block in the middle, ringed by courtyard houses whose
+// tall walls break every long view. Each house has two ways in, and the outer yards are where you come back.
 function sunbaked() {
   const g = new Grid(34, 34);
   g.border(7, 2);
-  // central plaza with a raised core
-  g.rect(12, 12, 21, 21, 1.5, 4);
-  g.rect(15, 15, 18, 18, 3, 5);
-  g.stairs(16, 10, 0, 1, 0.5, 1.0, 6, 2);
-  g.stairs(16, 13, 0, 1, 2.0, 2.5, 6, 2);
-  // corner towers with long staircases along the wall
-  g.rectR(1, 1, 5, 5, 4, 3);
-  g.stairs(6, 2, 1, 0, 3.5, 0.5, 6, 2); // descending away from tower
-  g.rectR(2, 6, 3, 6, 4, 3);
-  // fix stairs to descend correctly
-  for (let k = 0; k < 7; k++) g.rectR(6 + k, 1, 6 + k, 2, 3.5 - k * 0.5, 6);
-  // side bunkers and cover
-  g.rectR(13, 4, 20, 5, 2.5, 2);
-  g.rectR(16, 4, 17, 5, 0, 0); // doorway
-  g.rectR(8, 9, 8, 9, 1, 5); g.rectR(9, 9, 9, 9, 2, 5);
-  g.rectR(9, 10, 9, 10, 1, 5);
-  g.rectR(4, 12, 4, 15, 1.5, 3);
-  g.rectR(9, 15, 9, 16, 1.0, 5);
-  g.rectR(25, 9, 26, 9, 1.0, 4);
-  // launch pads that throw you onto the towers / plaza
-  g.padR(8, 6);
-  g.padR(11, 16);
+  g.text([
+    'WWWWWWWWWWWWWWWWW',
+    'W.....#....c....#',
+    'W.c...#.........#',
+    'W.........kk.....',
+    'W..##.....k...c..',
+    'W..#...c..k......',
+    'W##....#.....##k.',
+    'W......#.......k.',
+    'W...c..#kk.......',
+    'W............c...',
+    'W.kk..........11.',
+    'W..k..c.#....1221',
+    'W.......#...12222',
+    'W....k..##..12222',
+    'W.c..k.......1222',
+    'W....kk..c....2KK',
+    'W#...........12KK',
+  ]);
   return {
     g, pal: 'sunbaked',
     pickups: [[16.5, 16.5, 'overdrive'], [6.5, 16.5, 'health'], [27.5, 17.5, 'health'], [17.5, 6.5, 'health'], [16.5, 27.5, 'health'], [3, 3, 'health'], [31, 31, 'health']],
-    hills: [[16.5, 16.5, 4], [6, 26, 3.5], [27, 7, 3.5], [16.5, 4.5, 3], [16.5, 29, 3]],
+    hills: [[16.5, 12.5, 3], [12.5, 16.5, 3], [21.5, 16.5, 3], [16.5, 21.5, 3], [10.5, 10.5, 3], [23.5, 23.5, 3]],
   };
 }
 
+// Frostline Depot (rebuilt Dec 26): a shipping yard. Stacked containers (too tall to see over) split it into
+// lanes with gaps to cut through; a raised crane deck in the middle looks down two lanes only.
 function frost() {
   const g = new Grid(40, 28);
   g.border(7, 2);
-  // container stacks
-  g.rect2(6, 3, 9, 4, 2.5, 3); g.rect2(6, 3, 7, 4, 5, 4);
-  g.rect2(14, 6, 15, 10, 2.5, 4);
-  g.rect2(12, 16, 16, 17, 2.5, 5);
-  g.rect2(4, 10, 5, 17, 1.5, 6);
-  g.rect(18, 11, 21, 16, 2, 3); g.rect(19, 12, 20, 15, 4, 4);
-  g.rect2(21, 13, 21, 13, 3, 3); // a step up to the top (the overdrive and the zone centre used to be out of reach)
-  g.stairs(18, 9, 0, 1, 0.5, 1.5, 6, 2, 2);
-  g.stairs(22, 13, 1, 0, 0.5, 1.5, 6, 2, 2);
-  // long cover walls splitting lanes with gaps
-  g.rect2(10, 13, 10, 14, 1.5, 2);
-  g.rect2(24, 4, 30, 4, 3, 2); g.rect2(27, 4, 27, 4, 0, 0);
-  g.rect2(30, 9, 33, 11, 1, 5); g.rect2(32, 10, 33, 11, 2, 5);
-  g.rect2(1, 21, 6, 26, 3, 4);
-  g.stairs(7, 22, 1, 0, 2.5, 0.5, 6, 2, 2);
-  for (let k = 0; k < 5; k++) g.rect2(7 + k, 22, 7 + k, 23, 2.5 - k * 0.5, 6);
-  g.rect2(1, 21, 6, 21, 3, 4);
-  g.padR(25, 18, 2); g.padR(9, 8, 2);
+  g.text([
+    'WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW',
+    'W......K....c.....B.....j.......K......W',
+    'W.c....K..........B.....j..c....K...c..W',
+    'W..........jj.........................KW',
+    'WKK..c.....jj...KKK....c...BBB.......KKW',
+    'WKK.............KKK........BBB..j......W',
+    'W......BBB..c........jj.........j...c..W',
+    'W..c...BBB.......b...jj....c........KK.W',
+    'W...........KK...b.........KK.......KK.W',
+    'WBB.....c...KK..............KK..c......W',
+    'WBB..j..........c................BBB...W',
+    'W....j....BB.....12KK21......c...BBB...W',
+    'W.c.......BB...c.12KK21.......j........W',
+    'W......c.......b.122221...c...j....c..KW',
+  ], 2);
   return {
     g, pal: 'frost',
-    pickups: [[20, 14, 'overdrive'], [3, 24, 'health'], [37, 4, 'health'], [12, 4, 'health'], [28, 24, 'health']],
-    hills: [[20, 14, 3.5], [8, 13, 3], [32, 15, 3], [26, 22, 3], [14, 6, 3]],
+    pickups: [[20, 14, 'overdrive'], [3, 24.5, 'health'], [37, 3.5, 'health'], [14.5, 2.5, 'health'], [25.5, 25.5, 'health']],
+    hills: [[20, 14, 3], [8.5, 12.5, 3], [31.5, 15.5, 3], [25.5, 6.5, 3], [14.5, 21.5, 3]],
   };
 }
 
+// Neon Heights (rebuilt Dec 26): rooftops at night. Tall rooftop blocks and plant rooms break the long views;
+// the lit stage in the middle is the open part.
 function neon() {
   const g = new Grid(32, 32);
   g.border(9, 2);
-  // city blocks of different heights separated by streets
-  g.rectR(3, 3, 7, 7, 3, 2); g.rectR(4, 4, 6, 6, 3.5, 3);
-  g.rectR(11, 3, 13, 6, 5, 2); g.rectR(11, 7, 13, 7, 1.5, 4);
-  g.rectR(3, 11, 5, 13, 2, 2); g.rectR(6, 12, 6, 12, 1, 5);
-  g.rectR(13, 13, 18, 18, 1.5, 6); g.rectR(15, 15, 16, 16, 2.5, 4);
-  g.rectR(9, 9, 9, 9, 1, 5); g.rectR(9, 10, 9, 10, 2, 5);
-  g.stairs(8, 3, 0, 1, 0.5, 2.5, 6, 1);
-  g.rectR(14, 8, 15, 8, 0.5, 6); g.rectR(14, 9, 15, 9, 1.0, 6);
-  g.padR(9, 6); g.padR(10, 13); g.padR(2, 9);
+  g.text([
+    'WWWWWWWWWWWWWWWW',
+    'W.....K....c...B',
+    'W.c...K........B',
+    'W........BB.....',
+    'W..KK....BB..c..',
+    'W..KK.c.........',
+    'WBB.......jj..B.',
+    'W......K..jj..B.',
+    'W...c..K.......c',
+    'W.......1..KK...',
+    'W.jj....2c.KK...',
+    'W.jj..c.3.......',
+    'W............122',
+    'W...BB..c...1222',
+    'WBB.BB......22KK',
+    'W.......c...22KK',
+  ]);
   return {
     g, pal: 'neon',
-    pickups: [[16, 16, 'overdrive'], [5, 5, 'health'], [27, 27, 'health'], [27, 5, 'health'], [5, 27, 'health']],
-    hills: [[16, 16, 3.5], [10, 22, 3], [22, 10, 3], [5.5, 5.5, 2.5], [26.5, 26.5, 2.5]],
+    pickups: [[16, 16, 'overdrive'], [2.5, 2.5, 'health'], [29.5, 29.5, 'health'], [29.5, 2.5, 'health'], [2.5, 29.5, 'health']],
+    hills: [[16, 12.5, 3], [16, 19.5, 3], [12.5, 16, 3], [19.5, 16, 3], [8.5, 8.5, 2.5], [23.5, 23.5, 2.5]],
   };
 }
 
+// Canopy Ruins (rebuilt Dec 26): the stepped temple still stands in the middle, open on all four sides, but
+// the jungle round it is now broken up by tall ruined walls, so the walk in is from cover to cover.
 function canopy() {
   const g = new Grid(34, 34);
   g.border(6, 2);
-  // stepped temple in the middle
-  g.rect(11, 11, 22, 22, 1, 6); g.rect(13, 13, 20, 20, 2, 3); g.rect(15, 15, 18, 18, 3, 5);
-  g.rect(16, 16, 17, 17, 3, 5);
-  g.stairs(16, 10, 0, 1, 0.5, 0.5, 6, 2); g.stairs(16, 12, 0, 1, 1.5, 1.5, 6, 2); g.stairs(16, 14, 0, 1, 2.5, 2.5, 6, 2);
-  // ruined walls and pillars
-  g.rectR(4, 4, 8, 4, 2.5, 2); g.rectR(4, 4, 4, 8, 2.5, 2); g.rectR(6, 4, 6, 4, 0, 0);
-  g.rectR(9, 17, 9, 17, 4, 2); g.rectR(9, 7, 9, 7, 4, 2);
-  g.rectR(25, 12, 27, 13, 1.5, 4); g.rectR(27, 14, 27, 15, 1, 4);
-  g.rectR(13, 26, 14, 27, 1, 5); g.rectR(14, 27, 14, 27, 2, 5);
-  g.padR(6, 11); g.padR(2, 2);
+  g.text([
+    'WWWWWWWWWWWWWWWWW',
+    'W......#...c....#',
+    'W.c....#........#',
+    'W...##.......k...',
+    'W...#....c...k...',
+    'W.......##.......',
+    'W##..c...#...c.#.',
+    'W.....k........#.',
+    'W.....k..b...###.',
+    'W..c.........#...',
+    'W.......#........',
+    'W.##....#..111111',
+    'W..#..c....122222',
+    'W.......b..123333',
+    'W...k......123444',
+    'W.c.kk..c..123455',
+    'W.........c123455',
+  ]);
   return {
     g, pal: 'canopy',
-    pickups: [[16.5, 16.5, 'overdrive'], [6, 6, 'health'], [27, 27, 'health'], [27, 6, 'health'], [6, 27, 'health']],
-    hills: [[16.5, 16.5, 3], [6.5, 6.5, 3], [26.5, 26.5, 3], [26.5, 6.5, 3], [6.5, 26.5, 3]],
+    pickups: [[16.5, 16.5, 'overdrive'], [2.5, 2.5, 'health'], [31.5, 31.5, 'health'], [31.5, 2.5, 'health'], [2.5, 31.5, 'health']],
+    hills: [[16.5, 16.5, 3], [7.5, 9.5, 3], [26.5, 24.5, 3], [24.5, 7.5, 3], [9.5, 26.5, 3]],
   };
 }
 
@@ -285,35 +308,80 @@ function quarter() {
   };
 }
 
-// Random arena: one quadrant is built from random blocks and copied around,
-// so the map is always fair. Unreachable bits get flattened.
+// Storm Yard (Dec 26): built for Showdown. Three rough layouts (rings of walls, diagonal spokes, a field of
+// pillars) were played by bots in Showdown and Duo Showdown; the spokes had the fewest knockouts in the first
+// 8 seconds (0.66 a round against 0.92 and 0.89) and the fewest starts in sight of someone. Cover everywhere,
+// no dead-end corner to sit in, and med kits pulled toward the middle, where the storm ends.
+const STORM_YARD = [
+    'WWWWWWWWWWWWWWWWWW',
+    'W........#........',
+    'W.##..c..#....c...',
+    'W.#...........##..',
+    'W......##.........',
+    'W..c....##...c....',
+    'W.........#.......',
+    'W....c....##...k..',
+    'W##.........#..k..',
+    'W.....##..........',
+    'W..c...##....##...',
+    'W........#....##..',
+    'W.k..c...##.....c.',
+    'W.kk..............',
+    'W......c....jj....',
+    'W...#.......j..c..',
+    'W..##...c.........',
+    'W..........c....kk',
+  ];
+function stormyard() {
+  const g = new Grid(36, 36);
+  g.border(7, 2);
+  g.text(STORM_YARD);
+  return {
+    g, pal: 'canopy',
+    pickups: [[18, 18, 'overdrive'], [13.5, 18, 'health'], [22.5, 18, 'health'], [18, 13.5, 'health'], [18, 22.5, 'health'], [8.5, 8.5, 'health'], [27.5, 27.5, 'health'], [27.5, 8.5, 'health'], [8.5, 27.5, 'health']],
+    hills: [[18, 13.5, 3], [18, 22.5, 3], [13.5, 18, 3], [22.5, 18, 3]],
+  };
+}
+
+// Random arena: one quarter is built at random and copied round, so the map is always fair.
+// Rebuilt Dec 26 in the style of the hand-made arenas: tall walls (too high to see over) make rooms and lanes,
+// low crates give cover inside them, and a raised stage sits in the middle. Before, it was a scatter of low
+// blocks: you could be seen from most of the arena wherever you came back. Anything closed off is opened up
+// or filled in by ensureReachable, the same as for every other arena.
 function remix(seed) {
   let s = seed >>> 0 || 1;
   const rnd = () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
   const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
-  const N = ri(28, 36);
+  const N = 2 * ri(17, 18); // even, so the middle sits dead centre and every side is the same
   const g = new Grid(N, N);
   g.border(7, 2);
-  const half = Math.floor(N / 2);
-  const n = ri(9, 14);
-  for (let i = 0; i < n; i++) {
-    const w = ri(1, 4), d = ri(1, 4);
-    const x = ri(2, half - 2), z = ri(2, half - 2);
-    const h = [1, 1, 1.5, 2, 2.5, 3, 4][ri(0, 6)];
-    g.rectR(x, z, x + w - 1, z + d - 1, h, ri(3, 5));
-    if (h >= 2 && rnd() < 0.8) { // stairs up the side
-      const len = Math.round(h / 0.5) - 1;
-      for (let k = 0; k < len; k++) g.rectR(x + w + k, z, x + w + k, z, h - 0.5 * (k + 1), 6);
-    }
+  const half = N / 2;
+  // tall wall pieces: straight runs, corners and the odd solid block
+  const walls = ri(8, 11);
+  for (let i = 0; i < walls; i++) {
+    const x = ri(2, half - 2), z = ri(2, half - 2), h = rnd() < 0.65 ? 4.5 : 2.5, c = h > 3 ? 2 : ri(3, 4);
+    const kind = rnd();
+    if (kind < 0.4) { const len = ri(2, 4); if (rnd() < 0.5) g.rectR(x, z, Math.min(half - 1, x + len - 1), z, h, c); else g.rectR(x, z, x, Math.min(half - 1, z + len - 1), h, c); }
+    else if (kind < 0.75) { const a = ri(2, 3), b = ri(2, 3); g.rectR(x, z, Math.min(half - 1, x + a - 1), z, h, c); g.rectR(x, z, x, Math.min(half - 1, z + b - 1), h, c); }
+    else g.rectR(x, z, Math.min(half - 1, x + 1), Math.min(half - 1, z + 1), h, c);
   }
-  if (rnd() < 0.7) { const c = Math.floor(N / 2) - 2; g.rect(c, c, c + 3, c + 3, 1.5, 5); g.rectR(c + 1, c - 1, c + 2, c - 1, 0.5, 6); g.rectR(c + 1, c - 1, c + 2, c - 1, 1.0, 6); }
-  g.padR(ri(3, half - 3), ri(3, half - 3));
+  // low cover
+  const crates = ri(6, 9);
+  for (let i = 0; i < crates; i++) {
+    const x = ri(1, half - 1), z = ri(1, half - 1);
+    if (g.h[g.idx(x, z)] > 0) continue;
+    g.rectR(x, z, x, z, rnd() < 0.7 ? 1 : 1.5, 5);
+  }
+  // the middle: a tall block with a step all round it
+  const c0 = half - 3;
+  g.rect(c0, c0, N - 1 - c0, N - 1 - c0, 0.5, 6);
+  g.rect(c0 + 1, c0 + 1, N - 2 - c0, N - 2 - c0, 5, rnd() < 0.5 ? 3 : 4); // always tall: cut down for a duel, this block is what hides the two of you
   const pals = Object.keys(PALETTES);
-  const mid = N / 2;
+  const mid = N / 2, q = Math.round(N * 0.27) + 0.5;
   return {
     g, pal: pals[ri(0, pals.length - 1)],
-    pickups: [[mid, mid, 'overdrive'], [4, 4, 'health'], [N - 4, N - 4, 'health'], [N - 4, 4, 'health'], [4, N - 4, 'health']],
-    hills: [[mid, mid, 3.5], [N * 0.25, N * 0.75, 3], [N * 0.75, N * 0.25, 3], [N * 0.25, N * 0.25, 3], [N * 0.75, N * 0.75, 3]],
+    pickups: [[mid, mid, 'overdrive'], [3.5, 3.5, 'health'], [N - 3.5, N - 3.5, 'health'], [N - 3.5, 3.5, 'health'], [3.5, N - 3.5, 'health']],
+    hills: [[mid, mid - 3.5, 3], [mid, mid + 3.5, 3], [q, N - q, 3], [N - q, q, 3], [q, q, 3], [N - q, N - q, 3]],
   };
 }
 
@@ -342,26 +410,40 @@ export const MAP_LIST = [
   { id: 'killhouse', name: 'Killhouse', blurb: 'Tight concrete rooms and corridors. Tall walls, no long sightlines.', tight: true },
   { id: 'alleys', name: 'Back Alleys', blurb: 'Night streets between tall buildings. Three ways across.', tight: true },
   { id: 'quarter', name: 'Old Quarter', blurb: 'Courtyard houses round a raised market square.', tight: true },
+  { id: 'stormyard', name: 'Storm Yard', blurb: 'Built for Showdown. Cover everywhere, med kits in the middle.' },
   { id: 'remix', name: 'Random Remix', blurb: 'A brand-new fair arena every match.' },
 ];
 
-const BUILDERS = { sunbaked, frost, neon, canopy, killhouse, alleys, quarter };
+const BUILDERS = { sunbaked, frost, neon, canopy, killhouse, alleys, quarter, stormyard };
 
 // ------------------------------------------------------------------ arena size
 // A match with few players uses the middle part of the arena, walled in, so you find each other
 // quickly instead of sprinting across an empty map. Every arena is drawn the same on all sides
 // around its centre, so a cut around the centre is exactly as fair as the full map.
-// Side length scales with the square root of the head count: floor space per player stays about
-// what a full 8-player match has. 8 or more players: the whole arena. 2 players: half the side.
-export const FULL_AT = 8, MIN_SCALE = 0.5;
+//
+// How big (Dec 26: the owner found some arenas too small for the players in them, some too open):
+// the size now depends on the arena as well as the head count. Each arena has a floor area and a
+// "room each player needs" figure. Open arenas (you see about a fifth of the floor from where you stand)
+// need about 700 m2 a head; walled ones (you see under a tenth) need about 360. Those figures are where,
+// in bot matches at every size, respawns stopped having to bend the spawn rules (under 3% bent) while
+// people still met within a few seconds. tests/spawns.test.mjs re-measures the floor areas.
+export const FULL_AT = 9, MIN_SCALE = 0.5; // 9 or 10 players: always the whole arena
 const MIN_CELLS = 18; // never under ~50 m a side: a duel still needs room to spawn out of sight
-// On a phone the arena is cut a step tighter: sized as if for about a third fewer players.
-export const phoneHeads = (n) => Math.max(2, Math.round(n * 0.7));
-export function arenaScale(players, mode) {
+export const MAP_SIZE = { // [walkable floor of the full arena in m2, m2 each player needs]
+  sunbaked: [6290, 700], frost: [5960, 640], neon: [5320, 620], canopy: [6290, 700],
+  killhouse: [3840, 360], alleys: [3610, 350], quarter: [4330, 360], stormyard: [7140, 620], remix: [6000, 640],
+};
+// On a phone the arena is cut a little tighter (enemies are small on that screen). It was "as if for a
+// third fewer players", which on the open arenas left too little room to come back out of sight: now 15%.
+export const phoneHeads = (n) => Math.max(2, n * 0.85);
+export function arenaScale(players, mode, mapId = 'sunbaked') {
   if (mode === 'siege') return 1; // co-op waves grow to a crowd: always the whole arena
-  const n = Math.max(2, players | 0);
+  // Showdown (solo and duo): one life, so room to move matters more. Sized as for half as many players again:
+  // in bot rounds that cut knockouts in the first 8 seconds by about a third.
+  const n = Math.max(2, +players || 2) * (mode === 'showdown' || mode === 'duos' ? 1.5 : 1);
   if (n >= FULL_AT) return 1;
-  return Math.max(MIN_SCALE, Math.round(Math.sqrt(n / FULL_AT) * 100) / 100);
+  const [floor, need] = MAP_SIZE[mapId] || MAP_SIZE.sunbaked;
+  return Math.max(MIN_SCALE, Math.min(1, Math.round(Math.sqrt((n * need) / floor) * 100) / 100));
 }
 export const sizeName = (scale) => (scale >= 0.99 ? 'Full' : scale >= 0.8 ? 'Large' : scale >= 0.65 ? 'Medium' : 'Small');
 
@@ -406,10 +488,10 @@ export function loadMap(id, seed = 1, scale = 1) {
   map.width = g.W * CELL; map.depth = g.D * CELL;
   ensureReachable(map);
   map.scale = scale;
+  const ok = (p) => !!map.navOk[Math.floor(p.z / CELL) * map.W + Math.floor(p.x / CELL)];
   {
     // a cut arena, or high ground that only a launch pad used to reach, can leave a pickup or zone where
     // nobody can walk: pickups move to the nearest floor, such zones are dropped (one zone always stays)
-    const ok = (p) => !!map.navOk[Math.floor(p.z / CELL) * map.W + Math.floor(p.x / CELL)];
     // a pickup that landed on a wall top moves to the nearest floor next to it
     const near = (p, R = 4) => {
       if (ok(p)) return p;
@@ -426,7 +508,10 @@ export function loadMap(id, seed = 1, scale = 1) {
     map.hills = hills.length ? hills : [{ x: map.width / 2, z: map.depth / 2, r: 3 * CELL }];
   }
   map.pickups.forEach((p) => { p.y = groundAt(map, p.x, p.z, 0.3); });
-  map.hills.forEach((p) => { p.y = groundAt(map, p.x, p.z, 0.3); p.walk = walkSpot(map, p); });
+  // a zone's centre is always on floor you can walk to (a cut arena could leave it on a wall top, where its
+  // height was the wall's and nobody standing in the zone counted): such a zone moves onto the nearest floor
+  map.hills = map.hills.map((p) => { const w = ok(p) ? null : walkSpot(map, p); return w ? { ...p, x: w.x, z: w.z } : p; });
+  map.hills.forEach((p) => { p.y = map.h[Math.floor(p.z / CELL) * map.W + Math.floor(p.x / CELL)]; p.walk = null; });
   map.spawns = findSpawns(map);
   rateSpawns(map);
   map.nav = buildNav(map);
@@ -505,7 +590,10 @@ function findSpawns(map) {
   for (let cz = 1; cz < map.D - 1; cz++) for (let cx = 1; cx < map.W - 1; cx++) {
     const i = cz * map.W + cx;
     if (map.pad[i] || map.h[i] > 5) continue;
-    if (spawnable(map, cx, cz) && map.navOk[i]) out.push({ x: (cx + 0.5) * CELL, z: (cz + 0.5) * CELL, y: map.h[i] });
+    if (!spawnable(map, cx, cz) || !map.mainOk[i]) continue;
+    // never a nook: a spot with one way out is an alcove someone can stand over (the owner was caught in one)
+    const ways = map.mainOk[i + 1] + map.mainOk[i - 1] + map.mainOk[i + map.W] + map.mainOk[i - map.W];
+    if (ways >= 2) out.push({ x: (cx + 0.5) * CELL, z: (cz + 0.5) * CELL, y: map.h[i] });
   }
   return out;
 }
@@ -557,27 +645,100 @@ function neighbours(map, i) {
   return out;
 }
 
-// any area you can't walk out of and into gets flattened so bots and players never get trapped
+// Groups of cells you can walk between without ever jumping (steps of half a metre at most).
+// The biggest group is the arena floor proper: "main".
+function walkGroups(map) {
+  const W = map.W, D = map.D, N = W * D, comp = new Int32Array(N).fill(-1), size = [];
+  for (let s = 0; s < N; s++) {
+    const sx = s % W, sz = (s / W) | 0;
+    if (comp[s] >= 0 || sx <= 0 || sz <= 0 || sx >= W - 1 || sz >= D - 1 || map.h[s] >= 5) continue;
+    const id = size.length, q = [s]; let n = 0; comp[s] = id;
+    while (q.length) {
+      const i = q.pop(); n++;
+      const x = i % W, z = (i / W) | 0;
+      for (let k = 0; k < 4; k++) {
+        const nx = x + (k === 0) - (k === 1), nz = z + (k === 2) - (k === 3);
+        if (nx <= 0 || nz <= 0 || nx >= W - 1 || nz >= D - 1) continue;
+        const j = nz * W + nx;
+        if (comp[j] < 0 && map.h[j] < 5 && Math.abs(map.h[j] - map.h[i]) <= STEP) { comp[j] = id; q.push(j); }
+      }
+    }
+    size.push(n);
+  }
+  // main = the biggest group that has ground-level floor in it (not a big roof)
+  const ground = size.map(() => 0);
+  for (let i = 0; i < N; i++) if (comp[i] >= 0 && map.h[i] <= STEP) ground[comp[i]]++;
+  let main = 0;
+  for (let k = 1; k < size.length; k++) if (ground[k] > ground[main]) main = k;
+  return { comp, size, main };
+}
+
+// Make the arena honest: everything that looks like floor can be walked to and walked out of.
+// (Dec 26: the owner spawned in a boxed-in space with no way out. Three causes, all fixed here for every
+// arena, every size it is cut to and every Remix code:)
+//  1. a ground-level room closed off by walls or crates (cutting an arena down for few players made these,
+//     and Remix could roll them): a doorway is knocked through if one or two blocks will do, otherwise the
+//     room is filled in solid;
+//  2. a pit you can drop into and never climb out of: filled up level with its lowest edge;
+//  3. spots only a jump gets you out of: still there as high ground, but nobody is ever spawned on them
+//     (map.mainOk marks the floor you can reach and leave on foot; spawns come only from it).
 function ensureReachable(map) {
-  const N = map.W * map.D;
-  let fwd, back;
-  for (let pass = 0; pass < 4; pass++) {
-    let s = -1;
-    const mid = Math.floor(map.D / 2);
-    for (let i = mid * map.W; i < N && s < 0; i++) { const cx = i % map.W, cz = (i / map.W) | 0; if (cx > 0 && cz > 0 && cx < map.W - 1 && cz < map.D - 1 && map.h[i] === 0) s = i; }
-    if (s < 0) s = mid * map.W + 2;
-    fwd = reach(map, s, false); back = reach(map, s, true);
+  const W = map.W, D = map.D, N = W * D;
+  const twin = (i) => N - 1 - i; // every arena is the same when turned half way round: keep it so
+  const inner = (i) => { const x = i % W, z = (i / W) | 0; return x > 0 && z > 0 && x < W - 1 && z < D - 1; };
+  for (let pass = 0; pass < 40; pass++) {
+    const { comp, size, main } = walkGroups(map);
+    // the first closed-off room at ground level
+    let room = -1;
+    for (let i = 0; i < N && room < 0; i++) if (comp[i] >= 0 && comp[i] !== main && map.h[i] <= STEP) room = comp[i];
+    if (room < 0) break;
+    // fewest blocks to knock out to join it to the main floor (search outward from the room)
+    const cost = new Float32Array(N).fill(Infinity), from = new Int32Array(N).fill(-1);
+    let frontier = [];
+    for (let i = 0; i < N; i++) if (comp[i] === room) { cost[i] = 0; frontier.push(i); }
+    let hit = -1;
+    const far = size[room] >= 6 ? 40 : 2; // a real room is always opened up; only a cubbyhole deep inside a block is filled in
+    for (let c = 0; c <= far && hit < 0 && frontier.length; c++) {
+      const next = [];
+      while (frontier.length && hit < 0) {
+        const i = frontier.pop(), x = i % W, z = (i / W) | 0;
+        for (let k = 0; k < 4; k++) {
+          const j = (z + (k === 2) - (k === 3)) * W + x + (k === 0) - (k === 1);
+          if (!inner(j) || cost[j] <= c + 1) continue;
+          if (comp[j] === main && map.h[j] <= STEP) { from[j] = i; hit = j; break; }
+          if (comp[j] === room) continue;
+          cost[j] = c + 1; from[j] = i; next.push(j);
+        }
+      }
+      frontier = next;
+    }
+    if (hit >= 0) {
+      for (let i = from[hit]; i >= 0 && comp[i] !== room; i = from[i]) for (const j of [i, twin(i)]) { map.h[j] = 0; map.c[j] = 0; map.pad[j] = 0; }
+    } else {
+      for (let i = 0; i < N; i++) if (comp[i] === room) for (const j of [i, twin(i)]) if (inner(j) && map.h[j] <= STEP) { map.h[j] = 4.5; map.c[j] = 2; map.pad[j] = 0; }
+    }
+  }
+  let fwd, back, start = 0;
+  for (let pass = 0; pass < 30; pass++) {
+    const { comp, main } = walkGroups(map);
+    start = comp.indexOf(main);
+    fwd = reach(map, start, false); back = reach(map, start, true);
     let fixed = 0;
     for (let i = 0; i < N; i++) {
-      const cx = i % map.W, cz = (i / map.W) | 0;
-      if (cx <= 0 || cz <= 0 || cx >= map.W - 1 || cz >= map.D - 1) continue;
-      // you can get onto this spot but never back off it: lower it
-      if (fwd[i] && !back[i]) { map.h[i] = Math.max(0, map.h[i] - 0.5); if (map.h[i] === 0) map.c[i] = 0; fixed++; }
+      if (!inner(i) || back[i]) continue;
+      // a hollow you could never get back out of (dropped or blown into): fill it up to the lowest edge you could leave from
+      const x = i % W, z = (i / W) | 0;
+      let low = Infinity, lc = 0;
+      for (let k = 0; k < 4; k++) { const j = (z + (k === 2) - (k === 3)) * W + x + (k === 0) - (k === 1); if (inner(j) && back[j] && map.h[j] < low) { low = map.h[j]; lc = map.c[j]; } }
+      if (low < Infinity && low > map.h[i]) { map.h[i] = low; map.c[i] = lc || 6; fixed++; }
     }
     if (!fixed) break;
   }
   map.navOk = new Uint8Array(N);
   for (let i = 0; i < N; i++) map.navOk[i] = fwd[i] && back[i] ? 1 : 0;
+  const { comp, main } = walkGroups(map);
+  map.mainOk = new Uint8Array(N);
+  for (let i = 0; i < N; i++) map.mainOk[i] = comp[i] === main && map.navOk[i] ? 1 : 0;
 }
 
 // where bots head for a zone: its centre if you can walk there, else the closest spot inside it you can

@@ -108,6 +108,14 @@ function redDot(g, m, y, z, holo = false) {
   }
 }
 
+// Handguns get a small reflex sight on the slide (Dec 26: the owner asked for real sights on the pistol;
+// before, aiming a handgun only zoomed a bare slide). Same thin ring and green dot as the rifle's, smaller.
+function miniDot(g, m, y, z) {
+  rbox(g, m.black, 0.02, 0.012, 0.034, 0, y - 0.027, z, 0.003);
+  tube(g, m.black, 0.0205, 0.0205, z + 0.003, z - 0.009, y, 0, 20, true).material = dsMat(m, 'black');
+  glass(g, m.dot, 0.0195, z - 0.006, y);
+}
+
 // parts behind the grip: hidden in first person, where they'd only fill the corner of the screen
 function stock(mesh) { mesh.userData.stock = true; return mesh; }
 // the magazine: drawn as its own piece in first person so the reload can drop and seat it
@@ -198,7 +206,8 @@ const BUILD = {
     rbox(g, m.steel, 0.01, 0.022, 0.014, 0, 0.045, 0.035, 0.003); // hammer
     profile(g, m.wood, [[0.035, -0.015], [-0.03, -0.015], [-0.06, -0.135], [-0.005, -0.14]].map(([f, y]) => [f, y]), 0.036);
     rbox(g, m.steel, 0.006, 0.005, 0.05, 0, -0.03, -0.005, 0.002);
-    return { grip: [0, -0.07, 0.02], fore: [0.0, -0.085, 0.03], sight: [0, 0.055, 0.02], eye: 0.3, muzzleZ: -0.27, pistol: true };
+    miniDot(g, m, 0.079, -0.02);
+    return { grip: [0, -0.07, 0.02], fore: [0.0, -0.085, 0.03], sight: [0, 0.079, -0.026], rise: 0.018, eye: 0.26, muzzleZ: -0.27, pistol: true };
   },
   pistol(g, m) {
     rbox(g, m.black, 0.03, 0.034, 0.19, 0, 0.026, -0.075, 0.005);
@@ -208,7 +217,31 @@ const BUILD = {
     rbox(g, m.steel, 0.004, 0.008, 0.006, 0, 0.047, -0.16, 0.001);
     rbox(g, m.steel, 0.018, 0.008, 0.008, 0, 0.047, 0.008, 0.002);
     rbox(g, m.poly, 0.006, 0.005, 0.045, 0, -0.025, -0.04, 0.002);
-    return { grip: [0, -0.06, 0.012], fore: [0.0, -0.075, 0.025], sight: [0, 0.05, 0.01], eye: 0.32, muzzleZ: -0.175, pistol: true };
+    miniDot(g, m, 0.07, -0.015);
+    return { grip: [0, -0.06, 0.012], fore: [0.0, -0.075, 0.025], sight: [0, 0.07, -0.021], rise: 0.016, eye: 0.27, muzzleZ: -0.175, pistol: true };
+  },
+  // Hornet machine pistol: the pistol's shape with a long straight magazine and a stubby compensator
+  burst(g, m) {
+    rbox(g, m.black, 0.032, 0.036, 0.2, 0, 0.026, -0.08, 0.005);
+    rbox(g, m.poly, 0.03, 0.024, 0.17, 0, 0.0, -0.07, 0.004);
+    rbox(g, m.steel, 0.036, 0.04, 0.035, 0, 0.026, -0.195, 0.004); // compensator
+    for (let z = -0.182; z > -0.21; z -= 0.01) rbox(g, m.black, 0.038, 0.006, 0.004, 0, 0.04, z, 0.001);
+    profile(g, m.poly, [[0.02, -0.008], [-0.035, -0.008], [-0.058, -0.12], [-0.008, -0.124]].map(([f, y]) => [f, y]), 0.03);
+    magp(rbox(g, m.black, 0.022, 0.13, 0.032, 0, -0.17, 0.03, 0.003)); // long stick magazine below the grip
+    rbox(g, m.poly, 0.006, 0.005, 0.045, 0, -0.025, -0.04, 0.002);
+    miniDot(g, m, 0.072, -0.015);
+    return { grip: [0, -0.06, 0.012], fore: [0.0, -0.075, 0.025], sight: [0, 0.072, -0.021], rise: 0.016, eye: 0.27, muzzleZ: -0.215, pistol: true };
+  },
+  // Stubby sawn-off: two short fat barrels side by side on a wooden pistol grip
+  stub(g, m) {
+    rbox(g, m.steel, 0.07, 0.05, 0.09, 0, 0.02, -0.02, 0.006); // receiver
+    tube(g, m.black, 0.019, 0.019, -0.06, -0.27, 0.028, 0.019, 14); tube(g, m.black, 0.019, 0.019, -0.06, -0.27, 0.028, -0.019, 14);
+    rbox(g, m.black, 0.012, 0.01, 0.2, 0, 0.05, -0.16, 0.002); // top rib
+    rbox(g, m.steel, 0.006, 0.01, 0.008, 0, 0.06, -0.26, 0.002); // bead
+    rbox(g, m.wood, 0.052, 0.03, 0.19, 0, -0.008, -0.165, 0.008); // fore-end
+    profile(g, m.wood, [[0.04, -0.005], [-0.03, -0.005], [-0.065, -0.135], [-0.005, -0.14]].map(([f, y]) => [f, y]), 0.04);
+    rbox(g, m.steel, 0.006, 0.005, 0.05, 0, -0.03, -0.005, 0.002);
+    return { grip: [0, -0.07, 0.02], fore: [0.0, -0.085, 0.03], sight: [0, 0.066, 0.02], eye: 0.3, muzzleZ: -0.28, pistol: true };
   },
 };
 

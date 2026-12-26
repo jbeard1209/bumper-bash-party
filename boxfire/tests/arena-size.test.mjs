@@ -9,7 +9,10 @@ let fails = 0, checks = 0;
 const ok = (cond, msg) => { checks++; if (!cond) { fails++; console.log('  ✗ ' + msg); } };
 
 // ---- the size rule
-ok(arenaScale(2, 'frenzy') === MIN_SCALE, '1 v 1 uses the smallest arena');
+ok(arenaScale(2, 'frenzy', 'sunbaked') === MIN_SCALE && arenaScale(2, 'frenzy', 'killhouse') === MIN_SCALE, '1 v 1 uses the smallest arena');
+// Dec 26: the size depends on the arena too. An open arena needs more room per player than a walled one,
+// so with the same players a walled arena is cut down further than an open one.
+ok(arenaScale(6, 'frenzy', 'sunbaked') > arenaScale(6, 'frenzy', 'killhouse'), 'with 6 players an open arena keeps more of itself than a walled one');
 ok(arenaScale(FULL_AT, 'frenzy') === 1 && arenaScale(10, 'frenzy') === 1, `${FULL_AT}+ players use the whole arena`);
 for (let n = 2; n < 10; n++) ok(arenaScale(n + 1, 'frenzy') >= arenaScale(n, 'frenzy'), `more players never means a smaller arena (${n} -> ${n + 1})`);
 ok(arenaScale(5, 'frenzy') < arenaScale(9, 'frenzy'), 'you + 4 bots plays on a smaller arena than you + 8 bots');
@@ -24,7 +27,7 @@ for (const { id } of MAP_LIST) for (const seed of SEEDS[id] || [1]) {
   const sym = (m) => { for (let i = 0, N = m.W * m.D; i < N; i++) if (m.h[i] !== m.h[N - 1 - i]) return false; return true; };
   let prevW = 0;
   for (let n = 2; n <= FULL_AT; n++) {
-    const scale = arenaScale(n, 'frenzy'), m = loadMap(id, seed, scale), tag = `${id}${id === 'remix' ? '#' + seed : ''} for ${n} players (${m.W}x${m.D} of ${full.W}x${full.D})`;
+    const scale = arenaScale(n, 'frenzy', id), m = loadMap(id, seed, scale), tag = `${id}${id === 'remix' ? '#' + seed : ''} for ${n} players (${m.W}x${m.D} of ${full.W}x${full.D})`;
     ok(m.W <= full.W && m.D <= full.D && m.W >= prevW, `${tag}: size steps up with players`); prevW = m.W;
     if (n === 2) ok(m.W * m.D <= full.W * full.D * 0.5, `${tag}: a duel gets at most half the floor`);
     if (n === FULL_AT) ok(m.W === full.W && m.D === full.D, `${tag}: full size`);
@@ -52,8 +55,8 @@ for (const { id } of MAP_LIST) for (const seed of SEEDS[id] || [1]) {
 
 // ---- short bot matches on the small arenas: they run, people meet, nobody spawns on top of an enemy
 const first = []; let spawnsN = 0, spawnsClose = 0;
-for (const { id } of MAP_LIST) for (const [mode, n] of [['frenzy', 2], ['squad', 4], ['frenzy', 5], ['hill', 2], ['ladder', 4], ['showdown', 2], ['defuse', 4]]) {
-  const scale = arenaScale(n, mode), map = loadMap(id, 777, scale);
+for (const { id } of MAP_LIST) for (const [mode, n] of [['frenzy', 2], ['squad', 4], ['frenzy', 5], ['hill', 2], ['ladder', 4], ['showdown', 2], ['defuse', 4], ['duos', 4]]) {
+  const scale = arenaScale(n, mode, id), map = loadMap(id, 777, scale);
   let g, kills = 0, firstHit = null;
   g = new Game(map, { mode, bots: n, difficulty: 'normal', goalScale: 50 }, { authority: true, onEvent: (e) => {
     if (e.e === 'kill') kills++;
