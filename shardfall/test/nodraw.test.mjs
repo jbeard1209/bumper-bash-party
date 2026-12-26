@@ -43,6 +43,20 @@ for (const mode of MODE_IDS.filter((m) => MODES[m].time)) {
   g.knockOut(A, null); run(g, 0.1); g.knockOut(B, null); g.knockOut(C, null); run(g, 0.2);
   rule('showdown: a double knockout at the end still has a winner', !!g.over && g.over.winner === B.team && g.placements[g.placements.length - 1] === B.team);
 }
+{
+  // knocked out in the same instant with the match still on: they share a place and are told how many share it
+  const g = mk('showdown', 5); run(g, 0.2); const [A, B, C] = g.players; const outs = [];
+  g.knockOut(A, null); g.knockOut(B, null); g.knockOut(C, null);
+  for (let t = 0; t < 0.2; t += 1 / 30) { g.update(1 / 30, idle); outs.push(...g.events.filter((e) => e.e === 'out')); g.events.length = 0; }
+  rule('showdown: three knocked out at once share 3rd place, each tied with 2 others', outs.length === 3 && outs.every((e) => e.place === 3 && e.tied === 2) && !g.over, JSON.stringify(outs.map((e) => [e.place, e.tied])));
+}
+{
+  // the last two go down together: the tie-break winner is 1st, the other is 2nd on their own
+  const g = mk('showdown', 3); run(g, 0.2); const [A, B, C] = g.players; const outs = []; B.damage = 700; C.damage = 300;
+  g.knockOut(A, null); run(g, 0.1); g.knockOut(B, null); g.knockOut(C, null);
+  for (let t = 0; t < 0.2; t += 1 / 30) { g.update(1 / 30, idle); outs.push(...g.events.filter((e) => e.e === 'out')); g.events.length = 0; }
+  rule('showdown: a double knockout at the end leaves one 2nd place, not a tie', outs.length === 1 && outs[0].team === C.team && outs[0].place === 2 && !outs[0].tied, JSON.stringify(outs));
+}
 // 3) bot matches in every mode, played to the end
 for (const mode of MODE_IDS) {
   let draws = 0, unfinished = 0, ots = 0; const N = 6;

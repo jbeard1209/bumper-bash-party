@@ -17,6 +17,8 @@ import { makeEdgeMarkers } from '../../shared/markers.js';
 import { startPadMenu } from '../../shared/padmenu.js';
 import { continueKey } from '../../shared/continuekey.js';
 import { makeSpectator, runFor } from '../../shared/spectate.js';
+import { placeText } from '../../shared/rank.js';
+import { makeRecorder, openLastGames } from '../../shared/lastgames.js';
 import { Host, Client } from './net.js';
 import { TIERS, freshLadder, rankOf, ladderBotLevel, nextLadderMatch, applyResult, skillAt } from './ladder.js';
 import { touchPause } from '../../shared/touchpause.js';
@@ -183,6 +185,31 @@ function buildSetup() {
 }
 
 // ======================= match =======================
+// ---- "Last 5 games": every real match (not the tutorial, not bots-only) is kept on this device, 6 rows a second
+const glog = makeRecorder('shardfall', { hz: 6 });
+function logStart(g, m) {
+  glog.start({ mode: g.mode, map: g.map ? g.map.id : m.setup.map, role: S.role, level: S.settings.level, me: [...m.localIds], schemes: m.locals.map((l) => l.scheme),
+    players: g.players.map((p) => ({ id: p.id, name: p.name, hero: p.hero, team: p.team, bot: !p.human })),
+    cols: ['player id', 'x cm', 'y cm', 'facing mrad', 'health', 'flags: 1 alive, 2 in a bush or hidden, 4 super ready, 8 dodging, 16 leaping', 'ammo x10', 'power cubes or shards'] });
+}
+const logRows = (g) => g.players.map((p) => [p.id, p.x * 100, p.y * 100, (p.face || 0) * 1000, p.hp, (p.alive ? 1 : 0) | (p.hidden ? 2 : 0) | (p.superCharge >= 1 ? 4 : 0) | (p.dash ? 8 : 0) | (p.leap ? 16 : 0), (p.ammo || 0) * 10, (p.cubes || 0) + (p.shards || 0)]);
+const LOG_EV = new Set(['ko', 'super', 'dodge', 'out', 'round', 'goal', 'overtime', 'storm', 'pick', 'spawn']);
+function logEvent(e, m) {
+  if (!glog.on || !LOG_EV.has(e.e)) return;
+  if ((e.e === 'dodge' || e.e === 'pick' || e.e === 'spawn') && !m.localIds.has(e.id)) return; // small things only for the players on this device
+  const r1 = (v) => (typeof v === 'number' ? Math.round(v * 10) / 10 : v);
+  glog.event(e.e, { id: e.id, by: e.by, team: e.team, winner: e.winner, place: e.place, tied: e.tied, kind: e.kind, x: r1(e.x), y: r1(e.y) });
+}
+function logEnd(m, left) {
+  if (!glog.on) return;
+  const g = m.g, mine = g.players.filter((p) => m.localIds.has(p.id)), w = g.over ? g.over.winner : -1;
+  const pl = g.mode === 'showdown' && mine[0] ? g.players.length && g.placements.includes(mine[0].team) ? new Set(g.players.map((p) => p.team)).size - g.placements.indexOf(mine[0].team) : null : null;
+  glog.finish({ left: !!left, won: !left && mine.some((p) => p.team === w), winner: w, why: g.over ? g.over.reason : '', score: g.score, place: pl,
+    board: g.players.map((p) => ({ id: p.id, kos: p.kills, downs: p.deaths, dmg: Math.round(p.damage || 0), heal: Math.round(p.healing || 0) })) });
+}
+const lastGamesLine = (r) => { const R = r.result || {}, me = (r.meta.players || []).find((p) => (r.meta.me || []).includes(p.id)), b = (R.board || []).find((x) => me && x.id === me.id) || {};
+  return { head: `${MODES[r.meta.mode] ? MODES[r.meta.mode].name : r.meta.mode} · ${me && HEROES[me.hero] ? HEROES[me.hero].name : ''}`, sub: `${R.left ? 'Left early' : R.won ? 'Won' : R.place ? placeText(R.place) : 'Lost'} · ${b.kos ?? 0} knockouts, ${b.downs ?? 0} downs` }; };
+
 function startMatch(setup, opts = {}) {
   stopAttract();
   clearMatch();
@@ -217,12 +244,14 @@ function startMatch(setup, opts = {}) {
   hideScreens();
   // play of the match: record as we go (not for bots-only watching, which has its own skip controls)
   match.rec = match.watch || match.tut ? null : new Highlights();
+  if (!match.watch && !match.tut && !guest) logStart(g, match); else glog.cancel();
   buildHud();
   if (match.tut) announce('GO!', '', 1.1, '#ffd43b'); else startBriefing(); // the tutorial's cards do the explaining
   sfx('spawn');
 }
 
 function clearMatch() {
+  if (match && glog.on) logEnd(match, !match.over); // quitting mid-match keeps it as "left early"
   marks.update([]);
   R.celebrate = null; R.focusCelebrate = false;
   $('#brief').className = ''; $('#brief').innerHTML = ''; $('#potm').className = ''; document.body.classList.remove('replaying', 'briefing');
@@ -431,6 +460,7 @@ function updateMatch(dt) {
     for (const e of evs) handleEvent(e);
     if (S.role === 'host') m.evBuf.push(...evs);
   }
+  if (nSteps && !g.over) glog.tick(nSteps * STEP, () => logRows(g));
   if (window.__bench) window.__steps = (window.__steps || []), window.__steps.push(nSteps);
   if (m.rec && g.time - (m.recAt ?? -1) >= 0.05) { m.recAt = g.time; m.rec.snap(snapshot(g), g); }
   if (S.role === 'host' && S.net) {
@@ -610,6 +640,7 @@ function handleEvent(e) {
   if (!match) return;
   const g = match.g;
   if (match.rec) match.rec.event(e, g);
+  logEvent(e, match);
   if (R && R.W) R.fx(e, g);
   const near = (x, y) => { const f = focusPoints()[0]; return !f || x == null || hypot(f.x - x, f.y - y) < 16; };
   const mine = (id) => match.localIds.has(id);
@@ -654,7 +685,7 @@ function handleEvent(e) {
     case 'storm': announce('The storm is closing in!', 'Stay inside the circle', 2.2, '#c77dff'); break;
     case 'underdog': toast(`⚡ Underdog boost: ${e.teams.map((t) => match.g.def.teams ? TEAM_NAMES[t] : (match.g.players.find((p) => p.team === t) || {}).name).join(', ')} ${e.pct ? `+${e.pct}% damage, speed, toughness and super charge` : 'hit harder and charge supers faster'}`); break;
     case 'bounty': if (mine(e.id)) toast(`+${e.n} ⭐`); break;
-    case 'out': { const lp = localPlayers(); if (lp.some((p) => p.team === e.team)) announce(`You placed #${e.place}`, 'Watching the rest of the match', 2.4); break; }
+    case 'out': { const lp = localPlayers(); if (lp.some((p) => p.team === e.team)) announce(e.tied ? placeText(e.place, e.tied) : `You placed ${placeText(e.place)}`, 'Watching the rest of the match', 2.4); break; }
     case 'over': onMatchOver(); break;
     case 'kick': if (near(e.x, e.y)) sfx('kick', { power: e.power }); break;
     case 'ballPick': if (mine(e.id)) { sfx('pickup'); buzz(e.id, 0.3, 60); } break;
@@ -696,7 +727,7 @@ function buildHud() {
   // always-visible controls card, one block per player on this device
   const two = match.locals.length > 1;
   placeCtlPanel();
-  if (match.watch) ctlPanel.set([{ label: 'Watching', rows: SPEC_ROWS }]);
+  if (match.watch) ctlPanel.set([{ label: 'Watching', rows: { keys: SPEC_ROWS, touch: [['◀ ▶', 'follow a player'], ['Auto', 'auto camera'], ['1x to 8x', 'speed'], ['Skip', 'skip to the result']] } }]);
   else ctlPanel.set(match.locals.map((l) => { const p = g.byId(l.id); return { label: two ? (p ? p.name : '') : '', color: p ? HEROES[p.hero].color : null, rows: CONTROL_ROWS[l.scheme] || CONTROL_ROWS.mouse }; }));
   ctlPanel.show(true);
   ctlShown();
@@ -811,7 +842,7 @@ function startBriefing() {
   const tip = g.mode === 'core' ? 'Every hit on the enemy core counts. Lobs fly over walls onto it. If yours is under attack, go back and defend.' : g.mode === 'ball' ? 'With the ball: Attack kicks it, ★ Super is a power kick that smashes walls. Knock the carrier out (or hit them with a Super) to win it back.' : 'Hits charge your ★ Super. Hide in bushes. Stand still out of a fight to heal.';
   if (m.watch) {
     // bots only: nothing to learn before it starts, so one small card that does not hold the match up
-    brief.innerHTML = `<div class="bcard small"><div class="bmode">${MODES[g.mode].icon} ${modeName(g)}</div><div class="btip">👀 Bots only. Follow a player with ← / →, change the speed with 1 to 4, or press K to skip to the result.</div></div>`;
+    brief.innerHTML = `<div class="bcard small"><div class="bmode">${MODES[g.mode].icon} ${modeName(g)}</div><div class="btip">👀 Bots only. ${isTouch ? 'Use the bar at the top: ◀ ▶ follow a player, 1x to 8x change the speed, Skip jumps to the result.' : 'Follow a player with ← / →, change the speed with 1 to 4, or press K to skip to the result.'}</div></div>`;
     brief.className = 'show passive';
     setTimeout(() => { if (match === m) brief.className = ''; }, 6000);
     return;
@@ -964,6 +995,7 @@ function endReplay() {
 function onMatchOver() {
   const m = match; if (!m || m.over) return;
   m.over = true;
+  logEnd(m, false);
   if (m.rec && !m.guest) m.rec.snap(snapshot(m.g), m.g, true); // the final frame, for the play of the match
   const g = m.g, w = g.over.winner;
   const lp = localPlayers();
@@ -1091,7 +1123,7 @@ function showHome() {
           <div class="fe-pair"><button class="fe-item" id="h-how">How to play</button><button class="fe-item" id="h-set">Settings</button></div>
         </div>
       </div>
-      <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>WASD</kbd> move <kbd>Mouse</kbd> aim <kbd>Click</kbd> attack <kbd>Space</kbd> super <kbd>Shift</kbd> dodge</span></div>
+      <div class="fe-bl"><a class="fe-back" href="../">← All games</a><button class="fe-back" id="h-last" style="font:inherit;font-weight:900;border:0;cursor:pointer">Last 5 games</button><span class="fe-sp"></span><span class="fe-keys"><kbd>WASD</kbd> move <kbd>Mouse</kbd> aim <kbd>Click</kbd> attack <kbd>Space</kbd> super <kbd>Shift</kbd> dodge</span></div>
     </div>` : `
     <div class="logo"><div class="crystal"></div><h1>BOLT BRAWL</h1><div class="tag">Robot arena brawler · 1 to 10 players</div></div>
     ${welcomeHTML()}
@@ -1106,10 +1138,12 @@ function showHome() {
         <button class="btn" id="h-heroes">Heroes</button>
         <button class="btn" id="h-how">How to play</button>
         <button class="btn" id="h-set">Settings</button>
+        <button class="btn" id="h-last">Last 5 games</button>
       </div>
     </div>
     <a class="hub" href="../">← All games</a>`;
   $('#h-play').onclick = () => { sfx('click'); leaveOnline(); S.role = 'local'; showLobby(); };
+  $('#h-last').onclick = () => { sfx('click'); openLastGames(glog, { line: lastGamesLine }); };
   $('#h-surprise').onclick = () => {
     // Variety: a new mode + map each time (never the same as last), straight into a match.
     sfx('click'); leaveOnline(); S.role = 'local';
@@ -1257,13 +1291,13 @@ function showLobby() {
               <img class="gs-face pick" src="${pic(l.hero, l.skin)}" data-i="${i}" alt="${HEROES[l.hero].name}">
               <input class="gs-in pname-in" data-i="${i}" value="${esc(l.name)}" maxlength="14" aria-label="Name">
               <button class="gs-opt pick" data-i="${i}">${HEROES[l.hero].name} ▸</button>
-              <select class="gs-in scheme" data-i="${i}">${Object.entries(SCHEMES).filter(([k]) => k !== 'touch' || isTouch).map(([k, v]) => `<option value="${k}" ${k === l.scheme ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
+              <select class="gs-in scheme" data-i="${i}">${Object.entries(SCHEMES).filter(([k]) => (isTouch ? k === 'touch' || k.startsWith('pad') || k === l.scheme : k !== 'touch')).map(([k, v]) => `<option value="${k}" ${k === l.scheme ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
               ${i > 0 ? `<button class="gs-opt x" data-i="${i}" aria-label="Remove">✕</button>` : ''}
             </div>`).join('')}
             ${guestList.map((g) => `<div class="gs-p" style="--c:${HEROES[g.hero || 'tusk'].color}"><img class="gs-face" src="${pic(g.hero || 'tusk', g.skin)}" alt=""><span class="gs-nm">${esc(g.name)}<small>${HEROES[g.hero || 'tusk'].name} · ONLINE</small></span></div>`).join('')}
           </div>
           <div class="gs-seg" style="margin-top:8px">${S.locals.length < 2 && humanCount < 10 ? '<button class="gs-opt" id="addp">＋ Second player on this device</button>' : ''}${online ? '' : '<button class="gs-opt" id="lb-invite">🌐 Invite friends online</button>'}</div>
-          <p class="gs-tip">${S.locals.length > 1 ? 'Two players on one screen: one uses mouse + WASD (or left keys), the other uses the arrow keys or a gamepad.' : 'Tap your robot to pick a hero. Gamepads work too: plug one in and pick it in the controls list.'}</p>
+          <p class="gs-tip">${S.locals.length > 1 ? (isTouch ? 'Two players on one screen: one plays by touch, the other needs a gamepad.' : 'Two players on one screen: one uses mouse + WASD (or left keys), the other uses the arrow keys or a gamepad.') : 'Tap your robot to pick a hero. Gamepads work too: plug one in and pick it in the controls list.'}</p>
         </section>`}
         <details class="gs-sec gs-more"${lobbyUi.more ? ' open' : ''}><summary>Arena · ${esc(MAPS[st.map].name)}</summary>
           <div class="gs-tiles wide">${mapsForMode(st.mode).map((id) => `<button class="gs-tile map-t${id === st.map ? ' on' : ''}" data-id="${id}"><img src="${mapThumb(id)}" alt="">${MAPS[id].name}</button>`).join('')}</div>
@@ -1464,7 +1498,7 @@ function showHow() {
         <p>Stand still out of combat for 3 seconds and you heal. <b>Bushes</b> hide you from enemies unless they get close or you attack.</p></div>
       <div><h3>Modes</h3>${MODE_IDS.map((id) => `<p><b>${MODES[id].icon} ${MODES[id].name}:</b> ${MODES[id].desc}</p>`).join('')}</div>
       <div><h3>Comebacks</h3><p>The team that's behind gets an <b>Underdog</b> boost: harder hits, faster supers and quicker respawns. Whoever lost the last match starts the next one with some super charge. Nobody is ever out of it.</p>
-        <h3>Controls</h3>${Object.values(SCHEMES).map((s) => `<p><b>${s.label}:</b> ${s.help}</p>`).join('')}</div>
+        <h3>Controls</h3>${Object.entries(SCHEMES).filter(([k]) => (isTouch ? k === 'touch' || k === 'pad0' : k !== 'touch')).map(([, s]) => `<p><b>${s.label}:</b> ${s.help}</p>`).join('')}</div>
     </div>
     <div class="row end"><button class="btn go" id="how-ok">Got it</button></div></div>`;
   $('#how-ok').onclick = () => { sfx('click'); showHome(); };
@@ -1475,8 +1509,8 @@ function showSettings() {
   const scr = $('#screen'); scr.className = 'show how';
   scr.innerHTML = `<div class="panel setp"><div class="ptitle">Settings</div>
     <div class="opt"><span>Graphics</span><div class="seg"><button class="q ${S.quality === 'high' ? 'sel' : ''}" data-q="high">High (glow)</button><button class="q ${S.quality === 'low' ? 'sel' : ''}" data-q="low">Fast</button></div></div>
-    <div class="opt"><span>Auto-aim (mouse)</span><div class="seg"><button class="aa ${S.autoAim ? '' : 'sel'}" data-a="0">Off</button><button class="aa ${S.autoAim ? 'sel' : ''}" data-a="1">On</button></div></div>
-    <div class="hint small">Auto-aim on: Click and Space fire at the nearest enemy, no aiming. F always auto-shoots.</div>
+    ${isTouch ? '' : `<div class="opt"><span>Auto-aim (mouse)</span><div class="seg"><button class="aa ${S.autoAim ? '' : 'sel'}" data-a="0">Off</button><button class="aa ${S.autoAim ? 'sel' : ''}" data-a="1">On</button></div></div>
+    <div class="hint small">Auto-aim on: Click and Space fire at the nearest enemy, no aiming. F always auto-shoots.</div>`}
     <div class="opt"><span>Sound effects</span><input type="range" min="0" max="1" step="0.05" id="v-sfx" value="${audioSettings.sfx}"></div>
     <div class="opt"><span>Music</span><input type="range" min="0" max="1" step="0.05" id="v-mus" value="${audioSettings.music}"></div>
     <div class="hint small">Graphics changes apply after a reload.</div>

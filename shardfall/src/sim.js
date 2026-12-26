@@ -921,11 +921,14 @@ export class Game {
     if (m === 'showdown') {
       const teams = new Set(this.players.filter((p) => p.alive || p.respawnT > 0).map((p) => p.team)), outNow = [];
       for (const p of this.players) {
-        if (!this.placements.includes(p.team) && !teams.has(p.team)) { this.placements.push(p.team); outNow.push(p.team); this.emit({ e: 'out', team: p.team, place: teams.size + 1 }); }
+        if (!this.placements.includes(p.team) && !teams.has(p.team)) { this.placements.push(p.team); outNow.push(p.team); }
       }
+      // the last ones went down in the same instant: no draw, the one that dealt more damage wins
+      const w = teams.size > 1 ? -1 : teams.size ? [...teams][0] : this.tieBreak(outNow.length ? outNow : this.placements.slice(-1));
+      // teams knocked out in the same instant share a place: "tied" is how many others share it
+      const losers = outNow.filter((t) => t !== w);
+      for (const t of losers) this.emit({ e: 'out', team: t, place: teams.size + (teams.size ? 1 : 2), tied: losers.length - 1 });
       if (teams.size <= 1) {
-        // the last ones went down in the same instant: no draw, the one that dealt more damage wins
-        const w = teams.size ? [...teams][0] : this.tieBreak(outNow.length ? outNow : this.placements.slice(-1));
         this.placements = this.placements.filter((t) => t !== w); this.placements.push(w);
         this.finish(w, teams.size ? 'last one standing' : 'dealt more damage in a double knockout');
       }

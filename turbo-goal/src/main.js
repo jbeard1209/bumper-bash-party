@@ -1,4 +1,5 @@
 // Turbo Goal: menus, match flow, split screen, HUD, replays and online play.
+import { makeRecorder, openLastGames } from '../../shared/lastgames.js';
 import * as THREE from 'three';
 import { Game, MODES, GADGETS, PACKS, STEP } from './game.js';
 import { TIERS, freshLadder, rankOf, applyResult, ladderSkill, nextLadderMatch, fmtKey, botWord } from './ladder.js';
@@ -363,6 +364,42 @@ async function startAttract() {
 function stopAttract() { attract = null; }
 
 // ------------------------------------------------------------------ frame state (shared by local, host, client, replay)
+// ---- "Last 5 games": every real match (not the tutorial, training, free play or bots-only) is kept on this
+// device, 6 rows a second: every car and the ball, plus touches, goals, saves and demolitions
+const glog = makeRecorder('turbo-goal', { hz: 6 });
+const logOK = (sess, game) => !!game && (sess.kind === 'local' || sess.kind === 'host') && !sess.watch && !sess.tut && !game.train && game.mode !== 'practice';
+function logStart(sess, game) {
+  const mine = sess.localCars ? sess.localCars.map((c) => c.id) : [sess.myId];
+  glog.start({ mode: game.mode, arena: cfg.arena, minutes: cfg.minutes, role: sess.kind, ranked: !!sess.ranked, bots: cfg.difficulty, me: mine, ballCam: !!cfg.ballCam,
+    players: game.cars.map((c) => ({ id: c.id, name: c.name, team: c.team, bot: !!c.bot })),
+    cols: ['id (car id, or 100 + ball number)', 'x cm', 'height cm', 'z cm', 'speed x10 (metres a second)', 'flags: 1 on its wheels, 2 boosting, 4 supersonic, 8 demolished, 16 powersliding', 'boost left'] });
+}
+function logRows(game) {
+  const sp = (v) => Math.hypot(v.x, v.y, v.z) * 10;
+  const rows = game.cars.map((c) => [c.id, c.pos.x * 100, c.pos.y * 100, c.pos.z * 100, sp(c.vel), (c.grounded ? 1 : 0) | (c.boosting ? 2 : 0) | (c.supersonic ? 4 : 0) | (c.alive ? 0 : 8) | (c.input && c.input.slide ? 16 : 0), c.boost]);
+  game.balls.forEach((b, i) => rows.push([100 + i, b.pos.x * 100, b.pos.y * 100, b.pos.z * 100, sp(b.vel), 0, 0]));
+  return rows;
+}
+const LOG_EV = { hit: 1, demo: 1, goal: 1, save: 1, aerial: 1, overtime: 1, jump: 2, dodge: 2, pad: 2, stun: 1, gadget: 1 }; // 2 = only for the players on this device
+function logEvents(events, sess) {
+  if (!glog.on) return;
+  const mine = new Set(sess.localCars ? sess.localCars.map((c) => c.id) : [sess.myId]);
+  for (const e of events) {
+    const k = LOG_EV[e[0]]; if (!k || (k === 2 && !mine.has(e[1]))) continue;
+    if (e[0] === 'goal') glog.event('goal', { team: e[1], by: e[2] ? e[2].scorer : null, own: e[2] ? !!e[2].own : false });
+    else if (e[0] === 'hit') glog.event('hit', { id: e[1], power: Math.round(e[6] || 0) });
+    else glog.event(e[0], { id: e[1], on: typeof e[2] === 'number' ? e[2] : undefined });
+  }
+}
+function logEnd(sess, game, left) {
+  if (!glog.on) return;
+  const mine = sess.localCars ? sess.localCars : game.cars.filter((c) => c.id === sess.myId), win = game.score[0] === game.score[1] ? -1 : game.score[0] > game.score[1] ? 0 : 1;
+  glog.finish({ left: !!left, won: !left && mine.some((c) => c.team === win), score: game.score, overtime: !!game.overtime,
+    board: game.cars.map((c) => ({ id: c.id, ...c.stats })) });
+}
+const lastGamesLine = (r) => { const R = r.result || {}, me = (r.meta.players || []).find((p) => (r.meta.me || []).includes(p.id)), t = me ? me.team : 0, sc = R.score || [0, 0];
+  return { head: `${MODES[r.meta.mode] ? MODES[r.meta.mode].name : r.meta.mode}${r.meta.ranked ? ' · Ranked' : ''}`, sub: `${R.left ? 'Left early' : R.won ? 'Won' : 'Lost'} ${sc[t]}-${sc[1 - t]}` }; };
+
 function liveFrame(game) {
   return {
     cars: game.cars.map((c) => ({ pos: c.pos, quat: c.quat, vel: c.vel, boosting: c.boosting, supersonic: c.supersonic, alive: c.alive, grounded: c.grounded, steer: c.input.steer, slide: c.input.slide && c.grounded, boost: c.boost, team: c.team })),
@@ -629,6 +666,8 @@ function step(dt) {
   if (sess.kind === 'attract' && game.phase === 'ended') { attract = null; startAttract(); return; }
 
   const events = game.takeEvents();
+  if (!sess.logTried) { sess.logTried = true; if (logOK(sess, game)) logStart(sess, game); else if (sess.kind !== 'attract') glog.cancel(); }
+  if (sess.kind !== 'attract') { logEvents(events, sess); if (game.phase === 'play') glog.tick(dt, () => logRows(game)); }
   const f = liveFrame(game);
   if (sess.tut) tutTick(sess, game, events, dt);
   handleEvents(events, game, sess);
@@ -1052,6 +1091,7 @@ function pauseMenu() {
 }
 function quitToMenu() {
   stopTutor();
+  if (S && S.game && glog.on) logEnd(S, S.game, true); // left before the whistle
   if (S && S.host) S.host.close();
   if (S && S.client) S.client.close();
   S = null;
@@ -1063,6 +1103,7 @@ function quitToMenu() {
 }
 
 function endMatch(src) {
+  if (S && S.game === src) logEnd(S, src, false);
   const score = src.score;
   const cars = src.cars ? src.cars.map((c) => ({ name: c.name, team: c.team, stats: c.stats, bot: c.bot })) : src.endStats;
   if (!cars) return;
@@ -1161,7 +1202,7 @@ function titleScreen() {
           <button class="fe-item primary" data-a="quick">Quick play<small>VS BOTS · CLASSIC</small></button>
           <div class="fe-pair"><button class="fe-item" data-a="surprise">🎲 Surprise me</button><button class="fe-item" data-a="custom">Custom match</button></div>
           <div class="fe-pair"><button class="fe-item" data-a="side">↔️ Side Kick<small>2D SIDE-VIEW MODE</small></button><button class="fe-item" data-a="online">Play online<small>ROOM CODE</small></button></div>
-          <div class="fe-pair"><button class="fe-item" data-a="ranked">Ranked<small class="rk">${rank}</small></button><button class="fe-item" data-a="stats">My stats</button></div>
+          <div class="fe-pair three"><button class="fe-item" data-a="ranked">Ranked<small class="rk">${rank}</small></button><button class="fe-item" data-a="stats">My stats</button><button class="fe-item" data-a="lastgames">Last 5 games</button></div>
           <div class="fe-pair"><button class="fe-item${tutorSeen('turbo-goal') ? '' : ' newtut'}" data-a="tutorial">Tutorial${tutorSeen('turbo-goal') ? '' : '<i>NEW</i>'}</button><button class="fe-item" data-a="help">How to play</button></div>
           <div class="fe-pair three"><button class="fe-item" data-a="practice">Free play</button><button class="fe-item" data-a="training">Training</button><button class="fe-item" data-a="settings">Settings</button></div>
         </div>
@@ -1187,6 +1228,7 @@ function titleScreen() {
         <div class="row">
           <button class="btn" data-a="help">🎮 How to play</button>
           <button class="btn" data-a="settings">⚙️ Settings</button>
+          <button class="btn" data-a="lastgames">🎞️ Last 5 games</button>
         </div>
       </div>
       <div class="foot"><a href="../">← All games</a></div>
@@ -1199,6 +1241,7 @@ function titleScreen() {
     tutorial: () => startTutorial(),
     ranked: () => ladderScreen(),
     stats: () => statsScreen(),
+    lastgames: () => openLastGames(glog, { line: lastGamesLine }),
     surprise: () => { cfg.mode = pickNew(Object.keys(MODES).filter((m) => m !== 'practice'), cfg.mode); cfg.arena = pickNew(Object.keys(ARENAS), cfg.arena); saveCfg(); startLocal(); },
     online: () => onlineScreen(),
     side: () => { location.href = 'side/' + (/[?&]dev\b/.test(location.search) ? '?dev' : ''); }, // a test link stays a test link
@@ -1307,10 +1350,11 @@ function setupScreen(forHost = false) {
   const more = screen.querySelector('.tg-setup .gs-more'); if (more) more.addEventListener('toggle', () => { setupMore = more.open; });
 }
 
-function helpScreen(back, tab = 'kb') {
+function helpScreen(back, tab = isTouch ? 'touch' : 'kb') {
   const rows = (list) => list.map(([a, k]) => `<tr><td>${a}</td><td>${k.split(' or ').map((x) => `<kbd>${x}</kbd>`).join(' or ')}</td></tr>`).join('');
   const TOUCH = [['Drive: thumb anywhere on the left, push toward where you want to go and the car turns there (ball cam: up = toward the ball). Pull straight back to brake and reverse (in the air: climb)', 'Left side'], ['Look around (let go to snap back)', 'Drag right side'], ['Jump (tap again with a direction = dash)', 'JUMP'], ['Boost (also drives forward)', 'BOOST'], ['Powerslide', 'SLIDE'], ['Ball cam on/off', 'CAM'], ['Pause', 'II (top left)']];
-  const tabs = { kb: ['Keyboard', HELP[0]], kb2: ['Player 2 keyboard', HELP[1]], pad: ['Controller', PAD_HELP], touch: ['Phone / tablet', TOUCH] };
+  // a phone shows its own controls (and a paired controller's), never a keyboard's
+  const tabs = isTouch ? { touch: ['Touch', TOUCH], pad: ['Controller', PAD_HELP] } : { kb: ['Keyboard', HELP[0]], kb2: ['Player 2 keyboard', HELP[1]], pad: ['Controller', PAD_HELP], touch: ['Phone / tablet', TOUCH] };
   const step = (n, title, keys, text) => `<div class="hstep"><div class="hn">${n}</div><div><div class="ht">${title} <span class="hk">${keys}</span></div><div class="hd">${text}</div></div></div>`;
   openScreen(`
     <div class="panel wide help">
@@ -1333,22 +1377,31 @@ function helpScreen(back, tab = 'kb') {
         </div>
       </div>
       <div class="hsteps">
-        ${step(1, 'Drive', '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>', 'W is gas, S is brake and reverse, A and D steer.')}
-        ${step(2, 'Boost', '<kbd>Shift</kbd>', 'Rocket speed. Uses the boost meter (bottom right). Refill it on glowing pads.')}
-        ${step(3, 'Jump', '<kbd>Space</kbd>', 'Jumps straight up. Hold for higher. Your car always stays wheels-down in the air.')}
-        ${step(4, 'Dash', '<kbd>Space</kbd> + <kbd>W</kbd>', 'Jump, then hold a direction and tap Space again for a burst of speed. Great for power shots. No direction = double jump.')}
-        ${step(5, 'Fly', '<kbd>Space</kbd> <kbd>Shift</kbd> <kbd>S</kbd>', 'Jump, then hold boost to fly. Hold S to climb, W to fly flat, A and D to turn.')}
-        ${step(6, 'Powerslide', '<kbd>C</kbd> or <kbd>Option</kbd>', 'Hold it to drift around tight turns.')}
+        ${isTouch ? [
+          step(1, 'Drive', '<kbd>left thumb</kbd>', 'Put your thumb anywhere on the left and push toward where you want to go. Pull straight back to brake and reverse.'),
+          step(2, 'Boost', '<kbd>BOOST</kbd>', 'Rocket speed. Uses the boost meter (bottom right). Refill it on glowing pads.'),
+          step(3, 'Jump', '<kbd>JUMP</kbd>', 'Jumps straight up. Hold for higher. Your car always stays wheels-down in the air.'),
+          step(4, 'Dash', '<kbd>JUMP</kbd> twice', 'Jump, then push a direction and tap JUMP again for a burst of speed. Great for power shots. No direction = double jump.'),
+          step(5, 'Fly', '<kbd>JUMP</kbd> then <kbd>BOOST</kbd>', 'Jump, then hold BOOST to fly. Pull back to climb, push forward to fly flat, left and right to turn.'),
+          step(6, 'Powerslide', '<kbd>SLIDE</kbd>', 'Hold it to drift around tight turns.'),
+        ].join('') : [
+          step(1, 'Drive', '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>', 'W is gas, S is brake and reverse, A and D steer.'),
+          step(2, 'Boost', '<kbd>Shift</kbd>', 'Rocket speed. Uses the boost meter (bottom right). Refill it on glowing pads.'),
+          step(3, 'Jump', '<kbd>Space</kbd>', 'Jumps straight up. Hold for higher. Your car always stays wheels-down in the air.'),
+          step(4, 'Dash', '<kbd>Space</kbd> + <kbd>W</kbd>', 'Jump, then hold a direction and tap Space again for a burst of speed. Great for power shots. No direction = double jump.'),
+          step(5, 'Fly', '<kbd>Space</kbd> <kbd>Shift</kbd> <kbd>S</kbd>', 'Jump, then hold boost to fly. Hold S to climb, W to fly flat, A and D to turn.'),
+          step(6, 'Powerslide', '<kbd>C</kbd> or <kbd>Option</kbd>', 'Hold it to drift around tight turns.'),
+        ].join('')}
       </div>
       <div class="htabs">${Object.entries(tabs).map(([k, [n]]) => `<button class="chip ${tab === k ? 'on' : ''}" data-a="tab" data-t="${k}">${n}</button>`).join('')}</div>
       <table class="hkeys">${rows(tabs[tab][1])}</table>
       <div class="tips">
-        <div>📷 <b>Ball cam</b> (F) keeps the ball on screen. The arrow at the edge points to the ball when you can't see it.</div>
+        <div>📷 <b>Ball cam</b> (${isTouch ? 'the CAM button' : 'F'}) keeps the ball on screen. The arrow at the edge points to the ball when you can't see it.</div>
         <div>🧱 <b>Walls</b>: the curved edges let you drive right up the walls to reach high balls.</div>
         <div>💥 <b>Demolish</b>: hit an opponent at full speed (when your car trails light) to knock them out for 3 seconds.</div>
         <div>🔥 <b>Behind?</b> Your team gets extra boost and harder hits until you catch up.</div>
         <div>🧤 <b>Defend</b>: if you're the last one back, stay between the ball and your goal.</div>
-        <div>⏸️ <b>Esc</b> or <b>P</b> pauses, <b>N</b> mutes. A short replay plays after each goal: the Skip button or Enter skips it (turn it off in Settings).</div>
+        <div>⏸️ ${isTouch ? 'The <b>II</b> button (top left) pauses. A short replay plays after each goal: the Skip button skips it' : '<b>Esc</b> or <b>P</b> pauses, <b>N</b> mutes. A short replay plays after each goal: the Skip button or Enter skips it'} (turn it off in Settings).</div>
       </div>
       <div class="row center"><button class="btn primary big" data-a="back">Got it, let's play</button></div>
     </div>`, { back, tab: (b) => helpScreen(back, b.dataset.t), tutorial: () => startTutorial() });

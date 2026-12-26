@@ -10,6 +10,8 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { Kart, collideKarts, laneX, DASH_COST, ZAP_COST, CLASSES, CLASS_IDS, PLAYER_COLORS, PLAYER_CSS, PAINT_NAMES, TRAILS } from './kart.js';
 import { rankRound } from './course.js';
+import { rankAll, placeText } from '../../shared/rank.js';
+import { makeRecorder, openLastGames } from '../../shared/lastgames.js';
 import { Recorder } from './replay.js';
 import { Tutor, tutorSeen, tutorEndHTML } from '../../shared/tutor.js';
 import { MODES, ROUND_SETS, StarMode, BombMode, BOLT_MATS, PracticeMode } from './modes.js';
@@ -262,7 +264,7 @@ const WATCH_CTL = [['← / →', 'follow a kart'], ['A', 'sweeping camera'], ['1
 function updateControlsPanel(on) {
   if (PHONE) return;
   if (game.watch) {
-    if (ctlKey !== 'watch') { ctlKey = 'watch'; ctlPanel.set([{ label: 'Watching', rows: WATCH_CTL }]); }
+    if (ctlKey !== 'watch') { ctlKey = 'watch'; ctlPanel.set([{ label: 'Watching', rows: { keys: WATCH_CTL, touch: [['◀ ▶', 'follow a kart'], ['Auto', 'sweeping camera'], ['1x to 8x', 'speed'], ['Skip', 'skip to the winner']] } }]); }
     ctlPanel.show(on); return;
   }
   const views = on ? viewKarts() : [];
@@ -546,6 +548,28 @@ function setHandicaps() {
   }
 }
 
+// ---- "Last 5 games": every real match is kept on this device (shared/lastgames.js), 5 rows a second
+const glog = makeRecorder('kart', { hz: 5 });
+const mineNow = () => (game.role === 'client' ? [game.myKart].filter(Boolean) : game.karts.filter((q) => !q.isBot && !q.remote));
+function logRows() {
+  return game.karts.map((k) => [k.idx, k.lane, k.x * 100, k.z, k.y * 100, (k.stun > 0 ? 1 : 0) | (k.out ? 2 : 0) | (k.finished ? 4 : 0) | (k.hasCrown ? 8 : 0), k.speed * 10, k.energy || 0, game.mode ? game.mode.standing(k) : 0]);
+}
+function logRound() {
+  if (game.watch || game.practice || game.attract || game.role === 'client') return;
+  if (!glog.on) glog.start({ role: game.role, rounds: settings.rounds, bots: settings.bots, target: game.target, me: mineNow().map((k) => k.idx),
+    players: game.karts.map((k) => ({ id: k.idx, name: k.name, bot: !!k.isBot, online: !!k.remote })),
+    cols: ['kart id', 'lane 0-4', 'x cm', 'z metres down the road', 'height cm', 'flags: 1 crashed or stunned, 2 out, 4 finished, 8 wears the crown', 'speed x10', 'energy', 'round standing (higher is ahead)'] });
+  glog.event('round', { n: game.round, mode: game.mode && game.mode.info ? game.mode.info.name : '' });
+}
+function logMatchEnd(winner) {
+  if (!glog.on) return;
+  const mine = mineNow(), rk = rankAll(game.karts, (k) => k.matchScore), me = mine[0];
+  const x = me ? rk[game.karts.indexOf(me)] : null;
+  glog.finish({ left: !winner, won: !!winner && mine.includes(winner), winner: winner ? winner.name : null, rounds: game.round, place: x ? x.rank : null, tied: x ? x.tied : 0, of: game.karts.length,
+    scores: game.karts.map((k) => ({ id: k.idx, pts: k.matchScore })) });
+}
+const lastGamesLine = (r) => { const R = r.result || {}; return { head: `${(r.meta.players || []).length} racers · ${R.rounds || 0} round${R.rounds === 1 ? '' : 's'}`, sub: R.left ? 'Left early' : R.won ? 'Won' : R.place ? placeText(R.place, R.tied || 0) : 'Lost' }; };
+
 function nextRound() {
   game.round++;
   const M = nextModeClass();
@@ -553,6 +577,7 @@ function nextRound() {
   recorder.reset();
   loadMode(M);
   game.mode.spawn(game.karts);
+  logRound();
   setHandicaps();
   game.matchPoint = game.karts.filter((k) => k.matchScore >= game.target);
   game.state = 'intro';
@@ -620,6 +645,7 @@ function setupShell(render) {
 }
 
 function showMenu() {
+  logMatchEnd(null); // a match left before the end is kept as "left early"
   stopTutor();
   game.state = 'menu';
   game.watch = false; spec.stop(); document.body.classList.remove('kart-watch');
@@ -638,7 +664,7 @@ function showMenu() {
           <button class="fe-item" id="b-online">Play online<small>ROOM CODE</small></button>
         </div>
       </div>
-      <div class="fe-bl"><a class="fe-back" href="../">← All games</a><button class="fe-back" id="b-how" style="font:inherit;font-weight:900;border:0;cursor:pointer;margin-left:8px">How to play</button><span class="fe-sp"></span><span class="fe-keys"><kbd>W</kbd> go <kbd>A</kbd><kbd>D</kbd> lanes <kbd>Space</kbd> jump <kbd>E</kbd> action <kbd>M</kbd> mute <kbd>Esc</kbd> pause</span></div>
+      <div class="fe-bl"><a class="fe-back" href="../">← All games</a><button class="fe-back" id="b-how" style="font:inherit;font-weight:900;border:0;cursor:pointer;margin-left:8px">How to play</button><button class="fe-back" id="b-last" style="font:inherit;font-weight:900;border:0;cursor:pointer;margin-left:8px">Last 5 games</button><span class="fe-sp"></span><span class="fe-keys"><kbd>W</kbd> go <kbd>A</kbd><kbd>D</kbd> lanes <kbd>Space</kbd> jump <kbd>E</kbd> action <kbd>M</kbd> mute <kbd>Esc</kbd> pause</span></div>
     </div>` : `
     <div class="panel">
       <h1 class="logo">BUMPER BASH<br>PARTY</h1>
@@ -647,10 +673,12 @@ function showMenu() {
       <button id="b-practice">🎓 Tutorial</button>
       <button id="b-online">🌐 Play online</button>
       <button class="alt" id="b-how">How to play</button>
+      <button class="alt" id="b-last">Last 5 games</button>
       <div class="tip" style="margin-top:10px">Go, change lanes, jump, and one ⚡ Action button · <kbd>M</kbd> mute · <kbd>Esc</kbd> pause</div>
     </div>`;
   $('b-play').onclick = () => { initAudio(); startMusic('menu'); showSetup(); };
   $('b-how').onclick = () => { initAudio(); startMusic('menu'); showHowTo(); };
+  $('b-last').onclick = () => openLastGames(glog, { line: lastGamesLine });
   $('b-practice').onclick = () => { initAudio(); startPractice(); };
   $('b-online').onclick = () => { initAudio(); startMusic('menu'); showOnline(); };
   endOnline();
@@ -664,14 +692,14 @@ function showHowTo() {
       <h2 style="text-align:center">How to play</h2>
       <p><b>🏁 The goal:</b> be first across the finish line. Each round is a race down a road full of barriers, and there is always an open lane right next to the one you are in.</p>
       <p><b>Crashing:</b> hit a barrier and you stop dead and spin for a moment. Bump, bash and <b>Zap</b> the karts around you to make them crash instead.</p>
-      <p><b>Controls:</b> hold <b>go</b>, tap <b>left/right</b> to change lanes, tap <b>jump</b> to hop. That's it, plus one <b>⚡ Action</b> button. On a phone: swipe to change lanes, tap to jump, and press ⚡.</p>
+      <p><b>Controls:</b> ${touch.enabled ? 'your kart drives itself. <b>Swipe</b> left or right to change lanes, <b>tap</b> the road to hop, hold <b>BRAKE</b> to slow down. That\'s it, plus one <b>⚡ Action</b> button.' : 'hold <b>W</b> to go, <b>A</b> and <b>D</b> change lanes, <b>Space</b> hops. That\'s it, plus one <b>⚡ Action</b> key: <b>E</b>.'}</p>
       <p><b>⚡ Energy:</b> the blue bar on your card fills up over time and when you grab blue sparks. Action does the smart thing: <b>Zap</b> (half a bar) if another kart is just ahead of you (in star rounds: the star holder), otherwise <b>Dash</b> (a third of a bar), a burst of speed that blasts you straight through barriers.</p>
       <p><b>The road:</b> barriers are solid! Hop the low red-and-white walls. The tall purple towers can't be jumped, so steer around them or Dash through. Arrow pads and ramps launch you. Rainbow ? boxes give a power-up right away: 🚀 Turbo, 🛡️ Shield, 🧲 Magnet, ⚡ Full charge, 🦖 Mega, ☄️ Comet.</p>
       <p><b>🤸 Air tricks:</b> press jump again while you're in the air to do a flip. Land it for a speed boost and energy. Land mid-flip and you wipe out! Close calls fill energy too: hop a wall, or skim right past one at speed.</p>
       <p><b>🏎️ Pick a ride:</b> All-rounder, ⚡ Racer (fastest, but light), 🛡️ Bruiser (heavy, wins every bump), 🔋 Techie (faster energy, longer Zaps), 🦘 Hopper (big jumps, bigger trick boosts).</p>
       <p><b>Rounds:</b> 🏁 Grand Prix, ❄️ Snowball Run (ice and giant snowballs), ☁️ Cloud Dash (holes in the road), 🌃 Neon Sprint (boost pads and ramps) and 🌋 Lava Escape (outrun the lava).</p>
       <p><b>⭐ Star rounds</b> (match setup, Rounds): grab the glowing star and hold it to score while everyone hunts you. Ram the holder from behind, slam into them while changing lanes, or Zap them to steal it. Nobody can pass the holder. Star Chase, Frosty Star, Sky Star, Neon Night, 👑 Star Royale, 🤝 Team Star and 💣 Hot Potato.</p>
-      <p><b>Between rounds</b> everyone votes for the next one (steer left/right, click, or tap), and in star rounds the winning grab plays back in slow motion. Turn either off in match setup.</p>
+      <p><b>Between rounds</b> everyone votes for the next one (${touch.enabled ? 'tap the one you want' : 'steer left or right, or click one'}), and in star rounds the winning grab plays back in slow motion. Turn either off in match setup.</p>
       <p><b>Your kart, your look:</b> pick any paint, boost trail and horn in match setup. Your horn honks when you grab the star in star rounds.</p>
       <p><b>Scoring:</b> you earn match points by place each round, and later rounds are worth more. Reach the target to get on <b style="color:#ff6b6b">MATCH POINT</b>, then win a round to win the match.</p>
       <p><b>Catch-up:</b> the leader's 👑 crown makes them 7% slower. Players who are behind get up to +14% speed, better power-ups, and a +3 comeback bonus for winning a round from last place.</p>
@@ -807,10 +835,14 @@ function showPoseRecorder(i, back) {
 function standingsHTML(gains) {
   const sorted = [...game.karts].sort((a, b) => b.matchScore - a.matchScore);
   const maxV = Math.max(game.target * 1.15, ...sorted.map((k) => k.matchScore));
-  return '<div class="standings">' + sorted.map((k, i) => {
+  // level match points share a place; the players on this device are told exactly where they sit
+  const rk = rankAll(sorted, (k) => k.matchScore);
+  const mine = game.role === 'client' ? [game.myKart].filter((k) => sorted.includes(k)) : sorted.filter((k) => !k.isBot && !k.remote), many = mine.length > 1;
+  const where = game.round > 1 || gains ? mine.map((k) => { const x = rk[sorted.indexOf(k)]; return (many ? esc(k.name) + ': ' : 'You: ') + (x.tied ? placeText(x.rank, x.tied) : `${placeText(x.rank)} of ${sorted.length}`); }).join(' · ') : '';
+  return '<div class="standings">' + (where ? `<div class="tip where" style="font-weight:900;color:#fff;margin-bottom:6px">${where}</div>` : '') + sorted.map((k, i) => {
     const g = gains && gains.get(k);
     return `<div class="srow" style="--c:${k.css}">
-      <span>${i + 1}.</span>
+      <span>${placeText(rk[i].rank, rk[i].tied, { short: true })}</span>
       <span style="color:${k.css}">${k.isBot ? '🤖 ' : ''}${esc(k.name)}${k.hasCrown ? ' 👑' : ''}</span>
       <div class="bar"><i style="width:${(k.matchScore / maxV) * 100}%"></i><div class="goal" style="left:${(game.target / maxV) * 100}%"></div></div>
       <span>${k.matchScore}${g ? ` <span class="gain">+${g}</span>` : ''}</span>
@@ -929,6 +961,7 @@ function showResults(res) {
 const savedWins = new WeakSet();
 function showWinner(k) {
   game.state = 'winner';
+  logMatchEnd(k);
   sfx.win();
   if (game.watch) { spec.record(k.name); spec.hideBar(true); }
   // every human in the match gets a head-to-head line (online friends too); this device's karts are its players
@@ -1054,6 +1087,7 @@ function markClientVote() {
 // (Setup: Replays). The host replays its recording into the karts themselves, so online guests
 // see it through the normal snapshots.
 function endRound(res) {
+  glog.event('roundEnd', { places: res.rows.map((r) => [r.k.idx, r.place + 1, r.pts + (r.bonus || 0)]) });
   const win = res.rows.length ? res.rows[0].k : null;
   const w = settings.replays && win && game.mode && game.mode.stars ? recorder.windowFor(win.idx) : null;
   if (!w) { showResults(res); return; }
@@ -1161,10 +1195,11 @@ function updateHUD(dt) {
   const shown = vk.length ? vk : humans.length ? humans.slice(0, 1) : game.karts.slice(0, 1);
   // guests list the karts in the host's order (they do not run the scoring themselves)
   const rank = game.role === 'client' ? (game.snap.rk ? game.snap.rk.map((i) => game.karts[i]).filter(Boolean) : [...game.karts]) : [...game.karts].sort((a, b) => m.standing(b) - m.standing(a));
+  const brk = game.role === 'client' ? null : rankAll(rank, (k) => m.standing(k));
   setHTML($('hud-board'), rank.map((k, i) => {
     const txt = game.role === 'client' ? (game.snap.hud[game.karts.indexOf(k)] ?? '') : m.hudText(k);
     const short = String(txt).split(' · ')[0];
-    return `<div class="brow${k.isBot ? '' : ' me'}" style="--c:${k.css}"><b>${i + 1}</b><span>${k.isBot ? '🤖' : ''}${esc(k.name)}${k.hasCrown ? '👑' : ''}</span><em>${esc(short)}</em></div>`;
+    return `<div class="brow${k.isBot ? '' : ' me'}" style="--c:${k.css}"><b>${brk && brk[i].tied ? '=' + brk[i].rank : brk ? brk[i].rank : i + 1}</b><span>${k.isBot ? '🤖' : ''}${esc(k.name)}${k.hasCrown ? '👑' : ''}</span><em>${esc(short)}</em></div>`;
   }).join(''));
   const pEl = $('hud-players');
   if (pEl.className !== 'v' + shown.length) pEl.className = 'v' + shown.length;
@@ -1422,7 +1457,7 @@ function showJoin(code) {
     try {
       await client.join(c, name, settings.classes[0], settings.styles[0]);
       game.net = client; game.role = 'client';
-      screenEl.innerHTML = `<div class="panel"><h2>You're in! 🎉</h2><p class="howto">Waiting for the host to start the match…</p><p class="tip">Hold W or ↑ to go, A/D or ←/→ to change lanes, Space to jump, E or Shift for ⚡ Action. On a phone: swipe, tap, and the ⚡ button.</p><button class="alt" id="b-leave">Leave</button></div>`;
+      screenEl.innerHTML = `<div class="panel"><h2>You're in! 🎉</h2><p class="howto">Waiting for the host to start the match…</p><p class="tip">${touch.enabled ? 'Your kart drives itself. Swipe to change lanes, tap to jump, and press the ⚡ button.' : 'Hold W or ↑ to go, A/D or ←/→ to change lanes, Space to jump, E or Shift for ⚡ Action.'}</p><button class="alt" id="b-leave">Leave</button></div>`;
       $('b-leave').onclick = showMenu;
     } catch (e) {
       client.close();
@@ -1598,6 +1633,7 @@ function simulate(dt, first = true) {
     else for (const k of game.karts) if (!k.out && m.finishCollide) m.finishCollide(k);
     // the last seconds of every real round are kept for the star-grab replay
     if (game.state === 'play' && !game.attract && !game.practice && m.stars) recorder.capture(m.time, game.karts, m.netState(), packKart);
+    if (game.state === 'play') glog.tick(dt, logRows);
     if (game.state === 'play' && m.isOver()) finishRound();
     if (game.attract && m.duration && m.timeLeft < 20) m.duration += 60; // the menu race never ends
   } else if (m) {

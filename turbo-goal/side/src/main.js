@@ -1,4 +1,5 @@
 // Side Kick: Turbo Goal's side-on 2D mode. Menus, match flow, HUD, bots, online and Watch bots.
+import { makeRecorder, openLastGames } from '../../../shared/lastgames.js';
 import { Game, STEP, W, H, MATCH_SECONDS, TEAM_NAMES, blankInput } from './sim.js';
 import { Bot, LEVELS, LEVEL_KEYS } from './bots.js';
 import { View, THEMES, TEAM_HEX } from './view.js';
@@ -86,6 +87,36 @@ function buildPlayers({ size, locals, together, level, watch = false, remote = [
   return players;
 }
 
+// ---- "Last 5 games": every real match (not the tutorial, free play or bots-only) is kept on this device,
+// 6 rows a second: every car and the ball, plus touches, flips, goals, saves and demolitions
+const glog = makeRecorder('side-kick', { hz: 6 });
+function logStart() {
+  if (!S || (S.kind !== 'local' && S.kind !== 'host') || S.free || S.tut) { glog.cancel(); return; }
+  const mine = S.localCars.filter((i) => i !== undefined);
+  glog.start({ size: S.opts.size ?? cfg.size, level: S.opts.level || cfg.level, role: S.kind, me: mine, players: S.players.map((p, i) => ({ id: i, name: p.name, team: p.team, bot: !!p.bot })),
+    cols: ['id (car number, or 100 for the ball)', 'x cm', 'y cm (height)', 'speed x10', 'flags: 1 on a surface, 2 boosting, 4 demolished', 'boost left'] });
+}
+function logRows(g) {
+  const rows = g.cars.map((c) => [c.id, c.x * 100, c.y * 100, Math.hypot(c.vx || 0, c.vy || 0) * 10, (c.grounded ? 1 : 0) | (c.boosting ? 2 : 0) | (c.dead > 0 ? 4 : 0), c.boost]);
+  rows.push([100, g.ball.x * 100, g.ball.y * 100, Math.hypot(g.ball.vx || 0, g.ball.vy || 0) * 10, 0, 0]);
+  return rows;
+}
+const LOG_EV = { hit: 1, flip: 2, jump: 2, jump2: 2, demo: 1, save: 1, shot: 1, goal: 1, overtime: 1 }; // 2 = only for the players on this device
+function logEvents(ev) {
+  if (!glog.on) return;
+  for (const e of ev) {
+    const k = LOG_EV[e.t]; if (!k || (k === 2 && !S.localCars.includes(e.car))) continue;
+    glog.event(e.t, { car: e.car, by: e.by, team: e.team, kind: e.kind, v: e.v != null ? Math.round(e.v) : undefined, scorer: e.scorer });
+  }
+}
+function logEnd(left) {
+  if (!glog.on || !S) { glog.cancel(); return; }
+  const g = S.game, mine = S.localCars.filter((i) => i !== undefined).map((i) => g.cars[i]);
+  glog.finish({ left: !!left, won: !left && mine.some((c) => c && c.team === g.winner), score: g.score, board: g.cars.map((c) => ({ id: c.id, ...c.stats })) });
+}
+const lastGamesLine = (r) => { const R = r.result || {}, me = (r.meta.players || []).find((p) => (r.meta.me || []).includes(p.id)), t = me ? me.team : 0, sc = R.score || [0, 0];
+  return { head: `Side Kick ${r.meta.size}v${r.meta.size}`, sub: `${R.left ? 'Left early' : R.won ? 'Won' : 'Lost'} ${sc[t]}-${sc[1 - t]}` }; };
+
 function startMatch(kind, opts = {}) {
   clearSession();
   const size = opts.size ?? cfg.size;
@@ -108,6 +139,7 @@ function startMatch(kind, opts = {}) {
   els.kb[0].classList.toggle('hidden', localCars.length < 1 || hasTouch);
   if (kind !== 'attract') { closeScreen(); audio.initAudio(); audio.music('match'); audio.setCrowd(0.6); }
   showTouch(hasTouch && (kind === 'local' || kind === 'host'));
+  if (!opts.tut) logStart(); else glog.cancel();
   if (kind === 'watch') spec.start();
   if (kind !== 'attract' && !free) firstTips();
   updateHud(true);
@@ -171,6 +203,7 @@ function tutorialDone() {
 }
 
 function clearSession() {
+  if (glog.on) logEnd(true); // left before the whistle
   stopTutor();
   if (S && S.kind === 'watch') spec.stop();
   if (S && S.host && S.kind !== 'host') { /* keep */ }
@@ -260,6 +293,9 @@ function simFrame(dt) {
   const steps = (gg) => { S.prev = snapCars(gg); S.prev.ball = { x: gg.ball.x, y: gg.ball.y }; botTick(gg); n++; };
   g.update(dt, steps);
   const ev = g.takeEvents();
+  if (S.tut && glog.on) glog.cancel();
+  logEvents(ev); if (g.phase === 'play') glog.tick(rawDt, () => logRows(g));
+  if (ev.some((e) => e.t === 'over')) logEnd(false);
   if (S.tut) tutTick(ev, dt);
   for (const e of ev) handleEvent(e, g.cars);
   if (S.kind === 'host') hostSend(dt, ev);
@@ -508,6 +544,7 @@ function titleScreen() {
         <div class="row">
           <button class="btn" data-a="help">🎮 How to play</button>
           <button class="btn" data-a="settings">⚙️ Settings</button>
+          <button class="btn" data-a="lastgames" style="padding-left:6px;padding-right:6px">Last 5 games</button>
         </div>
       </div>
       <div class="foot"><a href="../${/[?&]dev\b/.test(location.search) ? '?dev' : ''}">← Turbo Goal (3D)</a></div>
@@ -520,6 +557,7 @@ function titleScreen() {
     tutorial: () => startTutorial(),
     watch: () => watchScreen(),
     help: () => helpScreen(titleScreen),
+    lastgames: () => openLastGames(glog, { line: lastGamesLine }),
     settings: () => settingsScreen(),
   });
 }
@@ -578,7 +616,7 @@ function helpScreen(back) {
         <div>🧱 Boost carries you up a wall and onto the ceiling. Let go of the stick, or push away, to drop off.</div>
         <div>🧤 Cars cannot enter the goals. Drive up the end wall to block a shot in front of the mouth.</div>
         <div>💥 Cars pass through each other, but hit a rival at full boost speed and you demolish it for a moment.</div>
-        <div>🎬 A short replay plays after each goal: the Skip button or Enter skips it (turn it off in Settings).</div>
+        <div>🎬 A short replay plays after each goal: ${isTouch ? 'the Skip button skips it' : 'the Skip button or Enter skips it'} (turn it off in Settings).</div>
       </div>
       <div class="row center"><button class="btn primary" data-a="back">Got it</button></div>
     </div>`, { back, tutorial: () => startTutorial() });

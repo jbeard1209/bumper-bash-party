@@ -4,6 +4,8 @@
 // whether the match runs here (local / host) or on a friend's device (guest), so all
 // players see exactly the same thing. DOM only, no WebGL: transforms and opacity for
 // animation, and the DOM is only touched when something actually changes.
+import { placeText } from '../../shared/rank.js';
+import { makeRecorder, wallClock, openLastGames } from '../../shared/lastgames.js';
 import { Game, PACES, LAST_STAND, PER_TOPIC, BANK_MAX, defaultHearts, matcherFor, topicPool } from './game.js';
 import { topicById, TIERS, GROUPS, tierOf, answerAt } from './data.js';
 import { LEVELS, planTurn } from './cpu.js';
@@ -391,8 +393,34 @@ function bigCard(html, ms = 1500) {
   cardT = setTimeout(() => { $('#card').innerHTML = ''; }, ms);
 }
 
+// ---- "Last 5 games": every real game (not the tutorial) is kept on this device: each topic, whose turn it
+// was, every answer as typed, whether it counted (and why not), how long it took, and every pop
+const glog = makeRecorder('popoff', { minSecs: 20 }), gclock = wallClock(glog);
+function logStart(role, players) {
+  glog.start({ role, pace: S.pace, teams: !!(S.game && S.game.teams), me: role === 'local' ? players.filter((p) => !p.cpu).map((p) => p.id) : [S.me].filter(Boolean),
+    players: players.map((p) => ({ id: p.id, name: p.name, bot: !!p.cpu, team: p.team })), cols: [] });
+  gclock.start();
+}
+function logEvent(e, v) {
+  if (!glog.on) return;
+  if (e.t === 'topic') { const T = topicById(e.topicId); glog.event('topic', { n: e.n, id: e.topicId, name: T ? T.name || '' : '', secs: e.secs, hot: !!e.hot }); }
+  else if (e.t === 'turn') glog.event('turn', { pid: e.pid, secs: Math.round((e.dur || 0) / 100) / 10 });
+  else if (e.t === 'ok') glog.event('ok', { pid: e.pid, typed: e.typed, answer: e.answer, via: e.via, tier: e.tier, ms: e.ms });
+  else if (e.t === 'reject') glog.event('refused', { pid: e.pid, typed: e.typed, why: e.reason, answer: e.answer });
+  else if (e.t === 'pop') glog.event('pop', { pid: e.pid, out: !!e.out, hearts: e.hearts });
+}
+function logEnd(v, left) {
+  if (!glog.on) return;
+  gclock.stop();
+  const mine = glog.mine || [], me = v ? v.players.find((p) => mine.includes(p.id)) : null;
+  glog.finish({ left: !!left, won: !left && !!me && me.place === 1, place: me ? me.place || null : null, of: v ? v.players.length : 0,
+    board: v ? v.players.map((p) => ({ id: p.id, place: p.place, hearts: p.hearts, answers: p.stats ? p.stats.answers : 0 })) : [] });
+}
+const lastGamesLine = (r) => { const R = r.result || {}; return { head: `${(r.meta.players || []).length} players${r.meta.teams ? ' · teams' : ''}`, sub: R.left ? 'Left early' : R.won ? 'Won' : R.place ? placeText(R.place) + ' of ' + R.of : 'Lost' }; };
+
 function onEvent(e) {
   const v = view(); if (!v) return;
+  if (!S.tut) logEvent(e, v);
   if (S.tut) tutEvent(e);
   const p = e.pid && v.players.find((x) => x.id === e.pid);
   switch (e.t) {
@@ -586,6 +614,7 @@ function begin(role, players) {
   S.cpu = { key: '' }; S.live = { pid: null, text: '' };
   S.game = new Game({ players, pace: S.pace, hearts: heartsFor(players.length), groups: S.groups, seed: (Math.random() * 2 ** 31) | 0, now: 0, avoid: load('po_recent', []), teams: S.teams && teamOk(players.length), hot: S.hot !== false });
   screen(''); showPlay(true);
+  logStart(role, players); glog.mine = role === 'local' ? players.filter((p) => !p.cpu).map((p) => p.id) : [S.me].filter(Boolean);
   playMusic(0); musicRate(1);
   if (role === 'host') { S.host.locked = true; S.host.send({ t: 'start' }); S.host.send({ t: 's', s: S.game.snapshot(0) }); }
 }
@@ -662,6 +691,7 @@ function endTutorial(why) {
 // ---------------------------------------------------------------- results
 function showResults() {
   const v = view(); if (!v) return;
+  logEnd(v, false);
   S.results = true; controls.show(false);
   const order = v.players.slice().sort((a, b) => (a.place || 99) - (b.place || 99));
   const w = order[0];
@@ -737,6 +767,7 @@ $('#menubtn').addEventListener('click', () => { initAudio(); openMenu(); });
 onLeave(() => { if (S.role === 'local' && !S.results && S.game && S.game.phase !== 'over') openMenu(); });
 
 function quitToTitle() {
+  if (glog.on) logEnd(view(), true);
   if (S.tut) { const t = S.tut.t; S.tut = null; t.stop('quit'); app.classList.remove('tutoring'); }
   if (S.host) { S.host.send({ t: 'bye' }); setTimeout(() => S.host && (S.host.close(), S.host = null), 200); }
   if (S.client) { S.client.close(); S.client = null; }
@@ -776,7 +807,7 @@ function showTitle() {
         </div>
       </div>
       <div class="fe-tr"><label class="fe-card namecard"><span class="fe-av">${esc((S.name || '?')[0].toUpperCase())}</span><input id="nm" maxlength="14" placeholder="Your name" value="${esc(S.name)}"></label></div>
-      <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys">${TOUCHY ? '' : '<kbd>Type</kbd> answer <kbd>Return</kbd> send <kbd>Esc</kbd> menu'}</span></div>
+      <div class="fe-bl"><a class="fe-back" href="../">← All games</a><button class="fe-back" data-act="last" style="font:inherit;font-weight:900;border:0;cursor:pointer">Last 5 games</button><span class="fe-sp"></span><span class="fe-keys">${TOUCHY ? '' : '<kbd>Type</kbd> answer <kbd>Return</kbd> send <kbd>Esc</kbd> menu'}</span></div>
     </div>` : `<div class="panel"><h2>Pop Off</h2><div class="row"><button class="btn go" data-act="play">Play</button><button class="btn" data-act="host">Host online</button><button class="btn" data-act="join">Join</button><button class="btn" data-act="tut">Tutorial</button></div></div>`);
   if (B) B.fit($('.fe-title .fe-logo'));
   const nm = $('#nm');
@@ -788,6 +819,7 @@ function showTitle() {
     if (a === 'host') startHost();
     if (a === 'join') showJoin();
     if (a === 'how') showHow();
+    if (a === 'last') openLastGames(glog, { line: lastGamesLine });
     if (a === 'tut') startTutorial();
     if (a === 'set') showSound();
     if (a === 'daily') showDaily();

@@ -10,6 +10,8 @@ import { comfortControls, rumble, onLeave, applyHudScale } from '../../shared/fe
 import { makeResGovernor } from '../../shared/perf.js';
 import { awardsHTML, best, recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
 import { makeSpectator, runFor } from '../../shared/spectate.js';
+import { rankAll, placeText } from '../../shared/rank.js';
+import { makeRecorder, openLastGames } from '../../shared/lastgames.js';
 import { Show, PHASE_T } from './game.js';
 import { World, mkPlayer } from './sim.js';
 import { buildRound, ROUNDS, SIDES } from './rounds.js';
@@ -118,7 +120,7 @@ const GO = {
           <div class="fe-pair${tutorSeen('wobble-rush') ? ' three' : ''}">${tutorSeen('wobble-rush') ? '<button class="fe-item" data-go="tutorial">Tutorial</button>' : ''}<button class="fe-item" data-go="howto">How to play</button><button class="fe-item" data-go="settings">Settings</button></div>
         </div>
       </div>
-      <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys"><kbd>WASD</kbd> move <kbd>Space</kbd> jump <kbd>Shift</kbd> dive <kbd>Q</kbd><kbd>E</kbd> camera</span></div>
+      <div class="fe-bl"><a class="fe-back" href="../">← All games</a><button class="fe-back" data-go="lastgames" style="font:inherit;font-weight:900;border:0;cursor:pointer">Last 5 games</button><span class="fe-sp"></span><span class="fe-keys"><kbd>WASD</kbd> move <kbd>Space</kbd> jump <kbd>Shift</kbd> dive <kbd>Q</kbd><kbd>E</kbd> camera</span></div>
     </div>` : `<div class="title">${logo}
       <div class="tag">A wobbly obstacle-course party for 1 to 10 players</div>
       ${welcomeHTML()}
@@ -128,7 +130,9 @@ const GO = {
         <button class="btn" data-go="tutorial">🎓 Tutorial</button>
         <button class="btn" data-go="howto">How to play</button>
         <button class="btn ghost" data-go="settings">Settings</button>
+        <button class="btn ghost" data-go="lastgames">Last 5 games</button>
       </div></div>`); },
+  lastgames() { openLastGames(glog, { line: lastGamesLine }); },
   local() { app.net = null; renderSetup(); },
   online() {
     show(`<div class="panel narrow">${logo}<h2>Play online</h2>
@@ -183,13 +187,19 @@ const GO = {
       </div>
       <div class="cols"><div>
         <h3>Controls</h3>
-        <table class="keys">
+        ${isTouch ? `<table class="keys">
+          <tr><td>Move</td><td>Left thumb, anywhere on the left side</td></tr>
+          <tr><td>Jump</td><td><b>JUMP</b> button</td></tr>
+          <tr><td>Dive</td><td><b>DIVE</b> button</td></tr>
+          <tr><td>Camera</td><td>Drag on the right side</td></tr>
+          <tr><td>Controller</td><td>Left stick · <b>A</b> / ✕ jump · <b>X</b> / ▢ dive · right stick</td></tr>
+        </table>` : `<table class="keys">
           <tr><td>Move</td><td><kbd>WASD</kbd> or <kbd>Arrows</kbd> · left stick</td></tr>
           <tr><td>Jump</td><td><kbd>Space</kbd> · <b>A</b> / ✕</td></tr>
           <tr><td>Dive</td><td><kbd>Shift</kbd> or <kbd>F</kbd> · <b>X</b> / ▢</td></tr>
           <tr><td>Camera</td><td>Mouse (click to lock) · <kbd>Q</kbd> <kbd>E</kbd> · right stick</td></tr>
           <tr><td>2 players, 1 keyboard</td><td>P1: <kbd>WASD</kbd> <kbd>Space</kbd> <kbd>Shift</kbd> · P2: <kbd>Arrows</kbd> <kbd>Enter</kbd> <kbd>.</kbd></td></tr>
-        </table>
+        </table>`}
         <p class="muted">Dive gives a burst of speed, slides you under high bars, and knocks people over. Tap Jump right after a dive to hop back up.</p>
       </div><div>
         <h3>The show</h3>
@@ -214,7 +224,7 @@ const GO = {
   },
   resume() { app.paused = false; hideScreen(); if (app.watch) spec.hideBar(false); if (app.tut && app.tut.t) app.tut.t.show(true); },
   restart() { if (app.net) return; app.paused = false; hideScreen(); if (app.tut) startTutorial(); else startShow(); },
-  leave() { app.paused = false; app.watch = false; spec.stop(); document.body.classList.remove('wr-watch'); playMusic('menu'); if (app.net && app.net.kind === 'host') app.net.host.send({ t: 'menu' }); app.show = null; GO.title(); refreshLobby(); },
+  leave() { if (app.show) logEnd(app.show, true); app.paused = false; app.watch = false; spec.stop(); document.body.classList.remove('wr-watch'); playMusic('menu'); if (app.net && app.net.kind === 'host') app.net.host.send({ t: 'menu' }); app.show = null; GO.title(); refreshLobby(); },
   rematch() { if (app.net && app.net.kind === 'client') return; startShow(); },
   next() { if (app.show && app.show.authority) advance(); },
 };
@@ -300,6 +310,25 @@ function leaveNet() { if (app.net) { try { (app.net.host || app.net.client).clos
 import { makeBot } from './bots.js';
 function makeBotFor(p) { return makeBot(p, cfg.skill, Math.floor(Math.random() * 1e6)); }
 
+// ---- "Last 5 games": every real show (not the tutorial, not bots-only) is kept on this device, 5 rows a second
+const glog = makeRecorder('wobble-rush', { hz: 5 });
+function logStart(S) {
+  if (app.watch || app.tut) { glog.cancel(); return; }
+  glog.start({ show: cfg.show, skill: cfg.skill, role: app.net ? app.net.kind : 'local', me: app.locals.map((p) => p.id),
+    players: S.roster.map((r) => ({ id: r.id, name: r.name, bot: !r.human, team: r.team || 0 })),
+    cols: ['player id', 'x in tenths of a metre', 'height in tenths of a metre', 'z in tenths of a metre', 'flags: 1 out, 2 finished, 4 has a tail, 8 on the ground, 16 carries an egg, 32 diving', 'speed x10'] });
+}
+const logRows = (S) => S.world.players.map((p) => [p.id, p.x * 10, p.y * 10, p.z * 10, (p.out ? 1 : 0) | (p.done ? 2 : 0) | (p.tail ? 4 : 0) | (p.ground ? 8 : 0) | (p.egg ? 16 : 0) | (p.input && p.input.dive ? 32 : 0), Math.hypot(p.vx || 0, p.vz || 0) * 10]);
+const LOG_EV = new Set(['finish', 'out', 'steal', 'crown', 'eggscore', 'smash', 'whack']);
+function logEnd(S, left) {
+  if (!glog.on) return;
+  const id = S.results ? S.results.champ : null, won = !left && app.locals.some((p) => p.id === id || (S.results && S.results.champTeam && S.results.champTeam.includes(p.id)));
+  const inShow = S.roster, rk = rankAll(inShow), me = inShow.findIndex((r) => app.locals.some((p) => p.id === r.id));
+  glog.finish({ left: !!left, won, champion: (S.roster.find((r) => r.id === id) || {}).name || null, rounds: S.roundNo + 1, place: me >= 0 ? rk[me].rank : null, tied: me >= 0 ? rk[me].tied : 0,
+    scores: S.roster.map((r) => ({ id: r.id, pts: r.score, wins: r.wins, cut: !r.alive })) });
+}
+const lastGamesLine = (r) => { const R = r.result || {}; return { head: `${{ party: 'Party Points', knockout: 'Knockout', single: 'One Round' }[r.meta.show] || 'Show'} · ${(r.meta.players || []).length} players`, sub: `${R.left ? 'Left early' : R.won ? 'Champion' : R.place ? placeText(R.place, R.tied || 0) + ' on points' : 'Lost'} · ${R.rounds || 0} round${R.rounds === 1 ? '' : 's'}` }; };
+
 function startShow() {
   stopTutor();
   initAudio();
@@ -330,6 +359,7 @@ function startShow() {
   if (cfg.show === 'single') app.show.plan = [PICKABLE.includes(cfg.round) ? cfg.round : 'sprint'];
   if (window.__wrPlan) app.show.plan = window.__wrPlan;
   enterGame();
+  logStart(app.show);
   const msg = app.show.startRound();
   onRoundStart(msg);
 }
@@ -396,7 +426,7 @@ const WR_CTL = {
 };
 function setControlsPanel() {
   const n = app.locals.length;
-  if (app.watch) { ctlPanel.set([{ label: 'Watching', rows: WATCH_ROWS }]); return; }
+  if (app.watch) { ctlPanel.set([{ label: 'Watching', rows: { keys: WATCH_ROWS, touch: [['◀ ▶', 'follow a player'], ['Auto', 'auto camera'], ['1x to 8x', 'speed'], ['Skip', 'skip to the champion']] } }]); return; }
   if (n < 2) { ctlPanel.set([{ rows: WR_CTL.solo }]); return; }
   ctlPanel.set(app.locals.map((p, i) => ({
     label: p.name || 'Player ' + (i + 1),
@@ -415,6 +445,7 @@ function enterGame() {
 
 function onRoundStart(msg) {
   const S = app.show;
+  glog.event('round', { n: S.roundNo + 1, name: S.R ? S.R.name : '', type: S.R ? S.R.type : '' });
   hideScreen(); app.paused = false;
   $('#hud-feed').innerHTML = '';
   R.buildRound(S.R, S.world);
@@ -545,6 +576,7 @@ function stepGame(dt) {
   });
   const before = S.phase;
   S.tick(dt);
+  if (S.phase === 'play') glog.tick(dt, () => logRows(S));
   // tutorial: note each lesson's move the moment it is done (the player may be moved afterwards)
   if (app.tut) for (const id of SCHOOL_LESSONS) if (!app.tut.did[id] && schoolDone(id, app.locals[0])) app.tut.did[id] = true;
   if (app.rec && S.phase === 'play') app.locals.forEach((p, i) => { if (!p.done && !p.ghost) app.rec[i].add(S.world.t, p); });
@@ -659,6 +691,7 @@ function buzz(i, strength, ms) {
 }
 function handleEvent(e, remote) {
   const S = app.show; if (!S) return;
+  if (LOG_EV.has(e.type)) glog.event(e.type, { id: e.id, by: e.by, rank: e.rank });
   const near = nearness(e);
   const p = S.world.players.find((q) => q.id === e.id);
   const mine = app.locals.findIndex((q) => q.id === e.id);
@@ -853,8 +886,8 @@ function renderHudFrame() {
     const top = [...P].sort((a, b) => (b.eggs || 0) - (a.eggs || 0)).slice(0, 8);
     setHTML('#hud-standings', top.map((p) => `<div class="st team ${app.locals.includes(p) ? 'me' : ''}" style="--tc:${SIDES[p.side] ? SIDES[p.side].css : '#999'}"><span class="dot" style="--c:#${COLORS[(p.color || 0) % 12][1].toString(16).padStart(6, '0')}"></span>${esc(p.name)}<b>${p.egg ? '🥚 ' : ''}${p.eggs || 0}</b></div>`).join(''));
   } else if (S.mode === 'party' && !(S.totalRounds === 1)) {
-    const top = S.roster.filter((r) => r.alive).sort((a, b) => b.score - a.score).slice(0, 6);
-    setHTML('#hud-standings', top.map((r, i) => `<div class="st ${app.locals.some((p) => p.id === r.id) ? 'me' : ''}"><span class="dot" style="--c:#${COLORS[r.color % 12][1].toString(16).padStart(6, '0')}"></span>${i === 0 && r.score > 0 ? '👑' : ''}${esc(r.name)}<b>${r.score}</b></div>`).join(''));
+    const all = S.roster.filter((r) => r.alive).sort((a, b) => b.score - a.score), rk = rankAll(all), top = all.slice(0, 6);
+    setHTML('#hud-standings', top.map((r, i) => `<div class="st ${app.locals.some((p) => p.id === r.id) ? 'me' : ''}"><i class="rk">${placeText(rk[i].rank, rk[i].tied, { short: true })}</i><span class="dot" style="--c:#${COLORS[r.color % 12][1].toString(16).padStart(6, '0')}"></span>${rk[i].rank === 1 && r.score > 0 ? '👑' : ''}${esc(r.name)}<b>${r.score}</b></div>`).join(''));
   } else setHTML('#hud-standings', '');
   // per view badges (position, boost)
   app.locals.forEach((p, i) => {
@@ -945,6 +978,7 @@ function hideIntro() { const el = $('#intro'); el.classList.add('out'); setTimeo
 function showResults() {
   const S = app.show; if (!S.results) return;
   const res = S.results.res;
+  if (!S.results.logged) { S.results.logged = true; glog.event('roundEnd', { places: res.map((x) => [x.id, x.place + 1, x.pts]), cut: S.results.cut || [] }); }
   const byId = (id) => S.roster.find((r) => r.id === id) || S.world.players.find((p) => p.id === id);
   const rows = res.map((x) => { const r = byId(x.id); const mine = app.locals.some((p) => p.id === x.id);
     return `<div class="rrow ${x.q ? 'q' : 'nq'} ${mine ? 'me' : ''}"><span class="place">${x.place + 1}</span><span class="dot" style="--c:#${COLORS[(r.color || 0) % 12][1].toString(16).padStart(6, '0')}"></span><span class="nm">${esc(r.name)}</span>
@@ -953,10 +987,14 @@ function showResults() {
   if (S.mode === 'party') {
     const sorted = [...S.roster].sort((a, b) => (b.alive - a.alive) || b.score - a.score); const max = Math.max(1, ...sorted.map((r) => r.score));
     const cutIds = S.results.cut || [];
+    // level totals share a place, and each player on this device is told exactly where they sit
+    const inShow = sorted.filter((r) => r.alive), rk = new Map(rankAll(inShow).map((x, i) => [inShow[i].id, x]));
+    const mineIn = app.locals.filter((p) => rk.has(p.id));
+    const whereLine = mineIn.length ? `<p class="where">${mineIn.map((p) => { const x = rk.get(p.id), who = mineIn.length > 1 ? esc(p.name) + ': ' : ''; return who + (x.tied ? placeText(x.rank, x.tied) : `${placeText(x.rank)} of ${inShow.length}`); }).join(' · ')}</p>` : '';
     const myCut = app.locals.filter((p) => cutIds.includes(p.id));
     const nextCut = S.plan && [1, 2, 3].includes(S.roundNo) ? ' The lowest totals get cut after this next round.' : '';
     standings = (cutIds.length ? `<div class="cutnote">${myCut.length ? `<b>✂ ${esc(myCut.map((p) => p.name).join(' & '))} ${myCut.length > 1 ? 'are' : 'is'} eliminated.</b> You can watch the rest of the show.` : `✂ Cut: <b>${esc(cutIds.map((id) => (S.roster.find((r) => r.id === id) || {}).name).join(', '))}</b>`}</div>` : '')
-      + `<h3>Standings</h3>${nextCut ? `<p class="muted small">${nextCut}</p>` : ''}` + sorted.map((r, i) => `<div class="sbar ${app.locals.some((p) => p.id === r.id) ? 'me' : ''} ${r.alive ? '' : 'cut'}"><span class="nm">${!r.alive ? '✂ ' : i === 0 ? '👑 ' : ''}${esc(r.name)}</span><div class="bar"><i style="width:${(r.score / max) * 100}%;--c:#${COLORS[r.color % 12][1].toString(16).padStart(6, '0')}"></i></div><b>${r.score}</b></div>`).join('');
+      + `<h3>Standings</h3>${whereLine}${nextCut ? `<p class="muted small">${nextCut}</p>` : ''}` + sorted.map((r) => `<div class="sbar ${app.locals.some((p) => p.id === r.id) ? 'me' : ''} ${r.alive ? '' : 'cut'}"><span class="nm">${!r.alive ? '✂ ' : `<i class="rk">${placeText(rk.get(r.id).rank, rk.get(r.id).tied, { short: true })}</i> ${rk.get(r.id).rank === 1 ? '👑 ' : ''}`}${esc(r.name)}</span><div class="bar"><i style="width:${(r.score / max) * 100}%;--c:#${COLORS[r.color % 12][1].toString(16).padStart(6, '0')}"></i></div><b>${r.score}</b></div>`).join('');
   } else {
     standings = `<h3>Still in the show</h3><div class="alive">${S.roster.filter((r) => r.alive).map((r) => `<span class="chip" style="--c:#${COLORS[r.color % 12][1].toString(16).padStart(6, '0')}">${esc(r.name)}</span>`).join('')}</div>`;
   }
@@ -989,6 +1027,7 @@ function showChampion() {
   // every human in the show gets a head-to-head line (online friends too); this device's players are the locals
   const humansR = S.roster.filter((x) => x.human);
   const champ = (x) => x.id === id || !!(S.results && S.results.champTeam && S.results.champTeam.includes(x.id));
+  logEnd(S, false);
   if (!S.recorded && !app.watch) { S.recorded = true; recordResult('wobble-rush', humansR.map((x) => ({ name: x.name, won: champ(x), local: app.locals.some((p) => p.id === x.id) })), { mode: cfg.show || '' }); }
   const rivalry = app.watch ? '' : rivalryHTML('wobble-rush', humansR.map((x) => x.name));
   const team = S.results && S.results.champTeam ? S.results.champTeam.map((tid) => S.roster.find((x) => x.id === tid)).filter(Boolean) : null;

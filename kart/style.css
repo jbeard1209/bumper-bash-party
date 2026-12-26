@@ -113,7 +113,7 @@ kbd { background: #fff; color: #3b1c6e; border-radius: 6px; padding: 0 6px; font
 .howto { font-size: 20px; margin: 8px auto; max-width: 640px; }
 .tip { font-size: 16px; opacity: .85; }
 .standings { margin: 12px auto; max-width: 640px; text-align: left; }
-.srow { display: grid; grid-template-columns: 34px 120px 1fr 70px; gap: 8px; align-items: center; margin: 6px 0; font-weight: 700; }
+.srow { display: grid; grid-template-columns: 46px 120px 1fr 70px; gap: 8px; align-items: center; margin: 6px 0; font-weight: 700; }
 .bar { height: 22px; border-radius: 11px; background: rgba(255,255,255,.12); position: relative; overflow: hidden; }
 .bar > i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--c); border-radius: 11px; transition: width .8s; }
 .bar > .goal { position: absolute; top: -2px; bottom: -2px; width: 3px; background: #fff; }
@@ -286,7 +286,7 @@ body.kart-watch #touch { display: none !important; }
 .kart-card .howto { font-size: 15px; font-weight: 700; margin: 0 0 6px; max-width: none; text-align: left; line-height: 1.4; }
 .kart-card .mpinfo { margin: 8px 0 0; max-width: none; font-size: 14px; }
 .kart-card .standings { margin: 0; max-width: none; }
-.kart-card .srow { grid-template-columns: 26px minmax(70px, 110px) 1fr auto; font-size: 14px; margin: 4px 0; }
+.kart-card .srow { grid-template-columns: 44px minmax(70px, 110px) 1fr auto; font-size: 14px; margin: 4px 0; }
 .kart-card .vote { margin: 0; }
 .kart-card .vote h3 { margin-top: 0; }
 

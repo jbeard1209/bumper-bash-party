@@ -312,3 +312,8 @@ body.wr-tut .tut.top { top: calc(env(safe-area-inset-top, 0px) + 8px); }
 @media (max-width: 640px) { body.wr-tut .tut.top { top: calc(max(10px, env(safe-area-inset-top, 0px)) + 52px); } }
 @media (max-height: 520px) { body.wr-tut .tut.top { width: min(470px, calc(100vw - 300px)); } }
 .tutdone { max-width: 540px; }
+
+/* places with ties said exactly */
+#hud-standings .st .rk { font-style: normal; font-weight: 900; font-size: 11px; opacity: 0.7; min-width: 30px; }
+.sbar .rk { font-style: normal; font-size: 12px; opacity: 0.75; margin-right: 2px; }
+.results .where { margin: 0 0 6px; font-weight: 900; color: var(--pink2); }
