@@ -394,6 +394,19 @@
     showName();
     const players = mountPlayers({ onChange: showName, sound: () => sfx.move() });
     $('#me').onclick = () => { players.open(); sfx.toggle(); };
+    // "Let Claude watch" (shared/matchsync.js): a link ending #watch=CODE turns it on for this device; matches that
+    // could not be sent when they ended (no signal) go now. Loaded only when the link or the switch is there.
+    {
+      const watchLink = () => {
+        let on = false; try { on = localStorage.getItem('gn.watch') === '1'; } catch { /* storage off */ }
+        if (on || /[#&]watch=/.test(location.hash)) import('./shared/matchsync.js').then(async (w) => {
+          const r = await w.turnOnFromLink();
+          if (r != null) players.open(r ? 'watch-on' : 'watch-bad');
+          w.flush();
+        }).catch(() => {});
+      };
+      watchLink(); addEventListener('hashchange', watchLink);
+    }
     // Game Night playlist: a few games in a row with a running score (shared/night-ui.js)
     const night = mountNight({ games, sound: () => sfx.move(), onChange: () => { $('#nightbtn').textContent = night.label(); },
       launch: (g) => { sfx.go(); if (music) music.stop(); try { sessionStorage.setItem('fe.launch', g.id); } catch { /* storage off */ } if (window.FEBoot) FEBoot.show(g.id, { enter: true }); setTimeout(() => { location.href = g.path; }, reduced ? 120 : 720); } });

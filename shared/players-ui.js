@@ -1,6 +1,7 @@
 // The hub's player panel and rivalry card: switch who's playing, see your record in every game,
 // every head-to-head, and move a profile to another device with a transfer code.
 import { sharedName, setSharedName } from './profile.js';
+import * as watch from './matchsync.js';
 import { profile, localPlayers, pairsFor, gameName, exportCode, importCode, keyOf, reload, timeFor, timeText, guestMatches, GUEST } from './stats.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -133,6 +134,8 @@ export function mountPlayers({ onChange = () => {}, sound = () => {} } = {}) {
       <div class="row" style="margin-top:8px">${me && p ? '<button id="pl-copy">Copy my code</button>' : ''}<button id="pl-paste">Paste a code</button></div>
       <div id="pl-imp" hidden style="margin-top:8px"><textarea id="pl-code" placeholder="GN1.…"></textarea><div class="row" style="margin-top:8px"><button class="go" id="pl-load">Load profile</button></div></div>
       <div class="msg" id="pl-msg"></div>
+      <h5>Let Claude watch</h5>
+      <div id="pl-watch"></div>
     </div>`;
     box.classList.add('on');
     const $ = (s) => box.querySelector(s);
@@ -158,7 +161,20 @@ export function mountPlayers({ onChange = () => {}, sound = () => {} } = {}) {
       try { const n = importCode($('#pl-code').value); setSharedName(n); msg = `Loaded ${n}'s profile.`; sound(); changed(); open(); }
       catch (e) { say(e.message, true); }
     };
-    if (focus === 'rivals' && $('#pl-rv')) $('#pl-rv').scrollIntoView({ block: 'start' });
+    // "Let Claude watch": the owner's switch for sending finished matches to their private drop box (shared/matchsync.js)
+    const drawWatch = (note, bad) => {
+      const w = $('#pl-watch'), on = watch.isOn(), last = watch.lastSent();
+      if (!watch.ready()) { w.innerHTML = '<p class="s">Not set up yet.</p>'; return; }
+      w.innerHTML = on
+        ? `<p class="s" style="color:#9ff0b0">On for this device. Each match you finish here is sent to Claude after it ends${last ? `. Last sent: ${esc(gameName(last.game))}, ${ago(last.at)}` : ''}.</p><div class="row" style="margin-top:8px"><button id="pl-woff">Turn off</button></div>`
+        : `<p class="s">Off. Nothing leaves this device. The site owner can turn it on with their code.</p><form id="pl-wf" class="row" style="margin-top:8px"><input id="pl-wc" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" placeholder="Owner's code" style="flex:1;min-width:180px"><button id="pl-won">Turn on</button></form>`;
+      if (note) { const m = document.createElement('div'); m.className = 'msg' + (bad ? ' bad' : ''); m.textContent = note; w.appendChild(m); }
+      if (on) $('#pl-woff').onclick = () => { watch.turnOff(); sound(); drawWatch('Turned off.'); };
+      else $('#pl-wf').onsubmit = async (e) => { e.preventDefault(); const ok = await watch.turnOn($('#pl-wc').value); sound(); drawWatch(ok ? '' : 'That code is not right.', !ok); };
+    };
+    drawWatch(focus === 'watch-on' ? 'Turned on.' : focus === 'watch-bad' ? 'That link did not work. Type the code here.' : '', focus === 'watch-bad');
+    if (focus && focus.startsWith('watch')) $('#pl-watch').scrollIntoView({ block: 'center' });
+    else if (focus === 'rivals' && $('#pl-rv')) $('#pl-rv').scrollIntoView({ block: 'start' });
     else if (!me) setTimeout(() => $('#pl-n').focus(), 30);
   }
   function close() { box.classList.remove('on'); }
