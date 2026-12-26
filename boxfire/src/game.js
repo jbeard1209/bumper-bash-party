@@ -15,19 +15,20 @@ export const SPAWN_GUARD_T = SPAWN.guardT, SPAWN_GUARD_R = SPAWN.guardR, SPAWN_B
 
 // Frenzy is won on points, not kills (the owner, Dec 22: someone on 21 kills and 20 deaths was beating someone
 // on 10 kills and none, "which is dumb"). You earn a point per point of damage, 50 for a knockout, 25 for an
-// assist, 25 for revenge and 25 per bounty star; you lose 100 every time you are knocked out (never below 0).
+// assist, 25 for revenge and 25 per bounty star; you lose 125 every time you are knocked out (never below 0).
+// (125, not 100: with the revenge bonus a knockout can pay 175, and 21 knockouts with 20 deaths must still lose to 10 and 0.)
 // So trading one for one barely moves you (about +50 a life), and staying alive is worth as much as a kill.
 // 10 knockouts and no deaths is about 1500; 21 knockouts and 20 deaths is about 1150.
-export const POINTS = { dmg: 1, kill: 50, assist: 25, revenge: 25, star: 25, death: -100 };
+export const POINTS = { dmg: 1, kill: 50, assist: 25, revenge: 25, star: 25, death: -125 };
 export const ARMOUR = 40;      // armour is always a flat +40 on top of your 100 health, and it takes hits first
-export const CAMP = { r: 7, kills: 2, show: 6 }; // 2 knockouts from the same spot: you show on every map for 6 s
+export const CAMP = { r: 7, kills: 2, show: 6, within: 20 }; // 2 knockouts from the same spot inside 20 s: you show on every map for 6 s
 export const HILL = { move: 40, warn: 10, rate: 4 }; // the zone moves every 40 s and says where 10 s ahead
 export const DUO = { respawn: 8, grow: 4, max: 20 }; // Duo Showdown: back after 8 s, +4 s each time, while your partner lives
 
 // rules: the two or three lines the start card shows for this mode (few words: they have to be read in seconds)
 export const MODES = {
   frenzy: { name: 'Frenzy', blurb: 'Everyone for themselves. Points for damage, knockouts and assists; lose points when you go down.', goal: 2500,
-    rules: ['Damage and knockouts score points', 'Going down costs you 100', 'First to the target wins'] },
+    rules: ['Damage and knockouts score points', 'Going down costs you 125', 'First to the target wins'] },
   ladder: { name: 'Weapon Ladder', blurb: 'Every 2 kills swaps your gun. First through all 5 wins.', goal: LADDER.length * 2,
     rules: ['2 knockouts: next gun', 'First through all 5 guns wins'] },
   hill: { name: 'Hill Hold', blurb: 'Stand in the glowing zone alone to score. It moves every 40s.', goal: 75,
@@ -497,7 +498,7 @@ export class Game {
       const wall = rayMap(this.map, ex, ey, ez, dx, dy, dz, w.range);
       let best = wall.d, hit = null, head = false;
       for (const o of this.players) {
-        if (o === p || !o.alive || !this.enemies(p, o) && this.mode.teams) continue;
+        if (o === p || !o.alive || !this.enemies(p, o)) continue; // shots pass through teammates and duo partners
         const k2 = o.crouch ? 0.62 : 1;
         const bodyTop = o.y + 1.5 * k2;
         const tb = rayBox(ex, ey, ez, dx, dy, dz, o.x - 0.38, o.y, o.z - 0.38, o.x + 0.38, bodyTop, o.z + 0.38);
@@ -537,6 +538,7 @@ export class Game {
   damage(att, vic, dmg, head, nade = false) {
     if (!vic.alive || this.over || this.countdown > 0) return;
     if (vic.spawnShield > 0) return; // spawn protection: no damage at all
+    if (att !== vic && !this.enemies(att, vic)) return; // never your own team or your duo partner
     if (att !== vic) {
       dmg *= 1 + 0.15 * att.tier;                // underdogs hit harder
       if (this.mode.coop && att.kind === 'bot') dmg *= Math.min(1, 0.55 + 0.05 * this.wave); // early waves hit softer
@@ -618,9 +620,11 @@ export class Game {
         if (bounty) att.shield = ARMOUR;
       }
       // camping an angle is fine, but two knockouts from the same spot and everyone's map shows where you are
-      if (Math.hypot(att.x - (att.campX ?? 1e9), att.z - (att.campZ ?? 1e9)) < CAMP.r) att.campN = (att.campN || 0) + 1;
+      // (not in Hill Hold: standing in the zone is the whole point there)
+      if (Math.hypot(att.x - (att.campX ?? 1e9), att.z - (att.campZ ?? 1e9)) < CAMP.r && this.time - (att.campT ?? -1e9) < CAMP.within) att.campN = (att.campN || 0) + 1;
       else { att.campN = 1; att.campX = att.x; att.campZ = att.z; }
-      if (att.campN >= CAMP.kills && !this.mode.coop) {
+      att.campT = this.time;
+      if (att.campN >= CAMP.kills && !this.mode.coop && this.s.mode !== 'hill') {
         att.pingT = Math.max(att.pingT, CAMP.show);
         for (const o of this.players) if (o.brain && o.alive && this.enemies(o, att)) o.brain.seen.set(att.id, { x: att.x, y: att.y, z: att.z, t: this.time, call: true });
         this.emit({ e: 'camp', id: att.id, n: att.campN });
@@ -700,7 +704,8 @@ export class Game {
   sdSpawn(p) {
     if (this.mode.duo) {
       const mate = this.players.find((o) => this.mates(p, o) && o.alive);
-      if (mate) return this.besideMate(p, mate);
+      if (mate && (this.sdStart || (this.s.duo || {}).spawn !== 'safe')) return this.besideMate(p, mate);
+      if (mate) { const inside = this.map.spawns.filter((c) => !this.inStorm(c, 4)); return pickSpawn(this, p, inside.length > 8 ? inside : null); } // (test variant: a safe spot away from the fight)
     }
     const c = pickStart(this, this.taken);
     this.taken.push(c);
@@ -718,11 +723,17 @@ export class Game {
       if (this.storm && Math.hypot(c.x - this.storm.x, c.z - this.storm.z) > this.storm.r - 3) sc -= 100;
       if (!this.sdStart) for (const f of foes) {
         const fd = Math.hypot(c.x - f.x, c.z - f.z);
-        if (fd < 12) sc -= 40;
+        if (fd < 15) sc -= 40;
         if (fd < 90 && canSee(map, { x: f.x, y: f.y + 1.6, z: f.z }, { x: c.x, y: c.y + 1.6, z: c.z })) sc -= 60;
       }
       else for (const t of this.taken) if (Math.hypot(t.x - mate.x, t.z - mate.z) > 1 && canSee(map, { x: t.x, y: t.y + 1.6, z: t.z }, { x: c.x, y: c.y + 1.6, z: c.z })) sc -= 60;
       if (sc > bestS) { bestS = sc; best = c; }
+    }
+    // mid-round and every spot beside the partner is in an enemy's sight (they are mid-fight): come back at a
+    // safe spot inside the circle instead, and run to them
+    if (!this.sdStart && (!best || bestS < -30)) {
+      const inside = map.spawns.filter((c) => !this.inStorm(c, 4));
+      return pickSpawn(this, p, inside.length > 8 ? inside : null);
     }
     best = best || { x: mate.x, y: mate.y, z: mate.z };
     if (this.sdStart) this.taken.push(best);
@@ -795,6 +806,8 @@ export class Game {
       return { x: S.x, y: S.y, z: S.z, r: Math.max(4, soon * 0.6) };
     }
     const site = this.currentHill();
+    // Hill Hold: with the move a few seconds off, anyone not already scoring sets off for the next spot (it is marked)
+    if (this.s.mode === 'hill' && site && this.hillNext != null && this.hillT < 6 && this.hillOwner !== p.id) return this.map.hills[this.hillNext];
     if (!this.mode.rounds || !site) return site;
     const guarding = (p.team === this.attack) === !!this.planted;
     if (!guarding) return site;

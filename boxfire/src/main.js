@@ -140,7 +140,7 @@ function watchView(g, dt) {
 // ------------------------------------------------------------------ attract mode: bots fighting behind the menu
 function startDemo() {
   R.endCam = false; R.celebrate = null;
-  const ids = ['sunbaked', 'frost', 'neon', 'canopy', 'killhouse', 'alleys', 'quarter'];
+  const ids = ['sunbaked', 'frost', 'neon', 'canopy', 'killhouse', 'alleys', 'quarter', 'stormyard'];
   const map = loadMap(ids[(Math.random() * ids.length) | 0]);
   const g = new Game(map, { mode: 'frenzy', bots: 6, difficulty: 'sharp', goalScale: 50 }, { onEvent: (e) => handleEvent(e, true) });
   g.countdown = 0; g.timeLimit = 1e9;
@@ -156,7 +156,8 @@ function startDemo() {
 function headCount(setup, humans) {
   const watch = S.role !== 'host' && setup.watch && canWatch();
   let n = watch ? Math.max(2, setup.bots) : humans + setup.bots;
-  if (MODES[setup.mode].teams && n % 2 && n < 10) n++;
+  if ((MODES[setup.mode].teams || MODES[setup.mode].duo) && n % 2 && n < 10) n++;
+  if (MODES[setup.mode].duo) n = Math.max(4, n); // at least two teams of two
   return Math.max(2, Math.min(10, n));
 }
 // arena size for this match: fitted to the head count unless the setup asks for the full arena

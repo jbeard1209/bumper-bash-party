@@ -21,7 +21,7 @@ export const SPAWN = {
   diedT: 15, diedR: 16,    // someone was knocked out moments after spawning here: the place is watched, skip it
   quick: 4,        // seconds after spawning that still count as "just spawned" for the above
   histT: 25, histR: 14,    // respawns wander: a spot used lately scores worse for a while
-  hillPad: 12, hillRun: 34, // Hill Hold: not within this of the zone edge; aim for about this long a run to it
+  hillPad: 10, hillRun: 26, // Hill Hold: not within this of the zone edge; aim for about this long a run to it
 };
 
 const EYE = 1.6, LOW = 0.9;
@@ -135,7 +135,8 @@ export function pickSpawn(game, p, list = null) {
       const steps = run ? run[Math.floor(c.z / CELL) * map.W + Math.floor(c.x / CELL)] * CELL : d;
       hs = Math.abs(Math.min(steps, 90) - SPAWN.hillRun) * 0.9; // the same run for everyone: neither next door nor miles off
     }
-    c._s = Math.min(minD, 60) - (c.exp || 0) * 60 + Math.min(m, 2) * 5 + Math.random() * 8 - hist - hs;
+    // (Hill Hold: being far from enemies stops counting past 28 m, or everyone would come back at the far end of the arena)
+    c._s = Math.min(minD, hill ? 28 : 60) - (c.exp || 0) * 60 + Math.min(m, 2) * 5 + Math.random() * 8 - hist - hs;
     c._d = minD; c._soft = soft;
     if (minD < 10) continue;
     if (minD < SPAWN.near) C.push(c);
