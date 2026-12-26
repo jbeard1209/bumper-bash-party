@@ -32,6 +32,7 @@ function db() {
   });
   return dbP;
 }
+const watchOn = () => { try { return localStorage.getItem('gn.watch') === '1'; } catch { return false; } };
 const memory = []; // used when the browser gives no IndexedDB (private windows): lasts until the page closes
 const tx = (d, mode, fn) => new Promise((res) => { try { const t = d.transaction(STORE, mode); const out = fn(t.objectStore(STORE)); t.oncomplete = () => res(out && 'result' in out ? out.result : out); t.onerror = t.onabort = () => res(null); } catch { res(null); } });
 
@@ -54,10 +55,13 @@ export function createMatchLog(game) {
       const rec = { id: cur.id, game, format: FORMAT, at: cur.at, meta: cur.meta, result, events: cur.events, frames: cur.buf.slice(0, cur.n).buffer };
       cur = null;
       const d = await db();
-      if (!d) { memory.unshift(rec); memory.length = Math.min(memory.length, KEEP); return rec.id; }
+      const watch = () => { if (watchOn()) import('./matchsync.js').then((m) => m.push(rec)).catch(() => {}); };
+      if (!d) { memory.unshift(rec); memory.length = Math.min(memory.length, KEEP); watch(); return rec.id; }
       await tx(d, 'readwrite', (s) => s.put(rec));
       const all = await api.list();
       for (const old of all.slice(KEEP)) await api.remove(old.id);
+      // "Let Claude watch" (shared/matchsync.js): only on a device where the owner switched it on. Nothing loads otherwise.
+      watch();
       return rec.id;
     },
     // newest first, without the frames (light enough to draw a list from)
