@@ -2,6 +2,9 @@
 // decides how rare (and how rewarding) an answer is. 'A/B/C' = display name A, also accepts B, C.
 // Answers are checked with shared/answermatch.js, which also takes plurals and small typos.
 import { WORD_TOPICS } from './wordtopics.js';
+import { WORD_MORE } from './wordmore.js';
+import { EXTRA } from './extras.js';
+import { squash } from '../../shared/answermatch.js';
 
 // ---------------------------------------------------------------- countries, tagged by continent
 const COUNTRIES = {
@@ -251,6 +254,36 @@ for (const r of THINGS_RAW) TOPICS.push({ id: r.id, name: r.name, emoji: r.emoji
 // wordplay (rhymes, spellings, hidden words): generated lists, most common word first
 for (const r of WORD_TOPICS) TOPICS.push({ id: r.id, name: r.name, emoji: r.emoji, group: 'words', hint: r.hint || '', answers: build(parse(r.list)) });
 
+// ---------------------------------------------------------------- more right answers
+// topic.answers is the list everyone sees: CPUs pick from it, the recap shows it, its order sets rarity.
+// topic.more holds further right answers that are accepted when typed and never suggested: the
+// hand-written extras (extras.js) and every other real word that fits a Wordplay topic (wordmore.js).
+// An answer's number is its place in answers, then in more (answerAt), so adding to more never
+// renumbers anything.
+const sq = squash;
+export const EXTRA_PROBLEMS = []; // filled when extras.js names a topic that is gone or joins two answers (popoff/tests/accept.mjs)
+for (const t of TOPICS) t.more = [];
+for (const [id, list] of Object.entries(EXTRA)) {
+  const t = TOPICS.find((x) => x.id === id);
+  if (!t) { EXTRA_PROBLEMS.push(`no topic "${id}"`); continue; }
+  const at = new Map();
+  for (const e of t.answers) for (const n of e.names) if (!at.has(sq(n))) at.set(sq(n), e);
+  for (const names of parse(list)) {
+    const hit = [...new Set(names.map((n) => at.get(sq(n))).filter(Boolean))];
+    if (hit.length > 1) { EXTRA_PROBLEMS.push(`${id}: "${names.join('/')}" joins ${hit.map((e) => e.names[0]).join(' and ')}`); continue; }
+    let e = hit[0];
+    if (!e) { e = { names: [], rank: 0.5, more: true }; t.more.push(e); }
+    for (const n of names) if (!at.has(sq(n))) { e.names.push(n); at.set(sq(n), e); }
+  }
+}
+const cap = (w) => w[0].toUpperCase() + w.slice(1);
+for (const [id, bands] of Object.entries(WORD_MORE)) {
+  const t = TOPICS.find((x) => x.id === id); if (!t) continue;
+  bands.forEach((b, k) => { for (const w of b.split(' ')) if (w) t.more.push({ names: [cap(w)], rank: [0.4, 0.7, 0.9][k], more: true }); });
+}
+export const answerAt = (topic, i) => topic.answers[i] || topic.more[i - topic.answers.length];
+export const answerCount = (topic) => topic.answers.length + topic.more.length;
+
 // "... starting with B" twists on the big lists (only letters with enough answers to go round)
 const LETTER_BASES = ['countries', 'animals', 'cities', 'fruits', 'jobs', 'colors', 'body', 'clothes', 'kitchen', 'elements', 'sports', 'desserts', 'drinks'];
 for (const id of LETTER_BASES) {
@@ -259,7 +292,9 @@ for (const id of LETTER_BASES) {
   for (const e of base.answers) { const c = e.names[0].normalize('NFD').replace(/[\u0300-\u036f]/g, '')[0].toUpperCase(); (by[c] = by[c] || []).push(e); }
   for (const [c, list] of Object.entries(by)) {
     if (list.length < 10) continue;
-    TOPICS.push({ id: `${id}-${c}`, name: `${base.name} starting with ${c}`, emoji: base.emoji, group: base.group, letter: c, base: id, answers: build(list.map((e) => e.names)) });
+    const first = (e) => e.names[0].normalize('NFD').replace(/[\u0300-\u036f]/g, '')[0].toUpperCase();
+    TOPICS.push({ id: `${id}-${c}`, name: `${base.name} starting with ${c}`, emoji: base.emoji, group: base.group, letter: c, base: id, answers: build(list.map((e) => e.names)),
+      more: base.more.filter((e) => first(e) === c).map((e) => ({ ...e })) });
   }
 }
 

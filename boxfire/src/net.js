@@ -33,7 +33,7 @@ export class Host {
     conn.on('data', (d) => {
       const c = this.clients.get(conn.peer);
       if (!c || !d || isPing(d)) return;
-      if (d.t === 'hello') { c.name = String(d.name || 'Guest').replace(/[<>&]/g, '').slice(0, 14) || 'Guest'; c.loadout = d.loadout; c.level = Math.max(1, Math.min(999, d.level | 0)); this.onJoin(c); return; }
+      if (d.t === 'hello') { c.name = String(d.name || 'Guest').replace(/[<>&]/g, '').slice(0, 14) || 'Guest'; c.loadout = d.loadout; c.sidearm = d.sidearm; c.level = Math.max(1, Math.min(999, d.level | 0)); this.onJoin(c); return; }
       this.onData(c, d);
     });
     conn.on('close', () => {
@@ -49,14 +49,14 @@ export class Host {
 
 export class Client {
   constructor({ onMessage, onClose }) { Object.assign(this, { onMessage, onClose }); }
-  async join(code, name, loadout, level) {
+  async join(code, name, loadout, level, sidearm) {
     code = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
     const { peer, conn } = await joinRoom({ prefix: PREFIX, code, peerOpts: window.BF_PEER_OPTS, noun: 'room' });
     this.peer = peer; this.conn = conn;
     keepAlive(conn);
     conn.on('data', (d) => { if (isPing(d)) return; if (d && d.t === 'full') { console.warn('That room is full (10 players max).'); return; } this.onMessage(d); });
     conn.on('close', () => this.onClose());
-    conn.send({ t: 'hello', name, loadout, level });
+    conn.send({ t: 'hello', name, loadout, level, sidearm });
   }
   send(msg) { if (this.conn && this.conn.open) this.conn.send(msg); }
   close() { try { this.peer && this.peer.destroy(); } catch (e) { /* ignore */ } }

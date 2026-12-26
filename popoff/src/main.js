@@ -5,7 +5,7 @@
 // players see exactly the same thing. DOM only, no WebGL: transforms and opacity for
 // animation, and the DOM is only touched when something actually changes.
 import { Game, PACES, LAST_STAND, PER_TOPIC, BANK_MAX, defaultHearts, matcherFor, topicPool } from './game.js';
-import { topicById, TIERS, GROUPS, tierOf } from './data.js';
+import { topicById, TIERS, GROUPS, tierOf, answerAt } from './data.js';
 import { LEVELS, planTurn } from './cpu.js';
 import { initAudio, sfx, playMusic, musicRate, audioSettings, saveAudio } from './audio.js';
 import { Host, Client, MAX_GUESTS } from './net.js';
@@ -307,11 +307,11 @@ function render() {
     let h = '';
     for (let i = U.chips || 0; i < used.length; i++) {
       const u = used[i]; const p = v.players.find((x) => x.id === u.by);
-      h += `<span class="chip new ${u.tier}" style="--c:${p ? p.color : '#888'}"><i></i>${esc(topic.answers[u.i].names[0])}${u.tier === 'rare' || u.tier === 'deep' ? ' <span class="fx">★</span>' : ''}</span>`;
+      h += `<span class="chip new ${u.tier}" style="--c:${p ? p.color : '#888'}"><i></i>${esc(answerAt(topic, u.i).names[0])}${u.tier === 'rare' || u.tier === 'deep' ? ' <span class="fx">★</span>' : ''}</span>`;
     }
     box.insertAdjacentHTML('beforeend', h); U.chips = used.length;
     if (app.classList.contains('tight')) box.scrollLeft = box.scrollWidth; else box.scrollTop = box.scrollHeight;
-    const hd = `Said so far · ${used.length} of ${topic.answers.length} on our list`;
+    const hd = `Said so far · ${used.length} of ${topic.answers.length + used.filter((u) => u.i >= topic.answers.length).length} on our list`;
     $('#said .hd').textContent = hd;
   }
   if (!used.length && U.saidEmpty !== topic.id) { U.saidEmpty = topic.id; $('#said .hd').textContent = `${topic.answers.length} answers on our list · each one once`; }
@@ -701,7 +701,7 @@ function recapHTML(v) {
   const h = v.history || []; if (!h.length) return '';
   return `<div class="recap"><h3>Every prompt this game</h3>${h.map((r, k) => {
     const t = topicById(r.topicId); if (!t) return '';
-    const said = r.used.map((u) => { const p = v.players.find((x) => x.id === u.by); return `<span class="chip ${u.tier}" style="--c:${p ? p.color : '#888'}"><i></i>${esc(t.answers[u.i].names[0])}</span>`; }).join('');
+    const said = r.used.map((u) => { const p = v.players.find((x) => x.id === u.by); return `<span class="chip ${u.tier}" style="--c:${p ? p.color : '#888'}"><i></i>${esc(answerAt(t, u.i).names[0])}</span>`; }).join('');
     return `<details data-k="${k}"${r.hot ? ' class="hot" title="Hot potato"' : ''}><summary><span class="em">${r.hot ? '🔥' : t.emoji}</span><span class="pt">${esc(t.prompt)}</span><span class="said">${said || '<span class="none">nobody got one</span>'}</span><span class="all">All ${t.answers.length}</span></summary><div class="list"></div></details>`;
   }).join('')}</div>`;
 }

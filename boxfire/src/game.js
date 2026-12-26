@@ -1,34 +1,64 @@
 // Match rules, damage, scoring, catch-up boosts, pickups and respawns.
 // The host's copy of the game is the "real" one; guests mirror it.
 import { CELL, rayMap, canSee, groundAt } from './maps.js';
-import { newBody, stepBody, eyeHeight, R, leanOffset } from './physics.js';
-import { WEAPONS, LADDER, falloff, SWAP_TIME, NADE, DASH, STREAKS } from './weapons.js';
+import { newBody, stepBody, eyeHeight, R, leanOffset, stepNade, NADE_R } from './physics.js';
+import { WEAPONS, LADDER, falloff, SWAP_TIME, NADE, DASH, STREAKS, SIDEARMS, sideFor } from './weapons.js';
 import { thinkBot, newBrain, STYLE_IDS } from './bots.js';
+import { pickSpawn, pickStart, noteSpawn, noteDeath, SPAWN } from './spawns.js';
 
 // Siege-like pace: sprint is only a little faster than walking (4.8 -> 6.0 m/s)
 export const SPRINT_MUL = 1.25;
 // Defuse round timings (seconds)
 export const ROUND = { time: 120, prep: 4, plant: 3, defuse: 8, fuse: 30, after: 4 };
 // after anyone spawns, enemies may not spawn near them (or near where they appeared) for this long
-export const SPAWN_GUARD_T = 20, SPAWN_GUARD_R = 26, SPAWN_BACK_R = 65;
+export const SPAWN_GUARD_T = SPAWN.guardT, SPAWN_GUARD_R = SPAWN.guardR, SPAWN_BACK_R = SPAWN.backR;
 
+// Frenzy is won on points, not kills (the owner, Dec 22: someone on 21 kills and 20 deaths was beating someone
+// on 10 kills and none, "which is dumb"). You earn a point per point of damage, 50 for a knockout, 25 for an
+// assist, 25 for revenge and 25 per bounty star; you lose 125 every time you are knocked out (never below 0).
+// (125, not 100: with the revenge bonus a knockout can pay 175, and 21 knockouts with 20 deaths must still lose to 10 and 0.)
+// So trading one for one barely moves you (about +50 a life), and staying alive is worth as much as a kill.
+// 10 knockouts and no deaths is about 1500; 21 knockouts and 20 deaths is about 1150.
+export const POINTS = { dmg: 1, kill: 50, assist: 25, revenge: 25, star: 25, death: -125 };
+export const ARMOUR = 40;      // armour is always a flat +40 on top of your 100 health, and it takes hits first
+export const CAMP = { r: 7, kills: 2, show: 6, within: 20 }; // 2 knockouts from the same spot inside 20 s: you show on every map for 6 s
+export const HILL = { move: 40, warn: 10, rate: 4 }; // the zone moves every 40 s and says where 10 s ahead
+export const DUO = { respawn: 8, grow: 4, max: 20 }; // Duo Showdown: back after 8 s, +4 s each time, while your partner lives
+
+// rules: the two or three lines the start card shows for this mode (few words: they have to be read in seconds)
 export const MODES = {
-  frenzy: { name: 'Frenzy', blurb: 'Everyone for themselves. First to the kill target wins.', goal: 25 },
-  ladder: { name: 'Weapon Ladder', blurb: 'Every 2 kills swaps your gun. First through all 5 wins.', goal: LADDER.length * 2 },
-  hill: { name: 'Hill Hold', blurb: 'Stand in the zone alone to score. It moves every 40s.', goal: 75 },
-  squad: { name: 'Squad Clash', blurb: 'Two teams. Humans team up by default.', goal: 30, teams: true },
-  defuse: { name: 'Defuse', blurb: 'Siege-style rounds, one life each. Plant the charge or stop it. First to 4.', goal: 4, teams: true, rounds: true },
-  showdown: { name: 'Showdown', blurb: 'Last one standing. One life each round and the storm closes in. First to 3 round wins.', goal: 3, br: true },
-  siege: { name: 'Bot Siege', blurb: 'Co-op: survive 10 waves of bots together. They get bigger and smarter.', goal: 10, teams: true, coop: true },
+  frenzy: { name: 'Frenzy', blurb: 'Everyone for themselves. Points for damage, knockouts and assists; lose points when you go down.', goal: 2500,
+    rules: ['Damage and knockouts score points', 'Going down costs you 125', 'First to the target wins'] },
+  ladder: { name: 'Weapon Ladder', blurb: 'Every 2 kills swaps your gun. First through all 5 wins.', goal: LADDER.length * 2,
+    rules: ['2 knockouts: next gun', 'First through all 5 guns wins'] },
+  hill: { name: 'Hill Hold', blurb: 'Stand in the glowing zone alone to score. It moves every 40s.', goal: 75,
+    rules: ['Stand in the glowing zone, alone', 'An enemy inside stops the score', 'It moves: watch for the next spot'] },
+  squad: { name: 'Squad Clash', blurb: 'Two teams. Humans team up by default.', goal: 30, teams: true,
+    rules: ['Two teams, knockouts score', 'A ★ enemy is worth one extra'] },
+  defuse: { name: 'Defuse', blurb: 'Siege-style rounds, one life each. Plant the charge or stop it. First to 4.', goal: 4, teams: true, rounds: true,
+    rules: ['One life a round', 'Attack: stand in the site to plant', 'Defend: stop them or defuse it'] },
+  showdown: { name: 'Showdown', blurb: 'Last one standing. One life each round and the storm closes in. First to 3 round wins.', goal: 3, br: true,
+    rules: ['One life. Last one standing wins', 'You heal back half of each hit', 'A knockout heals you fully'] },
+  duos: { name: 'Duo Showdown', blurb: 'Teams of two, last team standing. Go down and you are back in a few seconds, as long as your partner is still up.', goal: 3, br: true, duo: true,
+    rules: ['Teams of two. Last team standing', 'Down? Back soon if your partner lives', 'Both down: your team is out'] },
+  siege: { name: 'Bot Siege', blurb: 'Co-op: survive 10 waves of bots together. They get bigger and smarter.', goal: 10, teams: true, coop: true,
+    rules: ['Together against 10 waves of bots', 'You share 5 lives'] },
 };
 
 // Kill cam (see your knockout through the other player's eyes): only where you have one life per round,
 // so it never keeps you out of a match you could be back in (the person's rule, Dec 20).
-export const hasKillCam = (mode) => { const m = MODES[mode]; return !!m && !!(m.br || m.rounds) && !m.coop; };
+// in the zone: within its circle, on or near its floor (a zone on steps counts every step of it)
+export const inHill = (h, p) => Math.hypot(p.x - h.x, p.z - h.z) < h.r && p.y > h.y - 3.2 && p.y < h.y + 5;
+export const hasKillCam = (mode) => { const m = MODES[mode]; return !!m && !!(m.br || m.rounds) && !m.coop && !m.duo; }; // (Duo Showdown: you may be back in seconds)
 
 // Bounty: a streak makes you worth more. Two kills in a row and you carry a gold star badge everyone can
-// see; it grows every two kills. Whoever takes you down claims it (extra points, or a heal in Showdown).
-export const BOUNTY_MODES = { frenzy: 1, squad: 1, hill: 1, ladder: 1, showdown: 1 };
+// see; it grows every two kills. Whoever takes you down claims it, and the reward is one clear thing per mode:
+// Frenzy +25 points a star, Squad Clash one extra point for the team, Showdown +40 armour.
+// (Dec 26: taken out of Weapon Ladder and Hill Hold. The owner could not tell what it did there, and what it
+// did, skipping a gun or a few zone points, cut across what those modes are about.)
+export const BOUNTY_MODES = { frenzy: 1, squad: 1, showdown: 1, duos: 1 };
+// what claiming a bounty of n stars gives in this mode, as the words shown on screen
+export const bountyReward = (mode, n) => (mode === 'frenzy' ? `+${POINTS.star * (n - 1)} POINTS` : mode === 'squad' ? '+1 FOR THE TEAM' : `+${ARMOUR} ARMOUR`);
 export const bountyOf = (p) => { const s = p.streak || 0; return s < 2 ? 1 : Math.min(5, 1 + Math.floor(s / 2)); };
 // Showdown storm (seconds after the round starts / metres)
 export const STORM = { start: 20, end: 95, rEnd: 7, creep: 0.3, tick: 0.5, dmg: 8, ramp: 4 };
@@ -57,10 +87,30 @@ export function spawnYaw(map, c, focus = null) {
   if (open(mid) >= 14) return mid;
   let best = mid, bestS = -1e9;
   for (let i = 0; i < 24; i++) {
-    const a = mid + (i / 24) * Math.PI * 2, sc = open(a) + 8 * Math.cos(a - mid);
+    const a = mid + (i / 24) * Math.PI * 2, o = open(a), sc = o + 8 * Math.cos(a - mid) - (o < 5 ? 30 : 0); // never nose-to-wall if any way is open
     if (sc > bestS) { bestS = sc; best = a; }
   }
   return best;
+}
+
+// A thrown grenade leaves the hand like this (the landing preview uses the same two functions).
+export function throwVel(yaw, pitch, bvx = 0, bvz = 0) {
+  const cy = Math.cos(pitch);
+  return [-Math.sin(yaw) * cy * NADE.speed + bvx * 0.4, Math.sin(pitch) * NADE.speed + NADE.lift, -Math.cos(yaw) * cy * NADE.speed + bvz * 0.4];
+}
+// With a map given, the same rule as spawnNade: a hand that would be inside a wall throws from the body.
+export function throwPos(p, map) {
+  const pos = [p.x - Math.sin(p.yaw) * 0.4, p.y + eyeHeight(p.body) - 0.1, p.z - Math.cos(p.yaw) * 0.4];
+  if (map && groundAt(map, pos[0], pos[2], NADE_R) > pos[1] - NADE_R) { pos[0] = p.x; pos[2] = p.z; }
+  return pos;
+}
+// Where a grenade thrown from pos with vel goes: the points of its flight and where it bursts.
+// Steps the very same stepNade as a live grenade, so the preview cannot disagree with the throw.
+export function nadePath(map, pos, vel, dt = 1 / 30) {
+  const n = { x: pos[0], y: pos[1], z: pos[2], vx: vel[0], vy: vel[1], vz: vel[2], t: 0 };
+  const pts = [[n.x, n.y, n.z]];
+  while (n.t < NADE.maxFuse && !(n.hitT !== undefined && n.t - n.hitT >= NADE.fuse)) { stepNade(map, n, dt, NADE.grav); pts.push([n.x, n.y, n.z]); }
+  return { pts, end: [n.x, n.y, n.z], hit: n.hitT !== undefined, t: n.t };
 }
 
 export class Game {
@@ -78,7 +128,7 @@ export class Game {
     this.over = false;
     this.teamScore = [0, 0];
     this.pickups = map.pickups.map((p) => ({ ...p, up: true, t: 0 }));
-    this.hillIdx = 0; this.hillT = 40; this.hillOwner = null;
+    this.hillIdx = 0; this.hillT = HILL.move; this.hillOwner = null; this.hillNext = null;
     this.events = [];
     this.nextId = 1;
     this.countdown = 3;
@@ -106,15 +156,15 @@ export class Game {
     return this.levelBag.pop();
   }
 
-  addPlayer({ id, name, kind, loadout, team, style }) {
+  addPlayer({ id, name, kind, loadout, team, style, sidearm }) {
     const p = {
       id: id ?? this.nextId++, name, kind, alive: false, hp: 100,
       body: newBody(0, 0, 0), x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, pitch: 0, crouch: false,
       loadout: loadout || 'rifle', weapon: loadout || 'rifle', ammo: 0, reloadT: 0, fireCd: 0, triggerWas: false,
-      score: 0, kills: 0, deaths: 0, streak: 0, rung: 0, rungKills: 0, hillPts: 0,
+      score: 0, kills: 0, deaths: 0, streak: 0, rung: 0, rungKills: 0, hillPts: 0, pts: 0, owed: 0, nemesis: null, campN: 0, outs: 0,
       respawnT: 0.5, dmg: 0, assists: 0, markT: 0, markTeam: -1, pingCd: 0, overdriveT: 0, lastHurtT: -99, tier: 0, leader: false,
       color: '#fff', team: team ?? -1, lastAttacker: null, spawnShield: 0,
-      slots: [loadout || 'rifle', 'pistol'], slot: 0, mags: {}, nades: NADE.count, dashCd: 0, shield: 0,
+      sidearm: sidearm || 'pistol', slots: [loadout || 'rifle', sideFor(loadout || 'rifle', sidearm)], slot: 0, mags: {}, nades: NADE.count, dashCd: 0, shield: 0,
       radarT: 0, pingT: 0, life: 0, level: 1,
     };
     if (typeof p.id === 'number' && p.id >= this.nextId) this.nextId = p.id + 1;
@@ -132,7 +182,8 @@ export class Game {
   fillBots(total) {
     if (this.mode.coop) { this.balanceTeams(); return; } // Bot Siege spawns its own waves
     // team modes always get even teams: an odd total (5 bots watched, or you + 4 bots) gets one more bot, not a 3v2
-    if (this.mode.teams && total % 2 && total < 10) total++;
+    if ((this.mode.teams || this.mode.duo) && total % 2 && total < 10) total++;
+    if (this.mode.duo) total = Math.max(4, total); // at least two teams
     const humans = this.players.filter((p) => p.kind !== 'bot').length;
     let want = Math.max(0, Math.min(10, total) - humans);
     const bots = this.players.filter((p) => p.kind === 'bot');
@@ -143,13 +194,19 @@ export class Game {
       const used = new Set(this.players.map((p) => p.name));
       const name = BOT_NAMES.find((n) => !used.has(n)) || 'Bot' + k;
       // team modes: bots join the teams in turn, so hand the guns out in pairs and both teams get the same set
-      this.addPlayer({ name, kind: 'bot', loadout: LO[(this.mode.teams ? k >> 1 : k) % LO.length] });
+      const gi = this.mode.teams ? k >> 1 : k; // bots carry varied backups too (same pairing rule as the main guns)
+      this.addPlayer({ name, kind: 'bot', loadout: LO[gi % LO.length], sidearm: SIDEARMS[(gi * 3 + 1) % SIDEARMS.length] });
       k++;
     }
     this.balanceTeams();
   }
 
   balanceTeams() {
+    if (this.mode.duo) { // pairs: people are put together first (two friends are a team), bots fill the rest
+      const order = [...this.players.filter((p) => p.kind !== 'bot'), ...this.players.filter((p) => p.kind === 'bot')];
+      order.forEach((p, i) => { p.team = i >> 1; });
+      this.assignColors(); return;
+    }
     if (!this.mode.teams) { this.players.forEach((p) => { p.team = -1; }); this.assignColors(); return; }
     const humans = this.players.filter((p) => p.kind !== 'bot');
     const bots = this.players.filter((p) => p.kind === 'bot');
@@ -162,10 +219,12 @@ export class Game {
 
   assignColors() {
     let k = 0;
-    for (const p of this.players) p.color = this.mode.teams && p.team >= 0 ? TEAM_COLORS[p.team] : PLAYER_COLORS[k++ % PLAYER_COLORS.length];
+    for (const p of this.players) p.color = this.mode.duo && p.team >= 0 ? PLAYER_COLORS[p.team % PLAYER_COLORS.length] : this.mode.teams && p.team >= 0 ? TEAM_COLORS[p.team] : PLAYER_COLORS[k++ % PLAYER_COLORS.length];
   }
 
-  enemies(a, b) { return a !== b && (!this.mode.teams || a.team !== b.team); }
+  // teams: two sides. duo: pairs (team = pair number). otherwise everyone for themselves.
+  enemies(a, b) { return a !== b && (!(this.mode.teams || this.mode.duo) || a.team !== b.team); }
+  mates(a, b) { return a !== b && !!(this.mode.teams || this.mode.duo) && a.team === b.team && a.team >= 0; }
   byId(id) { return this.players.find((p) => p.id === id); }
 
   // --------------------------------------------------------------- spawning
@@ -191,78 +250,10 @@ export class Game {
 
   spawnPoint(p) {
     if (this.mode.rounds && this.round) return this.roundSpawn(p);
-    if (this.mode.br && this.sdRound) return this.sdSpawn();
-    // Fair spawns: never put someone where a living enemy can already see them (or is about to,
-    // from where they're running), and prefer sheltered spots over open corners. Every spawn spot is
-    // checked, so the hard rule only bends when the whole arena is covered.
-    const map = this.map, side = this.teamSide(p), sided = !!side, sp = side || map.spawns;
-    const foes = [], mates = [];
-    for (const o of this.players) {
-      if (!o.alive || o === p) continue;
-      if (this.enemies(p, o)) {
-        const b = o.body || {};
-        // a person who just spawned: keep enemies out of their back yard (bots don't need it, and guarding
-        // every bot would leave nowhere to spawn). simHuman marks a bot standing in for a person in tests.
-        const fresh = (o.kind !== 'bot' || o.simHuman) && this.time - (o.spawnT ?? -99) < SPAWN_GUARD_T;
-        foes.push({ x: o.x, y: o.y + 1.6, z: o.z, px: o.x + (b.vx || 0) * 1.2, pz: o.z + (b.vz || 0) * 1.2, yaw: o.yaw, fresh, sx: o.spawnX ?? o.x, sz: o.spawnZ ?? o.z, fx: -Math.sin(o.yaw), fz: -Math.cos(o.yaw) });
-      } else if (this.mode.teams) mates.push(o);
-    }
-    // cheap pass: distance and shelter score for every spot, then test sight lines best-first so
-    // usually only a handful of rays are cast (respawns must never cause a hitch)
-    const good = [], okay = [], late = [];
-    for (const c of sp) {
-      let minD = 999;
-      let guarded = false;
-      for (const f of foes) {
-        const d = Math.hypot(c.x - f.x, c.z - f.z); if (d < minD) minD = d;
-        if (f.fresh && !guarded) {
-          // someone who just spawned: no enemy spawns close to them, or anywhere behind them
-          // (relative to where they are looking now, and to where they appeared)
-          const ds = Math.hypot(c.x - f.sx, c.z - f.sz);
-          const behind = (d < SPAWN_BACK_R && (c.x - f.x) * f.fx + (c.z - f.z) * f.fz < 0.2 * d) ||
-            (ds < SPAWN_BACK_R && (c.x - f.sx) * f.fx + (c.z - f.sz) * f.fz < 0.2 * ds);
-          if (d < SPAWN_GUARD_R || ds < SPAWN_GUARD_R || behind) guarded = true;
-        }
-      }
-      c._g = guarded;
-      let m = 0;
-      for (const o of mates) if (Math.hypot(c.x - o.x, c.z - o.z) < 25) m++;
-      c._s = Math.min(minD, 60) - (c.exp || 0) * 60 + Math.min(m, 2) * 5 + Math.random() * 8;
-      // a team with its own end comes back spread along it, not stacked on one spot
-      if (sided) for (const o of mates) if (Math.hypot(c.x - o.x, c.z - o.z) < 9) c._s -= 9;
-      c._d = minD;
-      if (guarded) { if (minD > 18) late.push(c); continue; } // not right behind someone who just spawned
-      if (minD > 18 && (c.exp || 0) <= map.expCut) good.push(c);
-      else if (minD > 10) okay.push(c);
-    }
-    const seenBy = (c, full) => {
-      const eye = { x: c.x, y: c.y + 1.6, z: c.z }, low = { x: c.x, y: c.y + 0.9, z: c.z };
-      let seen = 0;
-      for (const f of foes) {
-        const dx = c.x - f.x, dz = c.z - f.z, d = Math.hypot(dx, dz);
-        if (d > 90) continue;
-        if (canSee(map, f, eye) || canSee(map, f, low)) {
-          const facing = Math.cos(Math.atan2(-dx, -dz) - f.yaw) > 0.5;
-          seen += (facing ? 2 : 1) * (d < 35 ? 1.5 : 1);
-        } else if (Math.hypot(c.x - f.px, c.z - f.pz) < 90 && canSee(map, { x: f.px, y: f.y, z: f.pz }, eye)) seen += 0.5;
-        if (seen && !full) return seen;
-      }
-      return seen;
-    };
-    const byScore = (a, b) => b._s - a._s;
-    for (const list of [good.sort(byScore), okay.sort(byScore), late.sort(byScore)]) {
-      for (let k = 0; k < list.length && k < 100; k++) if (!seenBy(list[k], false)) return list[k];
-    }
-    // the whole arena is covered: least-bad spot among a sample
-    let best = null, bestS = -1e9;
-    for (let k = 0; k < 60; k++) {
-      const c = sp[(Math.random() * sp.length) | 0];
-      let near = 0;
-      for (const f of foes) if (Math.hypot(c.x - f.x, c.z - f.z) < 26) near++;
-      const s = c._s - seenBy(c, true) * 40 - near * 10 - (c._d < 18 ? 30 : 0) - (c._g ? 60 : 0);
-      if (s > bestS) { bestS = s; best = c; }
-    }
-    return best || sp[0];
+    if (this.mode.br && this.sdRound) return this.sdSpawn(p);
+    // Fair spawns: see spawns.js (never near or in sight of an enemy, never beside a fresh spawn, and the
+    // steps out of the spot are hidden too)
+    return pickSpawn(this, p, this.teamSide(p));
   }
 
   // where the fight is for this player: the middle of the living enemies (not the nearest one, which
@@ -279,17 +270,18 @@ export class Game {
     p.x = c.x; p.y = c.y; p.z = c.z;
     p.yaw = spawnYaw(this.map, c, this.actionSpot(p));
     p.pitch = 0;
-    p.alive = true; p.hp = 100; p.spawnShield = SPAWN_SHIELD;
+    p.alive = true; p.hp = 100; p.owed = 0; p.spawnShield = SPAWN_SHIELD;
     p.spawnT = this.time; p.spawnX = c.x; p.spawnZ = c.z;
+    noteSpawn(this, p, c);
     p.weapon = this.s.mode === 'ladder' ? LADDER[Math.min(p.rung, LADDER.length - 1)] : p.loadout;
-    p.slots = this.s.mode === 'ladder' ? [p.weapon] : [p.weapon, 'pistol'];
+    p.slots = this.s.mode === 'ladder' ? [p.weapon] : [p.weapon, sideFor(p.weapon, p.sidearm)];
     p.slot = 0; p.mags = {};
     p.ammo = WEAPONS[p.weapon].mag; p.reloadT = 0; p.fireCd = 0.2;
-    p.nades = NADE.count; p.dashCd = 0; p.shield = 0; p.radarT = 0;
+    p.nades = NADE.count; p.nadeT = 0; p.dashCd = 0; p.shield = 0; p.radarT = 0;
     p.life = (p.life || 0) + 1;
     if (p.tx !== undefined) { p.tx = p.x; p.ty = p.y; p.tz = p.z; }
     if (p.brain) p.brain.reset = true;
-    this.emit({ e: 'spawn', id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, w: p.weapon, life: p.life });
+    this.emit({ e: 'spawn', id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, w: p.weapon, w2: p.slots[1] || null, life: p.life });
   }
 
   // --------------------------------------------------------------- per frame (host)
@@ -301,7 +293,7 @@ export class Game {
     this.updateTiers();
     for (const p of this.players) {
       p.fireCd = Math.max(0, p.fireCd - dt);
-      p.spawnShield = Math.max(0, p.spawnShield - dt);
+      if (this.countdown <= 0) p.spawnShield = Math.max(0, p.spawnShield - dt); // the count-in doesn't use it up: it runs from GO
       p.overdriveT = Math.max(0, p.overdriveT - dt);
       p.dashCd = Math.max(0, p.dashCd - dt);
       p.radarT = Math.max(0, p.radarT - dt);
@@ -312,11 +304,23 @@ export class Game {
         if (this.authority && !this.over && !(this.mode.coop && p.kind === 'bot') && !this.mode.rounds && !this.mode.br) { // Defuse, Showdown: one life per round
           p.respawnT -= dt;
           if (p.respawnT <= 0) this.respawn(p);
+        } else if (this.authority && this.mode.duo && !this.over && p.duoBack && !(this.sdEndT > 0) && this.countdown <= 0) {
+          // Duo Showdown: you come back beside your partner for as long as they are still standing
+          const mate = this.players.find((o) => this.mates(p, o) && o.alive);
+          if (!mate) { p.duoBack = false; p.respawnT = 1e9; }
+          else { p.respawnT -= dt; if (p.respawnT <= 0) { p.duoBack = false; this.respawn(p); } }
         }
         continue;
       }
       if (p.reloadT > 0) { p.reloadT -= dt; if (p.reloadT <= 0) p.ammo = WEAPONS[p.weapon].mag; }
-      if (this.authority && this.time - p.lastHurtT > REGEN_DELAY && p.hp < 100) p.hp = Math.min(100, p.hp + REGEN_RATE * dt);
+      // grenades come back one at a time (on a guest the host's count wins; this keeps the button's ring moving)
+      if (p.nades < NADE.count) { p.nadeT = (p.nadeT || 0) + dt; if (p.nadeT >= NADE.recharge) { p.nadeT = 0; if (this.authority) p.nades++; } } else p.nadeT = 0;
+      if (this.authority && this.time - p.lastHurtT > REGEN_DELAY && p.hp < 100) {
+        if (this.mode.br) { // Showdown: only half of each hit comes back by itself (p.owed); the rest takes a knockout or a med kit
+          const h = Math.min(REGEN_RATE * dt, p.owed, 100 - p.hp);
+          if (h > 0) { p.hp += h; p.owed -= h; }
+        } else p.hp = Math.min(100, p.hp + REGEN_RATE * dt);
+      }
       if (p.kind === 'bot' && this.authority) {
         const inp = this.countdown > 0 || this.over ? { wishX: 0, wishZ: 0 } : p.dummy ? p.dummy(this, p, dt) : thinkBot(this, p, dt); // dummy: the tutorial's Target Bot
         this.movePlayer(p, inp, dt);
@@ -385,18 +389,18 @@ export class Game {
   throwNade(p, vel, from) {
     if (!p.alive || p.nades <= 0) return null;
     p.nades--;
-    const ey = p.y + eyeHeight(p.body);
+    if (p.nades === NADE.count - 1) p.nadeT = 0; // the refill clock starts when the first one leaves your hand
     if (!vel) {
-      const cy = Math.cos(p.pitch);
-      const fx = -Math.sin(p.yaw) * cy, fy = Math.sin(p.pitch), fz = -Math.cos(p.yaw) * cy;
-      vel = [fx * 17 + p.body.vx * 0.4, fy * 17 + 3.5, fz * 17 + p.body.vz * 0.4];
+      vel = throwVel(p.yaw, p.pitch, p.body.vx, p.body.vz);
     }
-    const pos = from || [p.x - Math.sin(p.yaw) * 0.4, ey - 0.1, p.z - Math.cos(p.yaw) * 0.4];
+    const pos = from || throwPos(p);
     if (!this.authority) return { pos, vel }; // the host spawns the real one
     return this.spawnNade(p, pos, vel);
   }
 
   spawnNade(p, pos, vel, id) {
+    // thrown while pressed against a wall: the hand would be inside it, so it leaves from the body instead
+    if (groundAt(this.map, pos[0], pos[2], NADE_R) > pos[1] - NADE_R) pos = [p.x, pos[1], p.z];
     const n = { id: id ?? this.nadeId++, owner: p.id, x: pos[0], y: pos[1], z: pos[2], vx: vel[0], vy: vel[1], vz: vel[2], t: 0 };
     this.nadeList.push(n);
     if (this.authority) this.emit({ e: 'nade', id: n.id, owner: p.id, pos: pos.map(r2), vel: vel.map(r2) });
@@ -406,30 +410,7 @@ export class Game {
   updateNades(dt) {
     const map = this.map;
     for (const n of this.nadeList) {
-      n.t += dt;
-      // a few small steps so fast grenades don't pass through thin walls
-      for (let k = 0; k < 3; k++) {
-        const h = dt / 3;
-        n.vy -= NADE.grav * h;
-        const nx = n.x + n.vx * h, ny = n.y + n.vy * h, nz = n.z + n.vz * h;
-        const g = groundAt(map, nx, nz, 0.12);
-        if (ny - 0.12 < g) {
-          const before = groundAt(map, n.x, n.z, 0.12);
-          if (n.y - 0.12 >= before - 0.01 && g - (n.y - 0.12) < 0.6) {
-            // landed on top: bounce up
-            if (n.hitT === undefined) n.hitT = n.t;
-            n.y = g + 0.12; n.vy = Math.abs(n.vy) * 0.38; n.vx *= 0.72; n.vz *= 0.72;
-            if (n.vy < 1) n.vy = 0;
-            n.x = nx; n.z = nz;
-          } else {
-            // hit a wall side: work out which axis
-            if (n.hitT === undefined) n.hitT = n.t;
-            if (groundAt(map, nx, n.z, 0.12) > n.y - 0.12) n.vx = -n.vx * 0.5;
-            if (groundAt(map, n.x, nz, 0.12) > n.y - 0.12) n.vz = -n.vz * 0.5;
-            n.y = ny;
-          }
-        } else { n.x = nx; n.y = ny; n.z = nz; }
-      }
+      stepNade(map, n, dt, NADE.grav); // physics.js: shared with the landing preview
       // the fuse starts when it first touches something, so it bursts where it was thrown to
       const due = n.t >= NADE.maxFuse || (n.hitT !== undefined && n.t - n.hitT >= NADE.fuse);
       if (due && this.authority && !n.done) { n.done = true; this.explode(n); }
@@ -538,7 +519,7 @@ export class Game {
       const wall = rayMap(this.map, ex, ey, ez, dx, dy, dz, w.range);
       let best = wall.d, hit = null, head = false;
       for (const o of this.players) {
-        if (o === p || !o.alive || !this.enemies(p, o) && this.mode.teams) continue;
+        if (o === p || !o.alive || !this.enemies(p, o)) continue; // shots pass through teammates and duo partners
         const k2 = o.crouch ? 0.62 : 1;
         const bodyTop = o.y + 1.5 * k2;
         const tb = rayBox(ex, ey, ez, dx, dy, dz, o.x - 0.38, o.y, o.z - 0.38, o.x + 0.38, bodyTop, o.z + 0.38);
@@ -578,6 +559,7 @@ export class Game {
   damage(att, vic, dmg, head, nade = false) {
     if (!vic.alive || this.over || this.countdown > 0) return;
     if (vic.spawnShield > 0) return; // spawn protection: no damage at all
+    if (att !== vic && !this.enemies(att, vic)) return; // never your own team or your duo partner
     if (att !== vic) {
       dmg *= 1 + 0.15 * att.tier;                // underdogs hit harder
       if (this.mode.coop && att.kind === 'bot') dmg *= Math.min(1, 0.55 + 0.05 * this.wave); // early waves hit softer
@@ -589,12 +571,14 @@ export class Game {
     if (att !== vic && this.enemies(att, vic)) {
       const dealt = Math.min(dmg, Math.max(0, vic.hp) + (vic.shield || 0));
       att.dmg = (att.dmg || 0) + dealt;
+      if (this.s.mode === 'frenzy') this.addPts(att, dealt * POINTS.dmg);
       // who hurt this player during this life, for assists
       const hb = vic.hurtBy || (vic.hurtBy = {}); const h = hb[att.id] || (hb[att.id] = { d: 0, t: 0 }); h.d += dealt; h.t = this.time;
     }
     let rest = dmg;
     if (vic.shield > 0) { const a = Math.min(vic.shield, rest); vic.shield -= a; rest -= a; }
     vic.hp -= rest; vic.lastHurtT = this.time; vic.lastAttacker = att.id;
+    if (this.mode.br && rest > 0) vic.owed = Math.min(100 - Math.max(0, vic.hp), (vic.owed || 0) + rest / 2); // half of what got through heals back
     if (nade && att === vic) { if (vic.hp <= 0) this.killed(vic, null, false, true); return; }
     if (vic.brain) vic.brain.hurtBy(att, this.time);
     if (this.mode.teams && att !== vic) teamCall(this, vic, att, 26, 0.55); // a teammate under fire nearby: good bots turn to help
@@ -606,7 +590,18 @@ export class Game {
     if (!vic.alive) return;
     const worth = this.bountyOn ? bountyOf(vic) : 1; // read before the streak resets
     vic.alive = false; vic.hp = 0; vic.deaths++; vic.streak = 0;
+    noteDeath(this, vic);
     vic.respawnT = Math.max(1.4, RESPAWN - 0.6 * vic.tier);
+    vic.owed = 0; vic.campN = 0;
+    if (this.s.mode === 'frenzy') this.addPts(vic, POINTS.death);
+    if (this.mode.duo) { // back after a wait that grows each time, while the partner is alive
+      const mate = this.players.find((o) => this.mates(vic, o) && o.alive);
+      vic.duoBack = !!mate; vic.outs = (vic.outs || 0) + 1;
+      const D = { ...DUO, ...(this.s.duo || {}) }; // (settings.duo lets the rule test try other timings)
+      if (this.sdT > STORM.end) vic.duoBack = false; // the storm has closed: no more comebacks, the round has to end
+      vic.respawnT = vic.duoBack ? Math.min(D.max, D.respawn + D.grow * (vic.outs - 1)) : 1e9;
+      if (!mate) for (const o of this.players) if (this.mates(vic, o)) { o.duoBack = false; o.respawnT = 1e9; } // both down: the team is out
+    }
     if (this.mode.coop && vic.kind !== 'bot') { this.lives--; vic.respawnT = this.lives >= 0 ? 4 : 1e9; } // shared team lives
     if (this.mode.teams && att && att !== vic) teamCall(this, vic, att, 45, 0.3, true); // the team knows where a teammate went down from
     // ...and the bot who just went down remembers the angle that got them, like anyone would
@@ -616,12 +611,13 @@ export class Game {
     if (att && att !== vic && vic.hurtBy) for (const id in vic.hurtBy) {
       const h = vic.hurtBy[id], o = this.byId(+id);
       if (!o || o === att || o === vic || h.d < ASSIST.dmg || this.time - h.t > ASSIST.window) continue;
-      if (this.mode.teams && o.team !== att.team) continue;
+      if ((this.mode.teams || this.mode.duo) && o.team !== att.team) continue;
       o.assists = (o.assists || 0) + 1;
+      if (this.s.mode === 'frenzy') this.addPts(o, POINTS.assist);
       this.emit({ e: 'assist', id: o.id, vic: vic.id });
     }
     vic.hurtBy = null; vic.markT = 0;
-    let bounty = 0;
+    let bounty = 0, revenge = false;
     if (att && att !== vic) {
       const before = this.bountyOn ? bountyOf(att) : 1;
       att.kills++; att.streak++;
@@ -629,22 +625,35 @@ export class Game {
       const reward = STREAKS[att.streak];
       if (reward) {
         if (reward === 'radar') att.radarT = 12;
-        if (reward === 'shield') att.shield = 50;
+        if (reward === 'shield') att.shield = ARMOUR;
         if (reward === 'hyper') att.overdriveT = 12;
         this.emit({ e: 'streak', id: att.id, kind: reward, n: att.streak });
       }
       bounty = worth > 1 ? worth : 0;
-      if (this.s.mode === 'frenzy') att.score += worth;
-      if (this.s.mode === 'squad') { att.score += worth; if (att.team >= 0) this.teamScore[att.team] += worth; }
-      if (this.mode.br) { // Showdown: every knockout patches you up; a bounty heals fully and adds armour
-        att.hp = bounty ? 100 : Math.min(100, att.hp + 35);
-        if (bounty) att.shield = Math.max(att.shield, Math.min(50, 25 * (bounty - 1)));
+      // revenge: you took down whoever last took you down
+      revenge = att.nemesis === vic.id;
+      if (revenge) att.nemesis = null;
+      vic.nemesis = att.id;
+      if (this.s.mode === 'frenzy') this.addPts(att, POINTS.kill + (bounty ? POINTS.star * (bounty - 1) : 0) + (revenge ? POINTS.revenge : 0));
+      if (this.s.mode === 'squad') { const n = bounty ? 2 : 1; att.score += n; if (att.team >= 0) this.teamScore[att.team] += n; }
+      if (this.mode.br) { // Showdown: every knockout heals you to full; a bounty adds armour on top
+        att.hp = 100; att.owed = 0;
+        if (bounty) att.shield = ARMOUR;
       }
-      if (this.s.mode === 'hill' && bounty) att.hillPts += 5 * (bounty - 1);
+      // camping an angle is fine, but two knockouts from the same spot and everyone's map shows where you are
+      // (not in Hill Hold: standing in the zone is the whole point there)
+      if (Math.hypot(att.x - (att.campX ?? 1e9), att.z - (att.campZ ?? 1e9)) < CAMP.r && this.time - (att.campT ?? -1e9) < CAMP.within) att.campN = (att.campN || 0) + 1;
+      else { att.campN = 1; att.campX = att.x; att.campZ = att.z; }
+      att.campT = this.time;
+      if (att.campN >= CAMP.kills && !this.mode.coop && this.s.mode !== 'hill') {
+        att.pingT = Math.max(att.pingT, CAMP.show);
+        for (const o of this.players) if (o.brain && o.alive && this.enemies(o, att)) o.brain.seen.set(att.id, { x: att.x, y: att.y, z: att.z, t: this.time, call: true });
+        this.emit({ e: 'camp', id: att.id, n: att.campN });
+      }
       if (this.s.mode === 'defuse') att.score++; // rounds, not kills, win Defuse
       if (this.s.mode === 'siege' && att.kind !== 'bot') att.score++;
       if (this.s.mode === 'ladder') {
-        att.rungKills += bounty ? 2 : 1; // a bounty moves you straight to the next gun
+        att.rungKills += 1;
         if (att.rungKills >= 2) {
           att.rungKills = 0; att.rung++;
           if (att.rung < LADDER.length) { att.weapon = LADDER[att.rung]; att.ammo = WEAPONS[att.weapon].mag; att.reloadT = 0; this.emit({ e: 'rung', id: att.id, w: att.weapon }); }
@@ -653,20 +662,24 @@ export class Game {
       }
       if (this.s.mode === 'hill') att.score = Math.floor(att.hillPts);
     }
-    this.emit({ e: 'kill', att: att ? att.id : null, vic: vic.id, head, w: att ? (nade ? 'nade' : att.weapon) : null, self: selfNade, bounty, streak: att ? att.streak : 0, x: vic.x, y: vic.y, z: vic.z });
+    this.emit({ e: 'kill', att: att ? att.id : null, vic: vic.id, head, w: att ? (nade ? 'nade' : att.weapon) : null, self: selfNade, bounty, rev: revenge ? 1 : 0, streak: att ? att.streak : 0, x: vic.x, y: vic.y, z: vic.z });
   }
+
+  // Frenzy points: never below zero, and the score everyone sees is the whole number
+  addPts(p, n) { p.pts = Math.max(0, (p.pts || 0) + n); p.score = Math.round(p.pts); }
 
   // catch-up: work out who's behind and by how much
   updateTiers() {
     const scoreOf = (p) => this.mode.teams ? this.teamScore[p.team] || 0 : p.score;
-    const unit = this.s.mode === 'hill' ? 15 : this.s.mode === 'ladder' ? 2 : this.mode.br ? 1 : 3;
+    if (this.mode.duo) { for (const p of this.players) { p.tier = 0; p.leader = false; } return; }
+    const unit = this.s.mode === 'frenzy' ? 300 : this.s.mode === 'hill' ? 15 : this.s.mode === 'ladder' ? 2 : this.mode.br ? 1 : 3;
     let top = 0;
     for (const p of this.players) top = Math.max(top, scoreOf(p));
     const sorted = [...this.players].sort((a, b) => scoreOf(b) - scoreOf(a));
     for (const p of this.players) {
       const gap = top - scoreOf(p);
       p.tier = Math.min(2, Math.floor(gap / unit));
-      p.leader = !this.mode.teams && p === sorted[0] && scoreOf(p) > 0 && (sorted.length < 2 || scoreOf(p) - scoreOf(sorted[1]) >= Math.max(2, unit * 0.67));
+      p.leader = !this.mode.teams && !this.mode.duo && p === sorted[0] && scoreOf(p) > 0 && (sorted.length < 2 || scoreOf(p) - scoreOf(sorted[1]) >= Math.max(2, unit * 0.67));
     }
   }
 
@@ -699,25 +712,52 @@ export class Game {
     const c = mid.length ? mid[(Math.random() * mid.length) | 0] : { x: cx, z: cz, y: 0 };
     const r0 = Math.hypot(map.width, map.depth) / 2 + Math.hypot(c.x - cx, c.z - cz) + 2;
     this.storm = { x: c.x, z: c.z, y: c.y, r: r0, r0, r1: STORM.rEnd };
-    for (const p of this.players) { p.alive = false; p.hp = 100; p.streak = 0; }
+    for (const p of this.players) { p.alive = false; p.hp = 100; p.streak = 0; p.outs = 0; p.duoBack = false; p.shield = 0; }
+    this.sdStart = true; // everyone is being placed for the start of a round
     const order = [...this.players].sort(() => Math.random() - 0.5);
+    if (this.mode.duo) order.sort((a, b) => a.team - b.team); // partners are placed one after the other, side by side
     for (const p of order) this.respawn(p);
+    this.sdStart = false;
     this.countdown = this.sdRound === 1 ? Math.max(this.countdown, 3) : 3;
     this.emit({ e: 'sdRound', n: this.sdRound });
   }
-  // spread out: each spot as far as possible from everyone placed so far, preferring sheltered ones
-  sdSpawn() {
-    const sp = this.map.spawns, cut = this.map.expCut;
-    let best = null, bestS = -1e9;
-    for (let k = 0; k < 120; k++) {
-      const c = sp[(Math.random() * sp.length) | 0];
-      let near = 60;
-      for (const t of this.taken) near = Math.min(near, Math.hypot(t.x - c.x, t.z - c.z));
-      const s = near - (c.exp > cut ? 6 : 0);
-      if (s > bestS) { bestS = s; best = c; }
+  // round starts: far apart and out of sight of each other (spawns.js)
+  sdSpawn(p) {
+    if (this.mode.duo) {
+      const mate = this.players.find((o) => this.mates(p, o) && o.alive);
+      if (mate && (this.sdStart || (this.s.duo || {}).spawn !== 'safe')) return this.besideMate(p, mate);
+      if (mate) { const inside = this.map.spawns.filter((c) => !this.inStorm(c, 4)); return pickSpawn(this, p, inside.length > 8 ? inside : null); } // (test variant: a safe spot away from the fight)
     }
-    best = best || sp[0];
-    this.taken.push(best);
+    const c = pickStart(this, this.taken);
+    this.taken.push(c);
+    return c;
+  }
+  // Duo Showdown: next to your partner (2 to 12 m away), inside the safe circle, and out of every enemy's sight
+  // if any such spot exists. At the start of a round that is simply the spot beside them.
+  besideMate(p, mate) {
+    const map = this.map, foes = this.players.filter((o) => o.alive && this.enemies(p, o));
+    let best = null, bestS = -1e9;
+    for (const c of map.spawns) {
+      const d = Math.hypot(c.x - mate.x, c.z - mate.z);
+      if (d < 2 || d > (this.sdStart ? 6 : 12)) continue;
+      let sc = -d + Math.random();
+      if (this.storm && Math.hypot(c.x - this.storm.x, c.z - this.storm.z) > this.storm.r - 3) sc -= 100;
+      if (!this.sdStart) for (const f of foes) {
+        const fd = Math.hypot(c.x - f.x, c.z - f.z);
+        if (fd < 15) sc -= 40;
+        if (fd < 90 && canSee(map, { x: f.x, y: f.y + 1.6, z: f.z }, { x: c.x, y: c.y + 1.6, z: c.z })) sc -= 60;
+      }
+      else for (const t of this.taken) if (Math.hypot(t.x - mate.x, t.z - mate.z) > 1 && canSee(map, { x: t.x, y: t.y + 1.6, z: t.z }, { x: c.x, y: c.y + 1.6, z: c.z })) sc -= 60;
+      if (sc > bestS) { bestS = sc; best = c; }
+    }
+    // mid-round and every spot beside the partner is in an enemy's sight (they are mid-fight): come back at a
+    // safe spot inside the circle instead, and run to them
+    if (!this.sdStart && (!best || bestS < -30)) {
+      const inside = map.spawns.filter((c) => !this.inStorm(c, 4));
+      return pickSpawn(this, p, inside.length > 8 ? inside : null);
+    }
+    best = best || { x: mate.x, y: mate.y, z: mate.z };
+    if (this.sdStart) this.taken.push(best);
     return best;
   }
   stormRadius(t) {
@@ -750,6 +790,17 @@ export class Game {
       }
     }
     const alive = this.players.filter((p) => p.alive);
+    if (this.mode.duo) { // last team standing: a team is in for as long as one of the two is up
+      const teams = new Set(alive.map((p) => p.team));
+      if (teams.size > 1 || this.players.length < 3) return;
+      const w = alive[0] || null, pair = w ? this.players.filter((p) => p.team === w.team) : [];
+      for (const p of pair) p.score++;
+      for (const p of this.players) p.duoBack = false;
+      this.emit({ e: 'sdEnd', id: w ? w.id : null, pair: w ? w.team : -1, n: this.sdRound });
+      if (w && w.score >= this.goal) { this.over = true; this.emit({ e: 'end', id: w.id, pair: w.team }); return; }
+      this.sdEndT = 4;
+      return;
+    }
     if (alive.length > 1 || this.players.length < 2) return;
     const w = alive[0] || null;
     if (w) w.score++;
@@ -776,6 +827,8 @@ export class Game {
       return { x: S.x, y: S.y, z: S.z, r: Math.max(4, soon * 0.6) };
     }
     const site = this.currentHill();
+    // Hill Hold: with the move a few seconds off, anyone not already scoring sets off for the next spot (it is marked)
+    if (this.s.mode === 'hill' && site && this.hillNext != null && this.hillT < 6 && this.hillOwner !== p.id) return this.map.hills[this.hillNext];
     if (!this.mode.rounds || !site) return site;
     const guarding = (p.team === this.attack) === !!this.planted;
     if (!guarding) return site;
@@ -912,17 +965,24 @@ export class Game {
     if (this.over || this.countdown > 0) return;
     if (this.s.mode === 'hill') {
       this.hillT -= dt;
+      const n = this.map.hills.length;
+      // where it goes next is decided, and shown, a few seconds before it moves: you can set off early
+      if (this.hillT <= HILL.warn && this.hillNext == null && n > 1) {
+        this.hillNext = (this.hillIdx + 1 + Math.floor(Math.random() * (n - 1))) % n;
+        this.emit({ e: 'hillSoon', i: this.hillNext, t: HILL.warn });
+      }
       if (this.hillT <= 0) {
-        this.hillT = 40;
-        this.hillIdx = (this.hillIdx + 1 + Math.floor(Math.random() * (this.map.hills.length - 1))) % this.map.hills.length;
-        this.emit({ e: 'msg', text: 'The hill moved!' });
+        this.hillT = HILL.move;
+        this.hillIdx = this.hillNext ?? this.hillIdx;
+        this.hillNext = null;
+        this.emit({ e: 'msg', text: 'The zone moved!' });
       }
       const h = this.currentHill();
-      const inside = this.players.filter((p) => p.alive && Math.hypot(p.x - h.x, p.z - h.z) < h.r && p.y > h.y - 1 && p.y < h.y + 5);
+      const inside = this.players.filter((p) => p.alive && inHill(h, p));
       this.hillOwner = inside.length === 1 ? inside[0].id : inside.length > 1 ? -1 : null;
       if (inside.length === 1) {
         const p = inside[0];
-        p.hillPts += dt * 4 * (1 + 0.25 * p.tier);
+        p.hillPts += dt * HILL.rate * (1 + 0.25 * p.tier);
         p.score = Math.floor(p.hillPts);
       }
     }
@@ -1005,7 +1065,7 @@ export class Game {
     return {
       t: 'snap',
       time: r(this.time), cd: r(this.countdown), over: this.over,
-      hill: this.hillIdx, hillT: r(this.hillT), owner: this.hillOwner, ts: this.teamScore, wv: this.wave, wl: this.waveLeft, wt: r(this.waveT), lv: this.lives,
+      hill: this.hillIdx, hillT: r(this.hillT), hn: this.hillNext ?? -1, owner: this.hillOwner, ts: this.teamScore, wv: this.wave, wl: this.waveLeft, wt: r(this.waveT), lv: this.lives,
       sd: this.mode.br ? [this.sdRound || 0, r(this.sdEndT || 0), r(this.sdT || 0), ...(this.storm ? [r(this.storm.x), r(this.storm.z), r(this.storm.r0), r(this.storm.r1)] : [])] : undefined,
       rd: this.mode.rounds ? [this.round || 0, this.attack || 0, r(this.roundT || 0), r(this.plantP || 0), this.planted ? 1 : 0, r(this.bombT || 0), r(this.defuseP || 0), r(this.roundEndT || 0)] : undefined,
       pk: this.pickups.map((p) => (p.up ? 1 : 0)),
@@ -1014,7 +1074,7 @@ export class Game {
         x: r(p.x), y: r(p.y), z: r(p.z), vx: r(p.vx || 0), vz: r(p.vz || 0), yw: r(p.yaw), pt: r(p.pitch),
         a: p.alive ? 1 : 0, cr: p.crouch ? 1 : 0, ad: p.ads || p.scoping ? 1 : 0, ln: r(p.lean || 0), ss: p.spawnShield > 0 ? 1 : 0, rl: p.reloadT > 0 ? r(1 - p.reloadT / WEAPONS[p.weapon].reload) : 0, hp: Math.ceil(p.hp), w: p.weapon, am: p.ammo,
         s: p.score, ki: p.kills, de: p.deaths, dm: Math.round(p.dmg || 0), as: p.assists || 0, mk: p.markT > 0 ? p.markTeam + 2 : 0, ti: p.tier, l: p.leader ? 1 : 0, od: p.overdriveT > 0 ? 1 : 0,
-        rs: r(p.respawnT), rg: p.rung, rk: p.rungKills,
+        rs: r(Math.min(999, p.respawnT)), rg: p.rung, rk: p.rungKills, db: p.duoBack ? 1 : 0,
         sh: Math.ceil(p.shield), sk: p.streak, nd: p.nades, rd: p.radarT > 0 ? 1 : 0, pg: p.pingT > 0 ? 1 : 0, li: p.life, lv: p.level, dc: r(p.dashCd),
       })),
     };
