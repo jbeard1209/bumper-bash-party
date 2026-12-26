@@ -12,7 +12,7 @@
 // Hot potato (rare, only on a fresh prompt after a pop): one big prompt stays up until someone
 // pops, and the turn time halves with every answer (12, 6, 3, 2...). No bonus seconds in it.
 // Last player standing wins.
-import { makeMatcher } from '../../shared/answermatch.js';
+import { makeMatcher, squash } from '../../shared/answermatch.js';
 import { TOPICS, topicById, tierOf, GROUPS } from './data.js';
 
 export const PACES = {
@@ -40,10 +40,41 @@ export function rng(seed) {
   return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
+// How a word sounds, roughly: what is left when the usual ways of spelling one sound are made
+// the same (Westy / Westie / Westey, Rottweiler / Rotweiler, Dachshund / Dachsund, Phish / Fish).
+export function soundKey(s) {
+  let k = squash(s);
+  if (/^\d/.test(k)) return k;
+  k = k.replace(/ph/g, 'f').replace(/ck/g, 'k').replace(/c(?=[eiy])/g, 's').replace(/[cq]/g, 'k').replace(/x/g, 'ks').replace(/z/g, 's')
+    .replace(/(?<=[a-z])h/g, (h, at, all) => ('st'.includes(all[at - 1]) ? h : '')) // silent h (rh, gh, wh, dh), not sh / th
+    .replace(/(ie|ei|ey|ee|ea|y)/g, 'i').replace(/ou|oo/g, 'u').replace(/ae/g, 'e')
+    .replace(/(.)\1+/g, '$1');
+  return k.length > 4 ? k.replace(/e$/, '') : k;
+}
+// Wraps the shared matcher: when it finds nothing, an answer that is spelled the way a listed
+// answer sounds still counts. Never for a real everyday word (the matcher says so with `word`),
+// never when two answers sound alike, never for short inputs.
+function lenient(m, entries) {
+  const bySound = new Map();
+  for (const e of entries) for (const n of e.names) {
+    const k = soundKey(n); if (k.length < 4) continue;
+    bySound.set(k, bySound.has(k) && bySound.get(k) !== e ? null : e);
+  }
+  return {
+    size: m.size,
+    match(raw) {
+      const r = m.match(raw);
+      if (r.ok || r.reason !== 'unknown' || r.word) return r;
+      const k = soundKey(raw);
+      const e = k.length >= 4 ? bySound.get(k) : null;
+      return e ? { ok: true, entry: e, typed: r.typed, via: 'typo', distance: 1 } : r;
+    },
+  };
+}
 const matchers = new Map();
 export function matcherFor(topic) {
   let m = matchers.get(topic.id);
-  if (!m) { m = makeMatcher(topic.answers.map((e, i) => ({ ...e, i }))); matchers.set(topic.id, m); }
+  if (!m) { const entries = [...topic.answers, ...topic.more].map((e, i) => ({ ...e, i })); m = lenient(makeMatcher(entries), entries); matchers.set(topic.id, m); }
   return m;
 }
 
@@ -299,7 +330,7 @@ export class Game {
     else if (after < before) this.emit({ t: 'faster', secs: after, level: this.level });
     const next = this.nextAlive(pid).id;
     // two answers per topic, then a fresh one (also if a topic somehow runs dry); a hot potato runs until a pop
-    const left = topic.answers.length - this.round.used.length;
+    const left = topic.answers.length - this.round.used.filter((u) => u.i < topic.answers.length).length;
     if ((!hot && this.round.turns >= PER_TOPIC) || left < 1) { this.startRound(now, next, true); return { ok: true, answer, tier: tier.id }; }
     this.beginTurn(now, next);
     return { ok: true, answer, tier: tier.id };

@@ -2,7 +2,7 @@
 // answers as you can; rarer answers score more. The result is a short code you can paste to a
 // friend, and pasting theirs shows your answers side by side.
 import { rng, matcherFor } from './game.js';
-import { TOPICS, topicById, tierOf } from './data.js';
+import { TOPICS, topicById, tierOf, answerAt, answerCount } from './data.js';
 import { sfx } from './audio.js';
 
 export const DAILY_SECS = 30;
@@ -33,7 +33,7 @@ export function dailyTopics(key = todayKey()) {
     return opts[Math.floor(r() * opts.length)].id;
   });
 }
-export const pointsFor = (topic, i) => POINTS[tierOf(topic.answers[i].rank).id] || 1;
+export const pointsFor = (topic, i) => POINTS[tierOf(answerAt(topic, i).rank).id] || 1;
 export function scoreOf(topicIds, answers) {
   return answers.reduce((s, list, k) => s + list.reduce((a, i) => a + pointsFor(topicById(topicIds[k]), i), 0), 0);
 }
@@ -48,7 +48,7 @@ export function decode(text) {
   const key = m[1]; const ids = dailyTopics(key);
   const parts = m[3].split('_');
   const answers = ids.map((id, k) => { const t = topicById(id); const seen = new Set();
-    return (parts[k] || '').split('.').filter(Boolean).map((x) => parseInt(x, 36)).filter((i) => Number.isInteger(i) && i >= 0 && i < t.answers.length && !seen.has(i) && seen.add(i)); });
+    return (parts[k] || '').split('.').filter(Boolean).map((x) => parseInt(x, 36)).filter((i) => Number.isInteger(i) && i >= 0 && i < answerCount(t) && !seen.has(i) && seen.add(i)); });
   return { key, answers, score: scoreOf(ids, answers) };
 }
 export function shareText(key, answers) {
@@ -109,7 +109,7 @@ export function playDaily(ui) {
     const t = topicById(ids[k]); const got = new Set(answers[k]);
     const missed = t.answers.map((e, i) => i).filter((i) => !got.has(i));
     const pick = [missed[0], missed[Math.floor(missed.length / 2)], missed[missed.length - 1]].filter((x) => x != null);
-    $('.dcard').innerHTML = `<div class="big">Time!<small>${answers[k].length} answer${answers[k].length === 1 ? '' : 's'} · ${answers[k].reduce((a, i) => a + pointsFor(t, i), 0)} points</small>${pick.length ? `<span class="ideas">Could’ve said: <b>${[...new Set(pick)].map((i) => esc(t.answers[i].names[0])).join('</b> · <b>')}</b></span>` : ''}</div>`;
+    $('.dcard').innerHTML = `<div class="big">Time!<small>${answers[k].length} answer${answers[k].length === 1 ? '' : 's'} · ${answers[k].reduce((a, i) => a + pointsFor(t, i), 0)} points</small>${pick.length ? `<span class="ideas">Could’ve said: <b>${[...new Set(pick)].map((i) => esc(answerAt(t, i).names[0])).join('</b> · <b>')}</b></span>` : ''}</div>`;
     timer = setTimeout(next, 2300);
   }
   function submit(e) {
@@ -152,7 +152,7 @@ export function resultHTML(key, mine, theirs, esc) {
   const rows = ids.map((id, k) => {
     const t = topicById(id);
     const a = new Set(mine.answers[k]), b = theirs ? new Set(theirs.answers[k]) : null;
-    const chip = (i, cls) => `<span class="chip ${tierOf(t.answers[i].rank).id} ${cls}" style="--c:${tierOf(t.answers[i].rank).color}"><i></i>${esc(t.answers[i].names[0])}${cls === 'both' ? ' 🤝' : ''}</span>`;
+    const chip = (i, cls) => `<span class="chip ${tierOf(answerAt(t, i).rank).id} ${cls}" style="--c:${tierOf(answerAt(t, i).rank).color}"><i></i>${esc(answerAt(t, i).names[0])}${cls === 'both' ? ' 🤝' : ''}</span>`;
     const pts = (set) => { const n = [...set].reduce((s, i) => s + pointsFor(t, i), 0); return `${n} pt${n === 1 ? '' : 's'}`; };
     if (!b) return `<div class="drow"><div class="dt"><span class="em">${t.emoji}</span><b>${esc(t.prompt)}</b><span class="dp">${pts(a)}</span></div><div class="dc">${[...a].map((i) => chip(i, '')).join('') || '<span class="none">nothing this time</span>'}</div></div>`;
     return `<div class="drow vs"><div class="dt"><span class="em">${t.emoji}</span><b>${esc(t.prompt)}</b></div>

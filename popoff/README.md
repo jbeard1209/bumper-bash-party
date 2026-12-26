@@ -44,6 +44,7 @@ heart and a new topic starts with you. Last one floating wins.
 
 ## Files
 - `src/data.js` 130+ topics in 8 groups (plus "starting with B" twists), including "Things that…" prompts; lists run from most to least famous, which sets rarity
+- `src/extras.js` hand-written nicknames, short forms and missing answers per topic; `src/wordmore.js` (from `tools/wordmore.py`) every other real word that fits a Wordplay topic. Both are accepted when typed and never suggested (`topic.more`). `game.js` also accepts an answer spelled the way a listed one sounds. `tests/accept.mjs` is the check: add the case there when a player reports a refused answer.
 - `src/wordtopics.js` generated Wordplay topics (rhymes, hidden words, endings) from `tools/wordtopics.py` (wordfreq + CMU dict + a dictionary filter + blocklist); topics are drawn group by group
 - `src/game.js` rules, pure and deterministic; the host runs it online
 - `src/cpu.js` CPU players (Easy / Normal / Hard): knowledge per topic, thinking time, live typing, fumbles
