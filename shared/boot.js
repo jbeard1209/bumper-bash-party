@@ -18,7 +18,9 @@
     el.setAttribute('role', 'status'); el.setAttribute('aria-label', `Loading ${g.title}`);
     el.style.cssText = `position:fixed;inset:0;z-index:2147483000;background:#0b0820;--acc:${g.accent}`;
     if (opts.enter) el.className = 'enter';
-    const tips = g.tips.slice().sort(() => Math.random() - 0.5);
+    // a tip that names keys comes as [with keys, for touch]: a phone never reads about keys it does not have
+    const touchOnly = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+    const tips = g.tips.map((t) => (Array.isArray(t) ? t[touchOnly ? 1 : 0] : t)).sort(() => Math.random() - 0.5);
     el.innerHTML = `
       <div class="fe-art" style="background-image:url('${root}art/${id}.webp')"></div>
       <div class="fe-shade"></div><div class="fe-stripes"></div><div class="fe-slab"></div>

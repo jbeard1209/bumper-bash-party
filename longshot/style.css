@@ -191,7 +191,7 @@ h4 { margin: 14px 0 6px; font-size: 12px; letter-spacing: .1em; text-transform: 
 .handoff .who .dot { width: 22px; height: 22px; }
 .handoff .ud { display: inline-block; font-weight: 900; background: linear-gradient(90deg, #ffb627, #ff4f9a); color: #fff; padding: 8px 14px; border-radius: 12px; margin: 4px 0 10px; }
 .board { display: grid; gap: 6px; margin: 12px 0 16px; text-align: left; }
-.br { display: grid; grid-template-columns: 22px minmax(70px, 1fr) 2fr auto; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 12px; background: var(--card2); }
+.br { display: grid; grid-template-columns: 30px minmax(70px, 1fr) 2fr auto; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 12px; background: var(--card2); }
 .br.me { box-shadow: 0 0 0 2px var(--pc) inset; }
 .br .rk { font-weight: 900; color: var(--muted); }
 .br .nm { font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -199,7 +199,7 @@ h4 { margin: 14px 0 6px; font-size: 12px; letter-spacing: .1em; text-transform: 
 .br .bar i { display: block; height: 100%; background: var(--pc); border-radius: 5px; transition: width .6s; }
 .br .km { font-weight: 900; font-variant-numeric: tabular-nums; font-size: 14px; }
 .podium { display: grid; gap: 8px; margin: 14px 0; }
-.pod { display: grid; grid-template-columns: 34px minmax(60px, 1fr) auto auto; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: var(--card2); border-left: 5px solid var(--pc); text-align: left; }
+.pod { display: grid; grid-template-columns: 42px minmax(60px, 1fr) auto auto; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: var(--card2); border-left: 5px solid var(--pc); text-align: left; }
 .pod .rk { font-weight: 900; font-size: 20px; text-align: center; }
 .pod .nm { font-weight: 900; font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pod .sqs { letter-spacing: 1px; font-size: 15px; }
@@ -497,3 +497,8 @@ html[data-gn-game] .rhead { padding-left: 100px; }
 .handoff .tbnote { margin: 8px 0; }
 .tbintro .tbcount { font-family: var(--disp); font-size: 64px; line-height: 1; margin: 10px 0 4px; color: var(--acc); }
 .tutdone { text-align: center; }
+
+/* places with ties said exactly */
+.tiedline { font-weight: 900; color: var(--muted); margin: 8px 0 -6px; }
+.lv .rk.tie { width: auto; min-width: 20px; padding: 0 5px; border-radius: 10px; }
+.pod .rk { white-space: nowrap; }

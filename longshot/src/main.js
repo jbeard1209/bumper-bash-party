@@ -13,6 +13,8 @@ import { TOPICS } from './topics.js';
 import { award } from './badges.js';
 import { tiedLeaders, settle, countback, MAX_TB } from './tiebreak.js';
 import { Tutor, tutorSeen, tutorEndHTML } from '../../shared/tutor.js';
+import { rankAll, placeText } from '../../shared/rank.js';
+import { makeRecorder, wallClock, openLastGames } from '../../shared/lastgames.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -145,7 +147,21 @@ function render(html, cls) {
 }
 
 // ================================================================= TITLE
+// ---- "Last 5 games": every real game (not the tutorial) is kept on this device: each prompt, everything typed,
+// what it counted as, and how long it took
+const glog = makeRecorder('longshot', { minSecs: 20 }), gclock = wallClock(glog);
+const MODE_NAME = { daily: 'Daily launch', quick: 'Quick launch', endless: 'Endless climb', party: 'Pass & play', online: 'Online' };
+function logEnd(left) {
+  if (!glog.on) return;
+  gclock.stop();
+  const st = S ? standings() : [], rk = st.length ? placesOf(st) : [];
+  glog.finish({ left: !!left, mode: S ? S.mode : '', pts: S && S.players[0] ? S.players[0].pts : 0, won: !left && S && S.mode === 'party' ? null : undefined,
+    board: st.map((p, r) => ({ name: p.name, pts: p.pts, place: rk[r].rank, tied: rk[r].tied })) });
+}
+const lastGamesLine = (r) => { const R = r.result || {}, b = R.board || []; return { head: `${MODE_NAME[r.meta.mode] || r.meta.mode}${b.length > 1 ? ' · ' + b.length + ' players' : ''}`, sub: `${R.left ? 'Left early · ' : ''}${b.length > 1 ? b.map((p) => `${p.name} ${p.pts}`).join(', ') : (R.pts || 0) + ' pts'}` }; };
+
 function title() {
+  if (glog.on) logEnd(true);
   stopTutor();
   stopTimer(); S = null; netClose(); controls?.show(false); showGauge(false);
   setAlt(0); setMusic('menu'); musicLevel(0.32);
@@ -186,6 +202,7 @@ function title() {
       <span class="stat"><b>${stats.moonshots}</b> Moonshots</span>
       <span class="stat more">📊 All stats ›</span>
     </button>
+    <button class="btn ghost small" id="lastBtn" style="margin:8px auto 0;display:block">Last 5 games</button>
     <details class="how">
       <summary>All the rules</summary>
       <ul>
@@ -204,6 +221,7 @@ function title() {
   if (B) requestAnimationFrame(() => B.fit($('.fe-logo')));
   screen.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => { unlock(); sfx.click(); startMode(b.dataset.mode); }));
   $('#statsBtn').onclick = () => { sfx.click(); statsScreen(); };
+  $('#lastBtn').onclick = () => { sfx.click(); openLastGames(glog, { line: lastGamesLine }); };
   $('#hardChip').onclick = () => { setHard(!hardPref); sfx.click(); toast(hardPref ? 'Hard mode on: Liftoff answers won’t count (not in Today’s launch)' : 'Hard mode off'); title(); };
   $('#snd').onclick = () => { setSound(!soundOn()); unlock(); $('#snd').textContent = soundOn() ? '🔊' : '🔇'; };
   $('#theme').onclick = () => { themePref = { auto: 'light', light: 'dark', dark: 'auto' }[themePref]; localStorage.setItem(THKEY, themePref); applyTheme(); title(); };
@@ -250,6 +268,7 @@ function begin({ mode, prompts, players, rerun, archive, opts = {} }) {
     players: players.map((p, k) => ({ name: p.name, color: PCOL[k % PCOL.length], pts: 0, rounds: [] })), fuel: FUEL,
     hard: !!opts.hard && mode !== 'daily', sunday: mode === 'daily' ? sundayTopic(archive || dkey()) : (opts.duel ? sundayTopic(dkey()) : null), steal: !!opts.steal, duel: !!opts.duel, topic: opts.topic || '' };
   S.order = S.players.map((_, k) => k);
+  if (mode !== 'tutorial') { glog.start({ mode, hard: S.hard, steal: S.steal, prompts: prompts.length, players: S.players.map((p, k) => ({ id: k, name: p.name })), cols: [] }); gclock.start(); } else glog.cancel();
   setAlt(0, true);
   sfx.launch();
   setMusic('play'); musicLevel(0.22);
@@ -501,7 +520,8 @@ function liveHTML() {
   const N = NET; if (!N) return '';
   const me = myNetId();
   const list = N.players.map((p, i) => ({ ...p, c: pcolFor(i) })).sort((a, b) => b.pts - a.pts);
-  return list.map((p, r) => `<span class="lv ${p.id === me ? 'me' : ''} ${p.left ? 'left' : ''}" style="--pc:${p.c}"><i class="rk">${r + 1}</i><b class="nm">${esc(p.name)}</b><span class="pt">${fmt(p.pts)}</span><small>${p.left ? 'left' : p.done ? '✓ done' : N.tb && N.tb.who.includes(p.id) ? '⚡ tiebreak' : `${p.at}/${PROMPTS}`}</small></span>`).join('');
+  const lk = rankAll(list, (p) => p.pts);
+  return list.map((p, r) => `<span class="lv ${p.id === me ? 'me' : ''} ${p.left ? 'left' : ''}" style="--pc:${p.c}"><i class="rk${lk[r].tied ? ' tie' : ''}">${lk[r].tied ? '=' : ''}${lk[r].rank}</i><b class="nm">${esc(p.name)}</b><span class="pt">${fmt(p.pts)}</span><small>${p.left ? 'left' : p.done ? '✓ done' : N.tb && N.tb.who.includes(p.id) ? '⚡ tiebreak' : `${p.at}/${PROMPTS}`}</small></span>`).join('');
 }
 function lobby() {
   const N = NET; if (!N) return;
@@ -595,7 +615,10 @@ function updateLive() {
   const top = st.length ? st[0].pts : 0, winners = win ? st.filter((q) => q.id === win) : pending ? [] : st.filter((q) => q.pts === top && !q.left).slice(0, 1);
   const tbWho = N && N.tb ? N.tb.who.map((id) => (players.find((q) => q.id === id) || {}).name).filter(Boolean) : [];
   $('#ohead').textContent = !N ? 'Room closed' : waiting.length ? (tbWho.length ? `⚡ Tiebreak: ${listNames(tbWho)} play one more prompt` : `Waiting for ${waiting.map((q) => q.name).join(', ')}…`) : pending ? '⚡ Level at the top: tiebreak starting…' : `${win && level.length ? '⚡ ' : ''}${winners[0] ? winners[0].name : 'Nobody'} ${win && level.length ? 'wins the tiebreak' : 'flies highest'}`;
-  pod.innerHTML = st.map((q, r) => `<div class="pod ${q.id === myNetId() ? 'me' : ''} ${q.left ? 'left' : ''}" style="--pc:${q.c}"><span class="rk">${!waiting.length && !pending && r === 0 && !q.left ? '🏆' : r + 1}</span><span class="nm">${esc(q.name)}</span><span class="sqs">${(q.sq || []).map((t) => (t ? TIERS[t - 1].sq : MISS_SQ)).join('')}${q.done || q.left ? '' : `<small> ${q.at}/${PROMPTS}</small>`}</span><span class="km">${q.left ? 'left' : fmt(q.pts * KM_PER_PT) + ' km'}</span></div>`).join('');
+  const ok = rankAll(st, (q) => [q.pts, q.id === win ? 1 : 0]);
+  const mi = st.findIndex((q) => q.id === myNetId());
+  if (mi >= 0 && ok[mi].tied && st[0].pts > 0 && !pending) $('#ohead').textContent += ` · you are ${placeText(ok[mi].rank, ok[mi].tied).replace('Tied', 'tied')}`;
+  pod.innerHTML = st.map((q, r) => `<div class="pod ${q.id === myNetId() ? 'me' : ''} ${q.left ? 'left' : ''}" style="--pc:${q.c}"><span class="rk">${!waiting.length && !pending && r === 0 && !q.left ? '🏆' : ok[r].tied ? 'T-' + ok[r].rank : ok[r].rank}</span><span class="nm">${esc(q.name)}</span><span class="sqs">${(q.sq || []).map((t) => (t ? TIERS[t - 1].sq : MISS_SQ)).join('')}${q.done || q.left ? '' : `<small> ${q.at}/${PROMPTS}</small>`}</span><span class="km">${q.left ? 'left' : fmt(q.pts * KM_PER_PT) + ' km'}</span></div>`).join('');
   if (N && !waiting.length && !pending && !N.recorded && active.length > 1) {
     N.recorded = true;
     recordResult('longshot', active.map((q) => ({ name: q.name, won: winners.length === 1 && q.id === winners[0].id, local: q.id === myNetId() })), { mode: 'online' });
@@ -623,10 +646,13 @@ function underdog(k) {
   const min = Math.min(...S.players.map((p) => p.pts)), max = Math.max(...S.players.map((p) => p.pts));
   return max > min && S.players[k].pts === min;
 }
+// level scores share a place ("T-2nd"); a tiebreak win is the only thing that splits them
+const placesOf = (st) => rankAll(st, (p) => [p.pts, p.k === S.tbWin ? 1 : 0]);
 function boardHTML(highlight) {
-  const st = standings(), top = Math.max(1, st[0].pts);
-  return `<div class="board">${st.map((p, r) => `<div class="br ${p.k === highlight ? 'me' : ''}" style="--pc:${p.color}">
-    <span class="rk">${r + 1}</span><span class="nm">${esc(p.name)}</span>
+  const st = standings(), top = Math.max(1, st[0].pts), rk = placesOf(st);
+  const me = st.findIndex((p) => p.k === highlight);
+  return `${me >= 0 && rk[me].tied && st[0].pts > 0 ? `<div class="tiedline">${esc(st[me].name)}: ${placeText(rk[me].rank, rk[me].tied).replace('Tied', 'tied')}</div>` : ''}<div class="board">${st.map((p, r) => `<div class="br ${p.k === highlight ? 'me' : ''}" style="--pc:${p.color}">
+    <span class="rk">${rk[r].tied ? 'T-' + rk[r].rank : rk[r].rank}</span><span class="nm">${esc(p.name)}</span>
     <span class="bar"><i style="width:${(p.pts / top * 100).toFixed(1)}%"></i></span>
     <span class="km">${fmt(p.pts * KM_PER_PT)} km</span></div>`).join('')}</div>`;
 }
@@ -748,6 +774,7 @@ function submit(text) {
   if (R.tried.has(tryKey) || R.tried.has('u:' + key)) { feedback('tried', raw, 'You already tried that one.'); sfx.again(); return; }
   R.tried.add(tryKey); R.tried.add('u:' + key);
   if (res.kind !== 'empty') logAnswer(R.P, raw, res);
+  if (res.kind !== 'empty') glog.event('try', { player: S.cur, typed: raw, kind: res.kind, tier: res.tier, read: res.answer ? res.answer.name : res.name, typo: res.typo ? 1 : undefined });
   if (res.kind === 'hit') { R.hit = res; finishRound('hit'); return; }
   if (res.kind === 'empty') return;
   if (res.kind === 'unknown' && !res.ambiguous) res.reason = appealable(R.P) && solo() ? 'Not on the answer list. If it’s a real one, it goes to appeals at the end of the game.' : (appealable(R.P) ? 'Not on the answer list.' : 'Not on the answer list, and this list is complete.');
@@ -779,6 +806,7 @@ function finishRound(outcome) {
   p.rounds[S.i] = rec;
   const before = p.pts * KM_PER_PT;
   rec.ms = Math.round(performance.now() - R.start);
+  glog.event('prompt', { n: S.i + 1, player: S.cur, q: R.P.q, outcome, tier, pts, answer: rec.answer, ms: rec.ms, tiebreak: S.tb ? 1 : undefined });
   // a tiebreak prompt decides the winner but adds nothing to anyone's height
   if (S.tb) { rec.tb = S.tb.n; S.tb.res[S.cur] = { pts, ms: rec.ms }; } else if (S.tbNet) rec.tb = S.tbNet; else p.pts += pts;
   if (tier === 6 && S.mode !== 'party' && !S.rerun) { stats.moonshots++; saveStats(); }
@@ -930,6 +958,7 @@ function nextLaunchIn() {
 const modeName = (m) => ({ daily: 'Today’s launch', quick: 'Quick launch', endless: 'Endless climb', archive: 'Past launch', party: 'Pass & play', online: 'Online' }[m] || m);
 function summary() {
   stopTimer(); controls?.show(false);
+  if (!(S.mode === 'party' && S.tb)) logEnd(false);
   musicLevel(0.32); setMusic('menu');
   if (S.mode === 'tutorial') return tutorialEnd();
   if (S.mode === 'party') return partySummary();
@@ -1160,6 +1189,7 @@ function partySummary() {
   }
   const st = standings();
   const top = st[0].pts, winners = [st[0]];
+  const pk = placesOf(st);
   recordResult('longshot', S.players.map((p, k) => ({ name: p.name, won: k === st[0].k })), { mode: 'party' });
   setAlt(top * KM_PER_PT);
   sfx.fanfare();
@@ -1168,7 +1198,7 @@ function partySummary() {
   render(`<div class="panel summary party">
     <div class="kicker">Pass &amp; play · ${S.prompts.length} prompts</div>
     <h2 class="band">${S.tbWin != null ? `⚡ ${esc(winners[0].name)} wins the tiebreak` : `${esc(winners[0].name)} flies highest`}</h2>
-    <div class="podium">${st.map((p, r) => `<div class="pod" style="--pc:${p.color}"><span class="rk">${r === 0 ? '🏆' : r + 1}</span><span class="nm">${esc(p.name)}</span><span class="sqs">${p.rounds.map(sqFor).join('')}</span><span class="km">${fmt(p.pts * KM_PER_PT)} km</span></div>`).join('')}</div>
+    <div class="podium">${st.map((p, r) => `<div class="pod" style="--pc:${p.color}"><span class="rk">${r === 0 ? '🏆' : pk[r].tied ? 'T-' + pk[r].rank : pk[r].rank}</span><span class="nm">${esc(p.name)}</span><span class="sqs">${p.rounds.map(sqFor).join('')}</span><span class="km">${fmt(p.pts * KM_PER_PT)} km</span></div>`).join('')}</div>
     <div class="rivals">${rivalryHTML('longshot', S.players.map((p) => p.name))}</div>
     ${deepest.length ? `<div class="deeplist"><h4>Deepest picks</h4>${deepest.sort((a, b) => b.r.tier - a.r.tier).slice(0, 4).map(({ p, r }) => `<span class="ex" style="--tc:${TIERS[r.tier - 1].color}">${TIERS[r.tier - 1].sq} ${esc(r.answer)} <small>${esc(p.name)}</small></span>`).join('')}</div>` : ''}
     <div class="row"><button class="btn go" id="again">Rematch</button><button class="btn ghost" id="home">Home</button></div>

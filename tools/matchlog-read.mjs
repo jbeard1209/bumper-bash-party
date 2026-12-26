@@ -4,6 +4,8 @@
 // were knocked out. Use it when the owner drops a <game>-last-games.json into the chat.
 //   node tools/matchlog-read.mjs boxfire-last-games.json            every match, summary
 //   node tools/matchlog-read.mjs boxfire-last-games.json 2 --rows   match 2, plus the raw rows of the player
+//   Any other game's file (kart, shardfall, wobble-rush, turbo-goal, side-kick, throwdown, popoff, longshot, tbc)
+//   prints its setup, result, a count of what happened and every event in order.
 // The file never belongs in the repo.
 import { readFileSync } from 'node:fs';
 
@@ -14,6 +16,35 @@ if (j.app !== 'game-night-matchlog') { console.log('not a matchlog file'); proce
 const i16 = (b64) => { const u8 = Uint8Array.from(Buffer.from(b64, 'base64')); return new Int16Array(u8.buffer, 0, u8.length >> 1); };
 const pct = (a, b) => (b ? Math.round((a / b) * 100) + '%' : '-');
 console.log(`${j.game}: ${j.matches.length} matches, exported ${j.exported}, device ${JSON.stringify(j.device)}`);
+
+// Every game but Boxfire records through shared/lastgames.js: a list of players, rows of whole numbers whose
+// meaning is spelled out in meta.frame, events with a time, and a result. Printed plainly: the setup, the
+// result, how often each event happened (all, and by the players on that device), then every event in order.
+if (j.game !== 'boxfire') {
+  j.matches.forEach((m, idx) => {
+    if (pick && +pick !== idx + 1) return;
+    const M = m.meta || {}, R = m.result || {}, mine = new Set(M.me || []);
+    const { players, frame, cols, ...setup } = M;
+    console.log(`\n=== match ${idx + 1}: ${m.at}, ${R.secs ?? '?'}s ===`);
+    console.log(`setup: ${JSON.stringify(setup)}`);
+    if (players) console.log(`players: ${players.map((p) => `${p.id}=${p.name}${p.bot ? ' (bot)' : ''}${mine.has(p.id) ? ' (ON THIS DEVICE)' : ''}${p.team !== undefined ? ' team ' + p.team : ''}`).join(', ')}`);
+    console.log(`result: ${JSON.stringify(R)}`);
+    const who = (e) => e.id ?? e.pid ?? e.car ?? e.who ?? e.player;
+    const count = {}, countMine = {};
+    for (const e of m.events) { count[e.k] = (count[e.k] || 0) + 1; if (mine.has(who(e)) || mine.has(e.by)) countMine[e.k] = (countMine[e.k] || 0) + 1; }
+    console.log(`events: ${Object.entries(count).map(([k, n]) => `${k} ${n}${countMine[k] ? ` (${countMine[k]} theirs)` : ''}`).join(', ') || 'none'}`);
+    const f = i16(m.frames || '');
+    if (f.length && cols) {
+      let rows = 0, last = 0; const seen = new Map();
+      for (let i = 0; i + 2 <= f.length;) { const t = f[i] / 10, n = f[i + 1]; i += 2; last = t; for (let k = 0; k < n && i + cols <= f.length; k++, i += cols) { rows++; if (mine.has(f[i])) seen.set(f[i], (seen.get(f[i]) || []).concat([[t, ...f.slice(i + 1, i + cols)]])); } }
+      console.log(`rows: ${rows} over ${last}s (${M.hz}/s). Each row: ${(frame || [])[2] || ''}`);
+      if (flag === '--rows') for (const [id, list] of seen) for (const r of list) console.log(`${id}\t${r.join('\t')}`);
+      else for (const [id, list] of seen) console.log(`  player ${id}: ${list.length} rows; first ${JSON.stringify(list[0])}, last ${JSON.stringify(list[list.length - 1])}  (add --rows for all)`);
+    }
+    for (const e of m.events) { const { t, k, ...rest } = e; console.log(`  ${String(t).padStart(6)}s  ${k}  ${JSON.stringify(rest)}`); }
+  });
+  process.exit(0);
+}
 
 j.matches.forEach((m, idx) => {
   if (pick && +pick !== idx + 1) return;

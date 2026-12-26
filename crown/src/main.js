@@ -18,6 +18,8 @@ import { recordResult, rivalryHTML, welcomeHTML } from '../../shared/awards.js';
 import { makeResGovernor } from '../../shared/perf.js';
 import { ControlsPanel } from '../../shared/controls.js';
 import { makeSpectator, runFor } from '../../shared/spectate.js';
+import { createMatchLog } from '../../shared/matchlog.js';
+import { openLastGames } from '../../shared/lastgames.js';
 // "Watch CPUs": every seat is a CPU commander; one shared board camera, so no follow buttons
 const spec = makeSpectator({ game: 'crown', follow: false, targets: () => [] });
 import { guardContext } from '../../shared/glguard.js';
@@ -235,7 +237,7 @@ function showTitle() {
         </div>
       </div>
       <div class="fe-tr">${nameCard()}</div>
-      <div class="fe-bl"><a class="fe-back" href="../">← All games</a><span class="fe-sp"></span><span class="fe-keys">Click a card, then a square · drag to aim · <kbd>Esc</kbd> pause</span></div>
+      <div class="fe-bl"><a class="fe-back" href="../">← All games</a><button class="fe-back" data-act="last" style="font:inherit;font-weight:900;border:0;cursor:pointer">Last 5 games</button><span class="fe-sp"></span><span class="fe-keys">Click a card, then a square · drag to aim · <kbd>Esc</kbd> pause</span></div>
     </div>` : `<div class="panel"><h1>Crown Snatch</h1><div class="row"><button class="btn go" data-act="cpu">Play</button><button class="btn" data-act="couch">Couch</button><button class="btn" data-act="host">Host</button><button class="btn" data-act="join">Join</button><button class="btn" data-act="deck">Cards</button><button class="btn" data-act="tut">Tutorial</button><button class="btn" data-act="how">How to play</button></div></div>`);
   if (B) B.fit($('.fe-title .fe-logo'));
   bindName();
@@ -251,6 +253,7 @@ function showTitle() {
     if (a === 'guide') showGuide();
     if (a === 'tut') startTutorial();
     if (a === 'puz') showPuzzles();
+    if (a === 'last') openLastGames(glog, { line: lastGamesLine });
     if (a === 'rev' && S.lastRev) { S.reviewing = true; showReview({ ...S.lastRev(), onBack: () => { S.reviewing = false; demo = null; showTitle(); } }); }
     if (a === 'set') showSettings();
   }));
@@ -847,7 +850,23 @@ function flashHand(l, msg) {
 }
 
 // ---------------------------------------------------------------- starting matches
+// ---- "Last 5 games": every real match on this device (local or hosted, not the tutorial, puzzles or bots-only)
+// is kept: every card played by anyone (when, who, which card, which square, facing) and the result. The sim
+// already notes each play for the game review (m.rec), so this is written once, when the match ends.
+const glog = createMatchLog('crown');
+function logMatch(m, w, why, left) {
+  if (!m || !m.rec || S.watching || S.puz || S.tut || !S.locals.length || m.t < 20) return;
+  const mine = S.locals.map((l) => l.seat);
+  glog.begin({ v: 1, role: S.role, level: S.level, len: S.len, teams: !!m.teams, me: mine, board: { w: m.b.W, h: m.b.H }, cols: 0,
+    players: m.p.map((p, i) => ({ id: i, name: p.name, bot: !!(S.players[i] && S.players[i].cpu), team: m.teams ? teamOf(m, i) : i })) });
+  for (const r of m.rec) glog.event({ t: Math.round(r.t * 10) / 10, k: 'play', side: r.side, card: r.card, x: r.x, y: r.y, facing: r.f });
+  glog.end({ secs: Math.round(m.t), left: !!left, won: !left && w >= 0 && mine.some((s2) => teamOf(m, s2) === teamOf(m, w)), winner: left ? null : w, why: why || '',
+    board: m.p.map((p, i) => ({ id: i, played: p.played, spent: p.spent })) });
+}
+const lastGamesLine = (r) => { const R = r.result || {}, P = r.meta.players || []; return { head: `${P.length} players${r.meta.teams ? ' · teams' : ''}${P.some((p) => p.bot) && r.meta.level ? ' · ' + (LEVEL_LABEL[r.meta.level] || r.meta.level) + ' CPU' : ''}`, sub: R.left ? 'Left early' : R.won ? 'Won' : 'Lost' }; };
+
 function stopMatch() {
+  if (S.m && !S.over) logMatch(S.m, -1, '', true); // left before the end
   closeReview(); S.reviewing = false;
   if (S.host) { S.host.close(); S.host = null; }
   if (S.client) { S.client.close(); S.client = null; }
@@ -1089,6 +1108,7 @@ function endMatch(w, why) {
   if (S.over) return;
   S.over = true;
   const m = S.m;
+  logMatch(m, w, why, false);
   const won = w >= 0 && S.locals.some((l) => teamOf(m, l.seat) === teamOf(m, w));
   const watched = !!S.watching;
   if (watched) spec.record(w < 0 ? 'Nobody' : m.teams ? teamNames(m, m.key[w]) : m.p[w].name);

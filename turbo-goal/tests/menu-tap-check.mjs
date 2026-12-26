@@ -31,6 +31,7 @@ const TG = {
   online: { sel: '#screen input', not: '.ladderp', name: 'online rooms' },
   ranked: { sel: '.ladderp', name: 'Ranked' },
   stats: { not: '.ladderp, .fe-title', sel: '#screen [data-a="back"]', name: 'My stats' },
+  lastgames: { sel: '#lg-sheet', name: 'Last 5 games' },
   tutorial: { js: `!!document.querySelector('.tut-card')`, name: 'tutorial' },
   help: { not: '.ladderp, .fe-title', sel: '#screen [data-a]', name: 'How to play' },
   practice: { js: `!!window.__tg && !!__tg.S && __tg.S.kind === 'local'`, name: 'free play starts' },
@@ -185,8 +186,8 @@ for (const bn of process.argv.slice(2).length ? process.argv.slice(2) : ['chromi
       }
       await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
       await page.waitForTimeout(1200);
-      const st = await page.evaluate(() => ({ title: !!document.querySelector('.logo.sk'), path: location.pathname }));
-      note(!st.title && /\/side\/$/.test(st.path), `${bn} ${tag}: Side Kick tap "${k}" leaves the title for its own screen`);
+      const st = await page.evaluate(() => ({ title: !!document.querySelector('.logo.sk'), path: location.pathname, sheet: !!document.querySelector('#lg-sheet') }));
+      note((k === 'lastgames' ? st.sheet : !st.title) && /\/side\/$/.test(st.path), `${bn} ${tag}: Side Kick tap "${k}" leaves the title for its own screen`);
     }
     await open('/turbo-goal/side/?dev', '[data-a="quick"]');
     if (await page.locator('.foot a').isVisible()) { // hidden on short screens, where the Home button is the way out

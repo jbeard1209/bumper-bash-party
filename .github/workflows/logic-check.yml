@@ -15,7 +15,7 @@ permissions:
 jobs:
   logic:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,6 +40,7 @@ jobs:
           node popoff/tests/tutorial.mjs
           node shardfall/test/autoaim.test.mjs
           node shardfall/test/nodraw.test.mjs
+          node shardfall/test/walls.test.mjs
           node shardfall/test/tutorial.test.mjs
           node shardfall/test/highlight.test.mjs
           node throwdown/tests/sim-test.mjs
