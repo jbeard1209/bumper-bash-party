@@ -235,14 +235,20 @@ console.log(`team sides: ${sideSpawns} respawns, ${wrongSide} on the wrong side,
   // and in a real match: a still person with bot teammates is hardly ever looking at a teammate's back
   // (Dec 26: one match in four on main had a bot parked in front of the still person for most of it and
   // failed this check by itself, so it now plays each arena three times and judges the typical match.)
+  // The matches here are dealt from a fixed seed: with real dice this check failed about 1 run in 4 with no
+  // code change (a bot now and then parks in front of the still person for most of a match), which blocked
+  // other games' pull requests. A fixed deal gives the same answer every run and still moves when bots change.
   let inLane = 0, samples = 0; const shares = [];
-  for (const id of ['sunbaked', 'killhouse', 'quarter']) for (let rep = 0; rep < 3; rep++) {
+  const realRandom = Math.random; let seed = 20261226;
+  Math.random = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  for (const id of ['sunbaked', 'killhouse', 'quarter']) for (let rep = 0; rep < 5; rep++) {
     const g = mk('squad', 8, { map: id }); const h = g.players[0]; h.simHuman = true; h.dummy = () => ({ wishX: 0, wishZ: 0 });
     let a = 0, n = 0;
     for (let t = 0; t < 90 * 30; t++) { g.update(1 / 30);
       if (t % 10 === 0 && h.alive && g.time > 5) { n++; for (const q of g.players) if (q !== h && q.alive && q.team === h.team && laneStep(q, [h])) { a++; break; } } }
     inLane += a; samples += n; shares.push(n ? a / n : 0);
   }
+  Math.random = realRandom;
   shares.sort((x, y) => x - y);
   const typical = shares[shares.length >> 1];
   console.log(`bot teammates inside a person's firing lane: ${(100 * typical).toFixed(1)}% of the time in the typical match, ${(100 * inLane / samples).toFixed(1)}% over all ${shares.length} (${samples} samples)`);
