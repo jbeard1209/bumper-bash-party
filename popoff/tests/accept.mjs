@@ -25,6 +25,18 @@ const cases = [
   ['nfl', 'pats', 'New England Patriots'], ['mlb', 'yanks', 'New York Yankees'], ['nba', 'golden state', 'Golden State Warriors'], ['soccer', 'man u', 'Manchester United'],
   ['heroes', 'spidey', 'Spider-Man'], ['heroes', 'tony stark', 'Iron Man'], ['jobs', 'cop', 'Police officer'], ['jobs', 'garbage man', ''], ['clothes', 'pjs', 'Pajamas'],
   ['body', 'bum', 'Buttocks'], ['tools', 'garden hoe', 'Hoe'], ['tools', 'phillips', 'Screwdriver'], ['kitchen', 'cupboard', 'Cabinet'], ['currencies', 'quid', 'Pound'],
+  // the open-ended lists: short forms, other names, and right answers the list had missed
+  ['gear', 'cleats', ''], ['gameday', 'ref', ''], ['dances', 'the worm', ''], ['boardgames', 'catan', ''], ['tech', 'chrome', ''], ['tech', 'insta', 'Instagram'],
+  ['party', 'pinata', ''], ['classroom', 'smartboard', ''], ['fly', 'chopper', 'Helicopter'], ['cardgames', 'texas holdem', ''], ['spooky', 'nessie', ''],
+  ['sounds', 'cockadoodledoo', 'Cock-a-doodle-doo'], ['sounds', 'caw', ''], ['sounds', 'pew pew', ''], ['sounds', 'choo choo', ''], ['sounds', 'kaching', 'Ka-ching'],
+  ['cold', 'icebox', 'Fridge'], ['cold', 'froyo', 'Frozen yogurt'], ['cold', 'frostbite', ''], ['cold', 'ice bath', ''], ['round', 'yoyo', ''], ['round', 'hockey puck', ''],
+  ['round', 'doorknob', ''], ['round', 'volleyball', ''], ['plugs', 'wifi', 'Router'], ['plugs', 'roomba', ''], ['plugs', 'hot glue gun', ''], ['plugs', 'tesla', 'Electric car'],
+  ['holidays', 'xmas eve', 'Christmas Eve'], ['holidays', 'st pattys day', "St. Patrick's Day"], ['holidays', 'all saints day', ''], ['holidays', 'easter monday', ''],
+  ['emotions', 'pissed off', 'Angry'], ['emotions', 'burnt out', ''], ['emotions', 'miserable', ''], ['emotions', 'in love', 'Love'], ['big', 'hippopotamus', 'Hippo'],
+  ['big', 't rex', 'Dinosaur'], ['big', 'aircraft carrier', ''], ['big', 'the titanic', 'Titanic'], ['big', 'niagara falls', ''],
+  ['sounds', 'table', null], ['cold', 'fire', null], ['cold', 'oven', null], ['round', 'box', null], ['round', 'triangle', null], ['plugs', 'candle', null], ['plugs', 'book', null],
+  ['holidays', 'tuesday', null], ['holidays', 'summer', null], ['emotions', 'purple', null], ['emotions', 'table', null], ['big', 'ant', null], ['big', 'pebble', null],
+  ['boardgames', 'poker chips', null], ['fly', 'elephant', null], ['spooky', 'puppy', null], ['dances', 'jogging', null],
   // spelled the way it sounds
   ['dogs', 'rotweiler', 'Rottweiler'], ['dogs', 'dachsund', 'Dachshund'], ['dogs', 'shitzu', 'Shih tzu'], ['dogs', 'chiwawa', 'Chihuahua'], ['dogs', 'huskey', 'Husky'],
   ['dogs', 'colley', 'Collie'], ['colors', 'fuschia', 'Fuchsia'], ['colors', 'turqoise', 'Turquoise'], ['painters', 'van gough', 'Vincent van Gogh'], ['painters', 'michaelangelo', 'Michelangelo'],
