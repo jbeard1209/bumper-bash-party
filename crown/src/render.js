@@ -541,7 +541,7 @@ export class View {
     return g;
   }
   ghost(kind, side) {
-    const k = kind + side; if (!this.ghosts[k]) { const g = this.makePiece(kind, side, true); g.visible = false; this.world.add(g); this.ghosts[k] = g; }
+    const k = kind + side; if (!this.ghosts[k]) { const g = this.makePiece(kind, side, true); g.visible = false; g.traverse((o) => { o.renderOrder = 6; }); this.world.add(g); this.ghosts[k] = g; } // drawn after the floor colours, or a filled square paints over it
     return this.ghosts[k];
   }
   makeCrown() {

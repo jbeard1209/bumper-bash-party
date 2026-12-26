@@ -38,5 +38,10 @@ console.log('spam bots against the full bot (16 matches each)');
 const p1 = run('spamP', 'plain', 16, 51, false), p2 = run('spamPH', 'plain', 16, 91, false);
 check('a bot that may only play Pikemen and Runners loses at least 2 in 3', p1.w <= 5, `it won ${p1.w} of 16`);
 check('adding the Hopper to that bot does not save it', p2.w <= 6, `it won ${p2.w} of 16`);
+// Dec 26: the Normal bot (4 s look-ahead) lost to a Pikemen-only copy of itself 30 times in 48. With 5 s it wins most.
+console.log('Normal level against its own Pikemen-only copy (24 matches)');
+LEVELS.nplain = { ...LEVELS.normal, styles: null }; LEVELS.nspam = { ...LEVELS.nplain, only: ['pike', 'scout'] };
+const p3 = run('nspam', 'nplain', 24, 51, false);
+check('the Pikemen-only Normal bot does not win most of its matches against full Normal', p3.w <= 12, `it won ${p3.w} of 24`);
 console.log(failed ? `\nUSAGE TEST FAILED (${failed})` : '\nUSAGE TEST PASSED');
 process.exit(failed ? 1 : 0);

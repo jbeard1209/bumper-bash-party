@@ -184,7 +184,7 @@ export function showReview({ m, view, won, screen, onBack, sfx = () => {}, solo 
     }
     // the grade badge rides on the piece just played; the green one sits on the better square
     { const p1 = $('rvpin'), p2 = $('rvpin2'); let x1 = 0;
-      if (p1 && p1.classList.contains('on')) { const [sx, sy] = v3.toScreen(v3.gx(+p1.dataset.x), 3.1, v3.gz(+p1.dataset.y)); x1 = sx; p1.style.transform = `translate(${Math.round(sx)}px, ${Math.round(sy)}px) translate(-50%, -185%)`; }
+      if (p1 && p1.classList.contains('on')) { const [sx, sy] = v3.toScreen(v3.gx(+p1.dataset.x), 3.1, v3.gz(+p1.dataset.y)); x1 = sx; const tb = document.querySelector('.rvtop'); const lim = (tb ? tb.getBoundingClientRect().bottom : 0) + 64; p1.style.transform = `translate(${Math.round(sx)}px, ${Math.round(sy)}px) translate(-50%, ${sy < lim ? '120%' : '-185%'})`; } // a piece on the far row: the badge goes under it, not behind the top bar
       // the green tag sits BESIDE its square, on the side away from the piece that was played, so neither covers the other
       if (p2 && p2.classList.contains('on')) { const [sx, sy] = v3.toScreen(v3.gx(+p2.dataset.x), 0.3, v3.gz(+p2.dataset.y)); const w = p2.offsetWidth || 110; let left = sx < x1 - 4 || (Math.abs(sx - x1) <= 4 && sx > innerWidth / 2);
         const fits = left ? sx - 26 - w >= 4 : sx + 26 + w <= innerWidth - 4; // no room on that side: hang it under the square instead
