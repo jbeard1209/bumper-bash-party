@@ -397,6 +397,13 @@ function logEnd(sess, game, left) {
   glog.finish({ left: !!left, won: !left && mine.some((c) => c.team === win), score: game.score, overtime: !!game.overtime,
     board: game.cars.map((c) => ({ id: c.id, ...c.stats })) });
 }
+// watching a kept game back: the pitch from above (shared/lastgames.js draws it)
+const tgTeam = (meta, id) => ((meta.players || []).find((p) => p.id === id) || {}).team;
+const lastGamesWatch = {
+  plot: (r, meta) => ({ id: r[0], x: r[3] / 100, y: r[1] / 100, ball: r[0] >= 100, team: r[0] >= 100 ? null : tgTeam(meta, r[0]), off: !!(r[5] & 8) }),
+  hud: ({ events }) => { const sc = [0, 0]; for (const e of events) if (e.k === 'goal' && sc[e.team] != null) sc[e.team]++; return `Blue ${sc[0]} · ${sc[1]} Orange`; },
+  say: (e, meta, name) => (e.k === 'goal' ? `Goal for ${e.team === 0 ? 'Blue' : 'Orange'}${typeof e.by === 'number' ? ': ' + name(e.by) : e.by ? ': ' + e.by : ''}${e.own ? ' (own goal)' : ''}` : e.k === 'save' ? `Save by ${name(e.id)}` : e.k === 'demo' ? `${name(e.id)} is demolished` : e.k === 'overtime' ? 'Overtime' : null),
+};
 const lastGamesLine = (r) => { const R = r.result || {}, me = (r.meta.players || []).find((p) => (r.meta.me || []).includes(p.id)), t = me ? me.team : 0, sc = R.score || [0, 0];
   return { head: `${MODES[r.meta.mode] ? MODES[r.meta.mode].name : r.meta.mode}${r.meta.ranked ? ' · Ranked' : ''}`, sub: `${R.left ? 'Left early' : R.won ? 'Won' : 'Lost'} ${sc[t]}-${sc[1 - t]}` }; };
 
@@ -1241,7 +1248,7 @@ function titleScreen() {
     tutorial: () => startTutorial(),
     ranked: () => ladderScreen(),
     stats: () => statsScreen(),
-    lastgames: () => openLastGames(glog, { line: lastGamesLine }),
+    lastgames: () => openLastGames(glog, { line: lastGamesLine, watch: lastGamesWatch }),
     surprise: () => { cfg.mode = pickNew(Object.keys(MODES).filter((m) => m !== 'practice'), cfg.mode); cfg.arena = pickNew(Object.keys(ARENAS), cfg.arena); saveCfg(); startLocal(); },
     online: () => onlineScreen(),
     side: () => { location.href = 'side/' + (/[?&]dev\b/.test(location.search) ? '?dev' : ''); }, // a test link stays a test link

@@ -19,6 +19,7 @@ import { makeResGovernor } from '../../shared/perf.js';
 import { ControlsPanel } from '../../shared/controls.js';
 import { makeSpectator, runFor } from '../../shared/spectate.js';
 import { createMatchLog } from '../../shared/matchlog.js';
+import { track, rebuild } from './replay.js';
 import { openLastGames } from '../../shared/lastgames.js';
 // "Watch CPUs": every seat is a CPU commander; one shared board camera, so no follow buttons
 const spec = makeSpectator({ game: 'crown', follow: false, targets: () => [] });
@@ -253,7 +254,7 @@ function showTitle() {
     if (a === 'guide') showGuide();
     if (a === 'tut') startTutorial();
     if (a === 'puz') showPuzzles();
-    if (a === 'last') openLastGames(glog, { line: lastGamesLine });
+    if (a === 'last') openLastGames(glog, { line: lastGamesLine, watch: watchKept });
     if (a === 'rev' && S.lastRev) { S.reviewing = true; showReview({ ...S.lastRev(), onBack: () => { S.reviewing = false; demo = null; showTitle(); } }); }
     if (a === 'set') showSettings();
   }));
@@ -858,10 +859,25 @@ function logMatch(m, w, why, left) {
   if (!m || !m.rec || S.watching || S.puz || S.tut || !S.locals.length || m.t < 20) return;
   const mine = S.locals.map((l) => l.seat);
   glog.begin({ v: 1, role: S.role, level: S.level, len: S.len, teams: !!m.teams, me: mine, board: { w: m.b.W, h: m.b.H }, cols: 0,
-    players: m.p.map((p, i) => ({ id: i, name: p.name, bot: !!(S.players[i] && S.players[i].cpu), team: m.teams ? teamOf(m, i) : i })) });
+    players: m.p.map((p, i) => ({ id: i, name: p.name, bot: !!(S.players[i] && S.players[i].cpu), team: m.teams ? teamOf(m, i) : i })),
+    // last, and long: the seed and every play, so the match can be rebuilt and watched back (replay.js)
+    replay: S.replay && S.replay.m === m ? { opts: S.replay.opts, acts: S.replay.acts.slice(), end: m.t } : null });
   for (const r of m.rec) glog.event({ t: Math.round(r.t * 10) / 10, k: 'play', side: r.side, card: r.card, x: r.x, y: r.y, facing: r.f });
   glog.end({ secs: Math.round(m.t), left: !!left, won: !left && w >= 0 && mine.some((s2) => teamOf(m, s2) === teamOf(m, w)), winner: left ? null : w, why: why || '',
     board: m.p.map((p, i) => ({ id: i, played: p.played, spent: p.spent })) });
+}
+// Watch a kept game: the match is rebuilt from its seed and its plays (replay.js), then opened in the game review.
+function watchKept(r) {
+  const rp = r.meta && r.meta.replay, P = (r.meta && r.meta.players) || [];
+  const out = rp ? rebuild({ ...rp, players: P }, STEP) : null;
+  if (!out || !out.ok || out.m.rec.length < 2) {
+    screen(`<div class="panel"><h2>Can’t replay this one</h2><p class="sub">${!rp ? 'This game was kept before replays were added.' : out && out.ok ? 'This game was too short to review.' : 'The rules have changed since this game was played, so it would not play back the same.'}</p><div class="row"><button class="btn go" id="kback">Back</button></div></div>`);
+    $('#kback').addEventListener('click', () => { sfx('click'); showTitle(); });
+    return;
+  }
+  const seat = (r.meta.me || [0])[0], R = r.result || {};
+  S.reviewing = true;
+  showReview({ m: out.m, v3: view, view: seat, won: !!R.won, screen, sfx, solo: (r.meta.me || [0]).length === 1, onBack: () => { S.reviewing = false; demo = null; showTitle(); } });
 }
 const lastGamesLine = (r) => { const R = r.result || {}, P = r.meta.players || []; return { head: `${P.length} players${r.meta.teams ? ' · teams' : ''}${P.some((p) => p.bot) && r.meta.level ? ' · ' + (LEVEL_LABEL[r.meta.level] || r.meta.level) + ' CPU' : ''}`, sub: R.left ? 'Left early' : R.won ? 'Won' : 'Lost' }; };
 
@@ -892,7 +908,9 @@ function startLocal(opts = {}) {
   const { players, seats } = seatPlayers(hum, total, teams, S.together);
   let ci = 0; for (let i = 0; i < total; i++) if (!players[i]) players[i] = { name: names[ci++], cpu: true };
   const L = LENGTHS[opts.len || S.len];
-  const m = new Match(players, { seed: opts.seed || ((Math.random() * 1e9) | 0), time: L.time, teams, opening: !opts.tutorial, recall: S.fallback && !opts.tutorial });
+  const mo = { seed: opts.seed || ((Math.random() * 1e9) | 0), time: L.time, teams, opening: !opts.tutorial, recall: S.fallback && !opts.tutorial };
+  const m = new Match(players, mo);
+  S.replay = opts.tutorial ? null : { ...track(m, mo), m }; // what was done and when, so a kept game can be watched back
   if (!opts.tutorial) m.rec = []; // a board copy per play, for the game review after the match
   S.role = 'local'; S.m = m; S.players = players;
   S.locals = watch ? [] : binds.map((b, i) => mkLocal(m, seats[i], b));
@@ -973,7 +991,9 @@ function hostStart() {
   let ci = 0; for (let i = 0; i < seats; i++) if (!players[i]) players[i] = { name: names[ci++], cpu: true };
   const seen = {}; for (const p of players) { const k = p.name; seen[k] = (seen[k] || 0) + 1; if (seen[k] > 1) p.name = `${k} ${seen[k]}`; }
   const L = LENGTHS[S.len];
-  const m = new Match(players, { seed: (Math.random() * 1e9) | 0, time: L.time, teams, recall: S.fallback });
+  const mo = { seed: (Math.random() * 1e9) | 0, time: L.time, teams, recall: S.fallback };
+  const m = new Match(players, mo);
+  S.replay = { ...track(m, mo), m };
   m.rec = [];
   S.m = m; S.players = players; S.role = 'host';
   guests.forEach((g, i) => { g.seat = sp.seats[i + 1]; });

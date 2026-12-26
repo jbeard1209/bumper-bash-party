@@ -52,6 +52,7 @@ jobs:
           node crown/tests/checkpuzzles.mjs
           node crown/tests/review.mjs
           node crown/tests/rules.mjs
+          node crown/tests/replay.mjs
           node crown/tests/counters.mjs
           node crown/tests/usage.mjs
           node wobble-rush/tests/rules.mjs
@@ -71,6 +72,7 @@ jobs:
           node boxfire/tests/smart-bots.test.mjs
           node kart/tests/dodge.test.mjs
           node kart/tests/lessons.test.mjs
+          node tests/lastgames.test.mjs
           node tests/lock-guard.test.mjs
           node tests/profile.test.mjs
           node tests/rank.test.mjs

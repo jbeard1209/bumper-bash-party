@@ -159,6 +159,13 @@ function logEnd(left) {
     board: st.map((p, r) => ({ name: p.name, pts: p.pts, place: rk[r].rank, tied: rk[r].tied })) });
 }
 const lastGamesLine = (r) => { const R = r.result || {}, b = R.board || []; return { head: `${MODE_NAME[r.meta.mode] || r.meta.mode}${b.length > 1 ? ' · ' + b.length + ' players' : ''}`, sub: `${R.left ? 'Left early · ' : ''}${b.length > 1 ? b.map((p) => `${p.name} ${p.pts}`).join(', ') : (R.pts || 0) + ' pts'}` }; };
+// watching a kept game back: prompt by prompt (shared/lastgames.js lists it)
+const lsWho = (meta, k) => ((meta.players || []).length > 1 ? ((meta.players || [])[k] || {}).name + ': ' : '');
+const lastGamesWatch = {
+  turns: true,
+  say: (e, meta) => (e.k === 'try' ? `${lsWho(meta, e.player)}“${e.typed}”${e.kind === 'hit' ? ' ✓' : ' ✗'}${e.read && String(e.read).toLowerCase() !== String(e.typed).toLowerCase() ? ' (read as ' + e.read + ')' : ''}`
+    : e.k === 'prompt' ? { head: true, text: `${e.n}. ${e.q}: ${lsWho(meta, e.player)}${e.answer ? e.answer + ' · ' : ''}${e.outcome === 'pass' ? 'passed' : e.outcome === 'timeout' ? 'out of time' : (e.pts || 0) + ' pts'}` } : null),
+};
 
 function title() {
   if (glog.on) logEnd(true);
@@ -221,7 +228,7 @@ function title() {
   if (B) requestAnimationFrame(() => B.fit($('.fe-logo')));
   screen.querySelectorAll('.mode').forEach((b) => b.addEventListener('click', () => { unlock(); sfx.click(); startMode(b.dataset.mode); }));
   $('#statsBtn').onclick = () => { sfx.click(); statsScreen(); };
-  $('#lastBtn').onclick = () => { sfx.click(); openLastGames(glog, { line: lastGamesLine }); };
+  $('#lastBtn').onclick = () => { sfx.click(); openLastGames(glog, { line: lastGamesLine, watch: lastGamesWatch }); };
   $('#hardChip').onclick = () => { setHard(!hardPref); sfx.click(); toast(hardPref ? 'Hard mode on: Liftoff answers won’t count (not in Today’s launch)' : 'Hard mode off'); title(); };
   $('#snd').onclick = () => { setSound(!soundOn()); unlock(); $('#snd').textContent = soundOn() ? '🔊' : '🔇'; };
   $('#theme').onclick = () => { themePref = { auto: 'light', light: 'dark', dark: 'auto' }[themePref]; localStorage.setItem(THKEY, themePref); applyTheme(); title(); };

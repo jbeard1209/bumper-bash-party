@@ -417,6 +417,11 @@ function logEnd(v, left) {
     board: v ? v.players.map((p) => ({ id: p.id, place: p.place, hearts: p.hearts, answers: p.stats ? p.stats.answers : 0 })) : [] });
 }
 const lastGamesLine = (r) => { const R = r.result || {}; return { head: `${(r.meta.players || []).length} players${r.meta.teams ? ' · teams' : ''}`, sub: R.left ? 'Left early' : R.won ? 'Won' : R.place ? placeText(R.place) + ' of ' + R.of : 'Lost' }; };
+// watching a kept game back: turn by turn (shared/lastgames.js lists it)
+const lastGamesWatch = {
+  turns: true,
+  say: (e, meta, name) => (e.k === 'topic' ? { head: true, text: `Topic ${e.n}: ${e.name}${e.hot ? ' (hot potato)' : ''}` } : e.k === 'ok' ? `${name(e.pid)}: “${e.typed}” ✓${e.answer && String(e.answer).toLowerCase() !== String(e.typed).toLowerCase() ? ' (' + e.answer + ')' : ''}` : e.k === 'refused' ? `${name(e.pid)}: “${e.typed}” ✗${e.why ? ' ' + e.why : ''}` : e.k === 'pop' ? `💥 Pop: ${name(e.pid)}${e.out ? ' · out' : e.hearts != null ? ' · ' + e.hearts + ' left' : ''}` : null),
+};
 
 function onEvent(e) {
   const v = view(); if (!v) return;
@@ -819,7 +824,7 @@ function showTitle() {
     if (a === 'host') startHost();
     if (a === 'join') showJoin();
     if (a === 'how') showHow();
-    if (a === 'last') openLastGames(glog, { line: lastGamesLine });
+    if (a === 'last') openLastGames(glog, { line: lastGamesLine, watch: lastGamesWatch });
     if (a === 'tut') startTutorial();
     if (a === 'set') showSound();
     if (a === 'daily') showDaily();
