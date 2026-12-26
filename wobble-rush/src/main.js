@@ -132,7 +132,7 @@ const GO = {
         <button class="btn ghost" data-go="settings">Settings</button>
         <button class="btn ghost" data-go="lastgames">Last 5 games</button>
       </div></div>`); },
-  lastgames() { openLastGames(glog, { line: lastGamesLine }); },
+  lastgames() { openLastGames(glog, { line: lastGamesLine, watch: lastGamesWatch }); },
   local() { app.net = null; renderSetup(); },
   online() {
     show(`<div class="panel narrow">${logo}<h2>Play online</h2>
@@ -314,7 +314,7 @@ function makeBotFor(p) { return makeBot(p, cfg.skill, Math.floor(Math.random() *
 const glog = makeRecorder('wobble-rush', { hz: 5 });
 function logStart(S) {
   if (app.watch || app.tut) { glog.cancel(); return; }
-  glog.start({ show: cfg.show, skill: cfg.skill, role: app.net ? app.net.kind : 'local', me: app.locals.map((p) => p.id),
+  glog.start({ show: cfg.show, skill: cfg.skill, role: app.net ? app.net.kind : 'local', me: S.roster.filter((r) => r.human && r.owner === 'host').map((r) => r.id),
     players: S.roster.map((r) => ({ id: r.id, name: r.name, bot: !r.human, team: r.team || 0 })),
     cols: ['player id', 'x in tenths of a metre', 'height in tenths of a metre', 'z in tenths of a metre', 'flags: 1 out, 2 finished, 4 has a tail, 8 on the ground, 16 carries an egg, 32 diving', 'speed x10'] });
 }
@@ -328,6 +328,13 @@ function logEnd(S, left) {
     scores: S.roster.map((r) => ({ id: r.id, pts: r.score, wins: r.wins, cut: !r.alive })) });
 }
 const lastGamesLine = (r) => { const R = r.result || {}; return { head: `${{ party: 'Party Points', knockout: 'Knockout', single: 'One Round' }[r.meta.show] || 'Show'} · ${(r.meta.players || []).length} players`, sub: `${R.left ? 'Left early' : R.won ? 'Champion' : R.place ? placeText(R.place, R.tied || 0) + ' on points' : 'Lost'} · ${R.rounds || 0} round${R.rounds === 1 ? '' : 's'}` }; };
+// watching a kept game back: the course from above, running to the right (shared/lastgames.js draws it)
+const lastGamesWatch = {
+  follow: true, span: 70, grid: 10, jump: 40,
+  plot: (r) => ({ id: r[0], x: r[3] / 10, y: -r[1] / 10, off: !!(r[4] & 1) }),
+  hud: ({ events }) => { const rd = events.filter((e) => e.k === 'round').pop(); return rd ? `Round ${rd.n}${rd.name ? ' · ' + rd.name : ''}` : ''; },
+  say: (e, meta, name) => (e.k === 'round' ? `Round ${e.n}${e.name ? ': ' + e.name : ''}` : e.k === 'finish' ? `${name(e.id)} finishes${e.rank ? ' ' + placeText(e.rank, 0, { short: true }) : ''}` : e.k === 'out' ? `${name(e.id)} is out` : e.k === 'steal' ? `${name(e.by != null ? e.by : e.id)} steals` : e.k === 'crown' ? `${name(e.id)} grabs the crown` : e.k === 'roundEnd' && e.places && e.places.length ? `${name(e.places.slice().sort((a, b) => a[1] - b[1])[0][0])} wins the round` : null),
+};
 
 function startShow() {
   stopTutor();

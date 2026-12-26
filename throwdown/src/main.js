@@ -723,6 +723,14 @@ function logEnd(F, left) {
   glog.finish({ left: !!left, won: !left && mine.includes(F.winner), winner: left ? null : F.winner, how: F.result ? F.result.how : null, round: F.round, stats: F.f.map((f) => ({ id: f.i, hp: Math.round(f.hp), ...f.stats })) });
 }
 const HOW = { ko: 'knockout', tko: 'stoppage', sub: 'submission', dec: 'decision', draw: 'draw' };
+// watching a kept game back: the two fighters from the side with their health (shared/lastgames.js draws it)
+const tdMove = (m) => String(m || 'strike').replace(/([A-Z])/g, ' $1').toLowerCase();
+const lastGamesWatch = {
+  side: true, bounds: () => [-4, 0, 4, 2.4],
+  plot: (r) => ({ id: r[0], x: r[1] / 100, y: r[5] === 2 ? 0 : r[5] === 1 ? 0.5 : 1 }),
+  hud: ({ rows, name }) => (rows.length ? `Round ${rows[0][6]} · ` + rows.map((r) => `${name(r[0])} ${Math.max(0, r[2])}`).join(' · ') : ''),
+  say: (e, meta, name) => (e.k === 'hit' ? `${name(e.by)} lands a ${tdMove(e.move)}${e.counter ? ' (counter)' : ''}${e.kd ? ': knockdown' : ''}` : e.k === 'block' ? `${name(e.who)} blocks` : e.k === 'dodge' ? `${name(e.who)} slips it` : e.k === 'takedown' ? `${name(e.by)} takes ${name(e.who)} down` : e.k === 'sprawl' ? `${name(e.who)} stuffs the takedown` : e.k === 'sweep' ? `${name(e.by)} sweeps` : e.k === 'gLock' ? `${name(e.by)} locks in a ${e.name || 'submission'}` : e.k === 'gEscape' ? `${name(e.who)} escapes` : e.k === 'tap' ? `${name(e.who)} taps out` : e.k === 'standUp' ? `${name(e.who)} gets back up` : e.k === 'guardBreak' ? `${name(e.who)}'s guard breaks` : e.k === 'surge' ? `${name(e.who)} surges` : e.k === 'ko' ? `${name(e.by)} knocks out ${name(e.who)}` : e.k === 'round' ? `Round ${e.round}` : e.k === 'roundEnd' ? 'End of the round' : null),
+};
 const lastGamesLine = (r) => { const R = r.result || {}, P = r.meta.players || [], me = (r.meta.me || [0])[0], opp = P.find((p) => p.id !== me);
   return { head: `vs ${opp ? opp.name : '?'}${opp && opp.bot && r.meta.level ? ' (CPU ' + r.meta.level + ')' : ''}`, sub: `${R.left ? 'Left early' : R.won ? 'Won' : 'Lost'}${R.how && !R.left ? ' by ' + (HOW[R.how] || R.how) : ''} · round ${R.round || 1}` }; };
 
@@ -982,7 +990,7 @@ function leaveFight() {
 const B = () => window.BRAND && window.BRAND.games && window.BRAND.games.throwdown;
 
 const GO = {
-  lastgames() { openLastGames(glog, { line: lastGamesLine }); },
+  lastgames() { openLastGames(glog, { line: lastGamesLine, watch: lastGamesWatch }); },
   async title() {
     leaveFight(); app.ladder = null; app.career = null; await setLooks(roster[0], roster[1]);
     const b = B();
