@@ -545,3 +545,9 @@ body.holding #toasts { opacity: 0; transition: opacity .12s; }
 .rvtop { padding-left: calc(112px + env(safe-area-inset-left)); min-height: 52px; }
 @media (max-width: 520px) { .rvtitle { display: none; } }
 @media (max-height: 500px) { .rvtop { padding-left: 10px; min-height: 0; } }
+
+/* review: the "Better here" tag points at its green square from the side */
+.rvpin.alt { background: #0f3d24; border-color: #2dff7a; color: #d6ffe6; font-size: 13px; }
+.rvpin.alt::after { content: ''; position: absolute; top: 50%; left: -9px; margin-top: -6px; border: 6px solid transparent; border-left: 0; border-right: 8px solid #2dff7a; }
+.rvpin.alt.lft::after { left: auto; right: -9px; border: 6px solid transparent; border-right: 0; border-left: 8px solid #2dff7a; }
+.rvpin.alt.dwn::after { left: 50%; top: -9px; margin: 0 0 0 -6px; border: 6px solid transparent; border-top: 0; border-bottom: 8px solid #2dff7a; }

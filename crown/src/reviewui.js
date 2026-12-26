@@ -141,10 +141,10 @@ export function showReview({ m, view, won, screen, onBack, sfx = () => {}, solo 
     $('rvcount').textContent = `Play ${k + 1} of ${R.grades.length} · ${clock(g.t)}`;
     const pin = $('rvpin'); pin.innerHTML = `<i>${L.mark}</i>${L.name}`; pin.style.setProperty('--lc', L.col); pin.dataset.x = g.x; pin.dataset.y = g.y; pin.classList.add('on');
     // the better square, marked on the real board while the playback is stopped
-    if (g.better && !g.better.wait && R.mode === 'stop' && (g.label === 'mistake' || g.label === 'blunder')) { R.ui = { pick: { x: g.better.x, y: g.better.y, f: g.better.f, side: g.side, four: false } }; pin2(g.better); } else { R.ui = {}; pin2(null); }
+    if (g.better && !g.better.wait && R.mode === 'stop' && (g.label === 'mistake' || g.label === 'blunder')) { R.ui = { marks: [{ x: g.x, y: g.y, hex: parseInt(L.col.slice(1), 16), a: 0.85 }, { x: g.better.x, y: g.better.y, hex: 0x2dff7a, card: g.better.card, side: g.side, f: g.better.f, pulse: true }] }; pin2(g.better); } else { R.ui = {}; pin2(null); }
     insets();
   }
-  function pin2(b) { const p = $('rvpin2'); if (!p) return; p.classList.toggle('on', !!b); if (b) { p.dataset.x = b.x; p.dataset.y = b.y; } }
+  function pin2(b) { const p = $('rvpin2'); if (!p) return; p.classList.toggle('on', !!b); if (b) { p.dataset.x = b.x; p.dataset.y = b.y; p.textContent = `${CARDS[b.card] ? CARDS[b.card].name : 'Better'} here`; } }
 
   // "what if": the same moment with the better move instead, played on for a few seconds against quick answers
   function whatIf(k) {
@@ -183,7 +183,13 @@ export function showReview({ m, view, won, screen, onBack, sfx = () => {}, solo 
       if (n >= 16) R.acc = 0;
     }
     // the grade badge rides on the piece just played; the green one sits on the better square
-    for (const id of ['rvpin', 'rvpin2']) { const p = $(id); if (!p || !p.classList.contains('on')) continue; const [sx, sy] = v3.toScreen(v3.gx(+p.dataset.x), id === 'rvpin' ? 3.1 : 0.4, v3.gz(+p.dataset.y)); p.style.transform = `translate(${Math.round(sx)}px, ${Math.round(sy)}px) translate(-50%, ${id === 'rvpin' ? '-185%' : '-100%'})`; }
+    { const p1 = $('rvpin'), p2 = $('rvpin2'); let x1 = 0;
+      if (p1 && p1.classList.contains('on')) { const [sx, sy] = v3.toScreen(v3.gx(+p1.dataset.x), 3.1, v3.gz(+p1.dataset.y)); x1 = sx; p1.style.transform = `translate(${Math.round(sx)}px, ${Math.round(sy)}px) translate(-50%, -185%)`; }
+      // the green tag sits BESIDE its square, on the side away from the piece that was played, so neither covers the other
+      if (p2 && p2.classList.contains('on')) { const [sx, sy] = v3.toScreen(v3.gx(+p2.dataset.x), 0.3, v3.gz(+p2.dataset.y)); const w = p2.offsetWidth || 110; let left = sx < x1 - 4 || (Math.abs(sx - x1) <= 4 && sx > innerWidth / 2);
+        const fits = left ? sx - 26 - w >= 4 : sx + 26 + w <= innerWidth - 4; // no room on that side: hang it under the square instead
+        p2.classList.toggle('lft', fits && left); p2.classList.toggle('dwn', !fits);
+        p2.style.transform = fits ? `translate(${Math.round(sx + (left ? -26 : 26))}px, ${Math.round(sy)}px) translate(${left ? '-100%' : '0'}, -50%)` : `translate(${Math.round(Math.max(w / 2 + 4, Math.min(innerWidth - w / 2 - 4, sx)))}px, ${Math.round(sy + 26)}px) translate(-50%, 0)`; } }
     if (Math.abs(R.sim.t - R.lineT) > 0.2) { R.lineT = R.sim.t; drawLine(); }
     return { m: R.sim, ui: R.ui };
   }

@@ -818,6 +818,13 @@ export class View {
         g.position.set(this.gx(cu.x), 0.05 + Math.sin(this.time * 5) * 0.04, this.gz(cu.y)); g.userData.inner.rotation.y = yawOf(cu.f); g.userData.inner.scale.setScalar(1.25);
       }
     }
+    // ui.marks (game review): whole squares filled in a colour; with `card`, a see-through copy of that piece stands on it
+    { const op = (ui.marks || []).length ? 0.82 : 0.45; for (const gm of this.m.ghost) if (gm.opacity !== op) gm.opacity = op; }
+    for (const mk of ui.marks || []) {
+      const C = CARDS[mk.card]; const r = C && C.kind === 'spell' ? (C.r || 1) : 0; const pulse = mk.pulse ? 0.78 + 0.2 * Math.sin(this.time * 5) : 0.9;
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) over(mk.x + dx, mk.y + dy, mk.hex, (mk.a || 1) * pulse, 0);
+      if (C && C.kind !== 'spell') { const g = this.ghost(mk.card, mk.side); want.add(g); g.visible = true; g.position.set(this.gx(mk.x), 0.05 + Math.sin(this.time * 4) * 0.05, this.gz(mk.y)); g.userData.inner.rotation.y = yawOf(mk.f || 0); g.userData.inner.scale.setScalar(1.4); }
+    }
     for (const g of Object.values(this.ghosts)) if (!want.has(g)) g.visible = false;
     B.ov.geometry.attributes.aCol.needsUpdate = true; B.ov.geometry.attributes.aSty.needsUpdate = true; B.ov.geometry.attributes.aCap.needsUpdate = true;
   }
@@ -1043,6 +1050,12 @@ export class View {
     g.globalAlpha = 1;
     // aiming the Firebomb: a bold outline round the 3x3 it will hit (wider than a fingertip, so it shows
     // round your thumb), the damage over it, and a "-6" over every enemy piece inside
+    for (const mk of (ui && ui.marks) || []) { // a thick rim round a marked square, so it reads on any ground colour
+      const C = CARDS[mk.card]; const r = (C && C.kind === 'spell' ? (C.r || 1) : 0) + 0.5;
+      const pts = [[-r, -r], [r, -r], [r, r], [-r, r]].map(([dx, dy]) => this.toScreen(this.gx(mk.x + dx), 0.06, this.gz(mk.y + dy)));
+      g.beginPath(); pts.forEach(([px, py], i) => (i ? g.lineTo(px, py) : g.moveTo(px, py))); g.closePath();
+      g.lineJoin = 'round'; g.lineWidth = mk.pulse ? 5 : 3.5; g.strokeStyle = 'rgba(20,10,46,.9)'; g.stroke(); g.lineWidth = mk.pulse ? 3 : 2; g.strokeStyle = '#' + mk.hex.toString(16).padStart(6, '0'); g.stroke();
+    }
     for (const cu of (ui && ui.cursors) || []) {
       const C = CARDS[cu.card]; if (!C || C.kind !== 'spell' || cu.x == null) continue;
       const r = C.r || 1, bad = cu.ok === false, col = bad ? '#ff3355' : '#ff8a1c';
