@@ -1014,7 +1014,8 @@ export class View {
       const o = m.paint ? m.paint[m.idx(sh.x, sh.y)] : -1;
       const [x, y] = this.toScreen(this.gx(sh.x), 0.5, this.gz(sh.y));
       g.font = `800 ${10 * sc}px system-ui`; g.lineWidth = 3 * sc; g.strokeStyle = 'rgba(40,20,70,.85)'; g.fillStyle = o >= 0 ? TEAM[o].css : '#ffc83d';
-      const txt = `⚡+${Math.round(RULES.wellBoost * 100)}%`; g.strokeText(txt, x, y + 14 * sc); g.fillText(txt, x, y + 14 * sc);
+      const pct = Math.round(RULES.wellBoost * 100); const mineW = o >= 0 && (this.local || []).some((q) => (m.key ? m.key[q] : q) === o);
+      const txt = o < 0 ? `⚡ well: +${pct}% energy` : mineW ? `⚡ yours: +${pct}% energy` : `⚡ theirs: +${pct}% energy`; g.strokeText(txt, x, y + 14 * sc); g.fillText(txt, x, y + 14 * sc);
     }
     // damage numbers
     for (const f of this.floats) {

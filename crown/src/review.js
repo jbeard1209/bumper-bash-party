@@ -58,10 +58,13 @@ export function* gradeSteps(rec, view = rec.side, L = REVIEW_LEVEL) {
   for (const o of fin) { if (o.v > top) { top = o.v; bestO = o; } if (o.c !== played && o.v > vOther) vOther = o.v; }
   const loss = Math.max(0, top - vPlayed);
   const lead = vPlayed - vOther; // how far ahead of every other option the played move was
-  const label = labelFor(loss, lead);
+  // "you should have waited" is the look-ahead's weakest opinion (it cannot see what the saved energy buys later), so
+  // it never makes a play worse than Good unless the gap is blunder-sized, and then it is a Mistake
+  let label = labelFor(loss, lead);
+  if (bestO.wait && (label === 'mistake' || label === 'blunder')) label = loss > TH.mistake ? 'mistake' : 'good';
   // the timeline: how the board looked for the viewer just before this play
   const vView = view === side ? vWait : (yield* looks(s, view, null, L, 0, n, view)) / n;
-  const better = loss <= TH.best || bestO.c === played ? null : bestO.wait ? { wait: true } : { card: bestO.c.card, x: bestO.c.x, y: bestO.c.y, f: bestO.c.f };
+  const better = loss <= TH.best || bestO.c === played || label === 'good' ? null : bestO.wait ? { wait: true } : { card: bestO.c.card, x: bestO.c.x, y: bestO.c.y, f: bestO.c.f };
   return { t: rec.t, side, card: rec.card, x: rec.x, y: rec.y, f: rec.f, vPlayed, vBest: top, vWait, vView, loss, lead, label, better };
 }
 export function gradePlay(rec, view, L) { const g = gradeSteps(rec, view, L); let r = g.next(); while (!r.done) r = g.next(); return r.value; }

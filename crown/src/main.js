@@ -2,7 +2,7 @@
 // You are a commander: you choose what to drop, where, and which way it faces. Pieces act on their own.
 import { Match, CARDS, CARD_IDS, ALL_CARDS, HAND, EN_MAX, RULES, DIRS, dirTo, makeBoard, makePuzzleBoard, canBreach } from './sim.js';
 import { LEVELS, makeCpu } from './ai.js';
-import { showReview, closeReview } from './reviewui.js';
+import { showReview, closeReview, reviewFrame } from './reviewui.js';
 import { makeGrader, accuracy, tally } from './review.js';
 import { buildPuzzle, place, judge, goalText, PUZ_START, rate, pickNext, PUZ_DT } from './puzzles.js';
 import { PUZZLES } from './puzzledata.js';
@@ -253,7 +253,7 @@ function showTitle() {
     if (a === 'guide') showGuide();
     if (a === 'tut') startTutorial();
     if (a === 'puz') showPuzzles();
-    if (a === 'rev' && S.lastRev) { S.reviewing = true; showReview({ ...S.lastRev(), onBack: () => { S.reviewing = false; showTitle(); } }); }
+    if (a === 'rev' && S.lastRev) { S.reviewing = true; showReview({ ...S.lastRev(), onBack: () => { S.reviewing = false; demo = null; showTitle(); } }); }
     if (a === 'set') showSettings();
   }));
   if (!ls('cs_tut')) { const hb = $('[data-act=tut]'); if (hb) { hb.classList.add('new'); hb.innerHTML = 'Tutorial<small>NEW</small>'; } }
@@ -582,7 +582,10 @@ function renderHUD(m) {
   if (tip) {
     const l = S.locals[0], p = l && m.p[l.seat];
     const id = p && !p.out && (l.armed || S.drag) && !S.over ? p.hand[S.drag ? S.drag.s : l.sel] : '';
-    if (tip.dataset.k !== (id || '')) { tip.dataset.k = id || ''; if (id) tip.innerHTML = tipHTML(id); tip.classList.toggle('on', !!id); document.body.classList.toggle('holding', !!id); }
+    if (tip.dataset.k !== (id || '')) { tip.dataset.k = id || ''; if (id) tip.innerHTML = tipHTML(id); S.tipAt = performance.now(); document.body.classList.toggle('holding', !!id); }
+    // on an upright phone the tip sits over the far end of the board: show it for a few seconds after you pick the card, then get out of the way
+    const tipOn = !!id && !(innerWidth < 700 && innerHeight > innerWidth && performance.now() - (S.tipAt || 0) > 3200);
+    if (tip.classList.contains('on') !== tipOn) tip.classList.toggle('on', tipOn);
   }
   S.locals.forEach((l, j) => {
     const p = m.p[l.seat]; if (!p) return;
@@ -1098,7 +1101,8 @@ function endMatch(w, why) {
   const gc = m.groundCount(); const order = m.p.slice().sort((a, b) => (a.place || 99) - (b.place || 99) || gc[teamOf(m, b.side)] - gc[teamOf(m, a.side)]);
   setTimeout(() => {
     if (!S.over || S.m !== m) return;
-    hud(false);
+    hud(false); $('#announce').innerHTML = ''; // banners from the last seconds ("You are out!") must not sit on the results
+
     spec.hideBar(true);
     if (S.tut) {
       tutPanel(null);
@@ -1126,7 +1130,7 @@ function endMatch(w, why) {
     // card can already say how you played
     const seatR = S.locals.length ? S.locals[0].seat : 0;
     const grader = canRev ? makeGrader(m, seatR) : null;
-    const revArgs = () => ({ m, view: seatR, won: w >= 0 && teamOf(m, seatR) === teamOf(m, w), screen, sfx, solo: S.locals.length === 1, grader });
+    const revArgs = () => ({ m, v3: view, view: seatR, won: w >= 0 && teamOf(m, seatR) === teamOf(m, w), screen, sfx, solo: S.locals.length === 1, grader });
     if (canRev) S.lastRev = revArgs;
     const revTease = () => { const el = $('#revsub'); if (!el || !grader.done) return; const pc = $('#revpct'); if (pc && accuracy(grader.grades, seatR) != null) pc.textContent = ` · ${accuracy(grader.grades, seatR)}%`; const T = tally(grader.grades, m.n)[seatR]; const who = S.locals.length === 1 ? 'Your' : `${m.p[seatR].name}’s`;
       el.textContent = T.plays ? `${who} accuracy ${accuracy(grader.grades, seatR)}% · ${T.great + T.best} best · ${T.mistake} mistake${T.mistake === 1 ? '' : 's'} · ${T.blunder} blunder${T.blunder === 1 ? '' : 's'}` : 'See every play graded'; };
@@ -1134,7 +1138,7 @@ function endMatch(w, why) {
     if (grader) setTimeout(pumpRev, 1200);
     const bindResults = () => {
       if (canRev) $('#rev').addEventListener('click', () => { sfx('click'); const html = $('#screen').innerHTML; S.reviewing = true;
-        showReview({ ...revArgs(), onBack: () => { S.reviewing = false; screen(html); bindResults(); revTease(); } }); });
+        showReview({ ...revArgs(), onBack: () => { S.reviewing = false; view.setInsets(0, 0, 0); view.setMatch(m, S.locals.map((l) => l.seat)); screen(html); bindResults(); revTease(); } }); });
       if (can) $('#again').addEventListener('click', () => { sfx('click'); if (S.role === 'host') hostStart(); else startLocal(); });
       $('#menu').addEventListener('click', () => { sfx('click'); showTitle(); });
     };
@@ -1463,7 +1467,8 @@ function frame(now) {
       ui = { cursors: cursorsFor(m), turn: tl ? tl.turn : null, hover: S.hoverU, pick: pl ? { x: pl.pick.x, y: pl.pick.y, f: pl.f, side: pl.seat, four: !!pl.pick.four } : null };
     }
   }
-  if (S.reviewing) return; // the game review is open: the 3D board rests so the grading gets the whole device
+  if (S.reviewing) { // the game review is open: it plays the match back on the 3D board (the board rests while it is still grading)
+    const rv = reviewFrame(dt); if (rv) { view.update(rv.m, dt, rv.ui || {}); gov.tick(now); } return; }
   view.update(S.role === 'menu' ? attract() : m, dt, ui);
   gov.tick(now);
 }

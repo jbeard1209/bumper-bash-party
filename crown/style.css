@@ -511,3 +511,37 @@ body.holding #toasts { opacity: 0; transition: opacity .12s; }
 .gtab { display: grid; gap: 4px; margin: 8px 0; } .gr { display: grid; grid-template-columns: 110px 1fr 1fr; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 10px; background: rgba(0,0,0,.22); font-size: 13px; }
 .gr .mc { width: 16px; height: 16px; font-size: 10px; margin: 0 4px 0 2px; vertical-align: -3px; } .gr .gn { font-weight: 800; } .gr .gw { grid-column: 1 / -1; font-size: 12.5px; opacity: .88; } .gr .gg { color: #9af0c0; } .gr .gb { color: #ffa3b1; }
 @media (max-width: 560px) { .gr { grid-template-columns: 1fr; gap: 2px; } .gbar { grid-template-columns: 130px 1fr 40px; font-size: 12.5px; } }
+/* ---- game review as a playback on the real board (Dec 26) ---- */
+.rvwrap { position: fixed; inset: 0; pointer-events: none; display: block; font-size: 15px; }
+#screen > .rvwrap { pointer-events: none; place-self: stretch; }
+.rvwrap > * { pointer-events: auto; }
+.rvtop { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 10px; padding: calc(6px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 6px calc(10px + env(safe-area-inset-left)); background: linear-gradient(180deg, rgba(20,10,46,.92), rgba(20,10,46,.72)); }
+.rvtop .btn { padding: 7px 14px; font-size: 15px; min-height: 38px; } .rvtitle { font-family: 'Lilita One', sans-serif; font-weight: 400; font-size: 20px; }
+.rvtop .rvtal { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.rvtop .rvp { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 3px 8px; border-radius: 10px; background: rgba(0,0,0,.3); border-left: 4px solid var(--tc); }
+.rvtop .rvacc { font-weight: 900; background: rgba(255,255,255,.14); border-radius: 8px; padding: 1px 6px; font-variant-numeric: tabular-nums; }
+.rvdock { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px calc(12px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left)); background: linear-gradient(0deg, rgba(20,10,46,.96), rgba(20,10,46,.86)); border-top: 2px solid rgba(255,214,130,.3); }
+.rvcap { min-height: 74px; } .rvcap.mine .rvhead { font-size: 16px; }
+.rvhead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.rvlab { display: inline-flex; align-items: center; gap: 6px; font-size: 18px; font-weight: 900; color: var(--lc); }
+.rvlab i, .rvpin i { font-style: normal; display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 4px; border-radius: 7px; background: var(--lc); color: #140a2e; font-weight: 900; font-size: 13px; }
+.rvtp { font-size: 12px; font-weight: 800; color: #ffd86b; letter-spacing: .04em; text-transform: uppercase; }
+.rvsay { margin: 4px 0 6px; font-size: 15px; line-height: 1.35; }
+.rvact { display: flex; gap: 8px; flex-wrap: wrap; } .rvact .btn { padding: 8px 14px; font-size: 15px; min-height: 40px; }
+#rvline { width: 100%; height: 56px; border-radius: 10px; background: rgba(0,0,0,.35); touch-action: none; cursor: pointer; display: block; margin: 6px 0; }
+.rvctl { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; } .rvctl .btn { padding: 7px 12px; font-size: 15px; min-height: 40px; min-width: 44px; }
+.rvctl #rvall.on { background: #ffd86b; color: #140a2e; } #rvcount { margin-left: auto; font-size: 13px; opacity: .8; font-variant-numeric: tabular-nums; }
+.rvpin { position: absolute; left: 0; top: 0; display: none; align-items: center; gap: 5px; padding: 3px 8px 3px 3px; border-radius: 10px; background: rgba(20,10,46,.92); border: 2px solid var(--lc, #3ee37f); color: #fff; font-weight: 800; font-size: 13px; white-space: nowrap; pointer-events: none; will-change: transform; }
+.rvpin.on { display: inline-flex; } .rvpin.alt { --lc: #3ee37f; padding: 3px 8px; color: #9df5bd; }
+/* a phone on its side: the dock runs down the right-hand side so the board keeps its height */
+@media (max-height: 500px) {
+  .rvdock { left: auto; top: 0; width: min(300px, 38vw); border-top: 0; border-left: 2px solid rgba(255,214,130,.3); padding: calc(46px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 8px 10px; display: flex; flex-direction: column; overflow: auto; }
+  .rvtop { background: none; pointer-events: none; } .rvtop > * { pointer-events: auto; } .rvtop .rvtal { display: none; } .rvtitle { display: none; }
+  .rvtop { left: auto; width: min(300px, 38vw); z-index: 2; justify-content: flex-start; }
+  .rvcap { min-height: 0; flex: 1; } .rvsay { font-size: 13px; } .rvlab { font-size: 16px; } #rvline { height: 40px; }
+  .rvctl .btn { padding: 5px 9px; min-height: 36px; font-size: 13px; } #rvcount { width: 100%; margin: 0; }
+}
+/* the shared Home button sits top-left: the review bar starts to its right */
+.rvtop { padding-left: calc(112px + env(safe-area-inset-left)); min-height: 52px; }
+@media (max-width: 520px) { .rvtitle { display: none; } }
+@media (max-height: 500px) { .rvtop { padding-left: 10px; min-height: 0; } }
