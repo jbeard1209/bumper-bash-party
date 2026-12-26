@@ -134,7 +134,7 @@ for (const engine of process.argv.slice(2).length ? process.argv.slice(2) : ['we
         await words('menu');
         // the menu's own How to play / Controls screen, read on a fresh page so the menu is untouched after
         const info = p.locator('button, a').filter({ hasText: /^\W*(how to play|controls|help)\W*$/i }).filter({ visible: true }).first();
-        if (await info.count()) { await info.click({ timeout: 4000 }); await sleep(700); await words('How to play'); await p.goto(`${base}${path}?dev`); await sleep(/shardfall|boxfire|throwdown|turbo|side/.test(g + path) ? 9000 : 4000); }
+        if (await info.count()) { await info.click({ timeout: 4000 }).catch(async () => { await sleep(4000); await info.click({ timeout: 8000 }); }); /* a cold first load on a CI machine can still be settling */ await sleep(700); await words('How to play'); await p.goto(`${base}${path}?dev`); await sleep(/shardfall|boxfire|throwdown|turbo|side/.test(g + path) ? 9000 : 4000); }
         for (const sel of nav) { await words('menu'); await p.locator(sel).filter({ visible: true }).first().click({ timeout: 10000 }); await sleep(1500); }
         // held upright, some games ask for the phone to be turned: that is their answer for this size
         if (h > w) {
