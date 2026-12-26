@@ -11,6 +11,10 @@ import { laneStep, FIRE_LANE } from '../src/bots.js';
 import { rayMap } from '../src/maps.js';
 import { WEAPONS, falloff } from '../src/weapons.js';
 import { NADE } from '../src/weapons.js';
+// Fixed dice (Dec 26): bot matches roll Math.random, and a check that passes 9 runs in 10 turns other games'
+// pull requests red by chance. Same deal every run; the numbers still move when the game changes.
+{ let seed = 20261226; Math.random = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
 
 let fails = 0, checks = 0;
 const ok = (cond, msg) => { checks++; if (!cond) { fails++; console.log('  ✗ ' + msg); } };

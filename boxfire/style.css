@@ -305,10 +305,13 @@ body:has(#death:not(.hidden)) #touch { visibility: hidden; }
 #t-nade.empty span { filter: grayscale(1) opacity(0.45); }
 #t-nade i { position: absolute; right: -4px; top: -6px; min-width: 20px; height: 20px; border-radius: 10px; background: #fff; color: #14172a; font: 900 12px/20px var(--font); font-style: normal; text-align: center; pointer-events: none; }
 #t-nade.empty i { background: #ff4d5e; color: #fff; }
-#t-nadex { position: absolute; right: 286px; bottom: 112px; width: 54px; height: 54px; border-radius: 50%; background: rgba(255,77,94,0.9); border: 2px solid #fff; color: #fff; font: 900 18px/1 var(--font); display: none; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
-#t-nadex small { font-size: 9px; letter-spacing: 0.04em; text-transform: uppercase; }
-body.bf-nadeaim #t-nadex { display: flex; }
-body.bf-nadeaim #t-nade { box-shadow: 0 0 0 3px #4dff7a, 0 0 16px rgba(77,255,122,0.7); }
+#t-nadehint { position: absolute; left: 50%; top: 78px; transform: translateX(-50%); display: none; white-space: nowrap; pointer-events: none; background: rgba(14,16,32,0.9); border: 1px solid rgba(77,255,122,0.7); color: #fff; font: 700 13px var(--font); padding: 6px 12px; border-radius: 10px; }
+#t-nadehint b { color: #4dff7a; }
+body.bf-nadeaim #t-nadehint { display: block; }
+#t-nade em { display: none; position: absolute; inset: 0; border-radius: 50%; align-items: center; justify-content: center; text-align: center; font: 900 11px/1.05 var(--font); font-style: normal; letter-spacing: 0.03em; color: #14172a; background: #ffd24a; pointer-events: none; }
+body.bf-nadeaim #t-nade em { display: flex; }
+body.bf-nadeaim #t-nade { box-shadow: 0 0 0 3px #ffd24a, 0 0 16px rgba(255,210,74,0.7); transform: scale(1.18); }
+body.bf-nadeaim #t-fire { background: rgba(31,166,90,0.85); border-color: #4dff7a; color: #fff; }
 /* your other gun, always on screen: tap to swap */
 .tswap { position: absolute; right: 12px; top: 118px; display: flex; align-items: center; gap: 6px; height: 40px; padding: 0 12px 0 10px; border-radius: 20px; border: 2px solid rgba(255,255,255,0.4); background: rgba(20,23,42,0.6); color: #fff; font: 800 13px var(--font); }
 .tswap span { font-size: 17px; line-height: 1; } .tswap i { font-style: normal; color: var(--yellow); font-weight: 900; }
@@ -418,7 +421,6 @@ body.bf-squad #t-order { display: block; }
   #t-reload { right: 206px; bottom: 22px; width: 56px; height: 56px; font-size: 17px; }
   /* grenade: bottom row, away from where the turning thumb rests and swipes */
   #t-nade { right: 274px; bottom: 22px; width: 56px; height: 56px; font-size: 20px; }
-  #t-nadex { right: 275px; bottom: 88px; }
   #t-more { right: 212px; bottom: 96px; width: 40px; height: 40px; }
   #t-crouch { right: 30px; bottom: 8px; width: 68px; height: 68px; font-size: 11px; }
   #spawnprot { top: auto; bottom: 62px; font-size: 10px; } /* nothing under the crosshair */

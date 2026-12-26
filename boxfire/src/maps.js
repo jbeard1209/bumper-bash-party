@@ -8,28 +8,28 @@ export const CELL = 2.75; // metres per cell (was 2: arenas are now ~1.4x wider,
 // 0,1 floor checker  2 wall  3,4,5 accents  6 trim/steps  7 launch pad
 const PALETTES = {
   sunbaked: {
-    colors: ['#f2d7a6', '#e9c995', '#e8836b', '#5ec2b7', '#f5b84d', '#9a8cf0', '#fff1d6', '#ff5d8f'],
+    colors: ['#f2d7a6', '#e9c995', '#c9a06a', '#5ec2b7', '#f5b84d', '#9a8cf0', '#fff1d6', '#b58cf0'],
     glow: [7],
     skyTop: '#4fa3e8', skyBottom: '#ffd9b0', fog: '#f4d8bc', fogNear: 60, fogFar: 170,
     sun: '#fff0d8', sunI: 2.6, hemiSky: '#bfe3ff', hemiGround: '#e9b48a', hemiI: 1.3,
     sunDir: [0.55, 1, 0.35], decor: 'palms',
   },
   frost: {
-    colors: ['#e6f0f7', '#d6e4ef', '#6d87a8', '#ff7a59', '#3fb6e8', '#ffd24a', '#ffffff', '#46f0c4'],
+    colors: ['#e6f0f7', '#d6e4ef', '#6d87a8', '#3f9d8a', '#3fb6e8', '#ffd24a', '#ffffff', '#46f0c4'],
     glow: [7],
     skyTop: '#7fb4ea', skyBottom: '#eef6ff', fog: '#e4eef8', fogNear: 50, fogFar: 150,
     sun: '#ffffff', sunI: 2.3, hemiSky: '#e0f0ff', hemiGround: '#a9bfd6', hemiI: 1.5,
     sunDir: [-0.4, 1, 0.5], decor: 'pines',
   },
   neon: {
-    colors: ['#4a3f7a', '#41376e', '#5a4a94', '#ff4fd8', '#33e1ff', '#ffe14d', '#8b7ac8', '#7dff6a'],
+    colors: ['#4a3f7a', '#41376e', '#5a4a94', '#4f8bff', '#33e1ff', '#ffe14d', '#8b7ac8', '#7dff6a'],
     glow: [3, 4, 5, 7],
     skyTop: '#140f3a', skyBottom: '#7a3a9e', fog: '#4a2a6e', fogNear: 45, fogFar: 140,
     sun: '#d6c8ff', sunI: 2.0, hemiSky: '#9c8cff', hemiGround: '#ff7ae0', hemiI: 1.5,
     sunDir: [0.3, 1, -0.6], decor: 'city',
   },
   canopy: {
-    colors: ['#a9d67a', '#9ccc6c', '#8d7a63', '#e0b25a', '#4fa58a', '#e86a5a', '#d9cfae', '#ffcf3d'],
+    colors: ['#a9d67a', '#9ccc6c', '#8d7a63', '#e0b25a', '#4fa58a', '#b59a5a', '#d9cfae', '#ffcf3d'],
     glow: [7],
     skyTop: '#6cc3e6', skyBottom: '#e7f7d8', fog: '#d6ecd0', fogNear: 45, fogFar: 150,
     sun: '#fff6dc', sunI: 2.5, hemiSky: '#d0f0ff', hemiGround: '#8fb36a', hemiI: 1.4,

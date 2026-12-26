@@ -10,7 +10,7 @@ import { glog, logBegin, logTick, logEvent, logEnd, logAbort, logSwap, decodeFra
 import { knockback } from './game.js';
 import { canSee, rayMap, heightAt } from './maps.js';
 import { eyeHeight, newBody, leanOffset, LEAN_ROLL } from './physics.js';
-import { initInput, readInput, endFrame, keyPressed, locked, requestLock, releaseLock, settings, saveSettings, showTouch, pad, padActive, cancelAim, standUp } from './input.js';
+import { initInput, readInput, endFrame, keyPressed, locked, requestLock, releaseLock, settings, saveSettings, showTouch, pad, padActive, cancelAim, standUp, nadeAway } from './input.js';
 import { initAudio, sfx, setVolume, getVolume, setMusicVolume, getMusicVolume, musicFor, setMusicRate } from './audio.js';
 import { Host, Client } from './net.js';
 import { comfortControls, rumble, HitStop, onLeave, applyHudScale } from '../../shared/feel.js';
@@ -790,7 +790,7 @@ function runGame(dt, t) {
   if (S.cards && pad.aPressed) advanceCard();
   if (!frozen) {
     const sdt = solo ? stop.step(dt) : dt;
-    if (me && !me.alive && S.wasAlive) { cancelAim(); standUp(); } // sights come down when you die, and you respawn standing
+    if (me && !me.alive && S.wasAlive) { cancelAim(); standUp(); nadeAway(); } // sights come down when you die, and you respawn standing
     if (me) S.wasAlive = me.alive;
     if (me && me.alive && me.kind !== 'bot') controlMe(g, me, active && !S.replay ? inp : null, sdt);
     if (S.watch && spec.skipping && !g.over) runFor(30, () => { g.update(1 / 60); return !!g.over; });
@@ -1020,8 +1020,9 @@ function controlMe(g, me, inp, dt) {
     if (g.tryDash(me, wx, wz)) { sfx.dash(); C.dashFx = 1; }
   }
   // grenade: holding the button (or G) shows where it will land; the arc is the real flight, bounces and all
+  if (inp.nadeHold && (me.nades <= 0 || inp.swap || inp.reload)) nadeAway(); // nothing to throw, or the hands are busy: it goes back by itself
   const aiming = !!inp.nadeHold && g.countdown <= 0 && me.nades > 0 && me.alive;
-  if (aiming) { const np = nadePath(g.map, throwPos(me, g.map), throwVel(me.yaw, me.pitch, me.body.vx, me.body.vz)); R.setNadeAim(np.pts, np.end, 1.8); C.nadeAim = true; }
+  if (aiming) { const np = nadePath(g.map, throwPos(me, g.map), throwVel(me.yaw, me.pitch, me.body.vx, me.body.vz)); R.setNadeAim(np.pts, np.end, np.dud ? 0.001 : 1.8); C.nadeAim = true; } // a dud (it would stay on a sealed roof) shows no landing ring
   else if (C.nadeAim) { R.setNadeAim(null); C.nadeAim = false; }
   if (inp.nade && g.countdown <= 0 && me.nades > 0) {
     const r = g.throwNade(me);
@@ -1334,7 +1335,7 @@ function rulesFor(g) {
 const CARD_CONTROLS = () => padActive()
   ? [['L stick', 'move'], ['R stick', 'look'], ['RT', 'shoot'], ['LT', 'aim'], ['X', 'reload'], ['Y', 'swap to backup gun'], ['A', 'jump'], ['B', 'crouch'], ['RB', 'grenade'], ['LB', 'dash']]
   : isTouch
-    ? [['Left thumb', 'move'], ['Drag right side', 'look · swipe fast for a big turn'], ['FIRE', 'shoot'], ['AIM', 'tap: sights up / down'], ['CROUCH', 'tap: get low / stand'], ['JUMP', 'jump, climb low walls'], ['R', 'reload'], ['💣', 'tap: throw · hold: aim it'], ['⇄', 'swap to your backup gun'], ['⋯', 'dash, ping, orders']]
+    ? [['Left thumb', 'move'], ['Drag right side', 'look · swipe fast for a big turn'], ['FIRE', 'shoot'], ['AIM', 'tap: sights up / down'], ['CROUCH', 'tap: get low / stand'], ['JUMP', 'jump, climb low walls'], ['R', 'reload'], ['💣', 'tap: throw · hold: take it out, then THROW'], ['⇄', 'swap to your backup gun'], ['⋯', 'dash, ping, orders']]
     : [['W A S D', 'move'], ['Mouse / trackpad', 'look'], ['Click', 'shoot'], ['Q', 'aim / scope'], ['R', 'reload'], ['F', 'swap to backup gun'], ['Shift', 'sprint'], ['C', 'crouch'], ['Space', 'jump'], ['G', 'grenade (hold to aim it)'], ['Z / X', 'lean'], ['Esc', 'pause']];
 const cardEl = document.createElement('div'); cardEl.id = 'startcard'; cardEl.className = 'hidden'; document.body.appendChild(cardEl);
 const tapWord = () => (isTouch ? 'Tap' : padActive() ? 'Press A' : 'Click or press Space');

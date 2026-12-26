@@ -6,12 +6,17 @@
 //   - all main guns are roughly equal: bot-vs-bot K/D by gun stays inside a band, at two bot levels
 //   - "last 5 games": what was recorded reads back the same, the export file decodes, only 5 are kept
 //   node boxfire/tests/gear.test.mjs
-import { loadMap, MAP_LIST } from '../src/maps.js';
+import { readFileSync } from 'node:fs';
+import { loadMap, MAP_LIST, CELL } from '../src/maps.js';
 import { Game, nadePath, throwVel, throwPos } from '../src/game.js';
 import { WEAPONS, LOADOUTS, SIDEARMS, sideFor, NADE } from '../src/weapons.js';
 import { glog, logBegin, logTick, logEvent, logEnd, decodeFrames, LOG_HZ } from '../src/gamelog.js';
 import { unb64, KEEP } from '../../shared/matchlog.js';
 
+// Bot matches roll dice. With real dice this file failed about 1 run in 3 with no code change (a 30 s match
+// with no knockout to list, a gun's K/D just outside its band) and turned other games' pull requests red.
+// So the dice are dealt from a fixed seed: the same answer every run, and it still moves when the game does.
+{ let seed = 20261226; Math.random = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 let fails = 0, checks = 0;
 const ok = (cond, msg) => { checks++; if (!cond) { fails++; console.log('  ✗ ' + msg); } };
 const mk = (mode = 'frenzy', map = 'sunbaked', onEvent = () => {}) => new Game(loadMap(map, 5, 1), { mode, bots: 0, difficulty: 'normal', goalScale: 50 }, { authority: true, onEvent });
@@ -44,8 +49,8 @@ const still = () => ({ wishX: 0, wishZ: 0 });
       const pos = throwPos(a, g.map), vel = throwVel(a.yaw, a.pitch, 0, 0);
       const pre = nadePath(g.map, pos, vel);
       let end = null; const seen = g.onEvent; g.onEvent = (e) => { if (e.e === 'boom') end = e; };
-      g.throwNade(a); run(g, NADE.maxFuse + 0.5); g.onEvent = seen;
-      if (!end) { ok(false, `${id}: a thrown grenade bursts`); continue; }
+      g.throwNade(a); run(g, NADE.maxFuse + 4.5); g.onEvent = seen;
+      if (!end) { ok(pre.dud, `${id}: a thrown grenade bursts (unless the preview also said dud)`); continue; }
       const d = Math.hypot(end.x - pre.end[0], end.y - pre.end[1], end.z - pre.end[2]);
       if (d > 0.6 && process.env.DEBUG) console.log(id, k, d.toFixed(1), pos.map((v) => v.toFixed(1)), pre.end.map((v) => v.toFixed(1)), [end.x, end.y, end.z], pre.t.toFixed(2));
       worst = Math.max(worst, d); n++; if (pre.pts.length > 12 && pre.hit) bounced++;
@@ -55,6 +60,31 @@ const still = () => ({ wishX: 0, wishZ: 0 });
   ok(worst < 0.6, `the landing preview is where the grenade really bursts (worst miss ${worst.toFixed(2)} m over ${n} throws on ${MAP_LIST.length} maps)`);
   ok(far >= 26, `a grenade reaches a camper far away (longest ${far.toFixed(1)} m)`);
   console.log(`grenades: preview vs real burst worst ${worst.toFixed(2)} m over ${n} throws (${bounced} touched something first); longest throw ${far.toFixed(1)} m`);
+}
+
+{ // never on a roof or outside the arena: thrown from anywhere people can stand, at any angle, every map and size
+  let s = 7; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+  let tot = 0, out = 0, dud = 0, longest = 0;
+  for (const { id } of MAP_LIST) for (const scale of [1, 0.7, 0.5]) for (const seed of id === 'remix' ? [1, 2, 3, 4] : [1]) {
+    const map = loadMap(id, seed, scale); const cells = []; for (let i = 0; i < map.W * map.D; i++) if (map.navOk[i]) cells.push(i);
+    for (let k = 0; k < 600; k++) {
+      const i = cells[(rnd() * cells.length) | 0], x = ((i % map.W) + 0.2 + rnd() * 0.6) * CELL, z = (((i / map.W) | 0) + 0.2 + rnd() * 0.6) * CELL;
+      const np = nadePath(map, [x, map.h[i] + 1.5, z], throwVel(rnd() * 6.283, -0.3 + rnd() * 1.3, 0, 0));
+      tot++; longest = Math.max(longest, np.t);
+      if (np.dud) { dud++; continue; }
+      if (!map.navOk[Math.floor(np.end[2] / CELL) * map.W + Math.floor(np.end[0] / CELL)]) out++;
+    }
+  }
+  ok(out === 0, `no grenade bursts on a roof, a wall top or outside the arena (${out} of ${tot} throws)`);
+  ok(dud <= tot * 0.01, `hardly any grenade is lost for good on a sealed roof (${dud} of ${tot})`);
+  ok(longest <= NADE.maxFuse + 3.1, `none hangs about for long (longest ${longest.toFixed(1)} s)`);
+  console.log(`grenades out of play: ${tot} throws, ${out} burst on a roof or outside, ${dud} duds, longest ${longest.toFixed(1)} s before bursting`);
+}
+{ // red means an enemy: no arena colour (surfaces, signs, minimap) is red or near it
+  const hsv = (hex) => { const r = parseInt(hex.slice(1, 3), 16) / 255, g = parseInt(hex.slice(3, 5), 16) / 255, b = parseInt(hex.slice(5, 7), 16) / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn; let h = d === 0 ? 0 : mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return [h * 60, mx ? d / mx : 0, mx]; };
+  const src = readFileSync(new URL('../src/maps.js', import.meta.url), 'utf8').split('export const MAP_LIST')[0] + readFileSync(new URL('../src/world.js', import.meta.url), 'utf8');
+  const reds = [...new Set(src.match(/#[0-9a-fA-F]{6}\b/g) || [])].filter((c) => { const [h, sa, v] = hsv(c); return (h < 18 || h > 335) && sa > 0.42 && v > 0.35; });
+  ok(reds.length === 0, `no red in the arena colours (found ${reds.join(', ') || 'none'})`);
 }
 
 // ---- backup guns
@@ -69,6 +99,23 @@ const still = () => ({ wishX: 0, wishZ: 0 });
   const g3 = mk('ladder'); g3.fillBots(4); run(g3, 4);
   ok(g3.players.every((p) => p.slots.length === 1), 'Weapon Ladder: no backup, the ladder picks your gun');
   for (const k of SIDEARMS) if (k !== 'cannon') { const w = WEAPONS[k], best = Math.max(...LOADOUTS.map((m) => WEAPONS[m].dmg * WEAPONS[m].pellets * WEAPONS[m].mag)); ok(w.dmg * w.pellets * w.mag < best * 0.6, `${w.short} is a backup, not a second main gun (damage per magazine ${w.dmg * w.pellets * w.mag})`); }
+}
+
+{ // bots get random guns every match, and in team modes both teams get the same set
+  const deal = (mode) => { const g = mk(mode, 'sunbaked'); g.addPlayer({ id: 1, name: 'You', kind: 'local', loadout: 'rifle' }); g.fillBots(8); return g.players.filter((p) => p.kind === 'bot'); };
+  const byName = new Map(), firstGuns = new Set(); let unfair = 0, allFive = 0;
+  for (let r = 0; r < 40; r++) {
+    const bots = deal('frenzy'); firstGuns.add(bots[0].loadout);
+    for (const b of bots) { if (!byName.has(b.name)) byName.set(b.name, new Set()); byName.get(b.name).add(b.loadout); }
+    if (new Set(bots.slice(0, 5).map((b) => b.loadout)).size === 5) allFive++;
+    const sq = deal('squad'), set = (t) => sq.filter((b) => b.team === t).map((b) => b.loadout + '+' + b.sidearm).sort();
+    const a = set(0), b = set(1), [small, big] = a.length <= b.length ? [a, b] : [b, a], rest = [...big];
+    for (const x of small) { const i = rest.indexOf(x); if (i < 0) unfair++; else rest.splice(i, 1); }
+  }
+  ok(firstGuns.size >= 4, `the first bot's gun changes from match to match (${firstGuns.size} different guns in 40 matches)`);
+  ok([...byName.values()].every((v) => v.size >= 3), 'no bot name is tied to one gun');
+  ok(allFive === 40, 'every match still shows all five guns before any repeats');
+  ok(unfair === 0, `team modes: every bot gun on one team is matched on the other (${unfair} unmatched in 40 matches)`);
 }
 
 // ---- all main guns roughly equal: 10 bots, two per gun, every map
