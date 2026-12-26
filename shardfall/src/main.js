@@ -207,6 +207,13 @@ function logEnd(m, left) {
   glog.finish({ left: !!left, won: !left && mine.some((p) => p.team === w), winner: w, why: g.over ? g.over.reason : '', score: g.score, place: pl,
     board: g.players.map((p) => ({ id: p.id, kos: p.kills, downs: p.deaths, dmg: Math.round(p.damage || 0), heal: Math.round(p.healing || 0) })) });
 }
+// watching a kept game back: the arena from above (shared/lastgames.js draws it)
+const bbTwoTeams = (meta) => (meta._two ??= new Set((meta.players || []).map((p) => p.team)).size === 2);
+const lastGamesWatch = {
+  plot: (r, meta) => ({ id: r[0], x: r[1] / 100, y: -r[2] / 100, team: bbTwoTeams(meta) ? ((meta.players || []).find((p) => p.id === r[0]) || {}).team : null, off: !(r[5] & 1) }),
+  hud: ({ rows, meta, name }) => { const me = rows.find((r) => (meta.me || []).includes(r[0])); return me ? `${name(me[0])}: ${me[5] & 1 ? Math.max(0, me[4]) + ' health' : 'knocked out'}` : ''; },
+  say: (e, meta, name) => (e.k === 'ko' ? (e.by != null && e.by !== e.id ? `${name(e.by)} knocks out ${name(e.id)}` : `${name(e.id)} is knocked out`) : e.k === 'out' ? `${name(e.id)} is out${e.place ? ': ' + placeText(e.place, e.tied || 0) : ''}` : e.k === 'super' ? `${name(e.id)} fires a super` : e.k === 'goal' ? 'Goal!' : e.k === 'overtime' ? 'Overtime' : e.k === 'storm' ? 'The storm closes in' : null),
+};
 const lastGamesLine = (r) => { const R = r.result || {}, me = (r.meta.players || []).find((p) => (r.meta.me || []).includes(p.id)), b = (R.board || []).find((x) => me && x.id === me.id) || {};
   return { head: `${MODES[r.meta.mode] ? MODES[r.meta.mode].name : r.meta.mode} · ${me && HEROES[me.hero] ? HEROES[me.hero].name : ''}`, sub: `${R.left ? 'Left early' : R.won ? 'Won' : R.place ? placeText(R.place) : 'Lost'} · ${b.kos ?? 0} knockouts, ${b.downs ?? 0} downs` }; };
 
@@ -1143,7 +1150,7 @@ function showHome() {
     </div>
     <a class="hub" href="../">← All games</a>`;
   $('#h-play').onclick = () => { sfx('click'); leaveOnline(); S.role = 'local'; showLobby(); };
-  $('#h-last').onclick = () => { sfx('click'); openLastGames(glog, { line: lastGamesLine }); };
+  $('#h-last').onclick = () => { sfx('click'); openLastGames(glog, { line: lastGamesLine, watch: lastGamesWatch }); };
   $('#h-surprise').onclick = () => {
     // Variety: a new mode + map each time (never the same as last), straight into a match.
     sfx('click'); leaveOnline(); S.role = 'local';

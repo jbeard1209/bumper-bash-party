@@ -114,6 +114,14 @@ function logEnd(left) {
   const g = S.game, mine = S.localCars.filter((i) => i !== undefined).map((i) => g.cars[i]);
   glog.finish({ left: !!left, won: !left && mine.some((c) => c && c.team === g.winner), score: g.score, board: g.cars.map((c) => ({ id: c.id, ...c.stats })) });
 }
+// watching a kept game back: the pitch from the side, as it is played (shared/lastgames.js draws it)
+const skTeam = (meta, id) => ((meta.players || []).find((p) => p.id === id) || {}).team;
+const lastGamesWatch = {
+  side: true,
+  plot: (r, meta) => ({ id: r[0], x: r[1] / 100, y: r[2] / 100, ball: r[0] >= 100, team: r[0] >= 100 ? null : skTeam(meta, r[0]), off: !!(r[4] & 4) }),
+  hud: ({ events }) => { const sc = [0, 0]; for (const e of events) if (e.k === 'goal' && sc[e.team] != null) sc[e.team]++; return `Blue ${sc[0]} · ${sc[1]} Orange`; },
+  say: (e, meta, name) => (e.k === 'goal' ? `Goal for ${e.team === 0 ? 'Blue' : 'Orange'}${typeof e.scorer === 'number' ? ': ' + name(e.scorer) : ''}` : e.k === 'save' ? `Save by ${name(e.car)}` : e.k === 'demo' ? `${name(e.car)} is demolished` : e.k === 'overtime' ? 'Overtime' : null),
+};
 const lastGamesLine = (r) => { const R = r.result || {}, me = (r.meta.players || []).find((p) => (r.meta.me || []).includes(p.id)), t = me ? me.team : 0, sc = R.score || [0, 0];
   return { head: `Side Kick ${r.meta.size}v${r.meta.size}`, sub: `${R.left ? 'Left early' : R.won ? 'Won' : 'Lost'} ${sc[t]}-${sc[1 - t]}` }; };
 
@@ -557,7 +565,7 @@ function titleScreen() {
     tutorial: () => startTutorial(),
     watch: () => watchScreen(),
     help: () => helpScreen(titleScreen),
-    lastgames: () => openLastGames(glog, { line: lastGamesLine }),
+    lastgames: () => openLastGames(glog, { line: lastGamesLine, watch: lastGamesWatch }),
     settings: () => settingsScreen(),
   });
 }

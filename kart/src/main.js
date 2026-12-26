@@ -569,6 +569,14 @@ function logMatchEnd(winner) {
     scores: game.karts.map((k) => ({ id: k.idx, pts: k.matchScore })) });
 }
 const lastGamesLine = (r) => { const R = r.result || {}; return { head: `${(r.meta.players || []).length} racers · ${R.rounds || 0} round${R.rounds === 1 ? '' : 's'}`, sub: R.left ? 'Left early' : R.won ? 'Won' : R.place ? placeText(R.place, R.tied || 0) : 'Lost' }; };
+// watching a kept game back: the road runs to the right, lanes across (shared/lastgames.js draws it)
+const lastGamesWatch = {
+  follow: true, span: 110, grid: 20, jump: 60,
+  plot: (r) => ({ id: r[0], x: r[3], y: -r[2] / 100, off: !!(r[5] & 2) }),
+  hud: ({ rows, meta, events, name }) => { const me = rows.find((r) => (meta.me || []).includes(r[0])); const rd = events.filter((e) => e.k === 'round').pop(); const place = me ? 1 + rows.filter((r) => r[8] > me[8]).length : 0;
+    return `${rd ? 'Round ' + rd.n + (rd.mode ? ' · ' + rd.mode : '') : ''}${me ? ` · ${name(me[0])}: ${placeText(place, 0, { short: true })} of ${rows.length}` : ''}`; },
+  say: (e, meta, name) => (e.k === 'round' ? `Round ${e.n}${e.mode ? ': ' + e.mode : ''}` : e.k === 'roundEnd' && e.places && e.places.length ? `${name(e.places.slice().sort((a, b) => a[1] - b[1])[0][0])} takes the round` : null),
+};
 
 function nextRound() {
   game.round++;
@@ -678,7 +686,7 @@ function showMenu() {
     </div>`;
   $('b-play').onclick = () => { initAudio(); startMusic('menu'); showSetup(); };
   $('b-how').onclick = () => { initAudio(); startMusic('menu'); showHowTo(); };
-  $('b-last').onclick = () => openLastGames(glog, { line: lastGamesLine });
+  $('b-last').onclick = () => openLastGames(glog, { line: lastGamesLine, watch: lastGamesWatch });
   $('b-practice').onclick = () => { initAudio(); startPractice(); };
   $('b-online').onclick = () => { initAudio(); startMusic('menu'); showOnline(); };
   endOnline();
