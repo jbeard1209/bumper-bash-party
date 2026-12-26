@@ -130,7 +130,7 @@ function sunbaked() {
   return {
     g, pal: 'sunbaked',
     pickups: [[16.5, 16.5, 'overdrive'], [6.5, 16.5, 'health'], [27.5, 17.5, 'health'], [17.5, 6.5, 'health'], [16.5, 27.5, 'health'], [3, 3, 'health'], [31, 31, 'health']],
-    hills: [[16.5, 12.5, 3], [12.5, 16.5, 3], [21.5, 16.5, 3], [16.5, 21.5, 3], [5.5, 9.5, 3], [28.5, 24.5, 3]],
+    hills: [[16.5, 12.5, 3], [12.5, 16.5, 3], [21.5, 16.5, 3], [16.5, 21.5, 3], [10.5, 10.5, 3], [23.5, 23.5, 3]],
   };
 }
 
@@ -308,6 +308,41 @@ function quarter() {
   };
 }
 
+// Storm Yard (Dec 26): built for Showdown. Three rough layouts (rings of walls, diagonal spokes, a field of
+// pillars) were played by bots in Showdown and Duo Showdown; the spokes had the fewest knockouts in the first
+// 8 seconds (0.66 a round against 0.92 and 0.89) and the fewest starts in sight of someone. Cover everywhere,
+// no dead-end corner to sit in, and med kits pulled toward the middle, where the storm ends.
+const STORM_YARD = [
+    'WWWWWWWWWWWWWWWWWW',
+    'W........#........',
+    'W.##..c..#....c...',
+    'W.#...........##..',
+    'W......##.........',
+    'W..c....##...c....',
+    'W.........#.......',
+    'W....c....##...k..',
+    'W##.........#..k..',
+    'W.....##..........',
+    'W..c...##....##...',
+    'W........#....##..',
+    'W.k..c...##.....c.',
+    'W.kk..............',
+    'W......c....jj....',
+    'W...#.......j..c..',
+    'W..##...c.........',
+    'W..........c....kk',
+  ];
+function stormyard() {
+  const g = new Grid(36, 36);
+  g.border(7, 2);
+  g.text(STORM_YARD);
+  return {
+    g, pal: 'canopy',
+    pickups: [[18, 18, 'overdrive'], [13.5, 18, 'health'], [22.5, 18, 'health'], [18, 13.5, 'health'], [18, 22.5, 'health'], [8.5, 8.5, 'health'], [27.5, 27.5, 'health'], [27.5, 8.5, 'health'], [8.5, 27.5, 'health']],
+    hills: [[18, 13.5, 3], [18, 22.5, 3], [13.5, 18, 3], [22.5, 18, 3]],
+  };
+}
+
 // Random arena: one quarter is built at random and copied round, so the map is always fair.
 // Rebuilt Dec 26 in the style of the hand-made arenas: tall walls (too high to see over) make rooms and lanes,
 // low crates give cover inside them, and a raised stage sits in the middle. Before, it was a scatter of low
@@ -317,7 +352,7 @@ function remix(seed) {
   let s = seed >>> 0 || 1;
   const rnd = () => { s ^= s << 13; s >>>= 0; s ^= s >> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
   const ri = (a, b) => a + Math.floor(rnd() * (b - a + 1));
-  const N = 2 * ri(16, 18); // even, so the middle sits dead centre and every side is the same
+  const N = 2 * ri(17, 18); // even, so the middle sits dead centre and every side is the same
   const g = new Grid(N, N);
   g.border(7, 2);
   const half = N / 2;
@@ -375,10 +410,11 @@ export const MAP_LIST = [
   { id: 'killhouse', name: 'Killhouse', blurb: 'Tight concrete rooms and corridors. Tall walls, no long sightlines.', tight: true },
   { id: 'alleys', name: 'Back Alleys', blurb: 'Night streets between tall buildings. Three ways across.', tight: true },
   { id: 'quarter', name: 'Old Quarter', blurb: 'Courtyard houses round a raised market square.', tight: true },
+  { id: 'stormyard', name: 'Storm Yard', blurb: 'Built for Showdown. Cover everywhere, med kits in the middle.' },
   { id: 'remix', name: 'Random Remix', blurb: 'A brand-new fair arena every match.' },
 ];
 
-const BUILDERS = { sunbaked, frost, neon, canopy, killhouse, alleys, quarter };
+const BUILDERS = { sunbaked, frost, neon, canopy, killhouse, alleys, quarter, stormyard };
 
 // ------------------------------------------------------------------ arena size
 // A match with few players uses the middle part of the arena, walled in, so you find each other
@@ -395,14 +431,16 @@ export const FULL_AT = 9, MIN_SCALE = 0.5; // 9 or 10 players: always the whole 
 const MIN_CELLS = 18; // never under ~50 m a side: a duel still needs room to spawn out of sight
 export const MAP_SIZE = { // [walkable floor of the full arena in m2, m2 each player needs]
   sunbaked: [6290, 700], frost: [5960, 640], neon: [5320, 620], canopy: [6290, 700],
-  killhouse: [3840, 360], alleys: [3610, 350], quarter: [4330, 360], remix: [6000, 640],
+  killhouse: [3840, 360], alleys: [3610, 350], quarter: [4330, 360], stormyard: [7140, 620], remix: [6000, 640],
 };
 // On a phone the arena is cut a little tighter (enemies are small on that screen). It was "as if for a
 // third fewer players", which on the open arenas left too little room to come back out of sight: now 15%.
 export const phoneHeads = (n) => Math.max(2, n * 0.85);
 export function arenaScale(players, mode, mapId = 'sunbaked') {
   if (mode === 'siege') return 1; // co-op waves grow to a crowd: always the whole arena
-  const n = Math.max(2, +players || 2);
+  // Showdown (solo and duo): one life, so room to move matters more. Sized as for half as many players again:
+  // in bot rounds that cut knockouts in the first 8 seconds by about a third.
+  const n = Math.max(2, +players || 2) * (mode === 'showdown' || mode === 'duos' ? 1.5 : 1);
   if (n >= FULL_AT) return 1;
   const [floor, need] = MAP_SIZE[mapId] || MAP_SIZE.sunbaked;
   return Math.max(MIN_SCALE, Math.min(1, Math.round(Math.sqrt((n * need) / floor) * 100) / 100));
@@ -450,10 +488,10 @@ export function loadMap(id, seed = 1, scale = 1) {
   map.width = g.W * CELL; map.depth = g.D * CELL;
   ensureReachable(map);
   map.scale = scale;
+  const ok = (p) => !!map.navOk[Math.floor(p.z / CELL) * map.W + Math.floor(p.x / CELL)];
   {
     // a cut arena, or high ground that only a launch pad used to reach, can leave a pickup or zone where
     // nobody can walk: pickups move to the nearest floor, such zones are dropped (one zone always stays)
-    const ok = (p) => !!map.navOk[Math.floor(p.z / CELL) * map.W + Math.floor(p.x / CELL)];
     // a pickup that landed on a wall top moves to the nearest floor next to it
     const near = (p, R = 4) => {
       if (ok(p)) return p;
@@ -470,7 +508,10 @@ export function loadMap(id, seed = 1, scale = 1) {
     map.hills = hills.length ? hills : [{ x: map.width / 2, z: map.depth / 2, r: 3 * CELL }];
   }
   map.pickups.forEach((p) => { p.y = groundAt(map, p.x, p.z, 0.3); });
-  map.hills.forEach((p) => { p.y = groundAt(map, p.x, p.z, 0.3); p.walk = walkSpot(map, p); });
+  // a zone's centre is always on floor you can walk to (a cut arena could leave it on a wall top, where its
+  // height was the wall's and nobody standing in the zone counted): such a zone moves onto the nearest floor
+  map.hills = map.hills.map((p) => { const w = ok(p) ? null : walkSpot(map, p); return w ? { ...p, x: w.x, z: w.z } : p; });
+  map.hills.forEach((p) => { p.y = map.h[Math.floor(p.z / CELL) * map.W + Math.floor(p.x / CELL)]; p.walk = null; });
   map.spawns = findSpawns(map);
   rateSpawns(map);
   map.nav = buildNav(map);
@@ -549,7 +590,10 @@ function findSpawns(map) {
   for (let cz = 1; cz < map.D - 1; cz++) for (let cx = 1; cx < map.W - 1; cx++) {
     const i = cz * map.W + cx;
     if (map.pad[i] || map.h[i] > 5) continue;
-    if (spawnable(map, cx, cz) && map.mainOk[i]) out.push({ x: (cx + 0.5) * CELL, z: (cz + 0.5) * CELL, y: map.h[i] });
+    if (!spawnable(map, cx, cz) || !map.mainOk[i]) continue;
+    // never a nook: a spot with one way out is an alcove someone can stand over (the owner was caught in one)
+    const ways = map.mainOk[i + 1] + map.mainOk[i - 1] + map.mainOk[i + map.W] + map.mainOk[i - map.W];
+    if (ways >= 2) out.push({ x: (cx + 0.5) * CELL, z: (cz + 0.5) * CELL, y: map.h[i] });
   }
   return out;
 }

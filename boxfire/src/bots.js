@@ -296,6 +296,8 @@ export function thinkBot(game, p, dt) {
         }
       }
     }
+    // Duo Showdown: partners stay within reach of each other (a lone bot is a free knockout, and its partner's way back)
+    if (game.mode.duo) { const mate = game.players.find((o) => o.alive && game.mates(p, o)); if (mate && Math.hypot(mate.x - p.x, mate.z - p.z) > 14) B.roam = { x: mate.x, y: mate.y, z: mate.z }; }
     goal = B.roam; kind = 'roam';
   }
 
