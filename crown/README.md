@@ -273,3 +273,51 @@ some notes above are older; `CARDS` in `src/sim.js` is the truth.
   accuracy % (`accuracy()`), "Every play" stepping, arrow keys, and "Review last match" on the menu (this session).
 - Fixed a drawing error from the weapon-timing update: every big hit threw in `render.js onEvent`.
 - Puzzles regenerated: 135.
+
+## Dec 26: movement bugs, fair drops, slower king clock, rebalance, review as a playback
+
+The owner played the Dec 21 build and reported: Pikemen and Hopper far too strong ("the strategy is to spam
+Pikemen"), Runners not capturing ground, pieces not attacking what they should, pieces not going for a king,
+3-player pieces walking out between the two other kings, fresh drops dying before they act, defenders stalling
+a king attack for ever, and a game review nobody could follow.
+
+- **Why testing missed the spam:** balance was judged in straight fights at equal energy. Those were even, but
+  in full matches Pikemen took 43% of all energy spent and the Hopper 31%, and a bot allowed only Pikemen and
+  Runners beat the full bot 6 times in 16. Usage in full matches is now a rule test (`tests/usage.mjs`).
+- **Bugs, each watched in bot matches first (rig: scratch `diag.mjs`), each now pinned in `tests/rules.mjs`:**
+  - Runner: a Runner flipped 2 of 166 enemy squares it crossed (enemy ground needs 3 s, it stays 0.6 s). Now
+    `RULES.runPaint`: the square flips the moment it steps on (never a home square).
+  - King in sight (`RULES.kingSight` 6): a fighter within 6 squares of an enemy king, with no enemy piece to
+    deal with, walks to it whichever way it faces. Before, pieces walked past kings; in 3-player matches the
+    nearest king was behind a piece 14.5% of the time (now 3%).
+  - Guard duty (`RULES.guard` 6): a piece near its own king turns back for a fighter standing next to it.
+  - Archer: steps aside to put an enemy on a firing line (`RULES.lineUp`) and shoots over friendly pieces
+    (`over: true`), so Ram in front, Archer behind works.
+  - A freshly dropped Lancer no longer gets a charge without a run-up.
+- **Fresh drops (`RULES.freshSafe`):** three options tested (safe while arriving 1 s / 0.6 s / no arrival time).
+  Shipped: a piece cannot be hurt, targeted or act for its 1 s arrival, and its strike is ready when it lands.
+  Mirror fights (X dropped next to a ready X) now end level for every card; before, the stander always won.
+- **King clock:** a defender next to the attacker used to stop the clock for as long as defenders kept coming.
+  16 settings compared (stopped, quarter, half, three-quarter speed, per defender, a stall cap, drain speeds,
+  6/8/10 s hold, king striking all neighbours). For the bots they differ little (median match 66 to 78 s);
+  shipped the owner-approved half speed (`RULES.contest` 0.5) with the 8 s hold. The king still strikes one
+  enemy for 1 every 2 s: the "king strikes everyone" idea from the paused pass was not needed and is off.
+- **Energy** 15% slower (3.1 s a point, owner's call). Half speed was tested: board too empty (1.7 pieces out).
+- **Bots save up** (`LEVELS.*.ahead`): cards they cannot afford yet are weighed on a copy of the board with
+  that energy. Without it every balance change just moved energy between the cheap cards.
+- **Cards** (30 sets tested; chosen for usage in full matches AND a sensible chart): Pikemen cost 3 (was 2),
+  strike every 0.9 s; Hopper cost 4 (was 3), step 1.0; Lancer cost 3, hp 6; Assassin unchanged; Ram cost 4
+  (was 5), step 1.5; Catapult cost 4, strike every 2.4 s; Champion cost 5 (was 7), hp 20; Archer hp 4; Runner
+  lasts 20 s; Wall retired from the hand (0.0 plays a match in 200 bot matches; still in `CARDS` as a test dummy).
+- **Usage after (energy share, bot v itself):** Master: Hopper 19, Pikemen 17, Lancer 14, Runner 12, Catapult 11,
+  Assassin 8, Ram 6, Archer 6, Firebomb 5, Champion 2. Elite: Hopper 19, Pikemen 16, Catapult 16, Lancer 12,
+  Runner 9, Assassin 8, Ram 7, Archer 5, Champion 4. Pikemen-only bot wins 4/32 at Elite, 4/24 at Master.
+  **Open:** at Normal Pikemen are still 28% and Catapult/Champion 2%; the Champion is underplayed at every level.
+- **Chart:** re-measured; rings (`MATCH` in main.js) and `tests/counters.mjs` list 22 counters. Swarm now beats
+  Lancer and Assassin but no longer the Ram (cheaper Ram, dearer Pikemen).
+- **Game review** (`src/reviewui.js`): the match is played back on the real 3D board from your seat. The copies
+  in `Match.rec` are stepped forward in the match's own 1/30 s steps, so nothing else is recorded. It pauses
+  briefly on every play with the grade on the piece, stops on your Great moves, Mistakes, Blunders and the
+  turning point, and can play out "the better move" for 6 s. The momentum graph stays; tap it to jump.
+  Grader fixes: values use a soft ceiling (with a hard cut at 20, leaving your king under attack graded as
+  Best), and "you should have waited" never grades worse than Good unless the gap is blunder-sized.

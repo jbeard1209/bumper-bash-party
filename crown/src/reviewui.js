@@ -1,107 +1,200 @@
-// Crown Snatch game review screen: an advantage timeline, the key moments, and a small replay of each one.
+// Crown Snatch game review: the match played back on the real 3D board, from your own seat, stopping at each
+// play to say how good it was. A momentum graph runs underneath; tap it to jump.
+//
+// How the playback works: the match kept a copy of the board just before every play (sim.js Match.rec). The rules
+// are exact, so playing a copy forward in the same fixed steps reproduces what happened until the next play, where
+// the next copy takes over. Nothing is stored between plays and nothing is saved to the device.
 import { CARDS } from './sim.js';
-import { startRollout, advance, ROLL_DT } from './ai.js';
+import { RuleCpu } from './ai.js';
 import { TEAM, KIND_ICON } from './render.js';
-import { makeGrader, accuracy, turningPoint, tally, LABELS, REVIEW_LEVEL, TUNE } from './review.js';
+import { makeGrader, accuracy, turningPoint, tally, LABELS, TUNE } from './review.js';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+const STEP = 1 / 30;          // the same step the match itself ran on
 const KEY = ['great', 'mistake', 'blunder'];
+const WHATIF = 6;             // seconds of "what if" shown for a better move
+// the rival inside a "what if": quick, simple answers (the same stand-in the grader uses)
+const QUICK = { name: 'quick', think: 1.6, react: 0, horizon: 0, cands: 0, noise: 0, top: 1 };
 let live = null; // the open review (one at a time)
 
-export function closeReview() { if (live) { live.dead = true; live = null; } }
+export function closeReview() { if (live) { live.dead = true; if (live.off) live.off(); live = null; } }
+// called once a frame by the game loop while a review is open: moves the playback on and returns the board to draw
+export function reviewFrame(dt) { return live && live.frame ? live.frame(dt) : null; }
 
-// m: the finished match (m.rec holds a board copy per play). view: the seat the review is for.
-// screen(html): shows a full-screen panel. onBack(): return to the result screen. youName: label for the viewer.
-export function showReview({ m, view, won, screen, onBack, sfx = () => {}, solo = true, grader = null }) {
+// one plain sentence for a graded play
+export function sentence(g, i, G, tp, lostSide) {
+  const parts = [];
+  if (g.label === 'great') parts.push('Nothing else on the board came close.');
+  else if (g.label === 'best') parts.push('The strongest play there was.');
+  else if (g.label === 'good') parts.push('A sound play.');
+  else if (g.label === 'mistake') parts.push(g.loss < 4.5 ? 'A slip: a clearly better play was there.' : 'This gave away pieces and ground.');
+  else parts.push(g.loss >= 12 && g.side === lostSide ? 'This is where the match got away.' : 'A big giveaway.');
+  if (g.fell != null && (g.label === 'mistake' || g.label === 'blunder')) parts.push(`It was knocked out ${g.fell < 1.5 ? 'almost at once' : `within ${Math.max(2, Math.round(g.fell))} seconds`}.`);
+  if (g.better && (g.label === 'mistake' || g.label === 'blunder')) parts.push(g.better.wait ? 'Better: keep the energy and wait.' : `Better: ${g.better.card === g.card ? 'the same piece' : esc(CARDS[g.better.card].name)} on the green square.`);
+  if (i === tp) parts.push('From here the winner stayed ahead.');
+  return parts.join(' ');
+}
+
+// m: the finished match (m.rec holds a board copy per play). view: the seat the review is for. v3: the 3D view.
+// screen(html): shows an overlay. onBack(): leave the review.
+export function showReview({ m, view, won, screen, onBack, sfx = () => {}, solo = true, grader = null, v3 }) {
   closeReview();
   const GR = grader || makeGrader(m, view); // the results screen may have started (or finished) the grading already
-  const R = live = { dead: false, grades: GR.grades, sel: -1, anim: null, all: false };
   const recs = m.rec || [];
+  const R = live = { dead: false, grades: GR.grades, k: -1, sim: null, mode: 'load', speed: 2, acc: 0, hold: 0, stopAll: false, bots: [], whatif: false, ui: {}, lineT: -9 };
   const who = (s) => (solo && s === view ? 'You' : m.p[s].name);
+  const $ = (id) => document.getElementById(id);
+  // a copy of a recorded board that plays on like the real match did (events on, so the 3D view shows every hit)
+  const fresh = (s) => { const c = s.clone(); c.quiet = false; c.ev = []; return c; };
+  const flush = () => { for (const e of R.sim.ev) v3.onEvent(e, R.sim); R.sim.ev.length = 0; };
   screen(`<div class="panel review"><h2>Game review</h2>
     <p class="sub" id="rvprog">Looking at play ${Math.min(recs.length, GR.i + 1)} of ${recs.length}…</p>
     <div class="rvbar"><i id="rvfill"></i></div>
     <div class="row"><button class="btn ghost" id="rvskip">Skip</button></div></div>`);
-  document.getElementById('rvskip').addEventListener('click', () => { sfx('click'); closeReview(); onBack(); });
+  $('rvskip').addEventListener('click', () => { sfx('click'); closeReview(); onBack(); });
   // grade every play in short bursts with a breath between them, so the page (and the Skip button) stays live
   const work = () => {
     if (R.dead) return;
     GR.pump(28); const i = GR.i;
-    const pf = document.getElementById('rvfill'), pp = document.getElementById('rvprog');
+    const pf = $('rvfill'), pp = $('rvprog');
     if (pf) pf.style.width = `${Math.round(i / Math.max(1, recs.length) * 100)}%`;
     if (pp && i < recs.length) pp.textContent = `Looking at play ${i + 1} of ${recs.length}…`;
     if (i < recs.length) setTimeout(work, 0); else ready();
   };
-  if (GR.done) ready(); else setTimeout(work, 0);
+  setTimeout(GR.done ? ready : work, 0); // (after the rest of this function has been set up)
+
 
   function ready() {
-    const G = R.grades; const tp = turningPoint(G, won); R.tp = tp;
-    const T = tally(G, m.n);
-    // key moments: great moves, mistakes, blunders and the turning point, in the order they happened
-    // (yours first; with many players only the rivals' biggest ones are kept, so the list stays short)
-    const mine = G.map((g, k) => k).filter((k) => k === tp || (G[k].side === view && KEY.includes(G[k].label)));
-    const theirs = G.map((g, k) => k).filter((k) => k !== tp && G[k].side !== view && (G[k].label === 'blunder' || G[k].label === 'great')).sort((a, b) => G[b].loss - G[a].loss);
-    R.keys = mine.concat(theirs.slice(0, Math.max(2, 10 - mine.length))).sort((a, b) => a - b);
-    if (!R.keys.length) R.keys = G.map((g, k) => k);
-    R.keyOnly = R.keys; R.allKeys = G.map((g, k) => k);
+    const G = R.grades; const tp = R.tp = turningPoint(G, won);
+    const T = tally(G, m.n); const loser = m.winner >= 0 ? m.p.find((p) => m.key[p.side] !== m.key[m.winner]) : null; R.lost = loser ? loser.side : -1;
+    // how long each placed piece lasted (from the later board copies), for the "knocked out within…" line
+    G.forEach((g, i) => { if (CARDS[g.card].kind !== 'unit' || CARDS[g.card].life) return; const id = recs[i].s.nextId; for (let j = i + 1; j < recs.length && recs[j].t - g.t < 6; j++) if (!recs[j].s.units.some((u) => u.id === id && u.hp > 0)) { g.fell = recs[j].t - g.t; break; } });
     const seats = m.p.map((p) => p.side).filter((s) => T[s].plays);
-    const tl = (s) => `<div class="rvp" style="--tc:${TEAM[s].css}"><b>${esc(who(s))}</b><span class="rvacc" title="Accuracy: 100 means every play was the best one found">${accuracy(G, s)}%</span>${['great', 'best', 'good', 'mistake', 'blunder'].map((k) => `<span class="rvc" style="--lc:${LABELS[k].col}" title="${LABELS[k].name}"><i>${LABELS[k].mark}</i>${T[s][k]}</span>`).join('')}</div>`;
-    screen(`<div class="panel review done">
-      <div class="rvh"><h2>Game review</h2><button class="btn ghost" id="rvx">Back</button></div>
-      <div class="rvtal">${seats.map(tl).join('')}</div>
-      <div class="rvleg">${['great', 'best', 'good', 'mistake', 'blunder'].map((k) => `<span style="--lc:${LABELS[k].col}"><i>${LABELS[k].mark}</i>${LABELS[k].name}</span>`).join('')}</div>
-      <canvas id="rvline" height="86"></canvas>
-      <div class="rvbody">
-        <canvas id="rvboard"></canvas>
-        <div class="rvinfo"><div id="rvtext"></div>
-          <div class="rvnav"><button class="btn ghost" id="rvprev" aria-label="Previous">◀</button><span id="rvcount"></span><button class="btn ghost" id="rvnext" aria-label="Next">▶</button><button class="btn ghost" id="rvall">Every play</button></div>
-          <div class="rvnav"><button class="btn go" id="rvplay">▶ Replay it</button><button class="btn ghost" id="rvalt">▶ Better move</button></div>
+    const chip = (s) => `<span class="rvp" style="--tc:${TEAM[s].css}"><b>${esc(who(s))}</b><span class="rvacc" title="100 means every play was the best one found">${accuracy(G, s)}%</span></span>`;
+    screen(`<div class="rvwrap">
+      <div class="rvtop" id="rvtop"><button class="btn ghost" id="rvx">Back</button><b class="rvtitle">Game review</b><span class="rvtal">${seats.map(chip).join('')}</span></div>
+      <div class="rvpin" id="rvpin"></div><div class="rvpin alt" id="rvpin2">Better here</div>
+      <div class="rvdock" id="rvdock">
+        <div class="rvcap" id="rvcap"></div>
+        <canvas id="rvline" aria-label="Momentum through the match. Tap to jump."></canvas>
+        <div class="rvctl">
+          <button class="btn ghost" id="rvprev" aria-label="Previous play">◀</button>
+          <button class="btn go" id="rvpp" aria-label="Play or pause">❚❚</button>
+          <button class="btn ghost" id="rvnext" aria-label="Next play">▶</button>
+          <button class="btn ghost" id="rvspd" aria-label="Speed">2×</button>
+          <button class="btn ghost" id="rvall" aria-pressed="false">Stop on every play</button>
+          <span id="rvcount"></span>
         </div>
-      </div>
-      <p class="rvnote">Graded by the Master CPU: it tries every sensible play, looks ${REVIEW_LEVEL.horizon} seconds ahead, and compares yours to the best it found. A strong opinion, not a proof.</p></div>`);
-    document.getElementById('rvx').addEventListener('click', () => { sfx('click'); closeReview(); onBack(); });
-    const step = (d) => { const at = R.keys.indexOf(R.sel); const n = R.keys.length; pick(R.keys[((at < 0 ? 0 : at + d) + n) % n]); sfx('click'); };
-    document.getElementById('rvprev').addEventListener('click', () => step(-1));
-    document.getElementById('rvnext').addEventListener('click', () => step(1));
-    document.getElementById('rvall').addEventListener('click', (e) => { sfx('click'); R.all = !R.all; R.keys = R.all ? R.allKeys : R.keyOnly; e.currentTarget.textContent = R.all ? 'Key moments' : 'Every play'; pick(R.keys.includes(R.sel) ? R.sel : R.keys[0]); });
-    const onKey = (e) => { if (R.dead) { removeEventListener('keydown', onKey); return; } if (e.key === 'ArrowLeft') step(-1); else if (e.key === 'ArrowRight') step(1); };
-    addEventListener('keydown', onKey);
-    document.getElementById('rvplay').addEventListener('click', () => { sfx('click'); replay(false); });
-    document.getElementById('rvalt').addEventListener('click', () => { sfx('click'); replay(true); });
-    const line = document.getElementById('rvline');
+      </div></div>`);
+    $('rvx').addEventListener('click', () => { sfx('click'); closeReview(); onBack(); });
+    $('rvprev').addEventListener('click', () => { sfx('click'); arrive(Math.max(0, R.k - (R.mode === 'stop' && !R.whatif ? 1 : 0)), true); });
+    $('rvnext').addEventListener('click', () => { sfx('click'); if (R.k + 1 < recs.length) arrive(R.k + 1, true); else go(); });
+    $('rvpp').addEventListener('click', () => { sfx('click'); toggle(); });
+    $('rvspd').addEventListener('click', (e) => { sfx('click'); R.speed = R.speed === 1 ? 2 : R.speed === 2 ? 4 : 1; e.currentTarget.textContent = R.speed + '×'; });
+    $('rvall').addEventListener('click', (e) => { sfx('click'); R.stopAll = !R.stopAll; e.currentTarget.classList.toggle('on', R.stopAll); e.currentTarget.setAttribute('aria-pressed', R.stopAll); });
+    const onKey = (e) => { if (R.dead) return; if (e.key === 'ArrowLeft') $('rvprev').click(); else if (e.key === 'ArrowRight') $('rvnext').click(); else if (e.key === ' ') { e.preventDefault(); toggle(); } };
+    const onSize = () => { if (!R.dead) { insets(); R.lineT = -9; } };
+    addEventListener('keydown', onKey); addEventListener('resize', onSize);
+    R.off = () => { removeEventListener('keydown', onKey); removeEventListener('resize', onSize); v3.hideLabels = false; };
+    const line = $('rvline');
     line.addEventListener('pointerdown', (e) => {
-      const b = line.getBoundingClientRect(); const t = (e.clientX - b.left) / b.width * m.t;
-      let bk = 0, bd = 1e9; G.forEach((g, k) => { const d = Math.abs(g.t - t); if (d < bd) { bd = d; bk = k; } }); pick(bk);
+      const b = line.getBoundingClientRect(); const t = (e.clientX - b.left - 6) / Math.max(1, b.width - 12) * m.t;
+      let bk = 0, bd = 1e9; G.forEach((g, k) => { const d = Math.abs(g.t - t); if (d < bd) { bd = d; bk = k; } }); arrive(bk, true);
     });
-    addEventListener('resize', () => { if (!R.dead) { drawLine(); drawBoard(recs[R.sel].s, R.sel); } });
-    pick(tp >= 0 ? tp : R.keys[0]);
-    tick();
+    v3.setMatch(recs[0].s, [view]); insets();
+    R.frame = frame;
+    arrive(0, false);
+  }
+  // keep the board clear of the review bars (a sideways phone puts the dock down the right-hand side)
+  function insets() {
+    const top = $('rvtop'), dock = $('rvdock'); if (!top || !dock) return;
+    const a = top.getBoundingClientRect(), b = dock.getBoundingClientRect();
+    if (b.top < innerHeight * 0.4) v3.setInsets(0, 0, Math.round(innerWidth - b.left)); else v3.setInsets(Math.round(a.bottom), Math.round(innerHeight - b.top), 0);
+  }
+  const isKey = (k) => k === R.tp || (R.grades[k].side === view && KEY.includes(R.grades[k].label));
+
+  // jump to play k: the board as it stood, the piece goes down, and its grade appears on it
+  function arrive(k, stop) {
+    const rec = recs[k], g = R.grades[k];
+    R.k = k; R.whatif = false; R.bots = []; R.done = false;
+    R.sim = fresh(rec.s); v3.mNow = R.sim;
+    R.sim.play(g.side, rec.s.p[g.side].hand.indexOf(g.card), g.x, g.y, g.f); flush();
+    const key = isKey(k);
+    if (stop || key || R.stopAll) setMode('stop'); else { R.hold = (g.side === view ? 1.1 : KEY.includes(g.label) ? 1.4 : 0.7) / Math.max(1, R.speed / 2); setMode('hold'); }
+    caption(k); R.lineT = -9;
+  }
+  function setMode(md) { R.mode = md; const b = $('rvpp'); if (b) b.textContent = md === 'stop' || md === 'done' ? '▶ Play' : '❚❚'; }
+  function go() { if (R.mode === 'done') { arrive(0, false); return; } R.ui = {}; pin2(null); setMode('play'); }
+  function toggle() { if (R.mode === 'stop' || R.mode === 'done') go(); else setMode('stop'); }
+
+  function caption(k) {
+    const g = R.grades[k], L = LABELS[g.label], c = CARDS[g.card]; const el = $('rvcap'); if (!el) return;
+    const mine = g.side === view;
+    el.innerHTML = `<div class="rvhead">${k === R.tp ? '<span class="rvtp">⚑ Turning point</span>' : ''}<span class="rvlab" style="--lc:${L.col}"><i>${L.mark}</i>${L.name}</span>
+        <span class="rvwho"><b style="color:${TEAM[g.side].css}">${esc(who(g.side))}</b> played <b>${KIND_ICON[g.card] || '💥'} ${esc(c.name)}</b></span></div>
+      <p class="rvsay">${sentence(g, k, R.grades, R.tp, R.lost)}</p>
+      <div class="rvact">${g.better && (g.label === 'mistake' || g.label === 'blunder') ? `<button class="btn ghost" id="rvalt">${g.better.wait ? 'Show what waiting does' : 'Show the better move'}</button>` : ''}${R.mode === 'stop' ? '<button class="btn go" id="rvgo">Continue ▶</button>' : ''}</div>`;
+    el.classList.toggle('mine', mine);
+    const alt = $('rvalt'); if (alt) alt.addEventListener('click', () => { sfx('click'); whatIf(k); });
+    const cont = $('rvgo'); if (cont) cont.addEventListener('click', () => { sfx('click'); go(); });
+    $('rvcount').textContent = `Play ${k + 1} of ${R.grades.length} · ${clock(g.t)}`;
+    const pin = $('rvpin'); pin.innerHTML = `<i>${L.mark}</i>${L.name}`; pin.style.setProperty('--lc', L.col); pin.dataset.x = g.x; pin.dataset.y = g.y; pin.classList.add('on');
+    // the better square, marked on the real board while the playback is stopped
+    if (g.better && !g.better.wait && R.mode === 'stop' && (g.label === 'mistake' || g.label === 'blunder')) { R.ui = { pick: { x: g.better.x, y: g.better.y, f: g.better.f, side: g.side, four: false } }; pin2(g.better); } else { R.ui = {}; pin2(null); }
+    insets();
+  }
+  function pin2(b) { const p = $('rvpin2'); if (!p) return; p.classList.toggle('on', !!b); if (b) { p.dataset.x = b.x; p.dataset.y = b.y; } }
+
+  // "what if": the same moment with the better move instead, played on for a few seconds against quick answers
+  function whatIf(k) {
+    const rec = recs[k], g = R.grades[k];
+    R.sim = fresh(rec.s); v3.mNow = R.sim; R.whatif = true; R.wEnd = R.sim.t + WHATIF;
+    if (!g.better.wait) R.sim.play(g.side, rec.s.p[g.side].hand.indexOf(g.better.card), g.better.x, g.better.y, g.better.f);
+    flush();
+    R.bots = R.sim.p.filter((q) => q.side !== g.side && !q.out).map((q) => new RuleCpu(R.sim, q.side, QUICK, { rng: () => 0.5 }));
+    const el = $('rvcap'); el.innerHTML = `<div class="rvhead"><span class="rvlab" style="--lc:#3ee37f"><i>?</i>What if</span><span class="rvwho">${g.better.wait ? 'the energy is kept' : `<b>${KIND_ICON[g.better.card] || '💥'} ${esc(CARDS[g.better.card].name)}</b> goes here instead`}</span></div>
+      <p class="rvsay">The next ${WHATIF} seconds, with the rival answering quickly. Then back to what was really played.</p>`;
+    $('rvpin').classList.remove('on'); pin2(null); R.ui = {}; setMode('play'); insets();
+  }
+  function finish() {
+    R.done = true; setMode('done'); $('rvpin').classList.remove('on');
+    const w = m.winner; const el = $('rvcap');
+    el.innerHTML = `<div class="rvhead"><span class="rvlab" style="--lc:#ffd86b"><i>♛</i>Match over</span><span class="rvwho">${w >= 0 ? `<b style="color:${TEAM[w].css}">${esc(who(w))}</b> ${who(w) === 'You' ? 'win' : 'wins'}` : ''}</span></div>
+      <p class="rvsay">${R.tp >= 0 ? `The turning point was play ${R.tp + 1}, at ${clock(R.grades[R.tp].t)}. Tap the flag on the graph to see it again.` : 'Tap anywhere on the graph to see a moment again.'}</p>
+      <div class="rvact"><button class="btn ghost" id="rvagain">Watch again</button></div>`;
+    $('rvagain').addEventListener('click', () => { sfx('click'); arrive(0, false); });
+    insets();
   }
 
-  function pick(k) {
-    R.sel = k; R.anim = null;
-    const g = R.grades[k]; const L = LABELS[g.label]; const c = CARDS[g.card];
-    const at = R.keys.indexOf(k);
-    const better = !g.better ? '' : g.better.wait ? 'Better: keep the energy and wait.' : `Better: ${g.better.card === g.card ? `the same ${esc(CARDS[g.better.card].name)} on the green square` : `${esc(CARDS[g.better.card].name)} on the green square`}.`;
-    document.getElementById('rvtext').innerHTML = `${k === R.tp ? '<div class="rvtp">⚑ Turning point</div>' : ''}
-      <div class="rvlab" style="--lc:${L.col}"><i>${L.mark}</i>${L.name}</div>
-      <p><b style="color:${TEAM[g.side].css}">${esc(who(g.side))}</b> played <b>${esc(c.name)}</b> at ${clock(g.t)}.${g.label === 'great' ? ' Nothing else came close.' : g.label === 'best' ? ' The best play on the board.' : ''}</p>
-      ${g.label === 'mistake' || g.label === 'blunder' ? `<p class="rvcost">${g.loss >= 12 ? 'In the look-ahead this decided the match.' : `It gave away about ${Math.max(1, Math.round(g.loss * 2))} energy’s worth of pieces and ground.`}</p>` : ''}
-      ${better ? `<p class="rvbet">${better}</p>` : ''}`;
-    document.getElementById('rvcount').textContent = R.all ? `Play ${k + 1} of ${R.grades.length}` : at >= 0 ? `Key moment ${at + 1} of ${R.keys.length}` : `Play ${k + 1} of ${R.grades.length}`;
-    const alt = document.getElementById('rvalt'); alt.style.display = g.better ? '' : 'none'; alt.textContent = g.better && g.better.wait ? '▶ If you waited' : '▶ Better move';
-    drawLine(); drawBoard(recs[k].s, k);
+  function frame(dt) {
+    if (R.dead || !R.sim) return null;
+    if (R.mode === 'hold') { R.hold -= dt; if (R.hold <= 0) go(); }
+    else if (R.mode === 'play') {
+      R.acc += Math.min(0.1, dt) * R.speed; let n = 0;
+      while (R.acc >= STEP && n < 16) {
+        R.acc -= STEP; n++;
+        for (const b of R.bots) b.update(STEP);
+        R.sim.step(STEP); flush();
+        if (R.whatif) { if (R.sim.t >= R.wEnd || R.sim.over) { arrive(R.k, true); break; } }
+        else if (R.k + 1 < recs.length) { if (R.sim.t >= recs[R.k + 1].t - 1e-6) { arrive(R.k + 1, false); break; } }
+        else if (R.sim.over || R.sim.t >= m.t + 0.2) { finish(); break; }
+      }
+      if (n >= 16) R.acc = 0;
+    }
+    // the grade badge rides on the piece just played; the green one sits on the better square
+    for (const id of ['rvpin', 'rvpin2']) { const p = $(id); if (!p || !p.classList.contains('on')) continue; const [sx, sy] = v3.toScreen(v3.gx(+p.dataset.x), id === 'rvpin' ? 3.1 : 0.4, v3.gz(+p.dataset.y)); p.style.transform = `translate(${Math.round(sx)}px, ${Math.round(sy)}px) translate(-50%, ${id === 'rvpin' ? '-185%' : '-100%'})`; }
+    if (Math.abs(R.sim.t - R.lineT) > 0.2) { R.lineT = R.sim.t; drawLine(); }
+    return { m: R.sim, ui: R.ui };
   }
 
   function fit(cv, wCss, hCss) { const d = Math.min(2, devicePixelRatio || 1); cv.width = Math.round(wCss * d); cv.height = Math.round(hCss * d); const x = cv.getContext('2d'); x.setTransform(d, 0, 0, d, 0, 0); return x; }
-
+  // the momentum graph: the viewer's advantage above the middle line, the rival's below; a marker follows the playback
   function drawLine() {
-    const cv = document.getElementById('rvline'); if (!cv) return;
-    const W = cv.clientWidth, H = cv.clientHeight; const x = fit(cv, W, H); const G = R.grades; const mid = H / 2, cap = TUNE.cap;
-    const X = (t) => 6 + (W - 12) * Math.min(1, t / Math.max(1, m.t)), Y = (v) => mid - Math.max(-cap, Math.min(cap, v)) / cap * (mid - 8);
+    const cv = $('rvline'); if (!cv) return;
+    const W = cv.clientWidth, H = cv.clientHeight; if (!W || !H) return; const x = fit(cv, W, H); const G = R.grades; const mid = H / 2, cap = TUNE.graph;
+    const X = (t) => 6 + (W - 12) * Math.min(1, t / Math.max(1, m.t)), Y = (v) => mid - Math.max(-cap, Math.min(cap, v)) / cap * (mid - 6);
     x.clearRect(0, 0, W, H);
-    // the viewer's advantage above the line, the rival's below
     const rival = m.p.find((p) => p.side !== view && m.key[p.side] !== m.key[view]);
     for (const up of [true, false]) {
       x.save(); x.beginPath(); x.rect(0, up ? 0 : mid, W, mid); x.clip();
@@ -111,60 +204,12 @@ export function showReview({ m, view, won, screen, onBack, sfx = () => {}, solo 
     x.strokeStyle = 'rgba(255,255,255,.45)'; x.lineWidth = 1; x.beginPath(); x.moveTo(0, mid); x.lineTo(W, mid); x.stroke();
     if (R.tp >= 0) { const tx = X(G[R.tp].t); x.setLineDash([4, 3]); x.strokeStyle = '#ffd86b'; x.beginPath(); x.moveTo(tx, 2); x.lineTo(tx, H - 2); x.stroke(); x.setLineDash([]); x.fillStyle = '#ffd86b'; x.font = '700 10px system-ui'; x.textAlign = tx > W - 60 ? 'right' : 'left'; x.fillText('⚑', tx + (tx > W - 60 ? -3 : 3), 11); }
     G.forEach((g, k) => {
-      const key = KEY.includes(g.label); const px = X(g.t), py = Y(g.vView);
-      x.beginPath(); x.arc(px, py, key ? 5 : 2.5, 0, 7); x.fillStyle = key ? LABELS[g.label].col : 'rgba(255,255,255,.7)'; x.fill();
+      const key = g.side === view && KEY.includes(g.label); const px = X(g.t), py = Y(g.vView);
+      x.beginPath(); x.arc(px, py, key ? 4.5 : 2, 0, 7); x.fillStyle = key ? LABELS[g.label].col : 'rgba(255,255,255,.7)'; x.fill();
       if (key) { x.lineWidth = 1.5; x.strokeStyle = '#140a2e'; x.stroke(); }
-      if (k === R.sel) { x.beginPath(); x.arc(px, py, 8.5, 0, 7); x.lineWidth = 2; x.strokeStyle = '#fff'; x.stroke(); }
     });
-  }
-
-  // a flat picture of a board: ground colours, kings, pieces with their icons and health
-  function drawBoard(s, k, marks = true) {
-    const cv = document.getElementById('rvboard'); if (!cv) return;
-    // on a short sideways screen the board is sized to fit under the timeline without scrolling
-    const Wc = cv.clientWidth; const maxH = innerHeight <= 500 ? Math.max(120, innerHeight - cv.getBoundingClientRect().top - 16) : 1e4;
-    const cell = Math.max(6, Math.min(Math.floor(Wc / s.W), Math.floor(maxH / s.H))); const Hc = cell * s.H; cv.style.height = Hc + 'px';
-    const x = fit(cv, Wc, Hc); const ox = Math.floor((Wc - cell * s.W) / 2);
-    x.clearRect(0, 0, Wc, Hc);
-    for (let yy = 0; yy < s.H; yy++) for (let xx = 0; xx < s.W; xx++) {
-      const i = yy * s.W + xx; const kd = s.b.kind[i]; if (kd === 0) continue;
-      const o = s.own[i];
-      x.fillStyle = kd === 2 ? '#3a2f5c' : o === -2 ? '#b9b3cf' : '#efecf8';
-      x.fillRect(ox + xx * cell + 0.5, yy * cell + 0.5, cell - 1, cell - 1);
-      if (kd !== 2 && o >= 0) { x.fillStyle = TEAM[o].css + '66'; x.fillRect(ox + xx * cell + 0.5, yy * cell + 0.5, cell - 1, cell - 1); }
-    }
-    x.textAlign = 'center'; x.textBaseline = 'middle';
-    s.b.thrones.forEach((t, sd) => { if (!t || s.p[sd].out) return; x.fillStyle = TEAM[sd].css; x.fillRect(ox + t.x * cell, t.y * cell, cell, cell); x.fillStyle = '#fff'; x.font = `${Math.round(cell * 0.8)}px system-ui`; x.fillText('♛', ox + (t.x + 0.5) * cell, (t.y + 0.55) * cell); });
-    for (const u of s.units) {
-      if (u.hp <= 0) continue; const cx = ox + (u.x + 0.5) * cell, cy = (u.y + 0.5) * cell;
-      x.beginPath(); x.arc(cx, cy, cell * 0.46, 0, 7); x.fillStyle = TEAM[u.side].css; x.fill(); x.lineWidth = 1.5; x.strokeStyle = '#140a2e'; x.stroke();
-      x.font = `${Math.round(cell * 0.56)}px system-ui`; x.fillStyle = '#fff'; x.fillText(KIND_ICON[u.card] || '?', cx, cy + 1);
-      // health sliver under the piece
-      x.fillStyle = '#140a2e'; x.fillRect(cx - cell * 0.4, cy + cell * 0.36, cell * 0.8, 3); x.fillStyle = '#7dff9b'; x.fillRect(cx - cell * 0.4, cy + cell * 0.36, cell * 0.8 * Math.max(0, u.hp / u.max), 3);
-    }
-    for (const sp of s.spells || []) { x.strokeStyle = '#ff8a2a'; x.lineWidth = 2; x.strokeRect(ox + (sp.x - 1) * cell, (sp.y - 1) * cell, cell * 3, cell * 3); }
-    if (!marks) return;
-    const g = R.grades[k]; const ring = (px, py, col, dash, txt) => {
-      x.setLineDash(dash ? [4, 3] : []); x.lineWidth = 3; x.strokeStyle = col; const r = CARDS[txt.card].kind === 'spell' ? 1 : 0;
-      x.strokeRect(ox + (px - r) * cell + 1.5, (py - r) * cell + 1.5, cell * (2 * r + 1) - 3, cell * (2 * r + 1) - 3); x.setLineDash([]);
-      x.font = `${Math.round(cell * 0.6)}px system-ui`; x.globalAlpha = 0.9; x.fillStyle = '#fff'; x.fillText(KIND_ICON[txt.card] || '💥', ox + (px + 0.5) * cell, (py + 0.5) * cell + 1); x.globalAlpha = 1;
-    };
-    ring(g.x, g.y, LABELS[g.label].col, false, g);
-    if (g.better && !g.better.wait) ring(g.better.x, g.better.y, '#3ee37f', true, g.better);
-  }
-
-  // replay: the same look-ahead the grader used, shown at 2x speed on the small board
-  function replay(alt) {
-    const k = R.sel; const g = R.grades[k]; const rec = recs[k];
-    const cand = alt ? (g.better && !g.better.wait ? { slot: rec.s.p[g.side].hand.indexOf(g.better.card), ...g.better } : null) : { slot: rec.s.p[g.side].hand.indexOf(g.card), card: g.card, x: g.x, y: g.y, f: g.f };
-    R.anim = { r: startRollout(rec.s, g.side, cand, REVIEW_LEVEL.horizon, 'rule', 0), acc: 0, k, last: performance.now() };
-  }
-  function tick() {
-    if (R.dead) return; requestAnimationFrame(tick);
-    const a = R.anim; if (!a) return;
-    const now = performance.now(); a.acc += Math.min(0.1, (now - a.last) / 1000) * 2; a.last = now;
-    let done = false; while (a.acc >= ROLL_DT && !done) { done = advance(a.r, 1); a.acc -= ROLL_DT; }
-    drawBoard(a.r.s, a.k, false);
-    if (done) R.anim = null;
+    // where the playback is now
+    const nx = X(R.whatif ? G[R.k].t : R.sim.t); x.strokeStyle = '#fff'; x.lineWidth = 2; x.beginPath(); x.moveTo(nx, 0); x.lineTo(nx, H); x.stroke();
+    x.beginPath(); x.arc(nx, Y(G[R.k].vView), 6, 0, 7); x.lineWidth = 2; x.strokeStyle = '#fff'; x.stroke();
   }
 }

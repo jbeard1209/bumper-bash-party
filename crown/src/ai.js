@@ -14,19 +14,19 @@ export const LEVELS = {
   easy:   { name: 'Chill',  think: 6.5, react: 0.8, horizon: 3,  cands: 6,  noise: 0, search: true, opp: 'rule', save: 0.5, alert: true,
             styles: [null, null, 'mixed', 'ramArcher', 'lancerArcher', 'catPike'] },
   random: { name: 'Random', calm: 45, think: 2.2, react: 0.8, horizon: 0,  cands: 0,  noise: 1, search: false },
-  normal: { name: 'Normal', think: 1.6, react: 0.4, horizon: 4,  cands: 10, noise: 0, search: true, opp: 'rule', save: 0.5,
+  normal: { name: 'Normal', ahead: 3, think: 1.6, react: 0.4, horizon: 4,  cands: 10, noise: 0, search: true, opp: 'rule', save: 0.5,
             styles: [null, 'catPike', 'hopAssassin', 'mixed', 'ramArcher', 'champHop'] },
   // Dec 20 (placement on any own square): what makes a bot stronger is looking further ahead (horizon), not
   // saving up for one big card (save 0) and valuing banked energy. Each level gets one more step of that.
-  hard:   { name: 'Sharp',  think: 1.4, react: 0.2, horizon: 6,  cands: 22, noise: 0, search: true, opp: 'rule', save: 0,
+  hard:   { name: 'Sharp', ahead: 4,  think: 1.4, react: 0.2, horizon: 6,  cands: 22, noise: 0, search: true, opp: 'rule', save: 0,
             w: { def: 1, att: 1, army: 1, foe: 1, press: 1, danger: 1, en: 1.3 } },
-  elite:  { name: 'Elite',  think: 1.2, react: 0.15, horizon: 6, cands: 30, noise: 0, search: true, opp: 'rule', save: 0,
+  elite:  { name: 'Elite', ahead: 4,  think: 1.2, react: 0.15, horizon: 6, cands: 30, noise: 0, search: true, opp: 'rule', save: 0,
             w: { def: 1, att: 1, army: 1, foe: 1, press: 1, danger: 1, en: 2.6 } },
   // Master (re-tuned Dec 21 for squads and the 8 s hold, 96 matches a version): what wins now is patience with
   // energy and more ideas per decision, not a longer look-ahead. Against Elite: energy weight 4 with 60 ideas 68%;
   // weight 4 alone 61%; weight 6 54%; weight 1.3 28%; look-ahead 10 s 36%, 4 s 39%; the old Master (8 s, 40 ideas
   // looked at twice) 49%.
-  master: { name: 'Master', think: 1.2, react: 0.15, horizon: 6, cands: 60, noise: 0, search: true, opp: 'rule', save: 0,
+  master: { name: 'Master', ahead: 4, think: 1.2, react: 0.15, horizon: 6, cands: 60, noise: 0, search: true, opp: 'rule', save: 0,
             w: { def: 1, att: 1, army: 1, foe: 1, press: 1, danger: 1, en: 4 } },
 };
 // Build orders ("styles"): a bot with a style saves for the next card on its list, picks the square by look-ahead,
@@ -134,10 +134,12 @@ function squareScore(m, side, x, y, c) {
 export function candidates(m, side, K, r, flags = {}) {
   const p = m.p[side]; const out = [];
   const seen = new Set();
-  const sq = dropSquares(m, side);
+  let sq = dropSquares(m, side);
+  if (flags.turtle) { const t0 = m.b.thrones[side]; sq = sq.filter((q) => cheb(q.x, q.y, t0.x, t0.y) <= flags.turtle); } // a test bot that only ever drops round its own king
   p.hand.forEach((id, slot) => {
     if (seen.has(id)) return; seen.add(id);
     const c = CARDS[id]; if (!m.cardReady(side, id)) return;
+    if (flags.only && !flags.only.includes(id)) return; // a test bot that may only play some cards
     if (c.kind === 'spell') {
       // best clusters of enemies within reach
       const spots = [];
@@ -281,9 +283,18 @@ export class SearchCpu extends RuleCpu {
       }
       // Fall back is a move too (weighed by the same look-ahead)
       if (this.useRecall !== false && m.canRecall(this.side)) cs.push({ recall: true, card: 'recall' });
+      // looking ahead at the hand (L.ahead energy): cards it cannot pay for yet are weighed too, on a copy of the board
+      // where it already has that energy, against waiting on that same copy. If one of them beats every play it can
+      // make now, it saves for that card instead of spending on a cheap one.
+      let snapF = null;
+      if (this.L.ahead && !this.goal && !raid && p.en < RULES.enMax - 0.5) {
+        snapF = m.clone(); snapF.p[this.side].en = Math.min(RULES.enMax, p.en + this.L.ahead);
+        const fut = candidates(snapF, this.side, Math.max(6, this.K >> 1), null, this.L).filter((c) => CARDS[c.card].cost > p.en);
+        if (fut.length) { for (const c of fut) c.fut = true; cs = cs.concat([{ fut: true, wait: true, card: '' }], fut); } else snapF = null;
+      }
       if (!cs.length) return;
       // when the thinking is spread over many frames, every idea is weighed from the same snapshot of the board
-      this.job = { cs, i: 0, best: null, bv: -Infinity, base: null, cur: null, snap: isFinite(this.budget) && !this.L.noSnap ? m.clone() : m };
+      this.job = { cs, i: 0, best: null, bv: -Infinity, base: null, baseF: null, snapF, cur: null, snap: isFinite(this.budget) && !this.L.noSnap ? m.clone() : m };
     }
     const j = this.job; const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
     const t0 = clock();
@@ -291,16 +302,19 @@ export class SearchCpu extends RuleCpu {
       if (!j.cur) {
         if (j.base != null && j.i >= j.cs.length) break;
         let c = null;
-        if (j.base != null) { c = j.cs[j.i++]; if (!c.turn && !c.recall && m.p[this.side].hand.indexOf(c.card) < 0) continue; }
-        j.cur = startRollout(j.snap, this.side, c, this.horizon, this.L.opp || 'idle', j.k || 0, !!this.L.self);
+        if (j.base != null) { c = j.cs[j.i++]; if (!c.turn && !c.recall && !c.wait && m.p[this.side].hand.indexOf(c.card) < 0) continue; }
+        j.cur = startRollout(c && c.fut ? j.snapF : j.snap, this.side, c && c.wait ? null : c, this.horizon, this.L.opp || 'idle', j.k || 0, !!this.L.self); j.cur.c0 = c;
       }
       const done = advance(j.cur, isFinite(this.budget) ? 4 : 1e9);
       if (done) {
         let v = value(j.cur.s, this.side, this.L.w);
         // several look-aheads per idea (the rival answers differently in each), averaged
         const S = this.L.samples || 1;
-        if (S > 1) { j.acc = (j.acc || 0) + v; j.k = (j.k || 0) + 1; if (j.k < S) { const c = j.cur.cand; j.cur = startRollout(j.snap, this.side, c, this.horizon, this.L.opp || 'idle', j.k, !!this.L.self); if (clock() - t0 > this.budget) return; continue; } v = j.acc / S; j.acc = 0; j.k = 0; }
+        if (S > 1) { j.acc = (j.acc || 0) + v; j.k = (j.k || 0) + 1; if (j.k < S) { const c0 = j.cur.c0; j.cur = startRollout(c0 && c0.fut ? j.snapF : j.snap, this.side, c0 && c0.wait ? null : c0, this.horizon, this.L.opp || 'idle', j.k, !!this.L.self); j.cur.c0 = c0; if (clock() - t0 > this.budget) return; continue; } v = j.acc / S; j.acc = 0; j.k = 0; }
+        const c0 = j.cur.c0;
         if (j.base == null) j.base = v;
+        else if (c0 && c0.wait) j.baseF = v;
+        else if (c0 && c0.fut) { v = j.base + (v - j.baseF) * (this.L.aheadW || 0.8); if (v > j.bv) { j.bv = v; j.best = c0; } } // its gain over waiting, a little discounted for the wait
         else { if (this.L.noise) v += (this.r() - 0.5) * 4 * this.L.noise; if (v > j.bv) { j.bv = v; j.best = j.cur.cand; } }
         j.cur = null;
       }
@@ -310,6 +324,7 @@ export class SearchCpu extends RuleCpu {
     const p = m.p[this.side];
     // bank energy unless the play beats waiting, or we're nearly full
     const margin = p.en >= RULES.enMax - 0.5 || (this.goal && j.best && j.best.card === this.goal) ? -99 : (this.L.margin == null ? 0.4 : this.L.margin);
+    if (j.best && j.best.fut) { if (j.bv > j.base + margin) { this.goal = j.best.card; this.goalT = this.t + (CARDS[j.best.card].cost - p.en) / RULES.enRate + 5; } return; }
     if (j.best && j.bv > j.base + margin) {
       const slot = j.best.turn || j.best.recall ? 0 : p.hand.indexOf(j.best.card);
       if (slot >= 0) this.pending = Object.assign({ at: this.t + this.L.react }, j.best);

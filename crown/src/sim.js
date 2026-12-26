@@ -22,32 +22,32 @@ const N8 = DIRS;
 //       hop = jumps 2 squares (forward or sideways) over anything; run = never stops; stay = never moves
 // step: seconds per move; cd: seconds between strikes; vs: damage multiplier against named cards
 export const CARDS = {
-  scout:    { name: 'Runner',   cost: 1, kind: 'unit', hp: 4,  dmg: 0, cd: 0,   step: 0.6, move: 'run',  zone: 'none', runner: true, life: 15,
-              blurb: 'Fast land-grabber. Never fights. Runs on, painting every square it crosses; turns aside at edges and pieces. Lasts 15 s.' },
-  wall:     { name: 'Wall',     cost: 3, kind: 'unit', hp: 9, dmg: 0, cd: 0,   step: 0,   move: 'stay', zone: 'none', life: 20, heavy: true,
+  scout:    { name: 'Runner',   cost: 1, kind: 'unit', hp: 4,  dmg: 0, cd: 0,   step: 0.6, move: 'run',  zone: 'none', runner: true, life: 20,
+              blurb: 'Fast land-grabber. Never fights. Every square it steps on turns your colour at once, enemy ground too. Turns aside at edges and pieces. Lasts 20 s.' },
+  wall:     { name: 'Wall',     cost: 3, kind: 'unit', hp: 9, dmg: 0, cd: 0,   step: 0,   move: 'stay', zone: 'none', life: 20, heavy: true, retired: true, // out of the hand since Dec 21 (played 0.0 times a match in 200 bot matches); kept as a test dummy
               blurb: 'The one piece that stands still. Blocks its square, paths and lines of fire for 20 s.' },
-  pike:     { name: 'Pikemen',  cost: 2, kind: 'unit', hp: 4,  dmg: 1, cd: 1.1, step: 1.8, move: 'walk', zone: 'arc', squad: 3,
+  pike:     { name: 'Pikemen',  cost: 3, kind: 'unit', hp: 4,  dmg: 1, cd: 0.9, step: 1.8, move: 'walk', zone: 'arc', squad: 3,
               blurb: 'Three soldiers for one card. Each is weak, but a huge single hit is wasted on one of them. Anything that hits an area hurts all three.' },
-  archer:   { name: 'Archer',   cost: 3, kind: 'unit', hp: 3,  dmg: 2, cd: 1.2, step: 1.3, move: 'walk', zone: 'line:4', kite: true,
-              blurb: 'Shoots the first enemy in its line, up to 4 squares. Keeps its distance: steps aside from anything next to it. Very fragile once caught.' },
-  hopper:   { name: 'Hopper',   cost: 3, kind: 'unit', hp: 6,  dmg: 5, cd: 1.4, step: 0.9, move: 'hop',  zone: 'ring', hop12: true, pounce: true,
-              blurb: 'The diver. Jumps 1 or 2 squares over anything and strikes the moment it lands, for 5. Made to reach the shooter at the back. Thin health.' },
-  lancer:   { name: 'Lancer',   cost: 4, kind: 'unit', hp: 8,  dmg: 3, cd: 1.8, step: 0.7, move: 'walk', zone: 'line:2', charge: 6, push: 1,
-              blurb: 'The fastest piece. Its first strike after moving is a charge for 6 that knocks a small piece back a square. Then 3 a hit. Reaches 2 squares ahead.' },
+  archer:   { name: 'Archer',   cost: 3, kind: 'unit', hp: 4,  dmg: 2, cd: 1.2, step: 1.3, move: 'walk', zone: 'line:4', kite: true, over: true,
+              blurb: 'Shoots the first enemy in its line, up to 4 squares, over the heads of your own pieces. Steps aside to line up a shot and backs away from anything next to it. Fragile once caught.' },
+  hopper:   { name: 'Hopper',   cost: 4, kind: 'unit', hp: 6,  dmg: 5, cd: 1.4, step: 1.0, move: 'hop',  zone: 'ring', hop12: true, pounce: true,
+              blurb: 'The diver. Jumps 1 or 2 squares over anything and strikes the moment it lands, for 5: one landing fells an Archer. Made to reach what hides at the back. Thin health.' },
+  lancer:   { name: 'Lancer',   cost: 3, kind: 'unit', hp: 6,  dmg: 3, cd: 1.8, step: 0.7, move: 'walk', zone: 'line:2', charge: 6, push: 1,
+              blurb: 'The fastest piece. Its first strike after a run-up is a charge for 6 that knocks a small piece back a square. Then 3 a hit. Reaches 2 squares ahead.' },
   assassin: { name: 'Assassin', cost: 4, kind: 'unit', hp: 8,  dmg: 10, cd: 2.4, step: 0.9, move: 'diag', zone: 'ring',
-              blurb: 'The giant killer. One huge stab of 10 every 2.4 s on one enemy next to it. Two stabs fell a Ram. Wasted on small soldiers.' },
-  ram:      { name: 'Ram',      cost: 5, kind: 'unit', hp: 20, dmg: 6, cd: 3.0, step: 1.8, move: 'walk', zone: 'line:1', bold: true, heavy: true,
-              blurb: 'The tank: slow, huge health, one huge hit (6) every 3 s on the square in front. Too heavy to knock back. A crowd of small soldiers wears it down.' },
-  catapult: { name: 'Catapult', cost: 5, kind: 'unit', hp: 6,  dmg: 2, cd: 2.0, step: 1.5, move: 'walk', zone: 'lob', splash: 1,
+              blurb: 'The giant killer. One huge stab of 10 every 2.4 s on one enemy next to it. Two stabs fell a Ram or a Champion. Wasted on small soldiers.' },
+  ram:      { name: 'Ram',      cost: 4, kind: 'unit', hp: 20, dmg: 6, cd: 3.0, step: 1.5, move: 'walk', zone: 'line:1', bold: true, heavy: true,
+              blurb: 'The tank: slow, huge health, one huge hit (6) every 3 s on the square in front. Too heavy to knock back. Shrugs off arrows and boulders; big stabs bring it down.' },
+  catapult: { name: 'Catapult', cost: 4, kind: 'unit', hp: 6,  dmg: 2, cd: 2.4, step: 1.5, move: 'walk', zone: 'lob', splash: 1,
               blurb: 'Lobs a boulder 2 to 4 squares ahead: 2 damage to everything in a 3x3. Can’t hit anything next to it, so keep something in front.' },
-  champion: { name: 'Champion', cost: 7, kind: 'unit', hp: 21, dmg: 2, cd: 1.0, step: 1.2, move: 'walk', zone: 'champ', turns: true, unique: true, sweep: true, heavy: true,
+  champion: { name: 'Champion', cost: 5, kind: 'unit', hp: 20, dmg: 2, cd: 1.0, step: 1.2, move: 'walk', zone: 'champ', turns: true, unique: true, sweep: true, heavy: true,
               blurb: 'A tank whose every swing hits ALL enemies around it (and 2 ahead) for 2. Turns to the nearest enemy. Too heavy to knock back. One at a time.' },
   keg:      { name: 'Firebomb', cost: 3, kind: 'spell', fuse: 0.6, dmg: 6, r: 1,
               blurb: 'The one spell. Throw it anywhere: a moment later it bursts, 6 damage to every enemy piece in a 3x3. Never hurts a king.' },
 };
 export const CARD_IDS = Object.keys(CARDS);
 // every card is always in your hand, cheapest first
-export const ALL_CARDS = CARD_IDS.slice().sort((a, b) => CARDS[a].cost - CARDS[b].cost || CARD_IDS.indexOf(a) - CARD_IDS.indexOf(b));
+export const ALL_CARDS = CARD_IDS.filter((k) => !CARDS[k].retired).sort((a, b) => CARDS[a].cost - CARDS[b].cost || CARD_IDS.indexOf(a) - CARD_IDS.indexOf(b));
 export const HAND = ALL_CARDS.length;
 // a piece that can win: it fights (the Runner and the Wall can't)
 export const canBreach = (c) => c.kind === 'unit' && c.dmg > 0 && !c.runner;
@@ -55,13 +55,13 @@ export const canBreach = (c) => c.kind === 'unit' && c.dmg > 0 && !c.runner;
 export const dmgVs = (c, tc) => c.dmg * ((c.vs && c.vs[tc]) || 1);
 
 export const RULES = {
-  enStart: 0, openEn: 0, enRate: 1 / 2.7, enMax: EN_MAX, rush: 60, rushMul: 2, otMax: 45, // the last minute charges twice as fast
+  enStart: 0, openEn: 0, enRate: 1 / 3.1, enMax: EN_MAX, rush: 60, rushMul: 2, otMax: 45, // the last minute charges twice as fast
   catchUp: 0.06, catchUpCap: 0.3,  // +6 % energy per 10 % of the board behind the leader (max +30 %)
   wellBoost: 0.15,                 // each gold well you own: +15 % energy
   load: 1.0,                       // a dropped piece powers up this long before it acts or claims
   breach: 8, breachDecay: 2,       // hold a king-side square this long; the bar drains twice as fast when you leave
   flank: 0, flankBack: true,       // +1 damage when striking a piece from behind (walls and the Champion have no weak side); flankBack false = sides count too
-  kingDmg: 1, kingCd: 2.0,         // the king hits back, weakly
+  kingDmg: 1, kingCd: 2.0, kingAll: false, // the king hits back, weakly
   capture: 3, capDecay: 0.5, ownSpeed: 0.85, foeSpeed: 1.25,
   time: 300,                       // 5 min: then the most ground wins
   spellReach: 2,
@@ -71,6 +71,15 @@ export const RULES = {
   recall: { cost: 2, cd: 25, dur: 6, on: true },
   spellAnywhere: true,
   reaim: true,
+  guard: 6,                        // a piece this close to its own king turns back for an enemy fighter standing next to that king
+  kingSight: 6,                    // a fighting piece this close to an enemy king walks to it, whichever way it faces (0 = off)
+  lineUp: true,                    // the Archer steps aside to get an enemy onto one of its 8 firing lines
+  runPaint: true,                  // the Runner flips enemy ground the moment it steps on it (home squares never)
+  freshSafe: true,                 // a piece that is still arriving cannot be hurt (and cannot act): no free hits on a fresh drop
+  contest: 0.5,                    // a defended attacker's clock runs at this speed (0 = stops, 0.5 = half speed)
+  contestN: false,                 // ... once per defender (two defenders at 0.5 = quarter speed)
+  squadClock: false,               // each soldier of a squad fills a king's clock at 1/squad speed (all three beside the king = full speed)
+  stallCap: 0,                     // a king's clock can be slowed for at most this many seconds per attack (0 = no limit)
   sight: 3,                        // a fighting piece walks toward an enemy piece this close (forward or sideways)
   turning: false,                  // pieces can't be turned after the drop: you only choose where and which way they start                         // no drops this close to an enemy king
 };
@@ -245,7 +254,7 @@ export class Match {
         x += d[0]; y += d[1];
         if (!this.inB(x, y) || this.b.kind[y * W + x] === 2) break;
         f(y * W + x, x, y);
-        const o = this.occ[y * W + x]; if (o !== 0 && o !== u.id) break;
+        const o = this.occ[y * W + x]; if (o !== 0 && o !== u.id) { if (c.over && o > 0) { const v = this.unit(o); if (v && !this.foe(v.side, u.side)) continue; } break; }
       }
     }
   }
@@ -257,9 +266,11 @@ export class Match {
     const pres = this.pres; pres.fill(-1);
     let side = 0;
     const mark = (i) => { const o = pres[i]; if (o === -1) pres[i] = side; else if (o !== side) pres[i] = -2; };
+    let rush = null;
     for (const u of this.units) {
       if (u.hp <= 0 || u.load > 0 || u.frozen > 0) continue;
       side = this.key[u.side]; mark(u.y * this.W + u.x); this.zoneOf(u, mark);
+      if (RULES.runPaint && CARDS[u.card].runner) (rush || (rush = new Set())).add(u.y * this.W + u.x);
     }
     // a king covers its 8 neighbours while it stands
     this.b.thrones.forEach((t, s) => { if (this.p[s].out) return; side = this.key[s]; for (const i of this.gate[s]) mark(i); });
@@ -276,7 +287,7 @@ export class Match {
       own[i] = -2;
       if (this.homeAny[i]) continue;
       if (capBy[i] !== p) { capBy[i] = p; cap[i] = 0; }
-      cap[i] += dt / RULES.capture;
+      cap[i] += rush && rush.has(i) ? 1 : dt / RULES.capture;
       if (cap[i] >= 1) { paint[i] = p; cap[i] = 0; capBy[i] = -1; own[i] = p; if (!this.quiet) this.ev.push({ e: 'flip', i, side: p, was: po }); }
     }
   }
@@ -373,7 +384,7 @@ export class Match {
   spawn(side, card, x, y, f) {
     const c = CARDS[card];
     const u = { id: this.nextId++, side, card, x, y, px: x, py: y, mv: 1, mvDur: 0.5, f, hp: c.hp, max: c.hp,
-      load: RULES.load, cd: 0.3, mvT: c.step ? c.step * 0.3 : 0, frozen: 0, life: c.life || 0, tgt: 0, born: this.t, moved: this.t, wait: 0, aimF: f };
+      load: RULES.load, cd: RULES.freshSafe ? 0 : 0.3, mvT: c.step ? c.step * 0.3 : 0, frozen: 0, life: c.life || 0, tgt: 0, born: this.t, moved: -9, wait: 0, aimF: f };
     this.units.push(u); this.occ[this.idx(x, y)] = u.id;
     this.ev.push({ e: 'spawn', side, card, x, y, f, id: u.id });
     if (c.squad && !this._sq) { // a squad card: the other bodies stand on the nearest free squares behind and beside the first
@@ -387,6 +398,7 @@ export class Match {
 
   damage(u, dmg, from) {
     if (u.hp <= 0) return;
+    if (RULES.freshSafe && u.load > 0 && dmg < 99) return; // still arriving
     u.hp -= dmg;
     // a wall bites back at a piece that strikes it from next door
     const th = CARDS[u.card].thorns;
@@ -424,7 +436,7 @@ export class Match {
     let best = null, bh = 1e9;
     this.zoneOf(u, (i, x, y) => {
       const o = this.occ[i]; if (o <= 0) return;
-      const v = this.unit(o); if (!v || !this.foe(v.side, u.side) || v.hp <= 0) return;
+      const v = this.unit(o); if (!v || !this.foe(v.side, u.side) || v.hp <= 0 || (RULES.freshSafe && v.load > 0)) return;
       const kills = dmgVs(c, v.card) >= v.hp ? 0 : 1;
       const h = kills * 100 + v.hp / Math.max(1, (c.vs && c.vs[v.card]) || 1) + cheb(ux, uy, x, y) * 0.01 + Math.min((dirTo(x - ux, y - uy) - fd + 8) % 8, (fd - dirTo(x - ux, y - uy) + 8) % 8) * 0.0001 + ((v.id * 2654435761) >>> 0) / 4294967296 * 0.00001;
       if (h < bh) { bh = h; best = v; }
@@ -441,7 +453,7 @@ export class Match {
       const fd = (u.f + k) % 8;
       this.zoneOf(u, (i, x, y) => {
         const o = this.occ[i]; if (o <= 0) return;
-        const v = this.unit(o); if (!v || !this.foe(v.side, u.side) || v.hp <= 0) return;
+        const v = this.unit(o); if (!v || !this.foe(v.side, u.side) || v.hp <= 0 || (RULES.freshSafe && v.load > 0)) return;
         const key = cheb(u.x, u.y, x, y) * 1000 + v.hp * 10 + Math.min(k, 8 - k) + (mix(v.id * 31 + u.id) / 4294967296) * 0.5;
         if (key < bk) { bk = key; best = v; bf = fd; }
       }, fd);
@@ -493,10 +505,11 @@ export class Match {
     return true;
   }
   // is attacker u (on king s's side) contested by a loaded, unfrozen fighter of that king's team next to it?
-  guarded(u, s) {
-    const k = this.key[s];
-    for (const v of this.units) if (v.hp > 0 && this.key[v.side] === k && v.load <= 0 && v.frozen <= 0 && CARDS[v.card].dmg && cheb(v.x, v.y, u.x, u.y) <= 1) return true;
-    return false;
+  guarded(u, s) { return this.guards(u, s) > 0; }
+  guards(u, s) {
+    const k = this.key[s]; let n = 0;
+    for (const v of this.units) if (v.hp > 0 && this.key[v.side] === k && v.load <= 0 && v.frozen <= 0 && CARDS[v.card].dmg && cheb(v.x, v.y, u.x, u.y) <= 1) n++;
+    return n;
   }
   // nearest live enemy king (chebyshev distance), for a piece at x,y
   nearKing(side, x, y) {
@@ -523,11 +536,16 @@ export class Match {
     const kg = this.nearKing(u.side, u.x, u.y); const kt = kg.s >= 0 ? this.b.thrones[kg.s] : null;
     // 1. a king-side square in one move
     if (kt && canBreach(c)) { const g = opts.find((f) => { const [x, y] = at(f); return cheb(x, y, kt.x, kt.y) === 1; }); if (g != null) return g; }
-    // 2. the nearest enemy piece in sight
-    if (c.dmg && !c.kite && c.zone !== 'lob') { // (the Archer and Catapult shoot from range: they never close in)
+    // 2. the nearest enemy piece in sight. Guard duty first: an enemy fighter standing next to MY king is "in sight"
+    //    for every piece of mine within RULES.guard squares of that king (pieces used to walk off while their king fell)
+    let gv = null;
+    if (c.dmg && RULES.guard) { const t0 = this.b.thrones[u.side]; if (t0 && !this.p[u.side].out && cheb(u.x, u.y, t0.x, t0.y) <= RULES.guard) { let gd = 1e9; for (const v of this.units) { if (v.hp <= 0 || !this.foe(v.side, u.side) || !CARDS[v.card].dmg || cheb(v.x, v.y, t0.x, t0.y) > 1) continue; const d = cheb(u.x, u.y, v.x, v.y) * 100 + Math.hypot(u.x - v.x, u.y - v.y) + (mix(v.id * 7 + u.id) / 4294967296) * 0.01; if (d < gd) { gd = d; gv = v; } } } }
+    if (c.dmg && ((!c.kite && c.zone !== 'lob') || gv)) { // (the Archer and Catapult shoot from range: they only close in to guard their king)
       let tv = null, td = 1e9;
       for (const v of this.units) { if (v.hp <= 0 || !this.foe(v.side, u.side)) continue; const d = cheb(u.x, u.y, v.x, v.y) * 100 + Math.hypot(u.x - v.x, u.y - v.y) + (mix(v.id * 7 + u.id) / 4294967296) * 0.01; if (d < td) { td = d; tv = v; } }
-      if (tv && cheb(u.x, u.y, tv.x, tv.y) <= RULES.sight) {
+      if (c.kite || c.zone === 'lob') tv = cheb(u.x, u.y, gv.x, gv.y) > (c.zone === 'lob' ? 2 : 1) ? gv : null; // shooters walk up until they have the shot
+      else if (gv && !(tv && cheb(u.x, u.y, tv.x, tv.y) <= 1)) tv = gv;
+      if (tv && (tv === gv || cheb(u.x, u.y, tv.x, tv.y) <= RULES.sight)) {
         // distance in king-steps first (a 2-square hop must really end nearer, not just jump past)
         const dist = (x, y) => cheb(x, y, tv.x, tv.y) * 10 + Math.hypot(x - tv.x, y - tv.y);
         const cur = dist(u.x, u.y);
@@ -540,6 +558,33 @@ export class Match {
         if (jump === 2 && c.hop12) { // a short hop (1 square) when that lands nearer than any long one
           for (const k of [0, 1, 7, 2, 6, 3, 5, 4]) { const f = (u.f + k) % 8; if (!this.freeStep(u, N8[f], 1)) continue; const x = u.x + N8[f][0], y = u.y + N8[f][1]; const dd = dist(x, y) + 0.002; if (dd < bd) { bd = dd; bf = f; u.j1 = 1; } }
         }
+        if (bf != null) return bf;
+      }
+    }
+    // 2b. the Archer lines up: an enemy inside its range but off its 8 firing lines, it steps to the nearest square
+    //     that puts the enemy on a line (never next to it)
+    if (RULES.lineUp && c.kite && c.zone.startsWith('line:')) {
+      const n = +c.zone.slice(5); let tv = null, td = 1e9;
+      for (const v of this.units) { if (v.hp <= 0 || !this.foe(v.side, u.side)) continue; const d = cheb(u.x, u.y, v.x, v.y); if (d > n) continue; const k = d * 100 + Math.hypot(u.x - v.x, u.y - v.y) + (mix(v.id * 7 + u.id) / 4294967296) * 0.01; if (k < td) { td = k; tv = v; } }
+      if (tv) {
+        const onLine = (x, y) => { const dx = Math.abs(x - tv.x), dy = Math.abs(y - tv.y); return (dx === 0 || dy === 0 || dx === dy) && Math.max(dx, dy) <= n && Math.max(dx, dy) >= 2; };
+        if (!onLine(u.x, u.y) || !this.pickAny(u)) {
+          let bf = null, bd = 1e9;
+          for (const k of [0, 1, 7, 2, 6, 3, 5, 4]) { const f = (u.f + k) % 8; if (!this.freeStep(u, N8[f], 1)) continue; const x = u.x + N8[f][0], y = u.y + N8[f][1]; if (!onLine(x, y)) continue; const dd = -cheb(x, y, tv.x, tv.y) + Math.min(k, 8 - k) * 0.01; if (dd < bd) { bd = dd; bf = f; } }
+          if (bf != null) return bf;
+        }
+      }
+    }
+    // 2c. an enemy king in sight (and no enemy piece to deal with): walk to the nearest free square beside it, any way
+    if (RULES.kingSight && kt && canBreach(c) && kg.d <= RULES.kingSight && kg.d > 1) {
+      let gx = -1, gy = -1, gd = 1e9;
+      for (const i of this.gate[kg.s]) { if (this.occ[i] !== 0) continue; const x = i % this.W, y = (i / this.W) | 0; const d = cheb(u.x, u.y, x, y) * 10 + Math.hypot(u.x - x, u.y - y); if (d < gd) { gd = d; gx = x; gy = y; } }
+      if (gx >= 0) {
+        const dist = (x, y) => cheb(x, y, gx, gy) * 10 + Math.hypot(x - gx, y - gy);
+        let bf = null, bd = dist(u.x, u.y) - 0.01; u.j1 = 0;
+        const all = (c.move === 'diag' ? [1, 7, 2, 6, 3, 5] : [0, 1, 7, 2, 6, 3, 5, 4]).map((k) => (u.f + k) % 8);
+        for (const f of all) { if (!this.freeStep(u, N8[f], jump)) continue; const [x, y] = at(f); const dd = dist(x, y) + (f === u.f ? -0.001 : 0); if (dd < bd) { bd = dd; bf = f; } }
+        if (jump === 2 && c.hop12) for (const k of [0, 1, 7, 2, 6, 3, 5, 4]) { const f = (u.f + k) % 8; if (!this.freeStep(u, N8[f], 1)) continue; const dd = dist(u.x + N8[f][0], u.y + N8[f][1]) + 0.002; if (dd < bd) { bd = dd; bf = f; u.j1 = 1; } }
         if (bf != null) return bf;
       }
     }
@@ -687,7 +732,8 @@ export class Match {
       p.kCd = Math.max(0, p.kCd - dt); if (p.kCd > 0) return;
       let best = null;
       for (const u of this.units) if (this.foe(u.side, s) && u.hp > 0 && cheb(u.x, u.y, t.x, t.y) <= 1 && (!best || u.hp < best.hp || (u.hp === best.hp && u.id < best.id))) best = u;
-      if (best) { p.kCd = RULES.kingCd; this.ev.push({ e: 'thShot', side: s, to: best.id }); this.damage(best, RULES.kingDmg, { side: s }); }
+      if (best && RULES.kingAll) { p.kCd = RULES.kingCd; for (const u of this.units.slice()) if (this.foe(u.side, s) && u.hp > 0 && cheb(u.x, u.y, t.x, t.y) <= 1) { this.ev.push({ e: 'thShot', side: s, to: u.id }); this.damage(u, RULES.kingDmg, { side: s }); } }
+      else if (best) { p.kCd = RULES.kingCd; this.ev.push({ e: 'thShot', side: s, to: best.id }); this.damage(best, RULES.kingDmg, { side: s }); }
     });
     if (this.units.some(u => u.hp <= 0)) this.units = this.units.filter(u => u.hp > 0);
     this.territory(dt);
@@ -699,17 +745,24 @@ export class Match {
     // breaches: a fighting enemy piece on a square next to a king fills that king's breach bar
     this.b.thrones.forEach((t, s) => {
       const p = this.p[s]; if (p.out) return;
-      let by = -1, first = 1e9, held = false;
+      let by = -1, first = 1e9, held = false, rate = 0, hby = -1, full = 0;
       for (const i of this.gate[s]) {
         const o = this.occ[i]; if (o <= 0) continue; const u = this.unit(o);
         if (!u || u.hp <= 0 || !this.foe(u.side, s) || u.load > 0 || u.frozen > 0 || !canBreach(CARDS[u.card])) continue;
-        // contested: a defending fighter standing next to the attacker stops its clock (it doesn't drain)
-        if (this.guarded(u, s)) { held = true; continue; }
-        if (u.id < first) { first = u.id; by = u.side; }
+        // one soldier of a squad is a third of a card: it fills the clock at a third of the speed (RULES.squadClock)
+        const w = RULES.squadClock && CARDS[u.card].squad ? 1 / CARDS[u.card].squad : 1;
+        // contested: a defending fighter standing next to the attacker slows its clock (RULES.contest; 0 stops it)
+        const nd = this.guards(u, s);
+        if (nd) { held = true; if (hby < 0) hby = u.side; rate += w * (RULES.contestN ? Math.pow(RULES.contest, nd) : RULES.contest); continue; }
+        full += w; if (u.id < first) { first = u.id; by = u.side; }
       }
       const was = p.breach; p.cont = by < 0 && held;
-      if (p.cont) { /* clock paused */ } else if (by >= 0) { if (p.brBy < 0 || this.p[p.brBy].out) p.brBy = by; p.breach += dt; }
-      else { p.breach = Math.max(0, p.breach - dt * RULES.breachDecay); if (!p.breach) p.brBy = -1; }
+      // with a stall cap the defenders can only buy so much time per attack
+      if (p.cont && RULES.stallCap && (p.stall || 0) >= RULES.stallCap) { by = hby; p.cont = false; full = 1; }
+      const sp = Math.min(1, full + rate); p.brRate = by >= 0 || p.cont ? sp : 0;
+      if (p.cont) { p.stall = (p.stall || 0) + dt; if (rate > 0) { if (p.brBy < 0 || this.p[p.brBy].out) p.brBy = hby; p.breach += dt * sp; } }
+      else if (by >= 0) { if (p.brBy < 0 || this.p[p.brBy].out) p.brBy = by; p.breach += dt * sp; }
+      else { p.breach = Math.max(0, p.breach - dt * RULES.breachDecay); if (!p.breach) { p.brBy = -1; p.stall = 0; } }
       if (!was && p.breach > 0 && !this.quiet) this.ev.push({ e: 'breach', side: s, by });
       if (p.breach >= RULES.breach) this.eliminate(s, p.brBy);
     });
