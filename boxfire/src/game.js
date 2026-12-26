@@ -1,8 +1,8 @@
 // Match rules, damage, scoring, catch-up boosts, pickups and respawns.
 // The host's copy of the game is the "real" one; guests mirror it.
 import { CELL, rayMap, canSee, groundAt } from './maps.js';
-import { newBody, stepBody, eyeHeight, R, leanOffset, stepNade, NADE_R } from './physics.js';
-import { WEAPONS, LADDER, falloff, SWAP_TIME, NADE, DASH, STREAKS, SIDEARMS, sideFor } from './weapons.js';
+import { newBody, stepBody, eyeHeight, R, leanOffset, stepNade, NADE_R, nadeDue } from './physics.js';
+import { WEAPONS, LADDER, falloff, SWAP_TIME, NADE, DASH, STREAKS, SIDEARMS, sideFor, LOADOUTS } from './weapons.js';
 import { thinkBot, newBrain, STYLE_IDS } from './bots.js';
 import { pickSpawn, pickStart, noteSpawn, noteDeath, SPAWN } from './spawns.js';
 
@@ -109,8 +109,9 @@ export function throwPos(p, map) {
 export function nadePath(map, pos, vel, dt = 1 / 30) {
   const n = { x: pos[0], y: pos[1], z: pos[2], vx: vel[0], vy: vel[1], vz: vel[2], t: 0 };
   const pts = [[n.x, n.y, n.z]];
-  while (n.t < NADE.maxFuse && !(n.hitT !== undefined && n.t - n.hitT >= NADE.fuse)) { stepNade(map, n, dt, NADE.grav); pts.push([n.x, n.y, n.z]); }
-  return { pts, end: [n.x, n.y, n.z], hit: n.hitT !== undefined, t: n.t };
+  let due = null;
+  while (!(due = nadeDue(map, n, NADE.fuse, NADE.maxFuse)) || due === 'wait') { stepNade(map, n, dt, NADE.grav); pts.push([n.x, n.y, n.z]); }
+  return { pts, end: [n.x, n.y, n.z], hit: n.hitT !== undefined, t: n.t, dud: due === 'dud' };
 }
 
 export class Game {
@@ -189,13 +190,19 @@ export class Game {
     const bots = this.players.filter((p) => p.kind === 'bot');
     while (bots.length > want) { const b = bots.pop(); this.removePlayer(b.id); }
     let k = bots.length;
-    const LO = ['rifle', 'smg', 'scatter', 'rail', 'cannon', 'rifle', 'smg', 'rifle', 'scatter', 'cannon'];
+    // Guns are dealt at random every match (Dec 26: the same bot always had the same gun, which did not feel
+    // like playing people). Dealt from a shuffled bag so a match still shows every gun before any repeats,
+    // and in team modes in pairs (bots join the teams in turn), so both teams get the same set.
+    const deal = (bag, all) => { if (!bag.length) { bag.push(...all); for (let i = bag.length - 1; i > 0; i--) { const j = (Math.random() * (i + 1)) | 0; [bag[i], bag[j]] = [bag[j], bag[i]]; } } return bag.pop(); };
+    this.gunBag = this.gunBag || []; this.sideBag = this.sideBag || [];
+    const paired = this.mode.teams;
     while (k < want) {
       const used = new Set(this.players.map((p) => p.name));
-      const name = BOT_NAMES.find((n) => !used.has(n)) || 'Bot' + k;
-      // team modes: bots join the teams in turn, so hand the guns out in pairs and both teams get the same set
-      const gi = this.mode.teams ? k >> 1 : k; // bots carry varied backups too (same pairing rule as the main guns)
-      this.addPlayer({ name, kind: 'bot', loadout: LO[gi % LO.length], sidearm: SIDEARMS[(gi * 3 + 1) % SIDEARMS.length] });
+      const free = BOT_NAMES.filter((n) => !used.has(n));
+      const name = free.length ? free[(Math.random() * free.length) | 0] : 'Bot' + k;
+      if (!paired || !this.pairGuns) this.pairGuns = { loadout: deal(this.gunBag, LOADOUTS), sidearm: deal(this.sideBag, SIDEARMS), n: 0 };
+      this.addPlayer({ name, kind: 'bot', loadout: this.pairGuns.loadout, sidearm: this.pairGuns.sidearm });
+      if (paired && ++this.pairGuns.n >= 2) this.pairGuns = null;
       k++;
     }
     this.balanceTeams();
@@ -412,9 +419,10 @@ export class Game {
     for (const n of this.nadeList) {
       stepNade(map, n, dt, NADE.grav); // physics.js: shared with the landing preview
       // the fuse starts when it first touches something, so it bursts where it was thrown to
-      const due = n.t >= NADE.maxFuse || (n.hitT !== undefined && n.t - n.hitT >= NADE.fuse);
-      if (due && this.authority && !n.done) { n.done = true; this.explode(n); }
-      if (n.t >= NADE.maxFuse + 1) n.done = true;
+      // ...and never on a roof or outside the arena (physics.js nadeDue): it waits until it is back in play
+      const due = nadeDue(map, n, NADE.fuse, NADE.maxFuse);
+      if (due === 'boom' && this.authority && !n.done) { n.done = true; this.explode(n); }
+      if (due === 'dud' || n.t >= NADE.maxFuse + 4) n.done = true;
     }
     this.nadeList = this.nadeList.filter((n) => !n.done);
   }

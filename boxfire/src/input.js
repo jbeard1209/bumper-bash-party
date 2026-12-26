@@ -258,8 +258,8 @@ function buildTouch() {
     <button id="t-crouch" class="tbtn" aria-pressed="false">CROUCH</button>
     <button id="t-scope" class="tbtn">AIM</button>
     <button id="t-reload" class="tbtn sm" aria-label="Reload">R</button>
-    <button id="t-nade" class="tbtn sm" aria-label="Grenade: tap to throw, hold to aim"><span>💣</span><i id="t-nade-n">2</i></button>
-    <div id="t-nadex" aria-hidden="true">✕<small>keep</small></div>
+    <button id="t-nade" class="tbtn sm" aria-label="Grenade: tap to throw, hold to aim"><span>💣</span><em>PUT<br>AWAY</em><i id="t-nade-n">2</i></button>
+    <div id="t-nadehint" aria-hidden="true">Grenade out · <b>THROW</b> throws it · tap <b>PUT AWAY</b> to keep it</div>
     <button id="t-swap" class="tswap" aria-label="Swap to your other gun"><span>⇄</span><b id="t-swap-n">Pistol</b><i id="t-swap-a"></i></button>
     <button id="t-dash" class="tbtn sm">»</button>
     <button id="t-order" class="tbtn sm" title="Squad order">📣</button>
@@ -315,7 +315,7 @@ function buildTouch() {
       if (t.identifier === joyId) { joyId = null; touch.joy.x = touch.joy.y = 0; knob.style.transform = ''; joy.style.transform = ''; }
       lookIds.delete(t.identifier);
       const key = btnIds.get(t.identifier);
-      if (key) { btnIds.delete(t.identifier); if (!heldBy(key)) touch[key] = false; }
+      if (key) { btnIds.delete(t.identifier); if (!heldBy(key)) { touch[key] = false; if (key === 'fire') nadeFireHeld = false; } }
     }
   };
   addEventListener('touchend', end); addEventListener('touchcancel', end);
@@ -330,6 +330,8 @@ function buildTouch() {
     }, { passive: false });
   };
   hold('#t-fire', 'fire', true); hold('#t-jump', 'jump', true);
+  // with the grenade out, FIRE is THROW: it throws once and that press never also shoots
+  root.querySelector('#t-fire').addEventListener('touchstart', () => { if (touch.nadeHold) { touch.fire = false; touch.nadeP = true; setNadeOut(false); nadeFireHeld = true; } else if (nadeFireHeld) touch.fire = false; }, { passive: true });
   root.querySelector('#t-jump').addEventListener('touchstart', () => setTouchCrouch(false), { passive: true });
   // AIM is a toggle on touch: tap once to raise the sights (button lights up), tap again to drop back
   // to hip fire. Holding it would tie up the thumb you need for FIRE. The tapping finger can still drag to look.
@@ -380,23 +382,27 @@ function buildTouch() {
   tap('#t-more', () => setMore(!document.body.classList.contains('bf-more')));
   tap('#t-reload', () => { touch.reloadP = true; }); tap('#t-swap', () => { touch.swapP = true; });
   tap('#t-dash', () => { touch.dashP = true; }); tap('#t-order', () => { touch.orderP = true; }); tap('#t-ping', () => { touch.pingP = true; });
-  // GRENADE: a quick tap throws at once where you are looking (tap twice for two). Hold it and a green
-  // arc shows where it will land; steer with the same thumb and let go to throw. Let go on the ✕ that
-  // appears beside it to keep the grenade.
-  const nadeX = root.querySelector('#t-nadex');
-  tap('#t-nade', () => { touch.nadeP = true; },
-    () => { touch.nadeHold = true; document.body.classList.add('bf-nadeaim'); },
-    (t, cancelled) => {
-      const r = nadeX.getBoundingClientRect(), pad = 10; // measured while it is still showing
-      touch.nadeHold = false; document.body.classList.remove('bf-nadeaim');
-      const onX = t.clientX > r.left - pad && t.clientX < r.right + pad && t.clientY > r.top - pad && t.clientY < r.bottom + pad;
-      if (!cancelled && !onX) touch.nadeP = true;
-    });
+  // GRENADE: a quick tap throws at once where you are looking (tap twice for two). Hold it and the grenade
+  // comes OUT: a green arc shows where it will land and it stays out when the finger lifts, so letting go can
+  // never throw it by accident (Dec 26: the owner worried about exactly that with "let go to throw").
+  // While it is out FIRE reads THROW and throws it; the grenade button reads PUT AWAY and one tap keeps it.
+  nadeBtn = root.querySelector('#t-nade'); fireBtn = root.querySelector('#t-fire');
+  tap('#t-nade', () => { if (touch.nadeHold) setNadeOut(false); else touch.nadeP = true; },
+    () => { if (touch.nadeHold) nadeJustOut = false; else { setNadeOut(true); nadeJustOut = true; } },
+    () => { if (!nadeJustOut) setNadeOut(false); nadeJustOut = false; }); // a long press on PUT AWAY puts it away too
 }
 const HOLD_MS = 230, TAP_SLOP = 14;
 const tapIds = new Map(); // finger -> the tap button it landed on
 let tapMove = () => {}, tapEnd = () => {};
-let touchOn = false, scopeBtn = null, crouchBtn = null;
+let touchOn = false, scopeBtn = null, crouchBtn = null, nadeBtn = null, fireBtn = null, nadeFireHeld = false, nadeJustOut = false;
+function setNadeOut(v) {
+  if (!touch) return;
+  touch.nadeHold = !!v; document.body.classList.toggle('bf-nadeaim', !!v);
+  if (fireBtn) fireBtn.textContent = v ? 'THROW' : 'FIRE';
+  if (nadeBtn) nadeBtn.setAttribute('aria-label', v ? 'Put the grenade away' : 'Grenade: tap to throw, hold to aim');
+}
+// the match puts the grenade away for you: no grenades left, a gun swap, a reload, or you went down
+export function nadeAway() { setNadeOut(false); }
 function setTouchCrouch(v) {
   if (!touch) return;
   touch.crouch = !!v;
@@ -410,5 +416,5 @@ function setTouchScope(v) {
 export function showTouch(v) {
   touchOn = !!v;
   const el = document.getElementById('touch'); if (el) el.style.display = v ? 'block' : 'none';
-  if (!v && touch) { touch.joy.x = touch.joy.y = 0; touch.fire = touch.jump = false; touch.nadeHold = false; document.body.classList.remove('bf-nadeaim'); setTouchCrouch(false); setTouchScope(false); }
+  if (!v && touch) { touch.joy.x = touch.joy.y = 0; touch.fire = touch.jump = false; setNadeOut(false); setTouchCrouch(false); setTouchScope(false); }
 }

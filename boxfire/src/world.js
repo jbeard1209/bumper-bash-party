@@ -7,21 +7,22 @@ import { A } from './assets.js';
 
 const T = 4; // metres covered by one texture tile
 
+// No red or near-red on any surface, sign or light: red means an enemy and nothing else (owner's rule, Dec 26).
 // slot -> [side material, top material, tint]. Slots come from maps.js:
 // 0/1 floor, 2 walls, 3-5 structures, 6 steps/trim, 7 launch pads
 export const THEMES = {
   sunbaked: {
-    floor: ['paving', '#efe2c9'], slots: { 2: ['plaster', 'concrete', '#efe3cb'], 3: ['plaster', 'concrete', '#d9a684'], 4: ['brick', 'paving', '#f0d2b0'], 5: ['wood', 'wood', '#ffffff'], 6: ['concrete', 'concrete', '#d6cab4'] },
+    floor: ['paving', '#efe2c9'], slots: { 2: ['plaster', 'concrete', '#efe3cb'], 3: ['plaster', 'concrete', '#dcc49a'], 4: ['brick', 'paving', '#f0d2b0'], 5: ['wood', 'wood', '#ffffff'], 6: ['concrete', 'concrete', '#d6cab4'] },
     trim: ['concrete', '#ddd1bb'], outside: '#b8a68a', surround: 'town',
     sky: 'day', bgI: 1.0, envI: 0.75, sun: ['#fff0da', 2.7, [0.55, 0.85, 0.3]], hemi: ['#c4d6ea', '#8c7a62', 0.45], fog: ['#c2bcb0', 0.0032], exposure: 1.0,
   },
   frost: {
-    floor: ['concrete', '#e4eaef'], slots: { 2: ['concrete', 'concrete', '#cfd6dc'], 3: ['corrugated', 'corrugated', '#a8473a'], 4: ['corrugated', 'corrugated', '#4a6c98'], 5: ['corrugated', 'corrugated', '#c79f45'], 6: ['metal', 'metal', '#d0d4d8'] },
+    floor: ['concrete', '#e4eaef'], slots: { 2: ['concrete', 'concrete', '#cfd6dc'], 3: ['corrugated', 'corrugated', '#3f8a78'], 4: ['corrugated', 'corrugated', '#4a6c98'], 5: ['corrugated', 'corrugated', '#c79f45'], 6: ['metal', 'metal', '#d0d4d8'] },
     trim: ['metal', '#a7adb3'], outside: '#dde4ea', surround: 'yard',
     sky: 'day', bgI: 1.1, envI: 0.85, sun: ['#f2f6ff', 2.6, [-0.4, 0.62, 0.5]], hemi: ['#dbe7f3', '#8592a0', 0.6], fog: ['#c9d2db', 0.0065], exposure: 1.0,
   },
   neon: {
-    floor: ['asphalt', '#ffffff'], slots: { 2: ['brick', 'concrete', '#a8a4a6'], 3: ['concrete', 'concrete', '#a3a3ab'], 4: ['brick', 'asphalt', '#c9b6b0'], 5: ['corrugated', 'corrugated', '#6c737c'], 6: ['metal', 'metal', '#c0c4c8'] },
+    floor: ['asphalt', '#ffffff'], slots: { 2: ['brick', 'concrete', '#a8a4a6'], 3: ['concrete', 'concrete', '#a3a3ab'], 4: ['brick', 'asphalt', '#b6bcc6'], 5: ['corrugated', 'corrugated', '#6c737c'], 6: ['metal', 'metal', '#c0c4c8'] },
     trim: ['concrete', '#8f8f96'], outside: '#3a3a40', surround: 'city', neon: [3, 4, 5],
     sky: 'night', bgI: 1.0, envI: 2.2, sun: ['#a8bcff', 1.1, [0.3, 0.9, -0.5]], hemi: ['#4a5878', '#24222a', 0.9], fog: ['#161a28', 0.016], exposure: 1.15,
   },

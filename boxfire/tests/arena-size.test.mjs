@@ -4,6 +4,10 @@
 //   node boxfire/tests/arena-size.test.mjs
 import { loadMap, arenaScale, sizeName, MAP_LIST, CELL, findPath, canSee, FULL_AT, MIN_SCALE, phoneHeads } from '../src/maps.js';
 import { Game, MODES } from '../src/game.js';
+// Fixed dice (Dec 26): bot matches roll Math.random, and a check that passes 9 runs in 10 turns other games'
+// pull requests red by chance. Same deal every run; the numbers still move when the game changes.
+{ let seed = 20261226; Math.random = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
 
 let fails = 0, checks = 0;
 const ok = (cond, msg) => { checks++; if (!cond) { fails++; console.log('  ✗ ' + msg); } };

@@ -915,7 +915,7 @@ function makePickup(type) {
   if (type === 'health') {
     // a medkit case
     const caseM = new THREE.MeshStandardMaterial({ color: '#d8d6cf', roughness: 0.5 });
-    const red = new THREE.MeshStandardMaterial({ color: '#c3262b', roughness: 0.5, emissive: '#5a0808', emissiveIntensity: 0.4 });
+    const red = new THREE.MeshStandardMaterial({ color: '#1fa65a', roughness: 0.5, emissive: '#063d1c', emissiveIntensity: 0.4 }); // a green cross: red is for enemies only
     const body = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.32, 0.2), caseM); g.add(body);
     const a = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.07, 0.21), red); const b = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.22, 0.21), red);
     g.add(a, b);

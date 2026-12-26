@@ -155,6 +155,44 @@ function moveAxis(map, b, dx, dz) {
 // (Before, a grenade that hit a wall within 0.6 m of its top popped up onto the wall and carried on over.)
 // n: { x, y, z, vx, vy, vz, t, hitT } - hitT is set to the time of the first touch (the fuse runs from it).
 export const NADE_R = 0.12;
+const ROOF_ROLL = 5; // m/s a grenade skips across a roof toward the arena floor
+// Where a grenade that lands out of play goes next. map.navOk marks every cell people can walk to; for each
+// other cell this finds the next cell on the shortest way down to one (never uphill). dist -1 = no way off
+// (a walled-in roof or sealed yard): a grenade that lands there is a dud.
+function offPlay(map) {
+  if (map._off !== undefined) return map._off;
+  if (!map.navOk) return (map._off = null); // hand-built test maps: no rule
+  const N = map.W * map.D, dist = new Int16Array(N).fill(-1), to = new Int32Array(N).fill(-1), q = [];
+  for (let i = 0; i < N; i++) if (map.navOk[i]) { dist[i] = 0; q.push(i); }
+  for (let k = 0; k < q.length; k++) {
+    const a = q[k], ax = a % map.W, az = (a / map.W) | 0;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const bx = ax + dx, bz = az + dz; if (bx < 0 || bz < 0 || bx >= map.W || bz >= map.D) continue;
+      const b = bz * map.W + bx;
+      if (dist[b] >= 0 || map.h[a] > map.h[b] + 0.05) continue; // b -> a must be level or down
+      dist[b] = dist[a] + 1; to[b] = a; q.push(b);
+    }
+  }
+  return (map._off = { dist, to });
+}
+// the cell whose top the grenade is touching (the highest of the cells under it)
+function topCell(map, x, z, g) {
+  const x0 = Math.floor((x - NADE_R) / CELL), x1 = Math.floor((x + NADE_R) / CELL), z0 = Math.floor((z - NADE_R) / CELL), z1 = Math.floor((z + NADE_R) / CELL);
+  for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) if (cx >= 0 && cz >= 0 && cx < map.W && cz < map.D && map.h[cz * map.W + cx] === g) return cz * map.W + cx;
+  return Math.max(0, Math.min(map.D - 1, Math.floor(z / CELL))) * map.W + Math.max(0, Math.min(map.W - 1, Math.floor(x / CELL)));
+}
+// Is it time for this grenade to burst? 'boom', 'wait' (its fuse is up but it is over a roof or outside the
+// arena: it bursts the moment it is back over ground people can stand on) or 'dud' (it can never get back).
+// The match and the landing preview both ask this, so the preview shows the truth.
+export function nadeDue(map, n, fuse, maxFuse) {
+  if (n.dud) return 'dud';
+  if (!(n.t >= maxFuse || (n.hitT !== undefined && n.t - n.hitT >= fuse))) return null;
+  if (!map.navOk) return 'boom';
+  const cx = Math.floor(n.x / CELL), cz = Math.floor(n.z / CELL);
+  const inPlay = cx >= 0 && cz >= 0 && cx < map.W && cz < map.D && map.navOk[cz * map.W + cx] && n.y - NADE_R - map.h[cz * map.W + cx] < 4;
+  if (inPlay) return 'boom';
+  return n.t >= maxFuse + 3 ? 'dud' : 'wait';
+}
 export function stepNade(map, n, dt, grav) {
   const speed = Math.hypot(n.vx, n.vy, n.vz) + grav * dt;
   const steps = Math.max(1, Math.min(40, Math.ceil((speed * dt) / 0.15)));
@@ -171,9 +209,21 @@ export function stepNade(map, n, dt, grav) {
     n.y += n.vy * h;
     const g = groundAt(map, n.x, n.z, NADE_R);
     if (n.y - NADE_R < g) { // came down on a top (floor, crate, wall top): bounce, losing most of the speed
-      if (n.hitT === undefined) n.hitT = n.t;
-      n.y = g + NADE_R; n.vy = Math.abs(n.vy) * 0.38; n.vx *= 0.72; n.vz *= 0.72;
-      if (n.vy < 1) n.vy = 0;
+      const off = offPlay(map), ci = off ? topCell(map, n.x, n.z, g) : -1;
+      if (off && !map.navOk[ci]) {
+        // a roof, a wall top or ground outside the arena: nobody can stand here, so a grenade never rests or
+        // bursts here. It skips on toward the nearest place people can be, and its fuse starts over there.
+        n.y = g + NADE_R; n.hitT = undefined; n.roof = (n.roof || 0) + 1;
+        if (off.dist[ci] < 0 || n.roof > 60) { n.dud = true; n.vx = n.vy = n.vz = 0; }
+        else {
+          const to = off.to[ci], tx = ((to % map.W) + 0.5) * CELL - n.x, tz = (Math.floor(to / map.W) + 0.5) * CELL - n.z, d = Math.hypot(tx, tz) || 1;
+          n.vx = (tx / d) * ROOF_ROLL; n.vz = (tz / d) * ROOF_ROLL; n.vy = Math.max(Math.abs(n.vy) * 0.38, 2);
+        }
+      } else {
+        if (n.hitT === undefined) n.hitT = n.t;
+        n.y = g + NADE_R; n.vy = Math.abs(n.vy) * 0.38; n.vx *= 0.72; n.vz *= 0.72;
+        if (n.vy < 1) n.vy = 0;
+      }
     }
     n.t += h;
   }
