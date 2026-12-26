@@ -418,7 +418,7 @@ body.bf-squad #t-order { display: block; }
   #t-scope { right: 128px; bottom: 108px; width: 70px; height: 70px; font-size: 13px; }
   #t-jump { right: 124px; bottom: 18px; width: 68px; height: 68px; font-size: 12px; }
   .tbtn.sm { width: 42px; height: 42px; font-size: 14px; }
-  #t-reload { right: 206px; bottom: 22px; width: 56px; height: 56px; font-size: 17px; }
+  #t-reload { right: 206px; bottom: 22px; width: 56px; height: 56px; font-size: 10.5px; letter-spacing: 0; }
   /* grenade: bottom row, away from where the turning thumb rests and swipes */
   #t-nade { right: 274px; bottom: 22px; width: 56px; height: 56px; font-size: 20px; }
   #t-more { right: 212px; bottom: 96px; width: 40px; height: 40px; }
@@ -582,3 +582,6 @@ body.bf-cards #touch, body.bf-cards #countdown, body.bf-cards #death, body.bf-ca
 body.bf-rewatch #hud > :not(#feed):not(#crosshair) { display: none !important; }
 body.bf-rewatch #feed { top: 64px; }
 #hud.replaying #minimap, #hud.replaying #spawnprot, #hud.replaying #hpbox, #hud.replaying #ammobox, #hud.replaying #feed, #hud.replaying #badges, #hud.replaying #kit, #hud.replaying #slots, #hud.replaying #streakbar { display: none; }
+
+/* the phone reload button says RELOAD, not the keyboard letter R */
+#t-reload { font-size: 11px; letter-spacing: 0; }
