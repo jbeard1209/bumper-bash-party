@@ -481,3 +481,19 @@ body.bf-upright .tut { display: none !important; }
 
 /* tutorial: no mode briefing and no weapon picker over the lesson card */
 body.bf-tut #brief, body.bf-tut #death-loadout { display: none !important; }
+
+/* Dec 26: armour as its own number beside health ("100 +40"), big Showdown counts, Hill Hold status line */
+#hpbox { grid-template-columns: auto 64px auto; }
+#arm-num { grid-column: 3; grid-row: 1 / span 2; font-size: 24px; font-weight: 900; color: var(--teal); font-variant-numeric: tabular-nums; align-self: center; }
+#arm-num:empty { display: none; }
+#topbar .sdbig { display: inline-flex; flex-direction: column; align-items: center; line-height: 1; padding: 2px 10px; border-radius: 10px; background: rgba(0,0,0,0.45); }
+#topbar .sdbig b { font-size: 30px; font-weight: 900; color: #fff; }
+#topbar .sdbig.k b { color: var(--green); }
+#topbar .sdbig small { font-size: 9px; font-weight: 800; letter-spacing: 0.1em; opacity: 0.85; }
+#topbar .sub.hill { display: flex; gap: 10px; justify-content: center; align-items: center; }
+#topbar .hz { padding: 3px 10px; border-radius: 8px; background: rgba(0,0,0,0.6); color: #fff; font-weight: 900; letter-spacing: 0.04em; }
+#topbar .hz.in { background: #1f9d47; }
+#topbar .hz.con { background: #c98a00; }
+#topbar .hz.foe { background: #c22f3d; }
+#topbar .hz.soon { background: #fff; color: #111; font-style: normal; }
+@media (max-height: 480px) { #topbar .sdbig b { font-size: 22px; } #arm-num { font-size: 20px; } }

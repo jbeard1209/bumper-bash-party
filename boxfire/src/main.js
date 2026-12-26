@@ -3,7 +3,7 @@ import { Renderer, isTouch, QUALITY, botSub } from './render.js';
 import { BOT_STYLES } from './bots.js';
 import { loadAll } from './assets.js';
 import { loadMap, MAP_LIST, CELL, remixCode, remixSeed, newRemixSeed, arenaScale, sizeName, phoneHeads } from './maps.js';
-import { Game, MODES, TEAM_COLORS, TEAM_NAMES, bountyOf, pickMvp, hasKillCam } from './game.js';
+import { Game, MODES, TEAM_COLORS, TEAM_NAMES, bountyOf, pickMvp, hasKillCam, bountyReward, POINTS, ARMOUR, CAMP, HILL, inHill } from './game.js';
 import { WEAPONS, LOADOUTS, LADDER, NADE, DASH } from './weapons.js';
 import { knockback } from './game.js';
 import { canSee, rayMap, heightAt } from './maps.js';
@@ -162,7 +162,7 @@ function headCount(setup, humans) {
 // arena size for this match: fitted to the head count unless the setup asks for the full arena
 // On a phone the arena is cut a step tighter (sized as if for about a third fewer players): enemies are
 // small on that screen, so shorter sight lines matter more than room to roam.
-const sizeFor = (setup, humans) => { const n = headCount(setup, humans); return setup.arena === 'full' ? 1 : arenaScale(isTouch ? phoneHeads(n) : n, setup.mode); };
+const sizeFor = (setup, humans) => { const n = headCount(setup, humans); return setup.arena === 'full' ? 1 : arenaScale(isTouch ? phoneHeads(n) : n, setup.mode, setup.map); };
 
 function makeGame(setup, seed, authority) {
   stopTutor();
@@ -270,7 +270,7 @@ function tutPlaceMe(g) {
 function startTutorial() {
   initAudio();
   S.role = 'solo'; S.myId = TUT_YOU; S.seed = 7;
-  const g = makeGame({ ...S.setup, mode: 'frenzy', map: 'sunbaked', bots: 1, watch: false, goalScale: 50, scale: arenaScale(2, 'frenzy') }, S.seed, true);
+  const g = makeGame({ ...S.setup, mode: 'frenzy', map: 'sunbaked', bots: 1, watch: false, goalScale: 50, scale: arenaScale(2, 'frenzy', 'sunbaked') }, S.seed, true);
   g.addPlayer({ id: TUT_YOU, name: settings.name || 'You', kind: 'local', loadout: 'rifle' });
   const bot = g.addPlayer({ id: TUT_BOT, name: 'Target Bot', kind: 'bot', loadout: 'pistol' });
   bot.respawnT = 1e9; // it shows up when a lesson needs it
@@ -471,7 +471,7 @@ function applySnap(d) {
   const g = S.game;
   if (!g) return;
   g.time = d.time; g.countdown = d.cd; g.over = d.over;
-  g.hillIdx = d.hill; g.hillT = d.hillT; g.hillOwner = d.owner; g.teamScore = d.ts;
+  g.hillIdx = d.hill; g.hillT = d.hillT; g.hillNext = d.hn >= 0 ? d.hn : null; g.hillOwner = d.owner; g.teamScore = d.ts;
   if (d.rd) { [g.round, g.attack, g.roundT, g.plantP, g.planted, g.bombT, g.defuseP, g.roundEndT] = d.rd; g.planted = !!g.planted; }
   if (d.sd) {
     const [n, endT, t, x, z, r0, r1] = d.sd;
@@ -488,7 +488,7 @@ function applySnap(d) {
     if (!p) p = g.addPlayer({ id: s.id, name: s.n, kind: s.id === S.myId ? 'local' : s.k === 'b' ? 'remoteBot' : 'remote' });
     p.name = s.n; p.color = s.c; p.team = s.tm; if (s.bs) { p.style = s.bs; p.skill = s.bl; }
     p.score = s.s; p.kills = s.ki; p.deaths = s.de; p.dmg = s.dm || 0; p.assists = s.as || 0; p.markT = s.mk ? 1 : 0; p.markTeam = s.mk ? s.mk - 2 : -1; p.tier = s.ti; p.leader = !!s.l; p.overdriveT = s.od ? 1 : 0;
-    p.respawnT = s.rs; p.rung = s.rg; p.rungKills = s.rk;
+    p.respawnT = s.rs; p.rung = s.rg; p.rungKills = s.rk; p.duoBack = !!s.db;
     p.spawnShield = s.ss ? 1 : 0; p.shield = s.sh || 0; p.streak = s.sk || 0; p.nades = s.nd ?? p.nades; p.radarT = s.rd ? 1 : 0; p.pingT = s.pg ? 1 : 0; p.level = s.lv || 1;
     if (p.id === S.myId) {
       p.hp = s.hp;
@@ -510,7 +510,7 @@ function sweepAvatars(g) {
 }
 
 const FEED_W = { nade: 'Grenade' };
-const STREAK_TEXT = { radar: ['RADAR ONLINE', 'enemies show on your map for 12s'], shield: ['OVERSHIELD', '+50 shield'], hyper: ['HYPER MODE', 'faster and harder hits for 12s'] };
+const STREAK_TEXT = { radar: ['RADAR ONLINE', 'enemies show on your map for 12s'], shield: ['ARMOUR', `+${ARMOUR} on top of your health`], hyper: ['HYPER MODE', 'faster and harder hits for 12s'] };
 
 // ------------------------------------------------------------------ events (visual + sound)
 const feed = $('#feed');
@@ -597,8 +597,10 @@ function handleEvent(e, demo) {
         e.bounty ? sfx.bounty() : sfx.kill();
         rumble(e.head ? 0.7 : 0.55, 130);
         if (S.role === 'solo') stop.trigger(e.head ? 0.09 : 0.06, 0.2); // Vlambeer-style "sleep" on the kill
-        const words = e.bounty ? `★ BOUNTY CLAIMED ${g.mode.br ? '· HEALED' : g.s.mode === 'ladder' ? '· NEXT GUN' : g.s.mode === 'hill' ? `+${5 * (e.bounty - 1)} PTS` : `+${e.bounty}`}` : e.w === 'nade' ? 'BOOM · KNOCKOUT' : e.head ? 'HEADSHOT KNOCKOUT' : 'KNOCKOUT';
-        centerPop(`${words}<small>${esc(v ? v.name : '')}</small>`, e.bounty ? 'gold' : '');
+        // one line says what the knockout was, the small line under it what it gave you
+        const words = e.bounty ? `★ BOUNTY · ${bountyReward(g.s.mode, e.bounty)}` : e.rev ? 'REVENGE' : e.w === 'nade' ? 'BOOM · KNOCKOUT' : e.head ? 'HEADSHOT KNOCKOUT' : 'KNOCKOUT';
+        const gain = [esc(v ? v.name : ''), e.rev && e.bounty ? 'REVENGE' : '', e.rev && g.s.mode === 'frenzy' ? `+${POINTS.revenge} points` : '', g.mode.br ? 'FULL HEAL' : ''].filter(Boolean).join(' · ');
+        centerPop(`${words}<small>${gain}</small>`, e.bounty || e.rev ? 'gold' : '');
       }
       if (e.vic === S.myId) { S.killer = a && a !== v ? a.name : null; S.killerSide = a && a !== v && me ? sideWord(me, S.cam.yaw, a.x, a.z) : ''; if (a && a !== v && me) showHurtDir(a, me, true); sfx.death(); rumble(1, 280); if (me) me.alive = false; startKillCam(g, e); }
       break;
@@ -627,17 +629,27 @@ function handleEvent(e, demo) {
     }
     case 'rung': if (!demo && e.id === S.myId) { const p = g.byId(S.myId); if (p) { p.weapon = e.w; p.ammo = WEAPONS[e.w].mag; p.reloadT = 0; } sfx.rung(); centerPop(`NEW GUN<small>${WEAPONS[e.w].name}</small>`, 'teal'); } break;
     case 'msg': if (!demo) toast(e.text); break;
+    case 'camp': if (!demo) {
+      // two knockouts from one spot: the map gives the spot away for a few seconds (holding an angle is fine, just not free)
+      const p = g.byId(e.id);
+      if (p) p.pingT = Math.max(p.pingT || 0, CAMP.show);
+      if (e.id === S.myId) toast(`Spotted! ${e.n} knockouts from one spot: you show on every map for ${CAMP.show}s`);
+      else if (p && me && g.enemies(me, p)) toast(`${p.name} is holding one spot: on your map now`);
+    } break;
+    case 'hillSoon': if (!demo) { g.hillNext = e.i; toast(`Zone moves in ${e.t}s: the next spot is marked`); } break;
     case 'bountyUp': if (!demo) {
       const p = g.byId(e.id);
-      if (e.id === S.myId) centerPop(`★ BOUNTY ${e.n}<small>you're worth ${e.n} now${e.n >= 3 ? ' and everyone can see you through walls' : ''}</small>`, 'gold');
-      else if (p) toast(`★ ${p.name} has a bounty of ${e.n}${e.n >= 3 ? ', marked through walls' : ''}`);
+      if (e.id === S.myId) centerPop(`★ BOUNTY ON YOU<small>${Math.max(2, (me && me.streak) || 2)} knockouts in a row: whoever stops you gets ${bountyReward(g.s.mode, e.n).toLowerCase()}${e.n >= 3 ? ' · you show through walls' : ''}</small>`, 'gold');
+      else if (p && me && g.enemies(me, p)) toast(`★ Bounty on ${p.name}: stop them for ${bountyReward(g.s.mode, e.n).toLowerCase()}`);
     } break;
-    case 'sdRound': if (!demo) { S.specOn = false; centerPop(`ROUND ${e.n}<small>last one standing wins · stay inside the storm circle</small>`, 'gold big'); sfx.countdown(false); } break;
+    case 'sdRound': if (!demo) { S.specOn = false; centerPop(`ROUND ${e.n}<small>${g.mode.duo ? 'last team standing wins' : 'last one standing wins'} · stay inside the storm circle</small>`, 'gold big'); sfx.countdown(false); } break;
     case 'sdEnd': if (!demo) {
       const w = e.id != null ? g.byId(e.id) : null;
-      const mine = e.id === S.myId;
+      const mine = e.id === S.myId || (g.mode.duo && me && w && w.team === me.team);
       if (w && w.score >= g.goal) break; // the match is over: the end screen says it
-      centerPop(mine ? `ROUND WON<small>last one standing · ${w.score} of ${g.goal}</small>` : w ? `${esc(w.name)} WINS ROUND ${e.n}<small>last one standing</small>` : `NOBODY LEFT<small>round ${e.n} is a draw</small>`, mine ? 'green big' : 'gold');
+      const names = w ? (g.mode.duo ? g.players.filter((q) => q.team === w.team).map((q) => esc(q.name)).join(' + ') : esc(w.name)) : '';
+      const how = g.mode.duo ? 'last team standing' : 'last one standing';
+      centerPop(mine ? `ROUND WON<small>${how} · ${w.score} of ${g.goal}</small>` : w ? `${names} WIN${g.mode.duo ? '' : 'S'} ROUND ${e.n}<small>${how}</small>` : `NOBODY LEFT<small>round ${e.n} is a draw</small>`, mine ? 'green big' : 'gold');
       if (mine) sfx.streak();
       startReplay(g);
     } break;
@@ -675,7 +687,7 @@ function handleEvent(e, demo) {
     case 'streak': {
       if (demo) break;
       const p = g.byId(e.id);
-      if (e.id === S.myId) { S.stats.streaks++; sfx.streak(); const [a, b] = STREAK_TEXT[e.kind]; centerPop(`${e.n} STREAK · ${a}<small>${b}</small>`, 'teal'); if (e.kind === 'shield' && me) me.shield = 50; if (e.kind === 'radar' && me) me.radarT = 12; }
+      if (e.id === S.myId) { S.stats.streaks++; sfx.streak(); const [a, b] = STREAK_TEXT[e.kind]; centerPop(`${e.n} STREAK · ${a}<small>${b}</small>`, 'teal'); if (e.kind === 'shield' && me) me.shield = ARMOUR; if (e.kind === 'radar' && me) me.radarT = 12; }
       else if (p) toast(`${p.name} is on a ${e.n} streak!`);
       break;
     }
@@ -803,7 +815,7 @@ function runGame(dt, t) {
   if (S.replay && (g.over || (skipNow && !S.skipHeld))) endReplay();
   S.skipHeld = skipNow;
   const rview = S.replay ? replayFrame(g, dt, t) : null;
-  if (!rview) { const me = g.byId(S.myId); for (const p of g.players) { p.isMe = p.id === S.myId; p.enemyOfMe = !!me && p !== me && g.enemies(me, p); p.mateOfMe = !!me && p !== me && g.mode.teams && p.team === me.team && p.alive; p.markedForMe = p.enemyOfMe && p.markT > 0 && p.alive && (g.mode.teams ? p.markTeam === me.team : false); p.bounty = g.bountyOn ? bountyOf(p) : 1; R.updateAvatar(p, dt, t, !p.enemyOfMe || tagSeen(g, p, t)); } }
+  if (!rview) { const me = g.byId(S.myId); for (const p of g.players) { p.isMe = p.id === S.myId; p.enemyOfMe = !!me && p !== me && g.enemies(me, p); p.mateOfMe = !!me && g.mates(me, p) && p.alive; p.markedForMe = p.enemyOfMe && p.markT > 0 && p.alive && (g.mode.teams ? p.markTeam === me.team : false); p.bounty = g.bountyOn ? bountyOf(p) : 1; R.updateAvatar(p, dt, t, !p.enemyOfMe || tagSeen(g, p, t)); } }
   recordFrame(g);
   if (!S.orderChip && S.view === 'play' && !S.watch) { // show the squad order chip once there are bot teammates
     const meP = g.byId(S.myId);
@@ -815,7 +827,7 @@ function runGame(dt, t) {
   }
   { const me = g.byId(S.myId); if (me && me.alive) otherFootsteps(g, me, dt); }
   if (S.host || S.role === 'solo') sweepAvatars(g);
-  R.setHill(g.currentHill(), hillColor(g));
+  R.setHill(g.currentHill(), hillColor(g), g.s.mode === 'hill' && g.hillNext != null ? g.map.hills[g.hillNext] : null);
   R.setStorm(g.mode.br && g.storm && g.sdRound ? g.storm : null);
   const spectating = spectateCheck(g, me, inp, dt);
   const view = rview || (g.over && S.endInfo ? endView(g, dt) : S.watch || spectating ? watchView(g, dt) : cameraView(g, me, dt, inp));
@@ -1217,8 +1229,9 @@ function objectiveText(g) {
     case 'squad': return `Two teams. Every elimination scores for your team. First team to ${goal} wins.`;
     case 'defuse': return `Siege-style rounds with one life each. Attackers: stand in the glowing site for ${3} s to plant the charge, then guard it. Defenders: hold the site, or stand in it ${8} s to defuse. Sides swap every round. First to ${goal} rounds wins.`;
     case 'siege': return `Co-op! Survive ${goal} waves of bots together. Your team shares ❤ lives: each knockout costs one, each cleared wave gives one back. Run out with everyone down and the siege is lost.`;
-    case 'showdown': return `Everyone for themselves with one life per round. A storm closes in on a random spot: stay inside the circle. Last one standing wins the round, first to ${goal} round wins takes the match. Knockouts heal you.`;
-    default: return `Everyone for themselves. First to ${goal} points wins. Get 2 kills in a row and you carry a ★ bounty: whoever takes you down scores your bounty.`;
+    case 'showdown': return `Everyone for themselves with one life per round. A storm closes in on a random spot: stay inside the circle. You heal back half of every hit you take by yourself; the other half only comes back from a med kit or a knockout, and a knockout heals you fully. Last one standing wins the round, first to ${goal} round wins takes the match.`;
+    case 'duos': return `Showdown in teams of two. If you are knocked out you come back beside your partner after a few seconds (longer each time), as long as they are still standing. Both down and your team is out. Last team standing wins the round, first to ${goal} round wins takes the match.`;
+    default: return `Everyone for themselves, on points. Every point of damage is a point, a knockout is +${POINTS.kill}, an assist +${POINTS.assist}, and being knocked out costs you ${-POINTS.death}. First to ${goal} wins. Two knockouts in a row and you carry a ★ bounty: whoever stops you gets bonus points.`;
   }
 }
 const PAD_CHIPS = [['L stick', 'move'], ['R stick', 'look'], ['RT', 'shoot'], ['LT', 'aim'], ['X', 'reload'], ['L3', 'sprint'], ['A', 'jump'], ['B', 'crouch'], ['RB', 'grenade'], ['LB', 'dash'], ['Y', 'swap gun']];
@@ -1339,9 +1352,10 @@ function updateHUD(g, me, dt, inp) {
     const t = g.planted ? `<b class="bomb">CHARGE ${Math.ceil(g.bombT || 0)}s</b>` : `${Math.floor((g.roundT || 0) / 60)}:${String(Math.floor((g.roundT || 0) % 60)).padStart(2, '0')}`;
     mid = `<span class="team" style="--c:${TEAM_COLORS[0]}">${g.teamScore[0]}</span><span class="goal">Round ${g.round || 1} · ${atk ? 'attack' : 'defend'} · ${t}</span><span class="team" style="--c:${TEAM_COLORS[1]}">${g.teamScore[1]}</span>`;
   } else if (g.mode.br) {
-    const alive = g.players.filter((q) => q.alive).length;
+    // the two numbers that matter in Showdown, big: how many are left, and your knockouts
+    const alive = g.mode.duo ? new Set(g.players.filter((q) => q.alive).map((q) => q.team)).size : g.players.filter((q) => q.alive).length;
     const st = g.storm && g.sdT !== undefined ? (g.sdEndT > 0 ? 'next round soon' : g.sdT < 20 ? `storm in ${Math.ceil(20 - g.sdT)}s` : 'storm closing') : '';
-    mid = `<span class="me"><small>${S.watch ? '🎥 ' + esc(me.name) : 'You'}</small> <b>${me.score}</b><small>of ${g.goal} wins</small></span><span class="goal">Round ${g.sdRound || 1} · <b>${alive}</b> left · ${st}</span>`;
+    mid = `<span class="sdbig"><b>${alive}</b><small>${g.mode.duo ? 'TEAMS' : 'PLAYERS'} LEFT</small></span><span class="sdbig k"><b>${me.kills}</b><small>${S.watch ? 'KNOCKOUTS' : 'YOUR KNOCKOUTS'}</small></span><span class="me"><small>${S.watch ? '🎥 ' + esc(me.name) : 'You'}</small> <b>${me.score}</b><small>of ${g.goal} wins</small></span><span class="goal">Round ${g.sdRound || 1} · ${st}</span>`;
     const top = [...g.players].sort((a, b) => b.score - a.score)[0];
     if (top && top.score > 0) mid += `<span class="lead" style="--c:${top.color}"><small>LEADER</small> ♛ <em>${top === me && !S.watch ? 'You' : esc(top.name)}</em> <b>${top.score}</b></span>`;
   } else if (g.mode.coop) {
@@ -1365,8 +1379,12 @@ function updateHUD(g, me, dt, inp) {
   let extra = '';
   if (g.s.mode === 'hill') {
     const o = g.hillOwner;
-    const who = o === null || o === undefined ? 'Empty' : o === -1 ? 'Contested!' : o === S.myId ? 'You hold it!' : esc(g.byId(o)?.name || '?') + ' holds it';
-    extra = `<div class="sub">Hill: ${who} · moves in ${Math.ceil(g.hillT)}s</div>`;
+    // one clear line: are you scoring, and if not, why not and how far the zone is
+    const h = g.currentHill(), inside = me.alive && h && inHill(h, me), dist = h ? Math.max(0, Math.round(Math.hypot(me.x - h.x, me.z - h.z) - h.r)) : 0;
+    const where = h && me.alive && !inside ? ` · ${dist} m ${sideWord(me, S.cam.yaw, h.x, h.z)}` : '';
+    const who = inside && o === S.myId ? `<b class="hz in">IN THE ZONE · SCORING</b>` : inside && o === -1 ? `<b class="hz con">CONTESTED · clear them out to score</b>`
+      : o === null || o === undefined ? `<b class="hz">ZONE EMPTY${where}</b>` : o === -1 ? `<b class="hz con">ZONE CONTESTED${where}</b>` : `<b class="hz foe">${esc(g.byId(o)?.name || '?')} IS SCORING${where}</b>`;
+    extra = `<div class="sub hill">${who}<span>${g.hillT <= HILL.warn ? `<i class="hz soon">moves in ${Math.ceil(g.hillT)}s</i>` : `moves in ${Math.ceil(g.hillT)}s`}</span></div>`;
   }
   if (g.mode.rounds) {
     // plant / defuse progress in 10% steps (so the bar isn't rebuilt every frame)
@@ -1397,7 +1415,7 @@ function updateHUD(g, me, dt, inp) {
   let b = '';
   if (me.tier > 0) b += `<div class="badge under">UNDERDOG ${'▲'.repeat(me.tier)}<small>+${me.tier * 15}% damage · faster respawn</small></div>`;
   if (me.leader) b += `<div class="badge leader">♛ YOU'RE THE LEADER<small>everyone can see your crown</small></div>`;
-  if (g.bountyOn && me.alive && bountyOf(me) >= 2) { const n = bountyOf(me); b += `<div class="badge bounty">★ BOUNTY ${n}<small>you're worth ${n}${n >= 3 ? ' · seen through walls' : ''}</small></div>`; }
+  if (g.bountyOn && me.alive && bountyOf(me) >= 2) { const n = bountyOf(me); b += `<div class="badge bounty">★ BOUNTY ON YOU<small>stopping you gives ${bountyReward(g.s.mode, n).toLowerCase()}${n >= 3 ? ' · seen through walls' : ''}</small></div>`; }
   if (me.overdriveT > 0) b += `<div class="badge od">OVERDRIVE</div>`;
   if (badges.innerHTML !== b) badges.innerHTML = b;
 
@@ -1408,7 +1426,7 @@ function updateHUD(g, me, dt, inp) {
     const first = !me.deaths && !S.killer && !me.life;
     setText(deathTitle, first ? 'Get ready' : S.killer ? `Taken out by ${S.killer}${S.killerSide ? ' · from ' + S.killerSide : ''}` : 'You fell!');
     const who = S.specOn && S.watchId != null ? g.byId(S.watchId) : null;
-    setText(deathTimer, who ? `Watching ${who.name} · shoot or jump for the next player` : g.mode.br ? 'Out until the next round.' : g.mode.rounds ? 'Out until the next round. Your team can still win it.' : first ? 'Dropping in…' : me.respawnT > 0 ? `Back in ${Math.max(0, me.respawnT).toFixed(1)}s` : 'Respawning…');
+    setText(deathTimer, who ? `Watching ${who.name} · shoot or jump for the next player` : g.mode.duo && me.duoBack && me.respawnT < 900 ? `Back beside your partner in ${Math.max(0, me.respawnT).toFixed(0)}s, if they stay up` : g.mode.br ? 'Out until the next round.' : g.mode.rounds ? 'Out until the next round. Your team can still win it.' : first ? 'Dropping in…' : me.respawnT > 0 ? `Back in ${Math.max(0, me.respawnT).toFixed(1)}s` : 'Respawning…');
     renderLoadoutPicker($('#death-loadout'), g);
   } else death.classList.toggle('hidden', true);
 
@@ -1423,11 +1441,15 @@ function updateHUD(g, me, dt, inp) {
 }
 
 // ------------------------------------------------------------------ gear, streaks, minimap
+const armNum = $('#arm-num');
 const speedEl = $('#speedlines'), kitEl = $('#kit'), slotsEl = $('#slots'), shieldEl = $('#shield i'), streakEl = $('#streakbar');
 let kitKey = '';
 function updateKitHUD(g, me) {
+  // armour: a separate "+40" beside the health number (100 +40), and a bar under the health bar
   shieldEl.parentElement.style.display = me.shield > 0 ? 'block' : 'none';
-  shieldEl.style.width = Math.min(100, me.shield * 2) + '%';
+  shieldEl.style.width = Math.min(100, (me.shield / ARMOUR) * 100) + '%';
+  const arm = me.shield > 0 ? '+' + Math.ceil(me.shield) : '';
+  if (armNum.textContent !== arm) armNum.textContent = arm;
   const dashPct = me.dashCd > 0 ? (1 - me.dashCd / DASH.cd) * 100 : 100;
   const key = `${me.slots.join()}|${me.slot}|${me.nades}|${Math.round(dashPct / 5)}|${me.streak}`;
   if (key === kitKey) return;
@@ -1467,7 +1489,13 @@ function drawMinimap(g, me) {
   mmx.globalAlpha = 1;
   const P = (x, z) => [ox + x * sc, oy + z * sc];
   const hill = g.currentHill();
-  if (hill) { const [x, y] = P(hill.x, hill.z); mmx.strokeStyle = '#fff'; mmx.lineWidth = 3; mmx.beginPath(); mmx.arc(x, y, hill.r * sc, 0, 7); mmx.stroke(); }
+  if (hill) { // filled in the holder's colour, so the map shows where the zone is and whose it is
+    const [x, y] = P(hill.x, hill.z), col = hillColor(g);
+    mmx.globalAlpha = 0.45; mmx.fillStyle = col; mmx.beginPath(); mmx.arc(x, y, hill.r * sc, 0, 7); mmx.fill(); mmx.globalAlpha = 1;
+    mmx.strokeStyle = col; mmx.lineWidth = 3; mmx.beginPath(); mmx.arc(x, y, hill.r * sc, 0, 7); mmx.stroke();
+    const nx = g.s.mode === 'hill' && g.hillNext != null ? g.map.hills[g.hillNext] : null;
+    if (nx) { const [a, b] = P(nx.x, nx.z); mmx.setLineDash([4, 4]); mmx.strokeStyle = '#fff'; mmx.lineWidth = 2; mmx.beginPath(); mmx.arc(a, b, nx.r * sc, 0, 7); mmx.stroke(); mmx.setLineDash([]); }
+  }
   if (g.mode.br && g.storm && g.sdRound) {
     const [x, y] = P(g.storm.x, g.storm.z);
     const rr = Math.max(0, g.storm.r) * sc; mmx.save(); mmx.fillStyle = 'rgba(150,60,220,0.45)'; mmx.beginPath(); mmx.rect(0, 0, W, H); mmx.moveTo(x + rr, y); mmx.arc(x, y, rr, 0, Math.PI * 2); mmx.fill('evenodd'); mmx.restore();
@@ -1514,6 +1542,9 @@ function scoreboardHTML(g) {
   let body = '';
   if (g.mode.teams) {
     for (const t of [0, 1]) body += `<tr class="th"><td colspan="6" style="color:${TEAM_COLORS[t]}">${TEAM_NAMES[t]} · ${g.teamScore[t]}</td></tr>` + rows.filter((p) => p.team === t).map(row).join('');
+  } else if (g.mode.duo) {
+    const teams = [...new Set(rows.map((p) => p.team))];
+    for (const t of teams) { const pair = rows.filter((p) => p.team === t); body += `<tr class="th"><td colspan="6" style="color:${pair[0].color}">${pair.map((p) => esc(p.name)).join(' + ')} · ${pair[0].score} round${pair[0].score === 1 ? '' : 's'}</td></tr>` + pair.map(row).join(''); }
   } else body = rows.map(row).join('');
   return `<table><thead><tr><th>Player</th><th>${scoreName}</th><th>Kills</th><th>Assists</th><th>Deaths</th><th>Damage</th></tr></thead><tbody>${body}</tbody></table>`;
 }
@@ -1611,7 +1642,7 @@ function endMatch(e) {
     S.view = 'end'; releaseLock(); showTouch(false); renderScreen();
   }, 3400);
   releaseLock(); showTouch(false);
-  const title = g.mode.coop ? (e.team === 0 ? 'SIEGE SURVIVED!' : `Overrun on wave ${g.wave}`) : e.team !== undefined ? `${TEAM_NAMES[e.team]} team wins!` : (e.id === S.myId ? 'You win!' : `${esc(g.byId(e.id)?.name || '?')} wins!`);
+  const title = g.mode.coop ? (e.team === 0 ? 'SIEGE SURVIVED!' : `Overrun on wave ${g.wave}`) : e.team !== undefined ? `${TEAM_NAMES[e.team]} team wins!` : g.mode.duo ? `${g.players.filter((q) => q.team === e.pair).map((q) => (q.id === S.myId ? 'You' : esc(q.name))).join(' + ')} win!` : (e.id === S.myId ? 'You win!' : `${esc(g.byId(e.id)?.name || '?')} wins!`);
   centerPop(title, 'gold big');
 }
 
@@ -1959,7 +1990,9 @@ function openHelp() {
     <p>You get 2 grenades per life. A grenade goes off just after it lands, and a close one is a knockout. Jump on your own grenade to rocket-jump. Kill streaks give rewards: 3 kills shows enemies on your map, 5 gives an overshield, 7 gives Hyper mode. Enemies also show on the map for a moment when they shoot.</p>
     <h3>Catch-up</h3>
     <p>If you fall behind you become an <b>Underdog</b>: up to +30% damage and faster respawns. The leader wears a gold crown that shows through walls.</p>
-    <p><b>★ Bounty</b> (Frenzy, Squad Clash, Hill Hold, Weapon Ladder, Showdown): 2 kills in a row and a gold star badge appears over your head, and it grows every 2 kills (up to 5). From 3 up it shows through walls. Take down someone with a bounty for extra points (Hill Hold: bonus points, Ladder: straight to the next gun, Showdown: a full heal and armour).</p>
+    <p><b>★ Bounty</b> (Frenzy, Squad Clash, Showdown): 2 knockouts in a row and a gold star appears over your head; it grows every 2 knockouts (up to 5), and from 3 up it shows through walls. Stop someone who carries one and you get a bonus: Frenzy +${POINTS.star} points a star, Squad Clash one extra point for your team, Showdown +${ARMOUR} armour.</p>
+    <p><b>Armour</b> is always +${ARMOUR} on top of your 100 health, shown as a second number beside it. It takes hits first and does not heal back.</p>
+    <p><b>Holding a spot</b> is fair play, but after 2 knockouts from the same place you show on everyone's map for ${CAMP.show} seconds.</p>
     <h3>Pickups</h3>
     <p>Green crosses heal. The gold gem gives <b>Overdrive</b>: faster and harder-hitting for 12 seconds.</p>
     <p class="note">On a phone or tablet: left thumb moves, drag on the right to look, big button fires.</p>
