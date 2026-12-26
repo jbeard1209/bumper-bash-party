@@ -67,6 +67,7 @@ jobs:
           node boxfire/tests/spawns.test.mjs
           node boxfire/tests/modes.test.mjs
           node boxfire/tests/gear.test.mjs
+          node boxfire/tests/smart-bots.test.mjs
           node kart/tests/dodge.test.mjs
           node kart/tests/lessons.test.mjs
           node tests/lock-guard.test.mjs
