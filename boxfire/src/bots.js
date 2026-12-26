@@ -28,7 +28,7 @@ export const BOT_STYLES = {
   rusher: { name: 'Rusher', label: 'AGGRESSIVE', temper: 1, color: '#ff9a5c', blurb: 'Aggressive: pushes every fight, chases sounds, finishes anyone hurt.' },
 };
 export const STYLE_IDS = Object.keys(BOT_STYLES);
-const RANGE = { scatter: 7, smg: 11, rifle: 18, cannon: 16, rail: 32 };
+const RANGE = { scatter: 7, smg: 11, rifle: 18, cannon: 16, rail: 32, pistol: 13, burst: 9, stub: 5 };
 
 export function newBrain(level, style = 'flanker') {
   const L = LEVELS[level] || LEVELS.normal;
@@ -409,13 +409,17 @@ export function thinkBot(game, p, dt) {
     if (B.jumpT <= 0) { B.jumpT = 0.6 + Math.random() * 2.2; if (Math.random() < L.jumpy * 0.05) jump = true; } // rare: movement is grounded now
     if (p.ammo === 0) {
       // out of ammo up close: pull the pistol instead of reloading
-      if (p.slot === 0 && p.slots[1] && dist < 22) swap = 1; else reload = true;
+      if (p.slot === 0 && p.slots[1] && dist < Math.min(22, WEAPONS[p.slots[1]].falloff[1])) swap = 1; else reload = true;
     } else if (p.ammo < w.mag * 0.25 && dist > 25) reload = true;
     // a shotgun is useless far away: use the pistol out there, switch back when they close in
     if (swap === undefined && p.slots[0] === 'scatter' && p.slots[1] && p.reloadT <= 0) {
-      if (p.slot === 0 && dist > 30) swap = 1;
+      if (p.slot === 0 && dist > 30 && WEAPONS[p.slots[1]].range > 50) swap = 1;
       else if (p.slot === 1 && dist < 20) swap = 0;
     }
+    // the backup has done its job: back to the main gun once there is room (or the backup is dry)
+    if (swap === undefined && p.slot === 1 && p.slots[0] !== 'scatter' && p.reloadT <= 0 && (dist > 24 || p.ammo === 0)) swap = 0;
+    // a rail is clumsy point-blank: pull a close-range backup when someone is on top of you
+    if (swap === undefined && p.slot === 0 && p.slots[0] === 'rail' && p.slots[1] && dist < 7 && WEAPONS[p.slots[1]].range <= 60) swap = 1;
     // grenade into a group or at someone camping mid-range
     if (p.nades > 0 && B.nadeT <= 0 && dist > 7 && dist < 22 && Math.random() < dt * 0.5 * L.jumpy) {
       nadeVel = lob(eye, T); B.nadeT = 6 + Math.random() * 6;

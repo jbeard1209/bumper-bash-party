@@ -733,6 +733,31 @@ export class Renderer {
     this.nadePool = []; this.boomPool = [];
     for (let i = 0; i < 3; i++) this.nadePool.push(this.makeNadeMesh());
     for (let i = 0; i < 3; i++) this.boomPool.push(this.makeBoom());
+    this.makeAim();
+  }
+  // Grenade landing preview: a dotted green arc (your own aim visuals are green) and a ring on the
+  // ground where it will burst. One instanced mesh, made once and parked under the map when not in use.
+  makeAim() {
+    const N = 26;
+    const dots = new THREE.InstancedMesh(new THREE.SphereGeometry(0.055, 8, 6), new THREE.MeshBasicMaterial({ color: '#4dff7a', toneMapped: false, transparent: true, opacity: 0.9, depthWrite: false }), N);
+    dots.frustumCulled = false; dots.count = 0; dots.renderOrder = 5;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.82, 1, 48), new THREE.MeshBasicMaterial({ color: '#4dff7a', toneMapped: false, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
+    const fill = new THREE.Mesh(new THREE.CircleGeometry(0.8, 32), new THREE.MeshBasicMaterial({ color: '#4dff7a', toneMapped: false, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false }));
+    ring.rotation.x = fill.rotation.x = -Math.PI / 2;
+    ring.position.y = fill.position.y = -1000;
+    this.scene.add(dots, ring, fill);
+    this.aim = { dots, ring, fill, N, m: new THREE.Matrix4() };
+  }
+  // pts: [[x, y, z], ...] along the flight, end: where it bursts, r: how wide the knockout zone is. null hides it.
+  setNadeAim(pts, end, r = 1.8) {
+    if (!this.aim) { if (!pts) return; this.warmPools(); }
+    const A = this.aim;
+    if (!pts) { if (A.dots.count) { A.dots.count = 0; A.ring.position.y = A.fill.position.y = -1000; } return; }
+    const n = Math.min(A.N, Math.max(2, pts.length - 1));
+    for (let i = 0; i < n; i++) { const q = pts[Math.min(pts.length - 1, 1 + Math.round(i * (pts.length - 2) / (n - 1)))]; A.m.makeTranslation(q[0], q[1], q[2]); A.dots.setMatrixAt(i, A.m); }
+    A.dots.count = n; A.dots.instanceMatrix.needsUpdate = true;
+    A.ring.position.set(end[0], end[1] - 0.08, end[2]); A.fill.position.set(end[0], end[1] - 0.09, end[2]);
+    A.ring.scale.setScalar(r); A.fill.scale.setScalar(r);
   }
   makeNadeMesh() {
     const g = new THREE.Group();

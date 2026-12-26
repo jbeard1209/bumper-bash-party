@@ -2,7 +2,7 @@
 // The host's copy of the game is the "real" one; guests mirror it.
 import { CELL, rayMap, canSee, groundAt } from './maps.js';
 import { newBody, stepBody, eyeHeight, R, leanOffset, stepNade, NADE_R } from './physics.js';
-import { WEAPONS, LADDER, falloff, SWAP_TIME, NADE, DASH, STREAKS } from './weapons.js';
+import { WEAPONS, LADDER, falloff, SWAP_TIME, NADE, DASH, STREAKS, SIDEARMS, sideFor } from './weapons.js';
 import { thinkBot, newBrain, STYLE_IDS } from './bots.js';
 import { pickSpawn, pickStart, noteSpawn, noteDeath, SPAWN } from './spawns.js';
 
@@ -93,6 +93,26 @@ export function spawnYaw(map, c, focus = null) {
   return best;
 }
 
+// A thrown grenade leaves the hand like this (the landing preview uses the same two functions).
+export function throwVel(yaw, pitch, bvx = 0, bvz = 0) {
+  const cy = Math.cos(pitch);
+  return [-Math.sin(yaw) * cy * NADE.speed + bvx * 0.4, Math.sin(pitch) * NADE.speed + NADE.lift, -Math.cos(yaw) * cy * NADE.speed + bvz * 0.4];
+}
+// With a map given, the same rule as spawnNade: a hand that would be inside a wall throws from the body.
+export function throwPos(p, map) {
+  const pos = [p.x - Math.sin(p.yaw) * 0.4, p.y + eyeHeight(p.body) - 0.1, p.z - Math.cos(p.yaw) * 0.4];
+  if (map && groundAt(map, pos[0], pos[2], NADE_R) > pos[1] - NADE_R) { pos[0] = p.x; pos[2] = p.z; }
+  return pos;
+}
+// Where a grenade thrown from pos with vel goes: the points of its flight and where it bursts.
+// Steps the very same stepNade as a live grenade, so the preview cannot disagree with the throw.
+export function nadePath(map, pos, vel, dt = 1 / 30) {
+  const n = { x: pos[0], y: pos[1], z: pos[2], vx: vel[0], vy: vel[1], vz: vel[2], t: 0 };
+  const pts = [[n.x, n.y, n.z]];
+  while (n.t < NADE.maxFuse && !(n.hitT !== undefined && n.t - n.hitT >= NADE.fuse)) { stepNade(map, n, dt, NADE.grav); pts.push([n.x, n.y, n.z]); }
+  return { pts, end: [n.x, n.y, n.z], hit: n.hitT !== undefined, t: n.t };
+}
+
 export class Game {
   constructor(map, settings, { authority = true, onEvent = () => {} } = {}) {
     this.map = map;
@@ -136,7 +156,7 @@ export class Game {
     return this.levelBag.pop();
   }
 
-  addPlayer({ id, name, kind, loadout, team, style }) {
+  addPlayer({ id, name, kind, loadout, team, style, sidearm }) {
     const p = {
       id: id ?? this.nextId++, name, kind, alive: false, hp: 100,
       body: newBody(0, 0, 0), x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: 0, pitch: 0, crouch: false,
@@ -144,7 +164,7 @@ export class Game {
       score: 0, kills: 0, deaths: 0, streak: 0, rung: 0, rungKills: 0, hillPts: 0, pts: 0, owed: 0, nemesis: null, campN: 0, outs: 0,
       respawnT: 0.5, dmg: 0, assists: 0, markT: 0, markTeam: -1, pingCd: 0, overdriveT: 0, lastHurtT: -99, tier: 0, leader: false,
       color: '#fff', team: team ?? -1, lastAttacker: null, spawnShield: 0,
-      slots: [loadout || 'rifle', 'pistol'], slot: 0, mags: {}, nades: NADE.count, dashCd: 0, shield: 0,
+      sidearm: sidearm || 'pistol', slots: [loadout || 'rifle', sideFor(loadout || 'rifle', sidearm)], slot: 0, mags: {}, nades: NADE.count, dashCd: 0, shield: 0,
       radarT: 0, pingT: 0, life: 0, level: 1,
     };
     if (typeof p.id === 'number' && p.id >= this.nextId) this.nextId = p.id + 1;
@@ -174,7 +194,8 @@ export class Game {
       const used = new Set(this.players.map((p) => p.name));
       const name = BOT_NAMES.find((n) => !used.has(n)) || 'Bot' + k;
       // team modes: bots join the teams in turn, so hand the guns out in pairs and both teams get the same set
-      this.addPlayer({ name, kind: 'bot', loadout: LO[(this.mode.teams ? k >> 1 : k) % LO.length] });
+      const gi = this.mode.teams ? k >> 1 : k; // bots carry varied backups too (same pairing rule as the main guns)
+      this.addPlayer({ name, kind: 'bot', loadout: LO[gi % LO.length], sidearm: SIDEARMS[(gi * 3 + 1) % SIDEARMS.length] });
       k++;
     }
     this.balanceTeams();
@@ -253,14 +274,14 @@ export class Game {
     p.spawnT = this.time; p.spawnX = c.x; p.spawnZ = c.z;
     noteSpawn(this, p, c);
     p.weapon = this.s.mode === 'ladder' ? LADDER[Math.min(p.rung, LADDER.length - 1)] : p.loadout;
-    p.slots = this.s.mode === 'ladder' ? [p.weapon] : [p.weapon, 'pistol'];
+    p.slots = this.s.mode === 'ladder' ? [p.weapon] : [p.weapon, sideFor(p.weapon, p.sidearm)];
     p.slot = 0; p.mags = {};
     p.ammo = WEAPONS[p.weapon].mag; p.reloadT = 0; p.fireCd = 0.2;
-    p.nades = NADE.count; p.dashCd = 0; p.shield = 0; p.radarT = 0;
+    p.nades = NADE.count; p.nadeT = 0; p.dashCd = 0; p.shield = 0; p.radarT = 0;
     p.life = (p.life || 0) + 1;
     if (p.tx !== undefined) { p.tx = p.x; p.ty = p.y; p.tz = p.z; }
     if (p.brain) p.brain.reset = true;
-    this.emit({ e: 'spawn', id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, w: p.weapon, life: p.life });
+    this.emit({ e: 'spawn', id: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, w: p.weapon, w2: p.slots[1] || null, life: p.life });
   }
 
   // --------------------------------------------------------------- per frame (host)
@@ -292,6 +313,8 @@ export class Game {
         continue;
       }
       if (p.reloadT > 0) { p.reloadT -= dt; if (p.reloadT <= 0) p.ammo = WEAPONS[p.weapon].mag; }
+      // grenades come back one at a time (on a guest the host's count wins; this keeps the button's ring moving)
+      if (p.nades < NADE.count) { p.nadeT = (p.nadeT || 0) + dt; if (p.nadeT >= NADE.recharge) { p.nadeT = 0; if (this.authority) p.nades++; } } else p.nadeT = 0;
       if (this.authority && this.time - p.lastHurtT > REGEN_DELAY && p.hp < 100) {
         if (this.mode.br) { // Showdown: only half of each hit comes back by itself (p.owed); the rest takes a knockout or a med kit
           const h = Math.min(REGEN_RATE * dt, p.owed, 100 - p.hp);
@@ -366,13 +389,11 @@ export class Game {
   throwNade(p, vel, from) {
     if (!p.alive || p.nades <= 0) return null;
     p.nades--;
-    const ey = p.y + eyeHeight(p.body);
+    if (p.nades === NADE.count - 1) p.nadeT = 0; // the refill clock starts when the first one leaves your hand
     if (!vel) {
-      const cy = Math.cos(p.pitch);
-      const fx = -Math.sin(p.yaw) * cy, fy = Math.sin(p.pitch), fz = -Math.cos(p.yaw) * cy;
-      vel = [fx * 17 + p.body.vx * 0.4, fy * 17 + 3.5, fz * 17 + p.body.vz * 0.4];
+      vel = throwVel(p.yaw, p.pitch, p.body.vx, p.body.vz);
     }
-    const pos = from || [p.x - Math.sin(p.yaw) * 0.4, ey - 0.1, p.z - Math.cos(p.yaw) * 0.4];
+    const pos = from || throwPos(p);
     if (!this.authority) return { pos, vel }; // the host spawns the real one
     return this.spawnNade(p, pos, vel);
   }
