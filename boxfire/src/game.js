@@ -1,7 +1,7 @@
 // Match rules, damage, scoring, catch-up boosts, pickups and respawns.
 // The host's copy of the game is the "real" one; guests mirror it.
 import { CELL, rayMap, canSee, groundAt } from './maps.js';
-import { newBody, stepBody, eyeHeight, R, leanOffset } from './physics.js';
+import { newBody, stepBody, eyeHeight, R, leanOffset, stepNade, NADE_R } from './physics.js';
 import { WEAPONS, LADDER, falloff, SWAP_TIME, NADE, DASH, STREAKS } from './weapons.js';
 import { thinkBot, newBrain, STYLE_IDS } from './bots.js';
 
@@ -397,6 +397,8 @@ export class Game {
   }
 
   spawnNade(p, pos, vel, id) {
+    // thrown while pressed against a wall: the hand would be inside it, so it leaves from the body instead
+    if (groundAt(this.map, pos[0], pos[2], NADE_R) > pos[1] - NADE_R) pos = [p.x, pos[1], p.z];
     const n = { id: id ?? this.nadeId++, owner: p.id, x: pos[0], y: pos[1], z: pos[2], vx: vel[0], vy: vel[1], vz: vel[2], t: 0 };
     this.nadeList.push(n);
     if (this.authority) this.emit({ e: 'nade', id: n.id, owner: p.id, pos: pos.map(r2), vel: vel.map(r2) });
@@ -406,30 +408,7 @@ export class Game {
   updateNades(dt) {
     const map = this.map;
     for (const n of this.nadeList) {
-      n.t += dt;
-      // a few small steps so fast grenades don't pass through thin walls
-      for (let k = 0; k < 3; k++) {
-        const h = dt / 3;
-        n.vy -= NADE.grav * h;
-        const nx = n.x + n.vx * h, ny = n.y + n.vy * h, nz = n.z + n.vz * h;
-        const g = groundAt(map, nx, nz, 0.12);
-        if (ny - 0.12 < g) {
-          const before = groundAt(map, n.x, n.z, 0.12);
-          if (n.y - 0.12 >= before - 0.01 && g - (n.y - 0.12) < 0.6) {
-            // landed on top: bounce up
-            if (n.hitT === undefined) n.hitT = n.t;
-            n.y = g + 0.12; n.vy = Math.abs(n.vy) * 0.38; n.vx *= 0.72; n.vz *= 0.72;
-            if (n.vy < 1) n.vy = 0;
-            n.x = nx; n.z = nz;
-          } else {
-            // hit a wall side: work out which axis
-            if (n.hitT === undefined) n.hitT = n.t;
-            if (groundAt(map, nx, n.z, 0.12) > n.y - 0.12) n.vx = -n.vx * 0.5;
-            if (groundAt(map, n.x, nz, 0.12) > n.y - 0.12) n.vz = -n.vz * 0.5;
-            n.y = ny;
-          }
-        } else { n.x = nx; n.y = ny; n.z = nz; }
-      }
+      stepNade(map, n, dt, NADE.grav); // physics.js: shared with the landing preview
       // the fuse starts when it first touches something, so it bursts where it was thrown to
       const due = n.t >= NADE.maxFuse || (n.hitT !== undefined && n.t - n.hitT >= NADE.fuse);
       if (due && this.authority && !n.done) { n.done = true; this.explode(n); }

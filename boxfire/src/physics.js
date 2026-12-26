@@ -148,6 +148,37 @@ function moveAxis(map, b, dx, dz) {
   }
 }
 
+// One grenade, one tick. The live grenade and the landing preview both call this, so the preview
+// always shows where it really goes. It moves in short hops (never more than 0.15 m at a time, however
+// fast or far it is thrown) and one axis at a time, the same way bodies do: a side-on hit with any wall
+// taller than the grenade's underside bounces it back, and only a real fall onto a top lands on it.
+// (Before, a grenade that hit a wall within 0.6 m of its top popped up onto the wall and carried on over.)
+// n: { x, y, z, vx, vy, vz, t, hitT } - hitT is set to the time of the first touch (the fuse runs from it).
+export const NADE_R = 0.12;
+export function stepNade(map, n, dt, grav) {
+  const speed = Math.hypot(n.vx, n.vy, n.vz) + grav * dt;
+  const steps = Math.max(1, Math.min(40, Math.ceil((speed * dt) / 0.15)));
+  const h = dt / steps;
+  for (let k = 0; k < steps; k++) {
+    n.vy -= grav * h;
+    const foot = n.y - NADE_R;
+    let nx = n.x + n.vx * h;
+    if (groundAt(map, nx, n.z, NADE_R) > foot + 0.001) { nx = n.x; n.vx = -n.vx * 0.5; if (n.hitT === undefined) n.hitT = n.t; }
+    n.x = nx;
+    let nz = n.z + n.vz * h;
+    if (groundAt(map, n.x, nz, NADE_R) > foot + 0.001) { nz = n.z; n.vz = -n.vz * 0.5; if (n.hitT === undefined) n.hitT = n.t; }
+    n.z = nz;
+    n.y += n.vy * h;
+    const g = groundAt(map, n.x, n.z, NADE_R);
+    if (n.y - NADE_R < g) { // came down on a top (floor, crate, wall top): bounce, losing most of the speed
+      if (n.hitT === undefined) n.hitT = n.t;
+      n.y = g + NADE_R; n.vy = Math.abs(n.vy) * 0.38; n.vx *= 0.72; n.vz *= 0.72;
+      if (n.vy < 1) n.vy = 0;
+    }
+    n.t += h;
+  }
+}
+
 export function eyeHeight(b) { return b.crouch ? CROUCH_EYE : EYE; }
 export { cellH };
 
